@@ -1,0 +1,558 @@
+# Using QtMcp in your application
+
+This guide shows how to add QtMcp to a Qt application, switch it on, connect
+an AI agent (or another MCP client) to it, and extend it with your own tools.
+It assumes you know basic Qt and CMake. It does not assume you know MCP.
+
+- [Key terms](#key-terms)
+- [Requirements](#requirements)
+- [Step 1: add QtMcp to your build](#step-1-add-qtmcp-to-your-build)
+- [Step 2: create the server in your code](#step-2-create-the-server-in-your-code)
+- [Step 3: switch it on](#step-3-switch-it-on)
+- [Step 4: connect a client](#step-4-connect-a-client)
+- [The built-in tools](#the-built-in-tools)
+- [The application log and other events](#the-application-log-and-other-events)
+- [Adding your own tools](#adding-your-own-tools)
+- [Adding resources](#adding-resources)
+- [Adding your own event sources](#adding-your-own-event-sources)
+- [Security](#security)
+- [Troubleshooting](#troubleshooting)
+- [Limitations](#limitations)
+
+## Key terms
+
+| Term | Meaning |
+|------|---------|
+| **MCP** | The [Model Context Protocol](https://modelcontextprotocol.io), a standard way for AI applications to call functions ("tools") in other programs. Messages are [JSON-RPC 2.0](https://www.jsonrpc.org/specification): small JSON objects with a `method`, `params` and, for requests, an `id`. |
+| **Server** | The program that offers tools. Here that is *your Qt application*, through `QtMcp::Server`. |
+| **Client** | The program that calls the tools, for example Claude Code, Claude Desktop or the MCP Inspector. |
+| **Tool** | A named function the client can call with JSON arguments, such as `screenshot` or `mouse_click`. Each tool has a description and a JSON Schema for its arguments so the AI knows how to use it. |
+| **Resource** | Read-only data the client can fetch by URI, such as `events://log`. |
+| **Transport** | How the bytes travel. QtMcp supports HTTP (on a TCP port) and a local socket (a Unix domain socket, or a named pipe on Windows). |
+| **Session** | One connected client. Each local socket connection is one session; over HTTP, a session is identified by the `Mcp-Session-Id` header. |
+| **Object spec** | A short string that names an object in your application, for example `okButton` or `QPushButton[text=Save]`. See [Object specs](#object-specs). |
+
+## Requirements
+
+- Qt 6.8 or newer: QtCore and QtNetwork, plus QtGui for the GUI tools and
+  QtWidgets or QtQuick if your application uses them.
+- CMake 3.24 or newer and a C++17 compiler.
+
+> **Note:** QtMcp has so far only been built and tested against Qt 6.12.
+> It is written to the Qt 6.8 API, but treat 6.8 to 6.11 as untested.
+
+## Step 1: add QtMcp to your build
+
+QtMcp is built as part of your own CMake project. Copy it into your source
+tree (or add it as a git submodule) and use `add_subdirectory`:
+
+```cmake
+add_subdirectory(third_party/qt-mcp)
+```
+
+Or fetch it at configure time:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(qtmcp
+    GIT_REPOSITORY <URL of the qt-mcp repository>
+    GIT_TAG        main)
+FetchContent_MakeAvailable(qtmcp)
+```
+
+When QtMcp is not the top-level project, its examples and tests are not built.
+
+Then link the library that matches your application:
+
+| Your application uses | Link | Header to include |
+|-----------------------|------|-------------------|
+| Qt Widgets            | `QtMcp::Widgets` | `<qtmcp/widgetsintegration.h>` |
+| Qt Quick / QML        | `QtMcp::Quick`   | `<qtmcp/quickintegration.h>` |
+| QtGui only (`QWindow`, `QRasterWindow`, ...) | `QtMcp::Gui` | `<qtmcp/guitools.h>` |
+| No GUI (a service or command-line tool) | `QtMcp::Core` | `<qtmcp/server.h>` |
+
+```cmake
+target_link_libraries(myapp PRIVATE QtMcp::Widgets)
+```
+
+Each library pulls in the ones below it: `Widgets` and `Quick` include `Gui`,
+and `Gui` includes `Core`. An application that uses both Widgets and Quick can
+link both.
+
+The libraries are static by default, so there is nothing extra to ship. Pass
+`-DBUILD_SHARED_LIBS=ON` if you want shared libraries.
+
+### Only in debug builds
+
+Because QtMcp lets a client control your application, you will usually want it
+only in development builds. One way:
+
+```cmake
+option(MYAPP_ENABLE_MCP "Embed the QtMcp debug server" OFF)
+if(MYAPP_ENABLE_MCP)
+    target_link_libraries(myapp PRIVATE QtMcp::Widgets)
+    target_compile_definitions(myapp PRIVATE MYAPP_ENABLE_MCP)
+endif()
+```
+
+and wrap the code from step 2 in `#ifdef MYAPP_ENABLE_MCP`.
+
+## Step 2: create the server in your code
+
+Create the server after the `QApplication` (or `QGuiApplication` /
+`QCoreApplication`), and keep it alive for as long as the application runs.
+
+**Qt Widgets application:**
+
+```cpp
+#include <qtmcp/guitools.h>
+#include <qtmcp/server.h>
+#include <qtmcp/widgetsintegration.h>
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+
+    QtMcp::Server mcp;                    // must outlive the event loop
+    QtMcp::installWidgetsIntegration();   // teach the tools about QWidget
+    QtMcp::installStandardTools(mcp);     // all built-in tools + Qt log capture
+    mcp.listenFromEnvironment();          // see step 3
+
+    MainWindow window;
+    window.show();
+    return app.exec();
+}
+```
+
+**Qt Quick application:** the same, but include `<qtmcp/quickintegration.h>`
+and call `QtMcp::installQuickIntegration()` instead of
+`installWidgetsIntegration()`.
+
+**Application without a GUI:** link `QtMcp::Core` and choose what to install:
+
+```cpp
+#include <qtmcp/introspectiontools.h>
+#include <qtmcp/logeventsource.h>
+#include <qtmcp/server.h>
+
+QtMcp::Server mcp;
+QtMcp::installIntrospectionTools(mcp);           // object_tree, object_inspect, ...
+mcp.addEventSource(new QtMcp::LogEventSource);   // Qt log -> events_read / events_wait
+mcp.listenFromEnvironment();
+```
+
+What each call does:
+
+- `installWidgetsIntegration()` / `installQuickIntegration()` register an
+  *integration*: code that knows how to take screenshots of, find, and
+  hit-test that toolkit's objects. They are process-wide and safe to call more
+  than once.
+- `installStandardTools(server)` registers every built-in tool (see
+  [The built-in tools](#the-built-in-tools)) and starts capturing the Qt log.
+- `listenFromEnvironment()` starts listening only if you set the environment
+  variables described in step 3. Without them, the server exists but nobody
+  can connect.
+
+The two demo applications are complete examples:
+[examples/widgets/main.cpp](../../examples/widgets/main.cpp) and
+[examples/quick/main.cpp](../../examples/quick/main.cpp).
+
+## Step 3: switch it on
+
+`listenFromEnvironment()` reads three environment variables:
+
+| Variable | Example | Effect |
+|----------|---------|--------|
+| `QTMCP_HTTP`  | `8765` or `127.0.0.1:8765` | Listen for HTTP on that port. The endpoint is `http://127.0.0.1:8765/mcp`. |
+| `QTMCP_LOCAL` | `myapp-mcp` | Listen on a local socket with that name. |
+| `QTMCP_TOKEN` | `s3cret` | Require `Authorization: Bearer s3cret` on HTTP requests. |
+
+It returns `true` if at least one listener started.
+
+```bash
+QTMCP_HTTP=8765 ./myapp
+```
+
+You can also start listeners yourself, for example from command-line options:
+
+```cpp
+mcp.listenHttp(QHostAddress::LocalHost, 8765);   // port 0 picks a free port
+mcp.listenLocal(QStringLiteral("myapp-mcp"));
+qInfo() << "MCP at" << mcp.httpUrl();            // e.g. http://127.0.0.1:8765/mcp
+```
+
+Both functions return `false` and print a warning if they cannot listen, for
+example because the port is taken or another running process already uses
+the local socket name.
+
+## Step 4: connect a client
+
+### Claude Code over HTTP
+
+```bash
+QTMCP_HTTP=8765 ./myapp &
+claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
+```
+
+### Any client over the local socket
+
+Some clients only start servers as a child process and talk to them through
+stdin and stdout ("stdio"). `qtmcp-bridge`, built with QtMcp, connects that
+pipe to your application's local socket:
+
+```bash
+QTMCP_LOCAL=myapp-mcp ./myapp &
+claude mcp add myapp -- /path/to/build/tools/bridge/qtmcp-bridge --wait myapp-mcp
+```
+
+`--wait` makes the bridge keep retrying until the application is running.
+Without it, the bridge exits with status 1 straight away if it cannot connect.
+`--wait-timeout 30` retries for at most 30 seconds.
+
+For a JSON configuration file (Claude Desktop and similar clients), the
+equivalent entry is:
+
+```json
+{
+  "mcpServers": {
+    "myapp": { "command": "/path/to/qtmcp-bridge", "args": ["--wait", "myapp-mcp"] }
+  }
+}
+```
+
+### Trying it by hand with curl
+
+This is useful to check that the server is reachable. MCP over HTTP needs a
+session, so first send `initialize` and note the `Mcp-Session-Id` header in
+the response:
+
+```bash
+curl -si -X POST http://127.0.0.1:8765/mcp \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+```
+
+Then call a tool, passing that header:
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/mcp \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -H 'Mcp-Session-Id: <id from the first response>' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_windows","arguments":{}}}'
+```
+
+The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) can also
+be used (not yet tested with QtMcp): choose the "Streamable HTTP" transport and enter the URL.
+
+## The built-in tools
+
+`installStandardTools()` registers all of these. Each tool's description and
+argument schema are sent to the client, so an AI agent can read how to use them.
+
+| Tool | Purpose |
+|------|---------|
+| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object |
+| `list_windows` | Top-level windows with id, class, title, geometry, visibility and focus |
+| `screenshot` | An image of a window, or of one widget or Qt Quick item |
+| `object_at` | What object is at a window coordinate |
+| `object_tree` | The tree of objects (widgets, items, windows), one per line |
+| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods |
+| `object_set_property` | Change a property |
+| `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
+| `mouse_click` | Click, double-click or triple-click, with any button and modifiers |
+| `mouse_move` | Move the pointer (hover) |
+| `mouse_drag` | Press, move and release, e.g. for sliders and splitters |
+| `mouse_scroll` | Turn the mouse wheel |
+| `key_press` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C` |
+| `type_text` | Type a string |
+| `events_read` | Read the buffered event log (the Qt log, plus your own events) |
+| `events_wait` | Wait until a matching event happens |
+
+You can also install subsets: `installWindowTools()`, `installInputTools()`
+(both in `<qtmcp/guitools.h>`) and `installIntrospectionTools()`
+(`<qtmcp/introspectiontools.h>`).
+
+### Object specs
+
+Tools that act on an object take an *object spec*:
+
+| Spec | Finds |
+|------|-------|
+| `@0x7f8e4c00a0` | The object with that id. Ids appear in the output of `object_tree`, `object_at` and `list_windows`. |
+| `saveButton` | The first object whose `objectName` *or* class name is `saveButton` |
+| `#saveButton` | The first object whose `objectName` is `saveButton` |
+| `QPushButton` | The first object that inherits `QPushButton` |
+| `QPushButton#save` | Class and objectName together |
+| `QPushButton[text=Save]` | Class plus a property value. `&` mnemonics are ignored, so `Save` matches `&Save`. |
+| `[text=Save]` | Any object with that property value |
+| `settingsDialog/QPushButton[text=OK]` | A path: each part is searched below the previous match |
+
+Searches go breadth-first from the top-level windows, so "first" means the
+match closest to the top. Giving your important widgets and QML items an
+`objectName` makes them much easier to target.
+
+An id is only accepted while that object still exists. QtMcp checks that the
+object is still in the tree before using it, so a stale id gives an error
+rather than a crash.
+
+### Coordinates and screenshots
+
+- Mouse tools take **window coordinates** in logical pixels, measured from the
+  top-left corner of the window's content area, which is the same coordinate
+  system as `QWidget::mapTo(window(), ...)`. Pass `object` instead of `x`/`y`
+  to target the centre of an object; pass both to target a point relative to
+  the object's top-left corner.
+- `screenshot` returns the image at logical resolution, so on a high-DPI
+  screen a pixel in the image is a pixel in window coordinates. If the window
+  is larger than `maxSize` (default 1568 pixels on the long edge), the image is
+  scaled down, and the text that comes with it says how to convert image
+  pixels back to window coordinates.
+- Screenshots are rendered by the application itself (`QWidget::grab()`,
+  `QQuickWindow::grabWindow()`), so they work for windows that are covered by
+  other windows, and need no screen-recording permission.
+
+### What a typical agent session looks like
+
+1. `list_windows` and `screenshot` to see what is on screen.
+2. `object_tree` (perhaps with `root` set to a window) to learn the object names.
+3. `events_read` to note the current `lastSequence`.
+4. `mouse_click` with `object: "QPushButton[text=Save]"`. The reply says what
+   was under the pointer.
+5. `events_wait` with `sinceSequence` from step 3 and `contains: "saved"` to
+   wait for the application to log the result.
+6. `screenshot` or `object_inspect` to confirm the new state.
+
+Input tools wait 100 ms by default (`settleMs`) before replying, so the
+application has time to react and repaint.
+
+## The application log and other events
+
+`installStandardTools()` adds a `LogEventSource`, which captures everything
+written with `qDebug()`, `qInfo()`, `qWarning()`, `qCritical()` and the
+categorized versions (`qCDebug(lcNetwork)` and so on). Your console output is
+not affected: messages are still passed to the previous handler.
+
+Which messages are captured follows the normal Qt logging rules. If a category
+is disabled, for example with `QT_LOGGING_RULES="myapp.net.debug=false"`, its
+messages never reach QtMcp either.
+
+Every event is stored in a buffer (the newest 5000 by default; change this
+with `setEventBufferCapacity()`) and made available in three ways:
+
+- the `events_read` and `events_wait` tools, which are what agents normally use
+- MCP log notifications (`notifications/message`), which clients may show.
+  Clients that never set a level receive `info` and above.
+- a resource per source, e.g. `events://log`, which clients can subscribe to
+
+## Adding your own tools
+
+A tool needs a `ToolDefinition` (name, description, argument schema) and a
+handler. The description matters: it is what the AI reads to decide when and
+how to use your tool, so say what the tool does, what it returns, and
+anything surprising.
+
+### A synchronous tool
+
+The handler gets the arguments and returns a `ToolResult`:
+
+```cpp
+QtMcp::ToolDefinition def;
+def.name = QStringLiteral("document_stats");
+def.title = QStringLiteral("Document statistics");
+def.description = QStringLiteral("Word and page count of the open document.");
+def.inputSchema = QJsonObject{
+    {"type", "object"},
+    {"properties", QJsonObject{
+        {"includeHidden", QJsonObject{{"type", "boolean"},
+                                      {"description", "Count hidden text too (default false)."}}}}}};
+def.annotations = QJsonObject{{"readOnlyHint", true}};
+
+mcp.addTool(def, [&doc](const QJsonObject &args) {
+    if (!doc.isOpen())
+        return QtMcp::ToolResult::error(QStringLiteral("No document is open."));
+    const bool hidden = args.value(QStringLiteral("includeHidden")).toBool(false);
+    return QtMcp::ToolResult::structured({{"words", doc.wordCount(hidden)},
+                                          {"pages", doc.pageCount()}});
+});
+```
+
+Things to know:
+
+- **Argument checking.** Before your handler runs, QtMcp checks the arguments
+  against the schema's `required` list and each property's `type` and `enum`.
+  If they don't match, the client gets an error result and your handler is not
+  called. Deeper rules (ranges, string formats) are your handler's job.
+- **Errors.** Return `ToolResult::error("...")` for problems the AI should see
+  and react to ("No document is open"). Don't throw exceptions: nothing in the
+  Qt event loop catches them.
+- **Result types.** `ToolResult::text()`, `::error()`, `::image()` (raw PNG
+  or JPEG bytes) and `::structured()` (a JSON object, also sent as text).
+  The builder methods (`addText`, `addImage`, `setStructuredContent`,
+  `setError`) let you combine them.
+- **Threads.** Handlers run on the thread that owns the `Server`, normally the
+  GUI thread. That makes it safe to touch widgets, but a slow handler freezes
+  your UI. Use an asynchronous tool for slow work.
+- **Re-registering** a name replaces the old tool. `removeTool()` removes one.
+  Connected clients are told the tool list changed.
+
+### An asynchronous tool
+
+Use `addAsyncTool` when the answer is not available straight away, for example
+after a timer, a network reply or a background job. The handler receives a
+`ToolCall` handle. Keep a copy and call `finish()` when you have the result:
+
+```cpp
+mcp.addAsyncTool(renderDef, [&renderer](const QtMcp::ToolCall &call) {
+    // call.context() is a QObject that lives until the call finishes, so this
+    // connection is removed automatically afterwards.
+    QObject::connect(&renderer, &Renderer::finished, call.context(), [call](const QImage &image) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        call.finish(QtMcp::ToolResult::image(png, QStringLiteral("image/png")));
+    });
+    call.onCancelled([&renderer] { renderer.abort(); });
+    call.reportProgress(0, 100);   // only sent if the client asked for progress
+    renderer.start(call.arguments());
+});
+```
+
+Rules for `ToolCall`:
+
+- Call `finish()` (or `fail()`) exactly once. Later calls are ignored.
+- If every copy of the handle is destroyed without `finish()`, the client gets
+  an error result. A forgotten call never leaves the client waiting forever.
+- `ToolCall` is not thread-safe. If the work happens on another thread, send
+  the result back to the server's thread first, for example with
+  `QMetaObject::invokeMethod(call.context(), [call, result] { call.finish(result); })`.
+- If the client cancels or disconnects, the `onCancelled` callbacks run, and
+  any later `finish()` is dropped.
+
+## Adding resources
+
+Resources are read-only data addressed by URI. The reader function runs each
+time a client reads the resource:
+
+```cpp
+mcp.addResource({QStringLiteral("app://settings"), QStringLiteral("settings"), {},
+                 QStringLiteral("Current application settings"), QStringLiteral("application/json")},
+                [](const QString &) {
+                    return QtMcp::ResourceContents::fromText(settingsAsJson(), QStringLiteral("application/json"));
+                });
+
+// When the data changes, tell subscribed clients:
+mcp.notifyResourceUpdated(QStringLiteral("app://settings"));
+```
+
+The five fields of `ResourceDefinition` are, in order: `uri`, `name`,
+`title`, `description` and `mimeType`. Use `ResourceContents::fromBlob()` for
+binary data.
+
+Many AI clients use tools much more than resources. If you want an agent to
+read some data, a read-only tool is often the more reliable choice.
+
+## Adding your own event sources
+
+An `EventSource` is a named stream of events. Use one for anything you want an
+agent to be able to read or wait for, such as network requests, database
+queries or state changes:
+
+```cpp
+auto *net = new QtMcp::EventSource(QStringLiteral("network"));
+net->setDescription(QStringLiteral("HTTP requests made by the app"));
+mcp.addEventSource(net);   // the server takes ownership
+
+// Anywhere, from any thread:
+net->emitEvent(QtMcp::LogLevel::Warning, QStringLiteral("Request timed out"),
+               QStringLiteral("api"), {{"url", url.toString()}, {"ms", 30000}});
+```
+
+The agent can then call `events_wait` with `sources: ["network"]` and
+`minLevel: "warning"`. Set the description before calling `addEventSource`,
+because it is copied into the tool descriptions at that point.
+
+## Security
+
+QtMcp is a remote control for your process. `object_set_property` and
+`object_invoke` can do anything your code can do, and the input tools can do
+anything a user can do. Treat an enabled server like an open debugger port.
+
+What QtMcp does to protect you:
+
+- HTTP listens on `127.0.0.1` unless you choose another address.
+- HTTP requests from a web browser on another origin are refused (status 403).
+  This stops a malicious web page from reaching your local server through DNS
+  rebinding. Requests from `localhost` pages are allowed.
+- The local socket can only be opened by the user who started the application.
+- `QTMCP_TOKEN` or `setHttpAuthToken()` adds a bearer token to HTTP.
+- Object ids are checked against the live object tree before use, so a client
+  cannot make QtMcp dereference an arbitrary address.
+
+What you should do:
+
+- Do not enable it in release builds (see [Only in debug builds](#only-in-debug-builds)).
+- Do not bind HTTP to a public address (`QHostAddress::Any`) unless you have to.
+  If you do, set a token, and remember that the traffic is not encrypted.
+- Remember that screenshots and `object_inspect` can expose whatever data is in
+  the application.
+
+## Troubleshooting
+
+**The client can't connect.**
+Check that the application printed no QtMcp warning at startup. If you used
+`listenFromEnvironment()`, check that the variable is set in the application's
+environment, not just in your shell. Test the endpoint with the curl commands
+above.
+
+**`listenLocal()` fails with "in use by another process".**
+Another running application is listening on that name. Choose a different
+name, or stop the other process. A stale socket file left by a crash is
+replaced automatically.
+
+**HTTP requests get 400 "Missing Mcp-Session-Id header" or 404 "Session not found".**
+The client must call `initialize` first and send the `Mcp-Session-Id` it gets
+back on every later request. Sessions end on `DELETE /mcp`, when the server
+closes, or after 30 minutes without activity (unless the client has a
+notification stream open).
+
+**Clicks or keys seem to do nothing.**
+Take a `screenshot` to check the target is visible and not covered by a dialog.
+Events to a window that is blocked by a modal dialog are ignored, just as for
+a real user. Use `object_at` to see what is under the point you clicked.
+For `QCheckBox` and `QRadioButton`, only the box and label react, so click
+near the left edge rather than the centre of a wide widget.
+
+**Keyboard input goes to the wrong place.**
+Keys go to the focused object of the target window. Pass `object` to
+`key_press` or `type_text` to focus a specific field first.
+
+**Screenshots fail for a plain `QWindow`.**
+Without a Widgets or Quick integration, QtMcp falls back to
+`QScreen::grabWindow()`. That needs screen-recording permission on macOS and
+cannot capture covered windows on some platforms.
+
+**No log messages appear in `events_read`.**
+Only one `LogEventSource` can be active per process. If something else (a
+second server, or your own code) installed one first, the second is inactive
+and the call to install it prints a warning. Also check your Qt logging rules.
+
+**Piping a fixed script into `qtmcp-bridge` loses the responses.**
+The bridge exits when stdin closes, even if responses are still on their way.
+Real MCP clients keep stdin open, so this only affects scripts; keep the pipe
+open for a moment, e.g. `{ cat requests.jsonl; sleep 1; } | qtmcp-bridge myapp-mcp`.
+
+## Limitations
+
+- Native drag and drop (`QDrag::exec()`) can't be driven: it runs a platform
+  event loop that waits for the real mouse.
+- In Qt Quick, `object_at` returns the topmost visible item, which can be a
+  decoration such as a focus frame. Target by object spec when that matters.
+- Keyboard input to a Qt Quick window first activates that window (Qt Quick
+  only delivers keys to an active window). On a desktop this may bring the
+  window to the front.
+- Supported MCP versions: `2025-11-25`, `2025-06-18`, `2025-03-26` and
+  `2024-11-05`. The HTTP transport follows the 2025-03-26 and later
+  "Streamable HTTP" rules; clients of the older `2024-11-05` HTTP+SSE
+  transport must use the local socket through the bridge instead.
+- Prompts and completions (other parts of MCP) are not implemented.

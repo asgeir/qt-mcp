@@ -1,0 +1,67 @@
+# QtMcp documentation
+
+This directory holds the project's documentation. Start here to find the right
+document for what you are trying to do.
+
+QtMcp is a C++ library that you add to a Qt application so that an AI agent
+(or any other [Model Context Protocol](https://modelcontextprotocol.io) client)
+can look inside the running application: take screenshots, click buttons, type
+text, inspect objects and read the application's log. It is meant as a
+**debugging aid**, not something to ship enabled in a release build.
+
+## Which document do I need?
+
+| I want to...                                               | Read |
+|------------------------------------------------------------|------|
+| Add QtMcp to my application and connect a client to it     | [guide/using.md](guide/using.md) |
+| Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
+| Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
+| Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
+| Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
+| Look up a class or function                                | [api-reference.md](api-reference.md), then the generated reference: `cmake --build build --target docs` and open `build/docs/html/index.html` |
+
+### Suggested reading order by role
+
+- **Library user (application developer):** [using.md](guide/using.md). Read
+  the "Security" section before enabling the server anywhere other than your
+  own machine.
+- **Contributor (bug fixes, features):** [architecture.md](guide/architecture.md),
+  then [developing.md](guide/developing.md). Skim [reviewing.md](guide/reviewing.md)
+  so you know what reviewers will check.
+- **Reviewer:** [reviewing.md](guide/reviewing.md), with
+  [architecture.md](guide/architecture.md) open for reference.
+- **AI agent working on the code:** [architecture.md](guide/architecture.md)
+  first; it has a file-by-file map and the rules the code relies on. Then
+  [developing.md](guide/developing.md) for the commands that build and verify
+  your changes. The doc comments in the headers under `src/*/qtmcp/` are the
+  detailed reference.
+- **AI agent using a running application through QtMcp:** the server sends
+  usage instructions in its `initialize` response, and every tool describes
+  itself. [using.md, "The built-in tools"](guide/using.md#the-built-in-tools)
+  explains the same material for humans.
+
+## Contents
+
+```
+notes/
+├── README.md              this index
+├── api-reference.md       map of the public API; front page of the Doxygen reference
+└── guide/
+    ├── using.md           using the library in an application
+    ├── architecture.md    how the library is put together
+    ├── developing.md      building, testing, extending
+    └── reviewing.md       how to review changes
+```
+
+## Keeping the documentation up to date
+
+- When you change behaviour that a guide describes, update the guide in the
+  same change. Reviewers check for this (see [reviewing.md](guide/reviewing.md)).
+- When you add a document under `notes/`, add it to the table and the contents
+  tree above.
+- Write for a junior developer. Explain project-specific terms the first time
+  you use them, and prefer concrete examples and exact commands over general
+  statements.
+- Document classes and functions in the source code with Doxygen comments; the
+  `docs` build target fails if anything is undocumented. The guides here
+  explain *how to use* and *why*, not every parameter.

@@ -3,7 +3,7 @@
 
 // qtmcp-bridge: exposes a QtMcp local-socket server as a stdio MCP server.
 //
-//   qtmcp-bridge [--wait[=SECONDS]] <local server name or path>
+//   qtmcp-bridge [--wait | --wait-timeout SECONDS] <local server name or path>
 //
 // Lines read from stdin are forwarded to the socket and lines from the socket
 // are written to stdout, so any stdio-only MCP client can talk to an
@@ -30,17 +30,26 @@ int main(int argc, char **argv)
     parser.setApplicationDescription(QStringLiteral("Bridge stdio to a QtMcp local socket server."));
     parser.addHelpOption();
     const QCommandLineOption waitOption(QStringLiteral("wait"),
-                                  QStringLiteral("Keep retrying until the server is available (default: 0 = forever)."),
-                                  QStringLiteral("seconds"), QStringLiteral("-1"));
+                                        QStringLiteral("Keep retrying until the server is available."));
+    const QCommandLineOption waitTimeoutOption(QStringLiteral("wait-timeout"),
+                                               QStringLiteral("Like --wait, but give up after <seconds>."),
+                                               QStringLiteral("seconds"));
     parser.addOption(waitOption);
+    parser.addOption(waitTimeoutOption);
     parser.addPositionalArgument(QStringLiteral("name"), QStringLiteral("Local server name or socket path."));
     parser.process(app);
 
     if (parser.positionalArguments().size() != 1)
         parser.showHelp(2);
     const QString name = parser.positionalArguments().constFirst();
-    const int waitSeconds = parser.value(waitOption).toInt();
-    const bool wait = parser.isSet(waitOption);
+    bool timeoutOk = true;
+    const int waitSeconds = parser.isSet(waitTimeoutOption) ? parser.value(waitTimeoutOption).toInt(&timeoutOk) : 0;
+    if (!timeoutOk || waitSeconds < 0) {
+        (void)std::fprintf(stderr, "qtmcp-bridge: --wait-timeout needs a number of seconds\n");
+        return 2;
+    }
+    const bool hasTimeout = parser.isSet(waitTimeoutOption);
+    const bool wait = parser.isSet(waitOption) || hasTimeout;
 
     QLocalSocket socket;
     QByteArray pendingInput;   // stdin data received before the socket connected
@@ -63,7 +72,7 @@ int main(int argc, char **argv)
     QObject::connect(&socket, &QLocalSocket::errorOccurred, [&](QLocalSocket::LocalSocketError) {
         if (socket.state() == QLocalSocket::ConnectedState)
             return;
-        const bool canRetry = wait && (waitSeconds <= 0 || waited.elapsed() < static_cast<qint64>(waitSeconds) * 1000);
+        const bool canRetry = wait && (!hasTimeout || waited.elapsed() < static_cast<qint64>(waitSeconds) * 1000);
         if (canRetry) {
             retry.start();
             return;
@@ -103,7 +112,8 @@ int main(int argc, char **argv)
     });
     reader.detach();
 
-    connectNow();
+    // Connect from inside the event loop so an immediate failure can exit() it.
+    QTimer::singleShot(0, &app, connectNow);
     const int rc = QCoreApplication::exec();
     (void)std::fflush(stdout);
     std::_Exit(rc); // the stdin thread may still be blocked in getline

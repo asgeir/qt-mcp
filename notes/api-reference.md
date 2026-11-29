@@ -1,0 +1,48 @@
+# QtMcp API reference
+
+This is the front page of the generated API reference, and a map of the public
+API. To generate the reference:
+
+```bash
+cmake --build build --target docs
+```
+
+then open `build/docs/html/index.html`.
+
+The guides are in the `notes/` directory of the repository; start with
+`notes/README.md`. They are written to be read as Markdown and are not part of
+the generated reference.
+
+## Public headers
+
+Everything you need is in these headers, included as `<qtmcp/...>`. Anything
+else, such as `server_p.h`, is internal and may change without notice.
+
+| Header | Library | Main entry points |
+|--------|---------|-------------------|
+| `qtmcp/server.h` | QtMcp::Core | QtMcp::Server: listen, register tools and resources, add event sources |
+| `qtmcp/types.h` | QtMcp::Core | QtMcp::ToolDefinition, QtMcp::ToolResult, QtMcp::ToolCall, QtMcp::ResourceDefinition, QtMcp::ResourceContents, QtMcp::Event, QtMcp::LogLevel |
+| `qtmcp/eventsource.h` | QtMcp::Core | QtMcp::EventSource |
+| `qtmcp/logeventsource.h` | QtMcp::Core | QtMcp::LogEventSource |
+| `qtmcp/objecttree.h` | QtMcp::Core | QtMcp::ObjectTree: object specs, tree providers, QVariant/JSON conversion |
+| `qtmcp/introspectiontools.h` | QtMcp::Core | QtMcp::installIntrospectionTools() |
+| `qtmcp/guitools.h` | QtMcp::Gui | QtMcp::installStandardTools(), QtMcp::installWindowTools(), QtMcp::installInputTools() |
+| `qtmcp/guiintegration.h` | QtMcp::Gui | QtMcp::GuiIntegration, QtMcp::Gui |
+| `qtmcp/widgetsintegration.h` | QtMcp::Widgets | QtMcp::installWidgetsIntegration() |
+| `qtmcp/quickintegration.h` | QtMcp::Quick | QtMcp::installQuickIntegration() |
+
+## The shortest working example
+
+```cpp
+QtMcp::Server mcp;
+QtMcp::installWidgetsIntegration();
+QtMcp::installStandardTools(mcp);
+mcp.listenFromEnvironment();   // QTMCP_HTTP=8765 or QTMCP_LOCAL=name
+```
+
+## Internal code in this reference
+
+The reference also documents internal classes (such as QtMcp::ServerPrivate,
+QtMcp::HttpTransport and QtMcp::ToolCallPrivate), test helpers (QtMcpTest) and
+the examples, because the project requires every class and function to be
+documented. These are for contributors. Don't use them from application code.

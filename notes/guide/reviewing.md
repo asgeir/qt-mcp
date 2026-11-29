@@ -1,0 +1,253 @@
+# Reviewing changes to QtMcp
+
+This guide is for anyone reviewing a change to the library, human or AI agent.
+It explains what to run, what to read, and what to look for. Reviewers should
+know the [rules the code relies on](architecture.md#rules-the-code-relies-on);
+most serious problems break one of them.
+
+- [The goal of a review](#the-goal-of-a-review)
+- [Step 1: run the checks](#step-1-run-the-checks)
+- [Step 2: understand the change](#step-2-understand-the-change)
+- [Step 3: go through the checklist](#step-3-go-through-the-checklist)
+- [Problems we have actually hit](#problems-we-have-actually-hit)
+- [Writing review comments](#writing-review-comments)
+- [Notes for AI reviewers](#notes-for-ai-reviewers)
+
+## The goal of a review
+
+A review answers three questions:
+
+1. **Does it work?** Does the change do what it says, including in the error
+   cases and when things happen in an unexpected order?
+2. **Is it safe?** QtMcp is a remote control for a running process. A mistake
+   can let a client read memory, crash the application, or reach it from a web
+   page.
+3. **Can the next person maintain it?** Is it tested, documented, consistent
+   with the rest of the code, and in the right place?
+
+Style preferences matter much less than these. Raise them as nits, if at all.
+
+## Step 1: run the checks
+
+Check out the change and run:
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build                          # must build with no warnings
+ctest --test-dir build                       # all unit tests pass
+python3 tests/smoke_test.py build            # end-to-end test passes
+cmake --build build --target clang-tidy      # no findings
+cmake --build build --target docs            # no Doxygen warnings
+```
+
+and, if the change touches library code:
+
+```bash
+cmake -S . -B build-cov -G Ninja -DQTMCP_COVERAGE=ON -DQTMCP_BUILD_EXAMPLES=OFF
+cmake --build build-cov --target coverage    # line coverage must stay at least 80%
+```
+
+Open `build-cov/coverage/html/index.html` and look at the files the change
+touched. New lines shown in red are untested.
+
+**Passing checks are necessary, not sufficient.** They tell you the code
+compiles cleanly, the existing tests still pass, and everything has *a* doc
+comment. They don't tell you the new behaviour is tested, the comments are
+true, or the design is right. That is what the rest of the review is for.
+
+## Step 2: understand the change
+
+Before judging details:
+
+- **Read the description.** What problem does it solve? Is there a test that
+  shows the problem?
+- **Find the layer.** Use the [file map](architecture.md#where-things-are). Is
+  the code in the right place ([where to put new code](architecture.md#where-to-put-new-code))?
+  In particular, nothing in `src/core` may include a QtGui, QtWidgets or QtQuick
+  header.
+- **Follow one request through it.** For a new tool: where is it registered,
+  what does the client send, what does the handler do, what comes back,
+  including when the arguments are wrong. For a transport change: walk through
+  one request and one error by hand.
+- **Try it.** Run a demo (see [developing.md](developing.md#run-the-demos)) and
+  call the changed tool. Five minutes of use often finds what reading misses.
+
+## Step 3: go through the checklist
+
+Not every item applies to every change. Skip the ones that don't.
+
+### Protocol and behaviour
+
+- [ ] Every request (a message with an `id`) gets **exactly one** response on
+      every path: success, error, early return, and asynchronous completion.
+      Cancelled requests get none.
+- [ ] Problems the model should see and correct are **tool errors**
+      (`ToolResult::error`). JSON-RPC errors are for protocol problems: unknown
+      method, unknown tool, malformed message.
+- [ ] HTTP status codes follow the existing pattern (400 bad request or
+      missing session, 404 unknown session or path, 403 forbidden origin, 401
+      bad token, 202 for notification-only bodies).
+- [ ] New MCP features are declared in the `initialize` capabilities if MCP
+      requires it, and work with every protocol version the server negotiates.
+
+### Lifetime and ownership
+
+These are the most common source of crashes in asynchronous Qt code.
+
+- [ ] Every lambda that runs **later** (timer, signal, `finish` after a wait)
+      only uses things that are still alive by then. Look for:
+      - `this` captured in a connection without a context object. Prefer
+        `connect(sender, signal, contextObject, lambda)`, so the connection
+        dies with the context.
+      - Raw pointers to windows, widgets or items used after a wait. Windows
+        can close while a tool waits. Use `QPointer` and check it, as
+        `inputtools.cpp` does.
+      - References to locals captured by `[&]` in a lambda that outlives the
+        function.
+- [ ] Asynchronous tools parent their timers to, or connect through,
+      `call.context()`, so they are cleaned up when the call ends.
+- [ ] Every `ToolCall` is finished on every path. If a path forgets, the
+      client gets a generic "did not produce a result" error. Correct, but
+      unhelpful.
+- [ ] `new` objects have a clear owner: a `QObject` parent, a smart pointer, or
+      `Server::addEventSource` (which adopts parentless sources).
+- [ ] Destructors don't emit signals or call back into half-destroyed objects
+      (see `~Server` and `~HttpTransport`).
+
+### Threads
+
+- [ ] All server, transport, registry and GUI code runs on the server's thread.
+      If a change does work on another thread, it sends results back with
+      `QMetaObject::invokeMethod` rather than touching server state directly.
+- [ ] No blocking calls on the server thread: `waitForReadyRead`,
+      `waitForConnected` (except the existing 200 ms probe in
+      `LocalTransport::listen`), `QThread::sleep`, long loops. They freeze the
+      application.
+- [ ] No nested event loops (`QEventLoop::exec`, `processEvents`) inside
+      handlers. They let other requests run in the middle of this one. Use an
+      asynchronous tool and a timer instead.
+- [ ] Nothing new is called from inside the Qt message handler except
+      queueing an event (rule 3 in architecture.md).
+
+### Security
+
+- [ ] Default listening addresses stay on localhost. The Origin check and local
+      socket permissions are not weakened.
+- [ ] Client-supplied ids are resolved with `ObjectTree::find()`, never cast to
+      pointers.
+- [ ] Input sizes are bounded: request bodies, line lengths, counts (`limit`,
+      `maxNodes`, `repeat`), timeouts. A client must not be able to make the
+      server allocate without limit or wait forever.
+- [ ] New tools that **change** application state, or touch the file system or
+      network, say so in their description and annotations
+      (`readOnlyHint: true` only for tools that really change nothing;
+      `destructiveHint` for tools that delete or overwrite). Tools that read
+      or write arbitrary files, start processes or evaluate code need a strong
+      reason and a discussion.
+- [ ] No secrets (tokens, user data) written to the log, because the log is
+      readable through `events_read`.
+
+### Qt and build compatibility
+
+- [ ] Only Qt **6.8** APIs. Check the "since Qt 6.x" note in the Qt docs for
+      any function you don't recognise. Nothing here is built against 6.8 in
+      CI, so the reviewer is the check.
+- [ ] No private Qt headers (`<QtGui/private/...>`). The one exception is
+      the documented use of `qt_handleMouseEvent` / `qt_handleKeyEvent` in
+      `inputtools.cpp`.
+- [ ] C++17 only. For example, designated initializers (`{.name = ...}`) are
+      C++20 and not allowed.
+- [ ] New source files are listed in the target's `CMakeLists.txt`, and
+      headers with `Q_OBJECT` are listed too, so moc runs on them.
+- [ ] Core still links only `Qt6::Core` and `Qt6::Network`.
+
+### Tool design
+
+The client of a tool is usually an AI model. It sees only the name,
+description, schema and results, so these are the user interface.
+
+- [ ] The name is `snake_case` and fits the existing families (`object_*`,
+      `mouse_*`, `events_*`).
+- [ ] The description says what the tool does, what it returns, the units and
+      coordinate system, the defaults, and the main limitations.
+- [ ] The schema has a `type` and a `description` for every property, a
+      `required` list, and an `enum` where there is a fixed set of values.
+- [ ] Error messages help the caller recover: say what was wrong and what
+      would work. `findWindow()` lists the visible windows, for example.
+- [ ] Output is bounded and says when it was truncated. See `object_tree`'s
+      `maxNodes` and `events_read`'s "more available" note.
+- [ ] Results that confirm an action say what actually happened (what was
+      clicked, what has focus now), not just "ok".
+
+### Tests
+
+- [ ] New behaviour has tests, including the error paths.
+- [ ] A bug fix comes with a test that fails without the fix.
+- [ ] Tests wait with `waitUntil`, not fixed sleeps; use `uniqueName()` for
+      sockets; don't depend on the order tests run in; and reset any
+      process-wide state they change (see
+      [developing.md, "Tips and traps"](developing.md#tips-and-traps)).
+- [ ] Assertions check the real outcome (the property changed, the slot ran),
+      not just that a tool returned without error.
+
+### Code quality and documentation
+
+- [ ] Each `NOLINT` names the check and gives a reason. Changes to
+      `.clang-tidy` are justified in its header comment.
+- [ ] Doc comments are **true and useful**. "Returns the name" on `name()` is
+      fine; a comment that describes old behaviour is a bug. Check the
+      comments on any function whose behaviour changed.
+- [ ] The code follows the surrounding style: `QStringLiteral` for literals,
+      `m_` for members of classes with private data, a `d` pointer for public
+      classes, west const (`const auto *x`).
+- [ ] Guides in `notes/` and the README are updated when behaviour they
+      describe changes: tool tables, options, environment variables,
+      commands.
+
+## Problems we have actually hit
+
+Real bugs found in this codebase. Each is the kind of thing to look for.
+
+| Problem | Why it slipped through | What to check |
+|---------|------------------------|---------------|
+| An automatic clang-tidy fix moved `m_active = true` into a constructor's initializer list, so an *inactive* second `LogEventSource` believed it was active, and its destructor would have removed the first one's message handler. | The fix was mechanical and the code still compiled. | Read tool-generated diffs as carefully as hand-written ones. |
+| A second server could take over a live server's local socket name, because `QLocalServer` with socket options renames its socket into place instead of failing. | Qt's documented behaviour differs once socket options are set. | Test the failure modes of system resources (ports, socket names), not just the success. |
+| `qtmcp-bridge --wait myapp` treated `myapp` as the value of `--wait`, and the documented command didn't work. | The option was declared as taking a value, and no test ran the bridge with `--wait`. | Run documented commands exactly as written. |
+| The bridge returned exit status 0 on a connection failure: the error came out of `connectToServer()` before `exec()` started, so `QCoreApplication::exit(1)` was ignored. | It looked right when read. | Check what happens when a failure is reported synchronously, before the event loop runs. |
+| A message with an `id` but no `method` got no reply at all. | The "is this a request" helper also required `method`. | Every message that needs an answer gets one, including invalid ones. |
+| A window closing during the settle delay crashed the reply code, which dereferenced the window afterwards. | The normal path never closes windows. | Ask "what if the object is gone by now?" for every delayed lambda. |
+| Keys sent to an inactive Qt Quick window were silently lost. | Qt Widgets delivers keys to inactive windows; Qt Quick does not. | Test GUI features with both Widgets and Quick. |
+| `QTMCP_HTTP` with an invalid host bound to nothing, because `QHostAddress::setAddress()` clears the address on failure. | The fallback was set before parsing, and parsing overwrote it. | Read the documentation of functions that "fail" for side effects. |
+
+## Writing review comments
+
+- **Say how serious each comment is:**
+  - **Blocking:** a bug, a crash, a security problem, a broken rule from
+    architecture.md, or a missing test for new behaviour.
+  - **Should fix:** unclear code, a misleading comment, a weak error message,
+    a missing doc update.
+  - **Nit:** style or naming. Optional, and best kept few.
+- **Be concrete.** Point at the line, describe the scenario ("if the window
+  closes during `settleMs`, line 230 dereferences a null pointer"), and suggest
+  a fix if you have one.
+- **Verify before you claim.** If you think something crashes, try it, or
+  write the test that shows it. A comment that turns out to be wrong costs
+  the author time.
+- **Separate what is wrong from what you would have done differently.** Only
+  the first needs to change.
+
+## Notes for AI reviewers
+
+If you are an AI agent reviewing a change:
+
+- Read [architecture.md](architecture.md) before the diff. The rules section
+  and the "Problems we have actually hit" table above are the most useful
+  context.
+- Run the commands in [Step 1](#step-1-run-the-checks) yourself and quote the
+  actual output. Don't assume a check passes.
+- For each changed function, read the whole function and its callers, not just
+  the changed lines. Most lifetime and threading bugs are only visible in
+  context.
+- Report only problems you can explain with a concrete scenario. Mark anything
+  you could not verify as unverified, rather than presenting it as fact.
+- Use the severity labels above, and lead with blocking issues.

@@ -17,6 +17,13 @@ The core depends only on QtCore and QtNetwork. It speaks JSON-RPC through
 | `QtMcp::Quick`   | + Quick           | `QQuickWindow::grabWindow()`, item geometry, the visual item tree |
 | `qtmcp-bridge`   | Core, Network     | stdio ⇄ `QLocalSocket`, for stdio-only MCP clients |
 
+**Documentation:** this README is a quick overview. The full guides live in
+[notes/](notes/README.md):
+[using the library](notes/guide/using.md),
+[how it works](notes/guide/architecture.md),
+[developing and testing](notes/guide/developing.md), and
+[reviewing changes](notes/guide/reviewing.md).
+
 ## Drop it in
 
 ```cmake
@@ -54,7 +61,8 @@ QTMCP_HTTP=8765 ./myapp &
 claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ```
 
-Any stdio client, over the local socket (`--wait` lets the client start before the app):
+Any stdio client, over the local socket (`--wait` lets the client start before the app;
+`--wait-timeout <seconds>` gives up after a while):
 
 ```bash
 QTMCP_LOCAL=myapp-mcp ./myapp &

@@ -10,14 +10,16 @@ PROJECT_NAME           = QtMcp
 PROJECT_BRIEF          = "Embeddable Model Context Protocol server for Qt applications"
 OUTPUT_DIRECTORY       = $(QTMCP_DOCS_OUT)
 
-INPUT                  = README.md src tools examples tests
+# The guides in notes/ are Markdown for GitHub, editors and agents, and are not
+# processed (Doxygen cannot resolve their GitHub-style anchors).
+INPUT                  = notes/api-reference.md src tools examples tests
 FILE_PATTERNS          = *.h *.cpp *.md
 EXCLUDE_PATTERNS       = */smoke_test.py
 # GoogleTest case bodies (TEST/TEST_F) are named by their test names and are
 # not API; fixtures and helpers in the test files are still checked.
 EXCLUDE_SYMBOLS        = qtmcp_test_*
 RECURSIVE              = YES
-USE_MDFILE_AS_MAINPAGE = README.md
+USE_MDFILE_AS_MAINPAGE = notes/api-reference.md
 
 EXTRACT_ALL            = NO
 EXTRACT_PRIVATE        = YES

@@ -1,0 +1,421 @@
+# Developing and testing QtMcp
+
+This guide is for people changing the library: fixing bugs, adding tools or
+features. It covers setting up a build, running and writing tests, the quality
+checks every change must pass, and two worked examples. Read
+[architecture.md](architecture.md) first for how the code fits together.
+
+- [Set up](#set-up)
+- [Build](#build)
+- [Run the demos](#run-the-demos)
+- [Tests](#tests)
+- [Writing tests](#writing-tests)
+- [Coverage](#coverage)
+- [Static analysis with clang-tidy](#static-analysis-with-clang-tidy)
+- [Documentation comments](#documentation-comments)
+- [Worked example: adding a tool](#worked-example-adding-a-tool)
+- [Worked example: fixing a bug](#worked-example-fixing-a-bug)
+- [Debugging tips](#debugging-tips)
+- [Before you ask for review](#before-you-ask-for-review)
+
+## Set up
+
+You need:
+
+| Tool | Version | Used for |
+|------|---------|----------|
+| Qt | 6.8 or newer, with Core, Network, Gui, Widgets, Quick, Qml and Test | building and testing |
+| CMake | 3.24 or newer | the build |
+| Ninja | any recent version | recommended generator (`make` also works) |
+| A C++17 compiler | Clang, GCC or MSVC | the build. Coverage needs Clang. |
+| Python 3 | 3.8 or newer | the end-to-end smoke test |
+| clang-tidy and run-clang-tidy | from LLVM | the `clang-tidy` target |
+| Doxygen | 1.9.5 or newer | the `docs` target |
+| git | | GoogleTest is fetched with git if it is not installed |
+
+On macOS with Homebrew:
+
+```bash
+brew install qt cmake ninja llvm doxygen
+```
+
+Homebrew's `llvm` provides `clang-tidy`. You don't have to change your
+compiler: the build still uses Apple's clang, and the tooling finds
+`/opt/homebrew/opt/llvm/bin/clang-tidy` by itself.
+
+If your Qt is somewhere CMake doesn't look (for example from the Qt online
+installer), tell CMake where it is:
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/6.8.3/macos
+```
+
+GoogleTest does not need to be installed. If CMake can't find an installed
+copy, it downloads v1.17.0 during configuration, so the first configure needs
+network access.
+
+## Build
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+```
+
+This builds the libraries, `qtmcp-bridge`, both demos and both test programs.
+
+Build options (pass as `-D<option>=ON|OFF`):
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `QTMCP_BUILD_GUI` | ON | Build `QtMcp::Gui` |
+| `QTMCP_BUILD_WIDGETS` | ON | Build `QtMcp::Widgets` if Qt Widgets is found |
+| `QTMCP_BUILD_QUICK` | ON | Build `QtMcp::Quick` if Qt Quick is found |
+| `QTMCP_BUILD_BRIDGE` | ON | Build `qtmcp-bridge` |
+| `QTMCP_BUILD_EXAMPLES` | ON when top-level | Build the demos |
+| `QTMCP_BUILD_TESTS` | ON when top-level | Build the unit tests |
+| `QTMCP_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
+| `BUILD_SHARED_LIBS` | OFF | Build shared instead of static libraries |
+
+Use a separate build directory for each configuration, for example `build`
+for everyday work and `build-cov` for coverage. All `build*/` directories are
+ignored by git.
+
+## Run the demos
+
+```bash
+build/examples/widgets/qtmcp-widgets-demo           # HTTP on 8765, local socket "qtmcp-widgets-demo"
+build/examples/quick/qtmcp-quick-demo               # HTTP on 8766, local socket "qtmcp-quick-demo"
+```
+
+To run without opening a window (on a server, or so it doesn't get in your way):
+
+```bash
+QT_QPA_PLATFORM=offscreen build/examples/widgets/qtmcp-widgets-demo
+```
+
+Then connect a client as described in [using.md](using.md#step-4-connect-a-client).
+The demos are the quickest way to try a change by hand.
+
+## Tests
+
+There are two kinds:
+
+| Kind | Where | What it covers | How to run |
+|------|-------|----------------|------------|
+| Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
+| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application and `qtmcp-bridge` as separate processes | `python3 tests/smoke_test.py build` |
+
+The unit tests are built into two programs:
+
+- `qtmcp_core_tests` tests `QtMcp::Core` and uses only QtCore, QtNetwork and
+  QtTest (no GUI). Its files: `test_types.cpp` (value types),
+  `test_server.cpp` (dispatch, registries, environment variables),
+  `test_toolcall.cpp` (asynchronous calls), `test_http.cpp`, `test_local.cpp`
+  (transports), `test_events.cpp`, `test_objecttree.cpp` and
+  `test_introspection.cpp`.
+- `qtmcp_gui_tests` tests `Gui`, `Widgets` and `Quick` with real windows on
+  Qt's `offscreen` platform. Its files: `test_windows.cpp`, `test_input.cpp`,
+  `test_widgets.cpp` and `test_quick.cpp`.
+
+### Running tests
+
+```bash
+ctest --test-dir build                         # everything (add -j8 to run in parallel)
+ctest --test-dir build -R 'HttpTest\.'         # tests whose name matches a regex
+ctest --test-dir build --output-on-failure     # show the output of failing tests
+```
+
+ctest runs each test case as its own process. To run a test program
+directly, which is faster when you are iterating and easier to debug:
+
+```bash
+QT_QPA_PLATFORM=offscreen build/tests/qtmcp_core_tests --gtest_filter='ToolCallTest.*'
+build/tests/qtmcp_core_tests --gtest_list_tests
+```
+
+The GUI test program sets `QT_QPA_PLATFORM=offscreen` itself if it isn't set.
+To watch the GUI tests on your screen, set `QT_QPA_PLATFORM=cocoa` (macOS),
+`xcb` or `wayland` (Linux), or `windows`.
+
+## Writing tests
+
+### The helpers
+
+`tests/support/testsupport.h` has everything needed to talk to a server from
+a test, without starting another process:
+
+| Helper | Use |
+|--------|-----|
+| `waitUntil(predicate, timeoutMs)` | Run the event loop until the predicate is true. Use it instead of `sleep`. |
+| `spin(ms)` | Run the event loop for a fixed time. Only use it when you need *nothing* to happen, e.g. to check that no notification arrives. |
+| `uniqueName(prefix)` | A local socket name no other test uses. |
+| `LocalClient` | An MCP client over the local socket: `initialize()`, `request()`, `callTool()`, `callToolText()`, `notify()`, `sendRaw()`, `notifications()`, `waitForNotification()`. |
+| `HttpClient` | An MCP client over HTTP: `initialize()`, `request()`, `post()`. |
+| `http()`, `rawHttp()` | Send one HTTP request, or exact raw bytes (for malformed requests and pipelining). |
+| `SseStream` | Open `GET /mcp` and collect the server-sent events. |
+| `resultText(result)` | The text blocks of a tool result, joined. |
+
+`tests/support/testobject.h` defines `TestObject`, a `QObject` with
+properties of many types, an enum, a flags type, slots and invokable methods,
+for introspection and conversion tests.
+
+`tests/gui/guifixture.h` defines `GuiTest`: a fixture with a server that has
+all tools and integrations installed, a widget form (`edit`, `button`,
+`check`, `slider`, `list`, `hiddenLabel`, and a `Ctrl+K` shortcut) and a QML
+window (`box`, `input`). It provides `call()`, `text()` and `fails()`
+shortcuts for calling tools.
+
+### An example
+
+```cpp
+#include <qtmcp/server.h>
+
+#include "testsupport.h"
+
+#include <gtest/gtest.h>
+
+using namespace QtMcp;
+using namespace QtMcpTest;
+
+TEST(MyFeature, EchoToolReturnsItsArgument)
+{
+    Server server;
+    const QString name = uniqueName(QStringLiteral("myfeature"));
+    ASSERT_TRUE(server.listenLocal(name));
+
+    ToolDefinition def;
+    def.name = QStringLiteral("echo");
+    server.addTool(def, [](const QJsonObject &args) {
+        return ToolResult::text(args.value(QStringLiteral("text")).toString());
+    });
+
+    LocalClient client(name);
+    client.initialize();
+    EXPECT_EQ(client.callToolText(QStringLiteral("echo"), {{QStringLiteral("text"), QStringLiteral("hi")}}),
+              QStringLiteral("hi"));
+}
+```
+
+Add a new test file to the `qtmcp_add_test(...)` list in
+[tests/CMakeLists.txt](../../tests/CMakeLists.txt).
+
+### Tips and traps
+
+- **Everything is asynchronous.** Sockets, queued log events and timers only
+  move forward when the event loop runs. If a check fails because "nothing
+  happened", wrap the condition in `waitUntil`.
+- **Never use fixed sleeps to wait for something.** They make tests slow and
+  flaky. `waitUntil` returns as soon as the condition is true.
+- **Use `uniqueName()` for local sockets.** ctest runs tests in parallel, and
+  two tests using the same name will interfere.
+- **Some state is process-wide:** the GUI integration registry, the object
+  tree providers, and the Qt message handler. Only one `LogEventSource` can be
+  active at a time, and each `GuiTest` server creates one, so don't create
+  another `LogEventSource` inside a `GuiTest`. Providers you register in a
+  test stay registered for the rest of that test program, so register them
+  under a test-specific key and reset them at the end, as
+  `ObjectTreeTest.ProvidersAddAndReplace` does.
+- **Test the error paths too.** Most branches in this code are error handling,
+  and the coverage target expects them to be exercised: wrong argument types,
+  unknown objects, closed windows, malformed HTTP.
+- **Bug fix? Write the failing test first.** It proves the bug, and proves
+  the fix.
+- **QtTest is available** (`QSignalSpy`, `QTest::qWaitForWindowExposed`,
+  `QTest::qWaitFor`, ...), but GoogleTest is the test framework: use `TEST`,
+  `TEST_F` and `EXPECT_*`.
+- **moc and `Q_PROPERTY(... MEMBER ...)` with a `QFlags` type** generate code
+  that doesn't compile. Use `READ`/`WRITE` functions for flags properties.
+
+## Coverage
+
+```bash
+cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_COVERAGE=ON -DQTMCP_BUILD_EXAMPLES=OFF
+cmake --build build-cov
+cmake --build build-cov --target coverage
+```
+
+The `coverage` target runs all unit tests, then prints a per-file table for
+the library sources (not tests, examples or the bridge). It also writes an HTML
+report that shows each line's hit count: open
+`build-cov/coverage/html/index.html`.
+
+The project's bar is **at least 80% line coverage** of the libraries. It is
+currently about 97%. A change should not lower coverage noticeably: new code
+comes with tests for its success and error paths. The remaining gaps are
+mostly paths behind long timers (the 15-second SSE ping, 30-minute session
+expiry) and defensive branches that cannot be reached from outside.
+
+Coverage needs Clang. The `coverage` target uses `llvm-cov` and
+`llvm-profdata` (from Xcode on macOS, or from your LLVM installation).
+
+## Static analysis with clang-tidy
+
+```bash
+cmake --build build --target clang-tidy
+```
+
+This runs clang-tidy over every `.cpp` file under `src`, `tools`, `examples`
+and `tests`, using the configuration in [.clang-tidy](../../.clang-tidy). That
+configuration enables the `bugprone`, `cert`, `clang-analyzer`, `concurrency`,
+`cppcoreguidelines`, `misc`, `modernize`, `performance`, `portability` and
+`readability` check groups, and **any finding fails the target**. The file
+lists the checks that are switched off, with the reason for each. Most clash
+with ordinary Qt code (parent-owned `new`, `QStringLiteral`, implicit
+`QPointer` to bool).
+
+When clang-tidy reports something:
+
+1. **Fix the code.** This is almost always the right answer.
+2. If the finding is wrong for this one line, suppress it on that line with
+   the reason:
+   ```cpp
+   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
+   ```
+   A `NOLINT` without a reason will not pass review.
+3. Only change `.clang-tidy` if a check is wrong for the whole project, and
+   explain why in the comment at the top of that file.
+
+**Be careful with `-fix`.** clang-tidy can rewrite code automatically
+(`run-clang-tidy -fix`), but review every change it makes before committing.
+In this project an automatic `cppcoreguidelines-prefer-member-initializer` fix
+once changed `LogEventSource` so that a second, inactive instance believed it
+was active. Its destructor would then have removed the first instance's
+message handler. Commit or stash your work before running `-fix`, so you can
+diff the result.
+
+## Documentation comments
+
+```bash
+cmake --build build --target docs
+```
+
+This runs Doxygen with the [Doxyfile](../../Doxyfile) configuration and writes
+HTML to `build/docs/html/index.html`. **Every class, function, member variable
+and enum value must have a doc comment**, including private and internal ones.
+Any undocumented entity, or a malformed comment, fails the target. Test case
+bodies (`TEST`, `TEST_F`) are exempt; fixtures and helpers in test files are not.
+
+The style used throughout:
+
+```cpp
+/// @brief One sentence saying what it does.
+///
+/// Optional details: when to use it, what to watch out for.
+/// @param name   Only when the meaning isn't obvious from the name.
+/// @return       Only when it isn't obvious.
+QString describe(const QObject *object);
+
+int count = 0;  ///< Short description, for members.
+```
+
+Each source file starts with a `/// @file` block saying what the file is for.
+
+The guides in `notes/` are not processed by Doxygen, because it cannot
+resolve their GitHub-style section links. The reference's front page is
+[notes/api-reference.md](../api-reference.md), which avoids Markdown links
+for that reason.
+
+> **Known problem:** Doxygen 1.18.0 occasionally crashes with "Bus error"
+> (exit status 138) on this project, about one run in six. This is a Doxygen
+> bug, not a documentation problem. Run the target again. Real documentation
+> problems are reported as `warning:` or `error:` lines that name a file.
+
+Guides like this one live in `notes/`. If your change affects behaviour a guide
+describes, update the guide in the same change.
+
+## Worked example: adding a tool
+
+Suppose we want a `clipboard_text` tool that returns the clipboard's text.
+It needs QtGui, so it belongs in `src/gui/` (see
+[architecture.md, "Where to put new code"](architecture.md#where-to-put-new-code)).
+
+**1. Write the tool.** Add it to `installWindowTools()` in
+`src/gui/windowtools.cpp`, following the other tools there:
+
+```cpp
+// --- clipboard_text -------------------------------------------------------
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("clipboard_text");
+    def.title = QStringLiteral("Clipboard text");
+    def.description = QStringLiteral("The text currently on the clipboard (empty if it holds no text).");
+    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    server.addTool(def, [](const QJsonObject &) {
+        return ToolResult::text(QGuiApplication::clipboard()->text());
+    });
+}
+```
+
+Write the description for the AI that will read it. Say what comes back and
+what happens in the edge cases.
+
+**2. Test it.** In `tests/gui/test_windows.cpp`:
+
+```cpp
+TEST_F(GuiTest, ClipboardText)
+{
+    QGuiApplication::clipboard()->setText(QStringLiteral("copied"));
+    EXPECT_EQ(text(QStringLiteral("clipboard_text")), QStringLiteral("copied"));
+}
+```
+
+**3. Document it.** Add the tool to the table in
+[using.md](using.md#the-built-in-tools) and in the repository README.
+
+**4. Check everything** with the list in [Before you ask for review](#before-you-ask-for-review).
+
+## Worked example: fixing a bug
+
+Suppose `key_press` with `"é"` types `É`. This really happened. The process:
+
+1. **Reproduce it in a test.** In `tests/gui/test_input.cpp`, the
+   `KeyPressAndShortcuts` test presses `é` and expects the line edit to contain
+   `é`. Run it and see it fail:
+   ```bash
+   cmake --build build && build/tests/qtmcp_gui_tests --gtest_filter='GuiTest.KeyPressAndShortcuts'
+   ```
+2. **Find the cause.** `textForKey()` in `src/gui/inputtools.cpp` lower-cased
+   ASCII letters only. Qt key codes for letters are always upper case, so the
+   non-ASCII branch returned `É`.
+3. **Fix it** with the smallest change that makes the test pass. Here, apply
+   the Shift rule to non-ASCII characters too.
+4. **Run the whole suite**, clang-tidy and docs, not just the one test.
+
+## Debugging tips
+
+- **See the protocol traffic.** Use the curl commands in
+  [using.md](using.md#trying-it-by-hand-with-curl), or the MCP Inspector.
+  For the local socket, pipe JSON lines through the bridge:
+  ```bash
+  { printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"me","version":"1"}}}' \
+                  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'; sleep 1; } \
+    | build/tools/bridge/qtmcp-bridge qtmcp-widgets-demo
+  ```
+  The `sleep` keeps stdin open long enough for the answers to arrive.
+- **QtMcp's own warnings** start with `QtMcp:` and go through `qWarning()`, so
+  they also show up in `events_read`.
+- **Debug one test** in a debugger:
+  ```bash
+  lldb -- build/tests/qtmcp_core_tests --gtest_filter='HttpTest.ChunkedBodies'
+  ```
+  (`gdb --args ...` on Linux.)
+- **A GUI test only fails on the offscreen platform?** Run it with your real
+  platform (see [Running tests](#running-tests)) to see what happens on screen.
+- **Widget or item not found?** Call `object_tree` with `visibleOnly: false`.
+  Hidden objects are left out by default.
+
+## Before you ask for review
+
+Run all of these and make sure they pass:
+
+```bash
+cmake --build build                          # no compiler warnings
+ctest --test-dir build                       # all unit tests
+python3 tests/smoke_test.py build            # end to end
+cmake --build build --target clang-tidy      # no findings
+cmake --build build --target docs            # no undocumented entities
+cmake --build build-cov --target coverage    # coverage still at or above the bar
+```
+
+Then check your change against [reviewing.md](reviewing.md). The reviewer
+will.

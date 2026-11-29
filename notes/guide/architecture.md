@@ -1,0 +1,396 @@
+# How QtMcp works
+
+This guide explains how the library is put together: which code lives where,
+what happens to a request from the moment it arrives until it is answered, and
+which rules the code relies on. Read it before changing the library, or when
+reviewing a change. It assumes you have read the [key terms](using.md#key-terms)
+in the user guide.
+
+- [The layers](#the-layers)
+- [Where things are](#where-things-are)
+- [The life of a request](#the-life-of-a-request)
+- [Transports](#transports)
+- [Dispatch, sessions and tool calls](#dispatch-sessions-and-tool-calls)
+- [Events](#events)
+- [The object tree](#the-object-tree)
+- [The GUI layer](#the-gui-layer)
+- [Rules the code relies on](#rules-the-code-relies-on)
+- [Why it is built this way](#why-it-is-built-this-way)
+- [Where to put new code](#where-to-put-new-code)
+
+## The layers
+
+```
+ your application
+ ────────────────────────────────────────────────────────────────────────
+  QtMcp::Widgets             QtMcp::Quick            (Qt Widgets / Qt Quick)
+  WidgetsIntegration         QuickIntegration
+          │                         │
+          └────────── registered with ──────────┐
+                                                ▼
+  QtMcp::Gui                                     (QtGui)
+  GuiIntegration registry · window tools · input tools
+          │ uses
+          ▼
+  QtMcp::Core                                    (QtCore + QtNetwork only)
+  Server ─ ServerPrivate: tools, resources, sessions, dispatch
+     │         │
+     │         ├── events: EventSource, LogEventSource, ring buffer
+     │         └── ObjectTree + introspection tools
+     ├── HttpTransport   (QTcpServer, Streamable HTTP + SSE)
+     └── LocalTransport  (QLocalServer, one JSON message per line)
+ ────────────────────────────────────────────────────────────────────────
+  qtmcp-bridge: stdin/stdout ⇄ QLocalSocket   (separate executable)
+```
+
+Each library only depends on the ones below it. **Core must never depend on
+QtGui**: the original requirement was a component that needs only
+`QJsonDocument`, `QTcpServer`, `QLocalSocket` and the classes around them, so
+that it can be dropped into any Qt application, including ones without a GUI.
+
+## Where things are
+
+Public headers are in `src/<library>/qtmcp/` and are included as
+`<qtmcp/name.h>`. Everything else is internal.
+
+| File | What it contains |
+|------|------------------|
+| `src/core/qtmcp/types.h`, `types.cpp` | Value types: `ToolDefinition`, `ToolResult`, `ToolCall`, `ResourceDefinition`, `ResourceContents`, `Event`, `LogLevel` |
+| `src/core/qtmcp/server.h` | The public `Server` class |
+| `src/core/server_p.h` | Internal declarations shared by the core `.cpp` files: `ServerPrivate`, `Session`, `ToolCallPrivate`, `EventFilter`, `HttpTransport`, `LocalTransport`, `JsonRpc` helpers |
+| `src/core/server.cpp` | `Server` methods, JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call`, argument validation, `ToolCall` |
+| `src/core/httptransport.cpp` | The HTTP/1.1 parser and the Streamable HTTP rules |
+| `src/core/localtransport.cpp` | The local socket transport |
+| `src/core/qtmcp/eventsource.h`, `eventsource.cpp` | `EventSource` |
+| `src/core/qtmcp/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler |
+| `src/core/events.cpp` | The event ring buffer, `events_read`, `events_wait`, `events://` resources, `Server::addEventSource` |
+| `src/core/qtmcp/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
+| `src/core/qtmcp/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
+| `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
+| `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `screenshot`, `object_at`, `installStandardTools()` |
+| `src/gui/inputtools.cpp` | Mouse and keyboard tools |
+| `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
+| `tools/bridge/main.cpp` | `qtmcp-bridge` |
+| `examples/` | Demo applications |
+| `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
+| `cmake/` | Coverage, clang-tidy and docs targets |
+
+## The life of a request
+
+Here is what happens when a client calls a tool over HTTP:
+
+```
+client                HttpTransport              ServerPrivate                 tool handler
+  │ POST /mcp {tools/call}  │                          │                            │
+  │────────────────────────▶│ parse HTTP, check Origin,│                            │
+  │                         │ token, path, session id  │                            │
+  │                         │ handleMessage(session,   │                            │
+  │                         │   msg, replyFn)─────────▶│ find tool, validate args,  │
+  │                         │                          │ create ToolCallPrivate ───▶│ handler(ToolCall)
+  │                         │                          │                            │ ... maybe later ...
+  │                         │                          │◀─── call.finish(result) ───│
+  │                         │◀── replyFn(response) ────│                            │
+  │◀── 200 application/json │                          │                            │
+```
+
+1. **The transport** turns bytes into JSON-RPC messages and finds the
+   `Session` they belong to.
+2. It calls `ServerPrivate::handleMessage(session, message, reply)`. `reply`
+   is a function that sends the response back the way it came: as an HTTP
+   response for HTTP, or as a line on the socket for the local transport.
+3. **Dispatch** looks at `method`. Most methods answer at once. `tools/call`
+   creates a `ToolCallPrivate`, wraps it in a `ToolCall` handle, and calls the
+   tool's handler.
+4. **The handler** answers through `ToolCall::finish()`, either during the call
+   (synchronous tools) or later (asynchronous tools). `finish()` calls
+   `reply`.
+5. **The transport** writes the response.
+
+Notifications (messages without an `id`) follow the same path but get no
+reply. Server-to-client messages, such as log notifications, progress and
+`list_changed`, go through `Session::notify` instead (see below).
+
+## Transports
+
+### HTTP (`httptransport.cpp`)
+
+The MCP "Streamable HTTP" transport, on a hand-written HTTP/1.1 server
+(QtHttpServer is not used, to keep Core's dependencies small).
+
+- **Parsing.** Each connection has a `Connection` with a byte buffer.
+  `onReadyRead` appends data and handles complete requests one at a time:
+  request line and headers up to `\r\n\r\n`, then a body by `Content-Length`
+  or `Transfer-Encoding: chunked`. Limits: 64 KiB of headers (431 if
+  exceeded) and 32 MiB of body (413).
+- **Checks, in order:** Origin (only localhost pages, or no Origin header), then
+  `OPTIONS` (the CORS preflight), then the path, then the bearer token.
+- **POST** carries one JSON-RPC message or a batch (an array). An `initialize`
+  creates a new session, whose id goes back in the `Mcp-Session-Id` header.
+  Every other message must carry a known session id (400 without one, 404 if
+  it's unknown). If the body contains only notifications or responses, the
+  answer is `202 Accepted` with no body. Otherwise the connection is marked
+  `busy` until every request in the body has been answered. That may take a
+  while for asynchronous tools. The response is then written as one JSON
+  object, or as an array for a batch. Requests that arrive on the same
+  connection meanwhile wait in the buffer, and are processed afterwards in
+  order.
+- **GET** with `Accept: text/event-stream` turns the connection into a
+  server-sent-events stream for that session. The session's `notify` function
+  then writes `event: message` / `data: {json}` blocks to it. A new GET
+  replaces the old stream. A `: ping` comment is sent every 15 seconds to keep
+  proxies from closing it.
+- **DELETE** ends the session.
+- **Expiry.** Every 60 seconds, sessions that have no stream and no active
+  calls, and have been idle for 30 minutes, are ended.
+
+### Local socket (`localtransport.cpp`)
+
+One JSON-RPC message per line (the framing MCP uses for stdio), over a
+`QLocalServer` restricted to the current user. **Each connection is one
+session**, so no session ids are needed; closing the connection ends the
+session. Arrays (batches, from older protocol versions) are answered with one
+array line.
+
+`listen()` first checks whether a live server is already answering on that
+name and refuses if so. This check is necessary because `QLocalServer` with
+socket options creates the socket elsewhere and renames it into place, which
+would otherwise silently take over another process's socket. A leftover file
+from a crashed process is removed.
+
+### The bridge (`tools/bridge/main.cpp`)
+
+A small separate program. A thread reads stdin line by line and posts each
+line to the main thread, which writes it to the `QLocalSocket`. Lines from the
+socket go to stdout. Diagnostics go to stderr, because stdout is reserved for
+protocol messages. The bridge exits when stdin closes or when the server
+disconnects.
+
+## Dispatch, sessions and tool calls
+
+### `Session` (`server_p.h`)
+
+One connected client: its id, transport, negotiated protocol version, client
+info, log level, resource subscriptions, active tool calls, and `notify`, the
+function that sends server-to-client messages. `notify` is empty when there is
+nowhere to send them, for example an HTTP session with no open GET stream; such
+messages are dropped. Sessions are held in `ServerPrivate::sessions` as
+`std::shared_ptr` and referred to by `std::weak_ptr` from tool calls, so a call
+that outlives its session can detect that.
+
+### `handleMessage` (`server.cpp`)
+
+The central `if`/`else` over `method`: `initialize`, `ping`, `tools/list`,
+`tools/call`, `resources/*`, `logging/setLevel`, the `notifications/*`
+methods, and `-32601 Method not found` for anything else. Rules:
+
+- A message that expects a response (`JsonRpc::expectsResponse`: it has an
+  `id` and is not itself a response) **always** gets exactly one response,
+  including invalid ones.
+- Responses from the client (to requests the server never sends) are ignored.
+- Requests before `initialize` are allowed. The server is deliberately
+  lenient.
+
+### Tools
+
+`ServerPrivate::tools` maps names to a definition and an `AsyncToolHandler`.
+Synchronous tools added with `addTool` are wrapped into asynchronous ones that
+call `finish()` straight away, so dispatch only knows one kind.
+
+Before a handler runs, `validateArguments()` checks the schema's `required`
+list and each property's `type` and `enum`. A failure becomes a tool error
+result rather than a JSON-RPC error. Recent MCP versions recommend this,
+because the model sees tool errors and can correct its call. Unknown tools and
+non-object `arguments` are JSON-RPC errors (`-32602`).
+
+Adding or removing a tool calls `scheduleListChanged()`. A zero-interval timer
+collapses a burst of changes, such as `installStandardTools()` registering 16
+tools, into one `notifications/tools/list_changed`.
+
+### `ToolCall` and `ToolCallPrivate`
+
+A `ToolCall` is a copyable handle holding a `std::shared_ptr<ToolCallPrivate>`.
+The private object holds the request id, the `reply` function, a weak pointer
+to the session, a `QPointer` to the server, the cancel callbacks, and the
+`context` QObject. Lifetime rules:
+
+- The **session** only holds a `std::weak_ptr` to each call, so the call is
+  alive exactly as long as some handler keeps a `ToolCall`.
+- If the last handle goes away without `finish()`, the destructor answers
+  with an error ("did not produce a result"). This prevents hung clients.
+- `finish()` sends the response (unless cancelled), removes the call from the
+  session, and `deleteLater()`s the `context` object. Anything parented to it
+  or connected through it (timers, connections) goes away too.
+- **Cancellation** comes from `notifications/cancelled` or from the session
+  ending (disconnect, DELETE, `close()`). `cancel()` runs the `onCancelled`
+  callbacks and finishes the call *without* sending a response, as the MCP
+  specification asks.
+
+## Events
+
+```
+EventSource::emitEvent()          (any thread; queued to the source's thread)
+        │ signal eventOccurred
+        ▼
+ServerPrivate::recordEvent()      assigns a sequence number, appends to the ring buffer
+        ├── sendLogMessage()      notifications/message to sessions whose level allows it
+        ├── waiters               resolves pending events_wait calls whose filter matches
+        └── dirtyEventResources   notifications/resources/updated, at most every 250 ms
+```
+
+- The **buffer** is a `std::deque<Event>`, capped at `eventCapacity` (5000 by
+  default). Sequence numbers keep increasing even when old events are dropped,
+  so clients can say "everything after #N" with `sinceSequence`.
+- **`events_read`** returns the newest matches, or, with `sinceSequence`, the
+  oldest matches after that number, so a client can page forward.
+- **`events_wait`** answers at once if a match is already in the buffer after
+  `sinceSequence`. Otherwise it registers a `Waiter` and a timeout timer
+  parented to the call's `context()`. `sinceSequence` defaults to "now".
+- The tool **descriptions list the source names**, so `registerEventTools()`
+  re-registers both tools whenever a source is added or destroyed.
+
+### `LogEventSource`
+
+Qt allows exactly one message handler per process, so this is a process-wide
+singleton. Its state lives in `state()` in `logeventsource.cpp`.
+
+- `messageHandler` builds an `Event` and always **queues** it to the
+  source's thread with `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`.
+  It never calls into the server directly. The handler can run from anywhere,
+  including inside the transports while they write to a socket, and calling
+  back into the server from there could recurse or deadlock.
+- A thread-local `inHandler()` flag stops recursion if something logs while
+  an event is being built.
+- The previous handler is always called afterwards, so console output keeps
+  working, and it is reinstalled when the source is destroyed.
+- A second instance is inactive (`isActive()` is false) and does nothing.
+
+## The object tree
+
+`ObjectTree` (`objecttree.cpp`) gives tools one view of "all the objects in
+the application", even though Qt has several trees: `QObject` parents,
+top-level widgets that have no parent, and Qt Quick's visual item tree, which
+differs from its `QObject` tree.
+
+- **Roots** come from *roots providers*: functions registered under a key.
+  The GUI layer registers one that returns top-level windows, swapping each
+  window for its `QWidget` when the Widgets integration knows it. The
+  application object is always a root.
+- **Children** come from *children providers*, asked in order. A provider
+  returns `std::nullopt` to mean "not mine", and the final fallback is
+  `QObject::children()`. The Quick integration uses this to return
+  `QQuickItem::childItems()`.
+- **Searches** (`find`, `contains`) are breadth-first and stop after 200 000
+  objects as a safety limit.
+- **Ids** (`@0x…`) are pointer values. `find()` never casts an id to a
+  pointer: it walks the tree comparing addresses, so an id for a deleted
+  object simply isn't found. This is a security rule as well as a correctness
+  one. A client must not be able to make the process read arbitrary memory.
+- **QVariant ⇄ JSON** (`variantToJson`, `jsonToVariant`) handles geometry
+  types, enums and flags by key name (including enums in `Qt::`, via
+  `metaEnumFor`), `QObject*` as ids, and falls back to `QJsonValue::fromVariant`
+  or string conversion.
+
+## The GUI layer
+
+### Integrations (`guiintegration.cpp`)
+
+`GuiIntegration` is an interface with five optional hooks: `grabWindow`,
+`objectGeometry`, `objectForWindow`, `children` and `objectAt`. Integrations
+are kept in a process-wide list and asked in registration order until one
+handles the request. That is how `QtMcp::Gui` supports Widgets and Quick
+without depending on them.
+
+`Gui::findWindow()` resolves a window spec. An empty spec tries the focus
+window, then the modal window, then the first visible normal window. Other
+specs try, in order: a window id, an exact title, an objectName, a partial
+title, and finally any object spec, using that object's window.
+
+`Gui::grabWindow()` asks the integrations, then falls back to
+`QScreen::grabWindow()`.
+
+### Screenshots (`windowtools.cpp`)
+
+Grab the window in device pixels, crop to the object's rectangle if one was
+given, then scale to logical size (or smaller, to fit `maxSize`), so that image
+pixels match the coordinates the mouse tools use. The text block states the
+mapping whenever it is not 1:1.
+
+### Input (`inputtools.cpp`)
+
+- Mouse and key events are delivered with `qt_handleMouseEvent` and
+  `qt_handleKeyEvent`. These are functions QtGui exports for QtTest.
+  Events sent this way go through `QGuiApplication`'s normal processing, the
+  same as real input: double-click detection, enter/leave, closing popups,
+  modal blocking and shortcut matching. Plain `QCoreApplication::sendEvent()`
+  skips most of that. In particular, shortcuts would not fire. The functions
+  are declared at the top of the file because they are not in a public
+  header.
+- Wheel events use a plain `QWheelEvent` and `sendEvent`. QtTest's wheel hook
+  (`qt_handleWheelEvent`) is more recent than the mouse and key hooks, and
+  may not exist in every Qt version QtMcp supports.
+- `PointerState` remembers which buttons the tools are holding and keeps a
+  synthetic, increasing event clock. After every click the clock jumps past
+  the double-click interval, so two separate `mouse_click` calls are never
+  merged into a double click.
+- Keyboard tools first activate the target window if it is not active (Qt
+  Quick only delivers keys to an active window), waiting up to 500 ms in
+  `whenActive()`.
+- Every input tool is asynchronous. It injects the events, waits `settleMs`
+  (100 ms by default) so the application can react, then builds its reply,
+  e.g. what is now under the pointer or what has focus. Windows can close
+  during that wait, so the reply code uses `QPointer` and checks it.
+
+### Widgets and Quick integrations
+
+- **Widgets:** `QWidget::grab()` for screenshots, `mapTo(window())` for
+  geometry, `childAt()` for hit-testing, and the top-level `QWidget` as the
+  tree node for its window.
+- **Quick:** `QQuickWindow::grabWindow()`, `mapRectToScene()`, a depth-first
+  search of visible items for hit-testing, and `childItems()` as children.
+
+## Rules the code relies on
+
+Keep these true when you change the code. Reviewers check them
+(see [reviewing.md](reviewing.md)).
+
+1. **One thread.** All of `Server`, the transports, the registries and the GUI
+   helpers run on the thread that owns the `Server`. The only thread-safe entry
+   point is `EventSource::emitEvent()`. Never add locking elsewhere as a
+   substitute for moving work to the right thread.
+2. **Every request gets exactly one response**, and cancelled requests get none.
+3. **Never call into the server from the message handler**: queue instead.
+4. **Never turn a client-supplied id into a pointer.** Look it up in the tree.
+5. **Core depends only on QtCore and QtNetwork.** No QtGui types in `src/core`.
+6. **Qt 6.8 API only.** Don't use functions added in later Qt versions.
+   Check the "since" note in the Qt documentation.
+7. **Handlers must not throw.** Report problems with `ToolResult::error()`.
+8. **Tool descriptions are written for an AI reader.** Say what the tool does,
+   what it returns, what units and coordinate systems it uses, and what can go
+   wrong.
+9. **Safe defaults:** listen on localhost, reject foreign origins, restrict the
+   local socket to the current user.
+
+## Why it is built this way
+
+| Decision | Reason |
+|----------|--------|
+| Hand-written HTTP instead of QtHttpServer | Keeps Core's dependencies to QtCore and QtNetwork, as required. MCP only needs a small part of HTTP. |
+| HTTP *and* local socket | HTTP is what clients such as Claude Code connect to directly. The local socket needs no port and is restricted to the user. The bridge makes it usable from stdio-only clients. |
+| `qt_handle*Event` for input | Faithful input processing (above). These functions are not documented API, but QtTest uses them, which keeps them stable across Qt 6. If they ever change, the build fails at link time rather than misbehaving. |
+| Process-wide integration and object-tree registries | There is one GUI per process. Per-server registries would make every tool take extra parameters for no benefit. |
+| Asynchronous tool core | One code path for synchronous and asynchronous tools, and for cancellation. |
+| Events through the server, not straight to clients | Lets clients read history (`events_read`), wait for something (`events_wait`) and filter, which plain log notifications cannot do. Many clients don't show log notifications to the model at all. |
+| Static libraries by default | Dropping the server into an application should not add files to ship. |
+
+## Where to put new code
+
+| You are adding... | Put it in |
+|-------------------|-----------|
+| A protocol feature (a new MCP method) | `ServerPrivate::handleMessage` in `server.cpp`, plus a capability in `handleInitialize` if MCP requires one |
+| A tool that needs only QtCore | A new `src/core/<name>tools.cpp` with an `install<Name>Tools(Server&)` function declared in a public header in `src/core/qtmcp/` |
+| A tool that needs QtGui | `src/gui/`, following `windowtools.cpp` |
+| Support for another UI toolkit | A new `GuiIntegration` subclass in its own library, following `src/widgets/` |
+| A new kind of event | An `EventSource` (subclass it if it needs to hook into something, like `LogEventSource`) |
+| A transport change | `httptransport.cpp` or `localtransport.cpp`; keep transport details out of `server.cpp` |
+
+[developing.md](developing.md) walks through adding a tool with tests.

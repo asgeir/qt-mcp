@@ -276,7 +276,8 @@ def run_http():
 
 def run_bridge():
     print("Local socket via qtmcp-bridge")
-    bridge = subprocess.Popen([os.path.join(BUILD, "tools/bridge/qtmcp-bridge"), LOCAL],
+    # --wait is a flag; it must not swallow the socket name.
+    bridge = subprocess.Popen([os.path.join(BUILD, "tools/bridge/qtmcp-bridge"), "--wait", LOCAL],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def rpc(msg):
