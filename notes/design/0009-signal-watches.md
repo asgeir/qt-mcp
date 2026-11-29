@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 6192054; fixes in 9a15645 |
+| **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0005](0005-events.md) |
 | **Related** | [0011](0011-qml-windows.md) |
 
@@ -56,7 +56,7 @@ lines and rebuilding.
   default arguments, so they hadn't noticed.
 - **Recursion:** watching a signal the event machinery itself emits would
   recurse. A flag stops it.
-- **9a15645:** a review found that "the object lives in the main thread"
+- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29):** a review found that "the object lives in the main thread"
   doesn't mean "its signals are emitted there". A worker can emit a
   main-thread object's signal, and the direct connection then runs on the
   worker. Since then:

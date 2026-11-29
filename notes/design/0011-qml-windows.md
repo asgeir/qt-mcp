@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | bb5b55f; fixes in 9a15645 |
+| **Implemented in** | "Add ui_open_qml / ui_close and the packet-lag walkthrough" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0004](0004-gui-integrations-and-input.md) |
 | **Related** | [0005](0005-events.md), [0009](0009-signal-watches.md), [0013](0013-models-state-and-layout.md) (`qml_eval`, installed together) |
 
@@ -71,7 +71,7 @@ at a glance, and the agent can screenshot its own visualization. The
 - **Recording the walkthrough,** the agent passed a window's *title* to
   `replace`, as the other window tools allow, and it failed. `replace` and
   `ui_close` now accept ids, titles and objectNames.
-- **9a15645**, from the review:
+- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29)**, from the review:
   - A window whose QML refused to close (`close.accepted = false`) was
     deleted anyway. It is now kept.
   - Event sources added after a window opened never reached its `qtmcp`

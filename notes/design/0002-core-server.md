@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 3b78a01, with fixes in ccc999f, fbe8968, ab7bd2f |
+| **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29), with fixes in "Convert gadgets to and from JSON, and refuse unknown tool arguments" (2026-11-29), "Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29), "Harden the server for release use, fuzz it, and document release builds" (2026-11-29) |
 | **Updated by** | [0007](0007-limits-hardening-fuzzing.md) (limits, parser split), [0010](0010-agent-loop.md) (`qtmcp-bridge --reconnect`), [0015](0015-threaded-transport.md) (thread-safe ToolCall, catalog) |
 | **Related** | [0003](0003-object-tree.md), [0005](0005-events.md) |
 
@@ -88,11 +88,11 @@ Non-goals:
 
 ## Implementation notes
 
-- **ccc999f** (contributed outside these sessions): gadgets, such as
+- **"Convert gadgets to and from JSON, and refuse unknown tool arguments" (2026-11-29)** (contributed outside these sessions): gadgets, such as
   `QGeoCoordinate`, convert to and from JSON objects of their properties;
   unknown tool arguments are refused, so a misspelt argument isn't silently
   ignored.
-- **fbe8968**, from the first code review:
+- **"Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29)**, from the first code review:
   - JSON numbers out of an integer type's range were cast to it, which is
     undefined behaviour. Every such conversion is now range-checked.
   - A chunk size near `LLONG_MAX` overflowed the size check and crashed the
@@ -102,9 +102,9 @@ Non-goals:
   - A failed re-listen destroyed the working listener: the replacement is
     now built first.
   - Timestamps moved to 64 bits.
-- **4677d53:** `qtmcp-bridge --wait myapp` treated `myapp` as the value of
+- **"Add project documentation under notes/ and fix qtmcp-bridge --wait" (2026-11-29):** `qtmcp-bridge --wait myapp` treated `myapp` as the value of
   `--wait`. The bridge also returned status 0 on a connection failure.
-- **ab7bd2f:** a fuzzer found that a message with an `id`, a `method` *and*
+- **"Harden the server for release use, fuzz it, and document release builds" (2026-11-29):** a fuzzer found that a message with an `id`, a `method` *and*
   a `result` crashed the application. The transports treated it as a
   response and passed no reply function, but dispatch treated it as a
   request. Both now classify messages with the same function,

@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 27305c9, 652c24d |
+| **Implemented in** | "Format the code base in the Qt project's style" (2026-11-29), "Add git hooks and a mise development environment" (2026-11-29) |
 | **Related** | [0010](0010-agent-loop.md) |
 
 ## Summary

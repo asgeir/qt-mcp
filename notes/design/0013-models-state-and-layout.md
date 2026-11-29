@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 43c076a; fixes in 9a15645 and 9ffded1 |
+| **Implemented in** | "Add model, wait, snapshot, QML eval and layout tools, and stall events" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) and "Update the notes for the new tools and the review fixes" (2026-11-29) |
 | **Updates** | [0003](0003-object-tree.md), [0004](0004-gui-integrations-and-input.md), [0005](0005-events.md) |
 | **Related** | [0011](0011-qml-windows.md), [0015](0015-threaded-transport.md) (the stall source stays independent of it) |
 
@@ -96,7 +96,7 @@ below).
 
 - **The tests found** that TableView applies `positionViewAtIndex` only at
   its next polish, so `forceLayout()` is called afterwards.
-- **9a15645**, from the review:
+- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29)**, from the review:
   - TableView's "Contain" is 0x2000. The value 4, which is right for
     ListView, is `AlignHCenter` for TableView, so off-screen rows were
     never scrolled to.
@@ -104,7 +104,7 @@ below).
     snapshot, so in big applications thousands of objects looked new.
   - Stalls while the application is in the background are marked as such,
     since macOS App Nap delays background timers on purpose.
-- **9ffded1:** `model_read`'s error message claimed that QML `ListModel`s
+- **"Update the notes for the new tools and the review fixes" (2026-11-29):** `model_read`'s error message claimed that QML `ListModel`s
   can't be read. They can: they are `QAbstractItemModel`s. Only JavaScript
   arrays, numbers and lists of QObjects can't.
 - **Complexity:** a few functions were split to stay under clang-tidy's

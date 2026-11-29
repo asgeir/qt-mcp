@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 6192054; a wording fix in 9a15645 |
+| **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); a wording fix in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0004](0004-gui-integrations-and-input.md) |
 
 ## Summary
@@ -67,7 +67,7 @@ input event" among the most valuable small additions.
   `describeBrief()` (id, class, name) was added for this.
 - **Modifier-only key presses** (the Ctrl of Ctrl+K) produced a confusing
   chain of their own. They are left out.
-- **9a15645:** the note said "the press" even for `mouse_scroll`. It now names
+- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29):** the note said "the press" even for `mouse_scroll`. It now names
   the event.
 
 ## References

@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | ab7bd2f; a test in 9a15645 |
+| **Implemented in** | "Harden the server for release use, fuzz it, and document release builds" (2026-11-29); a test in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0002](0002-core-server.md) |
 | **Related** | [0015](0015-threaded-transport.md) |
 
@@ -82,7 +82,7 @@ whether an application could ship an MCP interface. It can, if:
   written raw.
 - **A rejected socket leaked.** It is now `deleteLater()`ed when it
   disconnects.
-- **9a15645:** a review reported that long tool calls lost their keep-alive
+- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29):** a review reported that long tool calls lost their keep-alive
   connection, because the idle timer counted from the request. A test
   showed they don't: the queued `onReadyRead` after each response restarts
   the timer. The fix was reverted, and the test kept.

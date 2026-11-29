@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 1422a9e |
+| **Implemented in** | "Make the application's actions discoverable: list_actions and hidden-subtree notes" (2026-11-29) |
 | **Updates** | [0003](0003-object-tree.md) |
 
 ## Summary

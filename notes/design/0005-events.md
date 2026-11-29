@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 3b78a01; fixes in fbe8968, 9a15645 |
+| **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29); fixes in "Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29), "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updated by** | [0009](0009-signal-watches.md) (the `signals` source), [0013](0013-models-state-and-layout.md) (the `stalls` source), [0015](0015-threaded-transport.md) (events are recorded on the emitting thread, and read on the worker) |
 | **Related** | [0011](0011-qml-windows.md) (events in QML) |
 
@@ -66,14 +66,14 @@ the model, and they can't be read back later or waited for.
   one's message handler. It was found and fixed by hand. The lesson, to
   read tool-generated diffs as carefully as hand-written ones, is in
   [reviewing.md](../guide/reviewing.md).
-- **fbe8968:** destroying a `LogEventSource` restored *its* previous handler
+- **"Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29):** destroying a `LogEventSource` restored *its* previous handler
   even when another handler had been installed after it, which broke the
   chain. It now only restores the handler if its own is still the current
   one.
 - **Later additions:**
   - the `signals` source ([0009](0009-signal-watches.md));
   - the `stalls` source, whose stalls while the application is in the
-    background are marked as such since 9a15645
+    background are marked as such since "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29)
     ([0013](0013-models-state-and-layout.md));
   - the `qtmcp` object in agent-made QML windows, which receives every
     event ([0011](0011-qml-windows.md)).

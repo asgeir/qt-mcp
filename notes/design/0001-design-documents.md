@@ -55,7 +55,7 @@ a reviewer or an AI agent can find out why before changing something.
   | Status | One of the statuses below |
   | Created | Date the document was first written |
   | Updated | Date of the last change |
-  | Implemented in | The commits (short hashes) that implemented it |
+  | Implemented in | The commits that implemented it, by subject line and date |
   | Updates | Earlier documents this one extends or changes in part |
   | Updated by | Later documents that extend or change this one in part |
   | Supersedes | Earlier documents this one replaces |
@@ -68,7 +68,8 @@ a reviewer or an AI agent can find out why before changing something.
   3. **Design:** what was decided. Concrete: APIs, data, rules.
   4. **Alternatives considered:** what was rejected, and why.
   5. **Implementation notes:** what changed while it was being implemented,
-     and afterwards (review findings, test discoveries), each with its commit.
+     and afterwards (review findings, test discoveries), each with its commit
+     (subject line and date, as in the header).
      This is the part RFCs usually lack, and the most useful one later.
   6. **Open questions** or **Decisions:** questions still open, or how they
      were settled.
@@ -84,6 +85,22 @@ a reviewer or an AI agent can find out why before changing something.
 | Superseded | Replaced by a later document (see "Superseded by") |
 | Withdrawn | Abandoned; kept for the record, with the reason |
 | Active | For process documents like this one |
+
+## Naming commits
+
+Name a commit by its **subject line and date**, in quotes:
+"Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29).
+Not by its hash:
+- A hash only exists once the commit does, so a document can't name the
+  commit it is part of. Every phase would leave one more change to the
+  document, for a commit of its own that is easily forgotten.
+- A hash changes when a commit is rebased, amended or squashed. The subject
+  usually survives.
+
+So write the subject you are about to commit with, in the same commit. To
+find it: `git log --grep="<subject>"`, or `git log -- <document>` for the
+document's whole history. If you reword the subject before committing,
+update the document too.
 
 ## Changing a document
 
@@ -106,3 +123,6 @@ a reviewer or an AI agent can find out why before changing something.
 - 0002 to 0014 were written after the fact, from the commit history and the
   review records, on the day 0015 was being implemented. Their "Created"
   dates are that day; "Implemented in" gives the real history.
+- Until 2026-11-29 the documents named commits by short hash. That changed
+  with the last phase of 0015, which left one commit too many each time (see
+  "Naming commits"). The hashes were converted to subjects and dates then.

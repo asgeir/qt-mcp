@@ -5,7 +5,7 @@
 | **Status** | Implemented (phase 6 moved to 0016) |
 | **Created** | 2026-11-29 |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | Phases 1 and 2: 08420b7. Phase 3: 9bb76ac. Phase 4: 7b38e12. Phase 5: "Record events on the emitting thread and read them on the worker" (the commit that changed this row) |
+| **Implemented in** | Phases 1 and 2: "Make ToolCall thread-safe and give dispatch a catalog snapshot" (2026-11-29). Phase 3: "Move the transports and sessions to an optional worker thread" (2026-11-29). Phase 4: "Answer when the main thread is blocked: a start timeout and app_status" (2026-11-29). Phase 5: "Record events on the emitting thread and read them on the worker" (2026-11-29) |
 | **Updates** | [0002](0002-core-server.md) (one thread; ToolCall; dispatch), [0005](0005-events.md) (events are recorded on the emitting thread) |
 | **Updated by** | [0016](0016-main-thread-stack-samples.md) (takes over phase 6) |
 | **Related** | [0005](0005-events.md) and [0013](0013-models-state-and-layout.md) (the stall source, which stays independent), [0007](0007-limits-hardening-fuzzing.md) (limits) |
@@ -410,7 +410,7 @@ Phases 1 and 2 are approved to start.
 
 ## Implementation notes
 
-**Phases 1 and 2** (08420b7):
+**Phases 1 and 2** ("Make ToolCall thread-safe and give dispatch a catalog snapshot", 2026-11-29):
 - **`HomeLink`.** A call finished on another thread posts its reply to the
   server's thread. It must not post to a `Server` that is being destroyed
   on its own thread, because `QMetaObject::invokeMethod` on such an object

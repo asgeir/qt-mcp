@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 3b78a01; ccc999f, 1422a9e, 43c076a |
+| **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29); "Convert gadgets to and from JSON, and refuse unknown tool arguments" (2026-11-29), "Make the application's actions discoverable: list_actions and hidden-subtree notes" (2026-11-29), "Add model, wait, snapshot, QML eval and layout tools, and stall events" (2026-11-29) |
 | **Updated by** | [0012](0012-discoverable-actions.md) (hidden-subtree notes, class searches), [0013](0013-models-state-and-layout.md) (inspect providers) |
 | **Related** | [0004](0004-gui-integrations-and-input.md) |
 
@@ -69,16 +69,16 @@ An agent has to say *which* button, item or model it means, in a way that
 
 ## Implementation notes
 
-- **ccc999f:** gadget properties (`Q_GADGET` types) convert in both
+- **"Convert gadgets to and from JSON, and refuse unknown tool arguments" (2026-11-29):** gadget properties (`Q_GADGET` types) convert in both
   directions.
-- **fbe8968:** number conversions became range-checked. Casting an
+- **"Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29):** number conversions became range-checked. Casting an
   out-of-range `double` to an integer is undefined behaviour, and it
   "worked" on Apple silicon.
-- **1422a9e:** `object_tree` skipped hidden subtrees silently, so an agent
+- **"Make the application's actions discoverable: list_actions and hidden-subtree notes" (2026-11-29):** `object_tree` skipped hidden subtrees silently, so an agent
   never found the actions in closed menus. It now names what it skipped,
   and class searches look inside hidden subtrees
   ([0012](0012-discoverable-actions.md)).
-- **43c076a:** `ObjectTree::addInspectProvider()` lets an integration add
+- **"Add model, wait, snapshot, QML eval and layout tools, and stall events" (2026-11-29):** `ObjectTree::addInspectProvider()` lets an integration add
   lines to `object_inspect`. Qt Quick uses it to show an object's QML file
   and id ([0013](0013-models-state-and-layout.md)).
 - **A limitation found later:** because Quick's tree follows only visual

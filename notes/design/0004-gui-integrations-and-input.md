@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 3b78a01; fixes in fbe8968 |
+| **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29); fixes in "Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29) |
 | **Updated by** | [0008](0008-input-delivery-reports.md) (delivery reports), [0011](0011-qml-windows.md) (agent windows are never the default target), [0013](0013-models-state-and-layout.md) (model, cell and layout hooks; non-native dialogs) |
 | **Related** | [0003](0003-object-tree.md) |
 
@@ -71,7 +71,7 @@ Non-goals:
 
 ## Implementation notes
 
-- **fbe8968:** a window that closed during the settle delay crashed the
+- **"Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29):** a window that closed during the settle delay crashed the
   reply code, which still dereferenced it. Replies now use `QPointer`, and
   cope with the window being gone.
 - **The tests found** that Qt Quick drops keys sent to an inactive window,

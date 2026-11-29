@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 0c99e70 |
+| **Implemented in** | "Add container workflow: guide, dev image, docker bridge and Docker test" (2026-11-29) |
 | **Updated by** | [0010](0010-agent-loop.md) (`--reconnect`, and where it doesn't help) |
 | **Related** | [0002](0002-core-server.md) |
 
@@ -52,7 +52,7 @@ The agent sees a plain stdio MCP server: no ports, and no HTTP.
 
 ## Implementation notes
 
-All of these were found by running the workflow for real (0c99e70):
+All of these were found by running the workflow for real (in "Add container workflow: guide, dev image, docker bridge and Docker test", 2026-11-29):
 - **Containers without fonts** rendered every piece of text as empty boxes,
   and nothing was logged. The image installs fonts, and the guide warns
   about it.

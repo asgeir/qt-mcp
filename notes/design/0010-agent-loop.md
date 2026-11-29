@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | 6192054; fixes in 9a15645 |
+| **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0002](0002-core-server.md) (the bridge), [0006](0006-containers.md) |
 | **Related** | [0014](0014-code-style-and-hooks.md) |
 
@@ -72,7 +72,7 @@ steps where agents usually fail:
 - **`PeerClosedError`** arrives as an error on every disconnect. It is left to
   the disconnect handler, so the bridge doesn't exit or retry twice.
 - **Closing stdin while reconnecting** answers the held requests, then exits.
-- **9a15645**, from the review:
+- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29)**, from the review:
   - A pid file left behind after a reboot could have made `qtmcp-run`
     stop an unrelated process group, the one that now had that pid. It now
     records the process's start time too, and only signals a process that
