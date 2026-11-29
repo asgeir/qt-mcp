@@ -71,7 +71,8 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
 | `tools/bridge/main.cpp` | `qtmcp-bridge` |
-| `examples/` | Demo applications |
+| `tools/mcpcall.py` | A command-line MCP client for calling tools by hand (Python, standard library only) |
+| `examples/` | Demo applications. `acme-orders` contains a deliberate bug and is used by [the walkthrough](../examples/invisible-overlay.md); don't "fix" it. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |
 

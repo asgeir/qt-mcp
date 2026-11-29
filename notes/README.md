@@ -17,11 +17,15 @@ text, inspect objects and read the application's log. It is meant as a
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
+| See what QtMcp can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
 | Look up a class or function                                | [api-reference.md](api-reference.md), then the generated reference: `cmake --build build --target docs` and open `build/docs/html/index.html` |
 
 ### Suggested reading order by role
 
+- **New to QtMcp, or deciding whether to use it:** the walkthrough
+  [examples/invisible-overlay.md](examples/invisible-overlay.md). It shows
+  the tools solving a real bug, with real output.
 - **Library user (application developer):** [using.md](guide/using.md). Read
   the "Security" section before enabling the server anywhere other than your
   own machine.
@@ -46,11 +50,14 @@ text, inspect objects and read the application's log. It is meant as a
 notes/
 ├── README.md              this index
 ├── api-reference.md       map of the public API; front page of the Doxygen reference
-└── guide/
-    ├── using.md           using the library in an application
-    ├── architecture.md    how the library is put together
-    ├── developing.md      building, testing, extending
-    └── reviewing.md       how to review changes
+├── guide/
+│   ├── using.md           using the library in an application
+│   ├── architecture.md    how the library is put together
+│   ├── developing.md      building, testing, extending
+│   └── reviewing.md       how to review changes
+└── examples/
+    ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working
+    └── images/                screenshots used by the walkthroughs
 ```
 
 ## Keeping the documentation up to date
@@ -59,6 +66,8 @@ notes/
   same change. Reviewers check for this (see [reviewing.md](guide/reviewing.md)).
 - When you add a document under `notes/`, add it to the table and the contents
   tree above.
+- Walkthroughs in `examples/` show real output. Re-run them when the tools'
+  output changes, and keep their example applications in `examples/` working.
 - Write for a junior developer. Explain project-specific terms the first time
   you use them, and prefer concrete examples and exact commands over general
   statements.

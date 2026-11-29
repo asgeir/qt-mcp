@@ -22,7 +22,9 @@ The core depends only on QtCore and QtNetwork. It speaks JSON-RPC through
 [using the library](notes/guide/using.md),
 [how it works](notes/guide/architecture.md),
 [developing and testing](notes/guide/developing.md), and
-[reviewing changes](notes/guide/reviewing.md).
+[reviewing changes](notes/guide/reviewing.md). To see what it can do, follow
+[the walkthrough](notes/examples/invisible-overlay.md), which diagnoses a real
+UI bug step by step.
 
 ## Drop it in
 

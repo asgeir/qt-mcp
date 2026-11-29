@@ -220,9 +220,21 @@ equivalent entry is:
 }
 ```
 
-### Trying it by hand with curl
+### Trying it by hand
 
-This is useful to check that the server is reachable. MCP over HTTP needs a
+The quickest way is `tools/mcpcall.py`, a small client in this repository that
+keeps a session between calls:
+
+```bash
+export QTMCP_URL=http://127.0.0.1:8765/mcp
+python3 tools/mcpcall.py list
+python3 tools/mcpcall.py screenshot                                  # saves mcpcall-1.png
+python3 tools/mcpcall.py mouse_click '{"object": "QPushButton[text=OK]"}'
+```
+
+[The walkthrough](../examples/invisible-overlay.md) uses it throughout.
+
+With curl, which shows the raw protocol, this is useful to check that the server is reachable. MCP over HTTP needs a
 session, so first send `initialize` and note the `Mcp-Session-Id` header in
 the response:
 

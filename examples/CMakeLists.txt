@@ -1,5 +1,6 @@
 if(TARGET QtMcpWidgets)
     add_subdirectory(widgets)
+    add_subdirectory(acme-orders)
 endif()
 if(TARGET QtMcpQuick)
     find_package(Qt6 6.8 QUIET COMPONENTS Qml)

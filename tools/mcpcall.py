@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""mcpcall: call MCP tools on a QtMcp HTTP server from the command line.
+
+Usage:
+    mcpcall.py list                          list the server's tools
+    mcpcall.py <tool> ['<json arguments>']   call a tool and print its result
+    mcpcall.py reset                         forget the session (start a new one)
+
+Options (before the command):
+    --url URL       server endpoint (default: $QTMCP_URL or http://127.0.0.1:8765/mcp)
+    --image PATH    where to save images in the result (default: mcpcall-<n>.png)
+
+Examples:
+    mcpcall.py screenshot
+    mcpcall.py mouse_click '{"object": "QPushButton[text=OK]"}'
+    mcpcall.py --url http://127.0.0.1:8799/mcp events_read '{"limit": 5}'
+
+The MCP session is created on first use and remembered in a file in the
+system temporary directory, so consecutive calls share one session (which
+matters for events_read / events_wait sequence numbers and log levels).
+Only the Python standard library is used.
+"""
+
+import base64
+import hashlib
+import http.client
+import json
+import os
+import sys
+import tempfile
+import urllib.parse
+
+
+def session_file(url):
+    key = hashlib.sha1(url.encode()).hexdigest()[:12]
+    return os.path.join(tempfile.gettempdir(), f"mcpcall-{key}.session")
+
+
+def post(url, message, session=None):
+    parts = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=330)
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if session:
+        headers["Mcp-Session-Id"] = session
+    conn.request("POST", parts.path or "/", json.dumps(message), headers)
+    response = conn.getresponse()
+    body = response.read()
+    return response.status, response.getheader("Mcp-Session-Id"), (json.loads(body) if body else None)
+
+
+def new_session(url):
+    status, session, body = post(url, {
+        "jsonrpc": "2.0", "id": 0, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "mcpcall", "version": "1"}}})
+    if status != 200 or not session:
+        sys.exit(f"mcpcall: initialize failed (HTTP {status}): {body}")
+    post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
+    with open(session_file(url), "w") as f:
+        f.write(session)
+    return session
+
+
+def request(url, method, params):
+    path = session_file(url)
+    session = open(path).read().strip() if os.path.exists(path) else None
+    if not session:
+        session = new_session(url)
+    message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    status, _, body = post(url, message, session)
+    if status == 404:  # the server restarted or the session expired
+        session = new_session(url)
+        status, _, body = post(url, message, session)
+    if status != 200:
+        sys.exit(f"mcpcall: HTTP {status}: {body}")
+    if "error" in body:
+        sys.exit(f"mcpcall: {body['error'].get('message')}")
+    return body["result"]
+
+
+def main():
+    args = sys.argv[1:]
+    url = os.environ.get("QTMCP_URL", "http://127.0.0.1:8765/mcp")
+    image = None
+    while args and args[0].startswith("--"):
+        option = args.pop(0)
+        if option == "--url" and args:
+            url = args.pop(0)
+        elif option == "--image" and args:
+            image = args.pop(0)
+        else:
+            sys.exit(__doc__)
+    if not args:
+        sys.exit(__doc__)
+
+    command = args[0]
+    try:
+        if command == "reset":
+            if os.path.exists(session_file(url)):
+                os.remove(session_file(url))
+            return
+        if command == "list":
+            for tool in request(url, "tools/list", {})["tools"]:
+                print(f"{tool['name']:22} {tool.get('title', '')}")
+            return
+        arguments = json.loads(args[1]) if len(args) > 1 else {}
+        result = request(url, "tools/call", {"name": command, "arguments": arguments})
+    except ConnectionRefusedError:
+        sys.exit(f"mcpcall: nothing is listening at {url}")
+
+    images = 0
+    for block in result.get("content", []):
+        if block["type"] == "text":
+            print(block["text"])
+        elif block["type"] == "image":
+            images += 1
+            ext = "jpg" if block.get("mimeType") == "image/jpeg" else "png"
+            path = image if image and images == 1 else f"mcpcall-{images}.{ext}"
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(block["data"]))
+            print(f"[image saved to {path}]")
+    if result.get("isError"):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

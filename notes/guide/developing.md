@@ -85,6 +85,7 @@ ignored by git.
 ```bash
 build/examples/widgets/qtmcp-widgets-demo           # HTTP on 8765, local socket "qtmcp-widgets-demo"
 build/examples/quick/qtmcp-quick-demo               # HTTP on 8766, local socket "qtmcp-quick-demo"
+QTMCP_HTTP=8799 build/examples/acme-orders/acme-orders   # the walkthrough's app (has a deliberate bug)
 ```
 
 To run without opening a window (on a server, or so it doesn't get in your way):
@@ -383,8 +384,10 @@ Suppose `key_press` with `"é"` types `É`. This really happened. The process:
 
 ## Debugging tips
 
+- **Call tools by hand** with `python3 tools/mcpcall.py <tool> '<json>'`
+  (see [using.md](using.md#trying-it-by-hand)).
 - **See the protocol traffic.** Use the curl commands in
-  [using.md](using.md#trying-it-by-hand-with-curl), or the MCP Inspector.
+  [using.md](using.md#trying-it-by-hand), or the MCP Inspector.
   For the local socket, pipe JSON lines through the bridge:
   ```bash
   { printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"me","version":"1"}}}' \
