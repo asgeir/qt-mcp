@@ -85,6 +85,8 @@ void installWindowTools(Server &server)
         def.title = QStringLiteral("Application info");
         def.description = QStringLiteral("Application name/version, process id, Qt version, platform, "
                                          "screens, focus window and focused object.");
+        def.inputSchema = QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
+                                      {QStringLiteral("properties"), QJsonObject{}}};
         def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
         server.addTool(def, [](const QJsonObject &) {
             QJsonArray screens;

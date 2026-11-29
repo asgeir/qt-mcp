@@ -165,6 +165,16 @@ TEST_F(IntrospectionTest, Invoke)
     EXPECT_TRUE(resultText(invoke("add", {2, 3})).endsWith(QStringLiteral("-> 5")));
     EXPECT_TRUE(resultText(invoke("describe", {QStringLiteral("s")})).contains(QStringLiteral("\"string:s\"")));
     EXPECT_TRUE(resultText(invoke("origin")).contains(QStringLiteral("\"x\":1")));
+    // Gadgets go in as objects, and come back out inside lists and maps.
+    EXPECT_TRUE(resultText(invoke("sum", {QJsonObject{{QStringLiteral("latitude"), 1.5}, {QStringLiteral("longitude"), 2}}}))
+                    .endsWith(QStringLiteral("-> 3.5")));
+    EXPECT_TRUE(resultText(invoke("places")).contains(QStringLiteral("\"latitude\":64"))) << resultText(invoke("places")).toStdString();
+    // A misspelt argument is refused, rather than leaving the call with none.
+    const QString misspelt = resultText(client->callTool(QStringLiteral("object_invoke"),
+                                                         {{QStringLiteral("object"), QStringLiteral("target")},
+                                                          {QStringLiteral("method"), QStringLiteral("add")},
+                                                          {QStringLiteral("arguments"), QJsonArray{2, 3}}}));
+    EXPECT_TRUE(misspelt.contains(QStringLiteral("unknown argument 'arguments'"))) << misspelt.toStdString();
     invoke("setMode", {QStringLiteral("Broken")});
     EXPECT_EQ(target->m_mode, TestObject::Broken);
 

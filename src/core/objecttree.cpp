@@ -308,7 +308,33 @@ QString describe(const QObject *o)
     return s;
 }
 
-QJsonValue variantToJson(const QVariant &v)
+namespace {
+
+/// @brief How deep variantToJson() descends into lists, maps and gadgets; deeper values become "<TypeName>".
+constexpr int kMaxJsonDepth = 16;
+
+/// @brief A placeholder for a value that can't be converted: "<TypeName>".
+QJsonValue placeholderFor(QMetaType type)
+{
+    return QStringLiteral("<%1>").arg(QString::fromLatin1(type.name()));
+}
+
+/// @brief variantToJson() with the depth of nesting so far.
+QJsonValue toJson(const QVariant &v, int depth);
+
+/// @brief The readable properties of a gadget, by name (values converted with toJson()).
+QJsonObject gadgetToJson(const QVariant &v, const QMetaObject *mo, int depth)
+{
+    QJsonObject o;
+    for (int i = 0; i < mo->propertyCount(); ++i) {
+        const QMetaProperty p = mo->property(i);
+        if (p.isReadable())
+            o.insert(QString::fromLatin1(p.name()), toJson(p.readOnGadget(v.constData()), depth + 1));
+    }
+    return o;
+}
+
+QJsonValue toJson(const QVariant &v, int depth)
 {
     if (!v.isValid())
         return {QJsonValue::Null};
@@ -331,6 +357,7 @@ QJsonValue variantToJson(const QVariant &v)
     }
     case QMetaType::QUrl: return v.toUrl().toString();
     case QMetaType::QByteArray: return QString::fromUtf8(v.toByteArray());
+    case QMetaType::QString: return v.toString();
     case QMetaType::QObjectStar: {
         const auto *o = v.value<QObject *>();
         return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
@@ -357,13 +384,80 @@ QJsonValue variantToJson(const QVariant &v)
         return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
     }
 
+    // Containers and gadgets are converted element by element, so that what they hold (a list of
+    // gadgets, say) is converted as it would be on its own, rather than to null. Any registered
+    // container converts to a QVariantMap or QVariantList.
+    const bool isMap = v.canConvert<QVariantMap>();
+    const bool isList = !isMap && v.canConvert<QVariantList>();
+    const bool isGadget = (type.flags() & QMetaType::IsGadget) && type.metaObject();
+    if ((isMap || isList || isGadget) && depth >= kMaxJsonDepth)
+        return placeholderFor(type);
+    if (isMap) {
+        QJsonObject o;
+        const QVariantMap map = v.toMap();
+        for (auto it = map.begin(); it != map.end(); ++it)
+            o.insert(it.key(), toJson(it.value(), depth + 1));
+        return o;
+    }
+    if (isList) {
+        QJsonArray a;
+        const QVariantList list = v.toList();
+        for (const QVariant &element : list)
+            a.append(toJson(element, depth + 1));
+        return a;
+    }
+    if (isGadget)
+        return gadgetToJson(v, type.metaObject(), depth);
+
     QJsonValue j = QJsonValue::fromVariant(v);
     if (!j.isNull() || v.isNull())
         return j;
     if (v.canConvert<QString>())
         return v.toString();
-    return QStringLiteral("<%1>").arg(QString::fromLatin1(type.name()));
+    return placeholderFor(type);
 }
+
+} // namespace
+
+QJsonValue variantToJson(const QVariant &v)
+{
+    return toJson(v, 0);
+}
+
+namespace {
+
+/// @brief jsonToVariant() for a gadget: a default-constructed @p type with each key of @p json written to
+///        the property of that name. Read-only properties are skipped, so what variantToJson() gives can
+///        be passed back; a key that names no property is an error.
+bool jsonToGadget(const QJsonObject &json, QMetaType type, QVariant *out, QString *error)
+{
+    const QMetaObject *mo = type.metaObject();
+    QVariant gadget(type);
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        const int index = mo->indexOfProperty(it.key().toLatin1().constData());
+        if (index < 0) {
+            if (error) {
+                QStringList names;
+                for (int i = 0; i < mo->propertyCount(); ++i)
+                    names << QString::fromLatin1(mo->property(i).name());
+                *error = QStringLiteral("%1 has no property '%2' (it has: %3)")
+                             .arg(QString::fromLatin1(type.name()), it.key(), names.join(QStringLiteral(", ")));
+            }
+            return false;
+        }
+        const QMetaProperty p = mo->property(index);
+        if (!p.isWritable())
+            continue;
+        QVariant value;
+        if (!jsonToVariant(it.value(), p.metaType(), &value, error))
+            return false;
+        p.writeOnGadget(gadget.data(), std::move(value));
+    }
+    *out = std::move(gadget);
+    return true;
+}
+
+} // namespace
 
 bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
 {
@@ -415,6 +509,9 @@ bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QStrin
         *out = std::move(v);
         return true;
     }
+
+    if ((type.flags() & QMetaType::IsGadget) && type.metaObject() && json.isObject())
+        return jsonToGadget(o, type, out, error);
 
     QVariant v = json.toVariant();
     if (v.metaType() == type) {

@@ -66,11 +66,18 @@ QTMCP_CORE_EXPORT QString describe(const QObject *object);
 /// @brief Converts a QVariant to JSON.
 ///
 /// Handles geometry types ({x, y, width, height}), URLs, byte arrays, enums and
-/// flags (as key names), QObject pointers (as ids) and everything
-/// QJsonValue::fromVariant() supports; other types fall back to their string
-/// form or "<TypeName>".
+/// flags (as key names), QObject pointers (as ids), gadgets (Q_GADGET types such
+/// as QGeoCoordinate, as an object of their readable properties), sequential and
+/// associative containers (as arrays and objects, each element converted by these
+/// rules) and everything QJsonValue::fromVariant() supports; other types fall back
+/// to their string form or "<TypeName>". Containers and gadgets nested more than
+/// 16 deep also become "<TypeName>", so a value that contains itself ends.
 QTMCP_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);
 /// @brief Converts JSON to a QVariant of type @p type (the inverse of variantToJson()).
+///
+/// A gadget is built from an object: its default value, with each key written to
+/// the property of that name. Read-only properties are skipped, and a key that
+/// names no property fails.
 /// @param json The value to convert.
 /// @param type The target meta type.
 /// @param out Receives the converted value.

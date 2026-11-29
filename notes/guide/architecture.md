@@ -197,8 +197,10 @@ methods, and `-32601 Method not found` for anything else. Rules:
 Synchronous tools added with `addTool` are wrapped into asynchronous ones that
 call `finish()` straight away, so dispatch only knows one kind.
 
-Before a handler runs, `validateArguments()` checks the schema's `required`
-list and each property's `type` and `enum`. A failure becomes a tool error
+Before a handler runs, `validateArguments()` refuses arguments the schema's
+`properties` doesn't list (unless `additionalProperties` is `true` or a schema,
+or there is no `properties` at all), then checks the `required` list and each
+property's `type` and `enum`. A failure becomes a tool error
 result rather than a JSON-RPC error. Recent MCP versions recommend this,
 because the model sees tool errors and can correct its call. Unknown tools and
 non-object `arguments` are JSON-RPC errors (`-32602`).
@@ -288,8 +290,12 @@ differs from its `QObject` tree.
   one. A client must not be able to make the process read arbitrary memory.
 - **QVariant ⇄ JSON** (`variantToJson`, `jsonToVariant`) handles geometry
   types, enums and flags by key name (including enums in `Qt::`, via
-  `metaEnumFor`), `QObject*` as ids, and falls back to `QJsonValue::fromVariant`
-  or string conversion.
+  `metaEnumFor`), `QObject*` as ids, gadgets as objects of their properties
+  (both ways), and containers (anything that converts to a `QVariantMap` or
+  `QVariantList`) element by element, so that a gadget in a list isn't lost to
+  `QJsonValue::fromVariant`'s null. It falls back to `QJsonValue::fromVariant`
+  or string conversion. Nesting is cut off at 16 levels, since a gadget's
+  property can hold another of its kind.
 
 ## The GUI layer
 

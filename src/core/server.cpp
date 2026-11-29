@@ -74,17 +74,35 @@ static QString requestKey(const QJsonValue &id)
     return QString::fromUtf8(QJsonDocument(QJsonArray{id}).toJson(QJsonDocument::Compact));
 }
 
-/// Minimal JSON Schema check: required properties and top-level property types.
-/// Enough to give the model a useful error before a handler sees bad input.
+/// Minimal JSON Schema check: unknown arguments, required properties and top-level
+/// property types. Enough to give the model a useful error before a handler sees bad input.
+///
+/// Unlike JSON Schema, an argument the schema's "properties" doesn't list is an error
+/// unless "additionalProperties" allows it (true or a schema): a misspelt argument would
+/// otherwise be dropped without a word. A schema with no "properties" accepts anything.
 static QString validateArguments(const QJsonObject &schema, const QJsonObject &args)
 {
+    const QJsonObject props = schema.value(QStringLiteral("properties")).toObject();
+    const QJsonValue additional = schema.value(QStringLiteral("additionalProperties"));
+    const bool closed = schema.contains(QStringLiteral("properties"))
+        && !(additional.isBool() && additional.toBool()) && !additional.isObject();
+    if (closed) {
+        for (auto it = args.begin(); it != args.end(); ++it) {
+            if (props.contains(it.key()))
+                continue;
+            if (props.isEmpty())
+                return QStringLiteral("unknown argument '%1': this tool takes no arguments").arg(it.key());
+            return QStringLiteral("unknown argument '%1' (the arguments are: %2)")
+                .arg(it.key(), props.keys().join(QLatin1StringView(", ")));
+        }
+    }
+
     const QJsonArray required = schema.value(QStringLiteral("required")).toArray();
     for (const auto &r : required) {
         if (!args.contains(r.toString()))
             return QStringLiteral("missing required argument '%1'").arg(r.toString());
     }
 
-    const QJsonObject props = schema.value(QStringLiteral("properties")).toObject();
     for (auto it = args.begin(); it != args.end(); ++it) {
         const QJsonObject prop = props.value(it.key()).toObject();
         if (prop.isEmpty())

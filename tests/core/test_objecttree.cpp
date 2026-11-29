@@ -157,6 +157,63 @@ TEST(VariantToJson, EnumsFlagsAndObjects)
     EXPECT_EQ(variantToJson(QVariant::fromValue(Qt::StrongFocus)).toString(), QStringLiteral("StrongFocus"));
 }
 
+TEST(VariantToJson, GadgetsAndContainers)
+{
+    const QJsonObject c = variantToJson(QVariant::fromValue(Coordinate{64.5, -22})).toObject();
+    EXPECT_EQ(c.value(QStringLiteral("latitude")).toDouble(), 64.5);
+    EXPECT_EQ(c.value(QStringLiteral("longitude")).toDouble(), -22);
+    EXPECT_TRUE(c.value(QStringLiteral("isValid")).toBool());
+
+    // A gadget inside a gadget, and gadgets inside lists and maps, are converted too, not to null.
+    const QJsonObject box = variantToJson(QVariant::fromValue(Box{{1, 2}, 3})).toObject();
+    EXPECT_EQ(box.value(QStringLiteral("corner")).toObject().value(QStringLiteral("longitude")).toDouble(), 2);
+    EXPECT_EQ(box.value(QStringLiteral("size")).toDouble(), 3);
+    const QVariantList list{QVariantMap{{QStringLiteral("at"), QVariant::fromValue(Coordinate{5, 6})},
+                                        {QStringLiteral("n"), 1}}};
+    const QJsonObject first = variantToJson(list).toArray().at(0).toObject();
+    EXPECT_EQ(first.value(QStringLiteral("at")).toObject().value(QStringLiteral("latitude")).toDouble(), 5);
+    EXPECT_EQ(first.value(QStringLiteral("n")).toInt(), 1);
+    const QJsonArray typed = variantToJson(QVariant::fromValue(QList<Coordinate>{{1, 2}, {3, 4}})).toArray();
+    ASSERT_EQ(typed.size(), 2);
+    EXPECT_EQ(typed.at(1).toObject().value(QStringLiteral("latitude")).toDouble(), 3);
+    const QVariantHash hash{{QStringLiteral("k"), QUrl(QStringLiteral("http://x/"))}};
+    EXPECT_EQ(variantToJson(hash).toObject().value(QStringLiteral("k")).toString(), QStringLiteral("http://x/"));
+    EXPECT_EQ(variantToJson(QStringLiteral("text")).toString(), QStringLiteral("text"));
+
+    // A value that holds itself ends in a placeholder.
+    QJsonValue chain = variantToJson(QVariant::fromValue(Chain{}));
+    int depth = 0;
+    while (chain.isObject()) {
+        chain = chain.toObject().value(QStringLiteral("next"));
+        ++depth;
+    }
+    EXPECT_EQ(depth, 16);
+    EXPECT_EQ(chain.toString(), QStringLiteral("<QtMcpTest::Chain>"));
+}
+
+TEST(JsonToVariant, Gadgets)
+{
+    QVariant v;
+    QString error;
+    ASSERT_TRUE(jsonToVariant(QJsonObject{{QStringLiteral("latitude"), 1.5}, {QStringLiteral("longitude"), 2}},
+                              QMetaType::fromType<Coordinate>(), &v, &error));
+    EXPECT_EQ(v.value<Coordinate>().latitude, 1.5);
+    EXPECT_EQ(v.value<Coordinate>().longitude, 2);
+
+    // What variantToJson() gives can be passed back: the read-only isValid is skipped.
+    const QJsonValue out = variantToJson(QVariant::fromValue(Box{{7, 8}, 9}));
+    ASSERT_TRUE(jsonToVariant(out, QMetaType::fromType<Box>(), &v, &error)) << error.toStdString();
+    EXPECT_EQ(v.value<Box>().corner.longitude, 8);
+    EXPECT_EQ(v.value<Box>().size, 9);
+
+    EXPECT_FALSE(jsonToVariant(QJsonObject{{QStringLiteral("lat"), 1}}, QMetaType::fromType<Coordinate>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("no property 'lat'"))) << error.toStdString();
+    EXPECT_TRUE(error.contains(QStringLiteral("latitude, longitude, isValid"))) << error.toStdString();
+    EXPECT_FALSE(jsonToVariant(QJsonObject{{QStringLiteral("lat"), 1}}, QMetaType::fromType<Coordinate>(), &v, nullptr));
+    EXPECT_FALSE(jsonToVariant(QJsonObject{{QStringLiteral("latitude"), QJsonObject()}}, QMetaType::fromType<Coordinate>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("Cannot convert"))) << error.toStdString();
+}
+
 TEST(JsonToVariant, Conversions)
 {
     QVariant v;

@@ -81,7 +81,7 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --wait myapp-mcp
 | `object_at` | hit-test a window coordinate |
 | `object_tree` | indented QObject / widget / Quick item tree |
 | `object_inspect` | properties with values, signals, slots, invokables |
-| `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`) |
+| `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
 | `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object |
 | `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire |
@@ -145,8 +145,11 @@ tree, use `ObjectTree::addChildrenProvider()`.
   idle without a stream.
 - Supports tool `listChanged`, resource `subscribe`/`listChanged`,
   `logging/setLevel`, progress notifications and cancellation. Input that
-  fails the tool's schema check (required fields, types, enums) comes back as
-  a tool error, so the model can correct itself.
+  fails the tool's schema check (unknown arguments, required fields, types,
+  enums) comes back as a tool error, so the model can correct itself. Unlike
+  plain JSON Schema, an argument a schema's `properties` doesn't list is
+  refused unless `additionalProperties` is `true` or a schema, so a misspelt
+  argument isn't silently dropped.
 
 ## Security
 

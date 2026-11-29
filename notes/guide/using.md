@@ -391,7 +391,10 @@ mcp.addTool(def, [&doc](const QJsonObject &args) {
 Things to know:
 
 - **Argument checking.** Before your handler runs, QtMcp checks the arguments
-  against the schema's `required` list and each property's `type` and `enum`.
+  against the schema: an argument `properties` doesn't list is refused, then
+  the `required` list and each property's `type` and `enum` are checked. To
+  accept arguments you don't list, set `additionalProperties` to `true` (or to
+  a schema); a schema with no `properties` accepts anything.
   If they don't match, the client gets an error result and your handler is not
   called. Deeper rules (ranges, string formats) are your handler's job.
 - **Errors.** Return `ToolResult::error("...")` for problems the AI should see

@@ -19,6 +19,53 @@ struct Opaque
     int value = 0; ///< Payload.
 };
 
+/// @brief A gadget like QGeoCoordinate: two writable properties and a read-only one.
+struct Coordinate
+{
+    Q_GADGET
+    Q_PROPERTY(double latitude MEMBER latitude)
+    Q_PROPERTY(double longitude MEMBER longitude)
+    Q_PROPERTY(bool isValid READ isValid)
+
+public:
+    double latitude = 0;  ///< Degrees north.
+    double longitude = 0; ///< Degrees east.
+
+    /// @brief Whether the coordinate is on the earth (a read-only property).
+    bool isValid() const { return latitude >= -90 && latitude <= 90; }
+
+    /// @brief Equal when both properties are (MEMBER properties of a gadget need it).
+    friend bool operator==(const Coordinate &a, const Coordinate &b)
+    {
+        return a.latitude == b.latitude && a.longitude == b.longitude;
+    }
+    /// @brief Not equal.
+    friend bool operator!=(const Coordinate &a, const Coordinate &b) { return !(a == b); }
+};
+
+/// @brief A gadget holding another gadget, like QGeoRectangle.
+struct Box
+{
+    Q_GADGET
+    Q_PROPERTY(QtMcpTest::Coordinate corner MEMBER corner)
+    Q_PROPERTY(double size MEMBER size)
+
+public:
+    Coordinate corner; ///< One corner.
+    double size = 0;   ///< Length of a side.
+};
+
+/// @brief A gadget whose property holds another of its kind, without end.
+struct Chain
+{
+    Q_GADGET
+    Q_PROPERTY(QVariant next READ next)
+
+public:
+    /// @brief Another chain.
+    QVariant next() const { return QVariant::fromValue(Chain{}); }
+};
+
 /// @brief Test object exposing a wide range of property and method types.
 class TestObject : public QObject
 {
@@ -82,6 +129,14 @@ public:
     Q_INVOKABLE void takeOpaque(QtMcpTest::Opaque /*unused*/) {}
     /// @brief Invokable that returns a point.
     Q_INVOKABLE QPoint origin() const { return {1, 2}; }
+    /// @brief Invokable taking a gadget: the sum of its latitude and longitude.
+    Q_INVOKABLE double sum(const QtMcpTest::Coordinate &c) const { return c.latitude + c.longitude; }
+    /// @brief Invokable returning a list of maps that hold gadgets, as the viewer's model data does.
+    Q_INVOKABLE QVariantList places() const
+    {
+        return {QVariantMap{{QStringLiteral("name"), QStringLiteral("a")},
+                            {QStringLiteral("at"), QVariant::fromValue(Coordinate{64, -22})}}};
+    }
 
 public Q_SLOTS:
     /// @brief Slot with no arguments that counts calls.

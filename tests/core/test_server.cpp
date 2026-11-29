@@ -207,8 +207,39 @@ TEST_F(ServerTest, SchemaValidation)
     EXPECT_EQ(text(with(QStringLiteral("e"), QStringLiteral("y"))), QStringLiteral("ok"));
     EXPECT_TRUE(text(with(QStringLiteral("e"), QStringLiteral("z"))).contains(QStringLiteral("one of: x, y")));
     EXPECT_EQ(text(with(QStringLiteral("free"), 12)), QStringLiteral("ok"));
-    EXPECT_EQ(text(with(QStringLiteral("unknown"), 12)), QStringLiteral("ok"));
+    // An argument the schema doesn't list is refused, naming the ones it does.
+    const QString unknown = text(with(QStringLiteral("unknown"), 12));
+    EXPECT_TRUE(unknown.contains(QStringLiteral("unknown argument 'unknown'"))) << unknown.toStdString();
+    EXPECT_TRUE(unknown.contains(QStringLiteral("a, b, e, free, i, n, o, s, u"))) << unknown.toStdString();
     EXPECT_EQ(text(with(QStringLiteral("n"), QJsonValue::Null)), QStringLiteral("ok"));
+}
+
+TEST_F(ServerTest, UnknownArgumentsAndAdditionalProperties)
+{
+    const auto add = [&](const QString &name, const QJsonObject &schema) {
+        ToolDefinition def;
+        def.name = name;
+        def.inputSchema = schema;
+        server.addTool(def, [](const QJsonObject &) { return ToolResult::text(QStringLiteral("ok")); });
+    };
+    const QJsonObject one{{QStringLiteral("x"), QJsonObject{{QStringLiteral("type"), QStringLiteral("number")}}}};
+    add(QStringLiteral("none"), QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
+                                            {QStringLiteral("properties"), QJsonObject{}}});
+    add(QStringLiteral("free"), QJsonObject{});
+    add(QStringLiteral("open"), QJsonObject{{QStringLiteral("properties"), one}, {QStringLiteral("additionalProperties"), true}});
+    add(QStringLiteral("typedExtra"), QJsonObject{{QStringLiteral("properties"), one},
+                                                  {QStringLiteral("additionalProperties"), QJsonObject{}}});
+    add(QStringLiteral("closed"), QJsonObject{{QStringLiteral("properties"), one}, {QStringLiteral("additionalProperties"), false}});
+    LocalClient c(name);
+    c.initialize();
+    const QJsonObject extra{{QStringLiteral("y"), 1}};
+    const auto text = [&](const char *tool) { return resultText(c.callTool(QString::fromLatin1(tool), extra)); };
+
+    EXPECT_TRUE(text("none").contains(QStringLiteral("takes no arguments")));
+    EXPECT_EQ(text("free"), QStringLiteral("ok"));
+    EXPECT_EQ(text("open"), QStringLiteral("ok"));
+    EXPECT_EQ(text("typedExtra"), QStringLiteral("ok"));
+    EXPECT_TRUE(text("closed").contains(QStringLiteral("unknown argument 'y' (the arguments are: x)")));
 }
 
 TEST_F(ServerTest, RemoveToolAndListChangedNotification)
