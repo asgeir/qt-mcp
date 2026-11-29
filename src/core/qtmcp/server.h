@@ -28,7 +28,7 @@ struct QTMCP_CORE_EXPORT ServerLimits
     ///        further connections get 503 and are closed.
     int maxHttpConnections = 32;
     /// @brief Largest HTTP request body, and longest local-socket message line, in bytes.
-    qsizetype maxRequestBytes = qsizetype{4} * 1024 * 1024;
+    qsizetype maxRequestBytes = qsizetype{ 4 } * 1024 * 1024;
     /// @brief An HTTP request must arrive completely within this time, and an idle
     ///        keep-alive connection is closed after it (408 for a partial request).
     int requestTimeoutMs = 30000;
@@ -94,8 +94,8 @@ public:
     /// @param port Port to bind; 0 picks a free port (see httpPort()).
     /// @param path Endpoint path.
     /// @return Whether the server is now listening.
-    bool listenHttp(const QHostAddress &address = QHostAddress::LocalHost,
-                    quint16 port = 0, const QString &path = QStringLiteral("/mcp"));
+    bool listenHttp(const QHostAddress &address = QHostAddress::LocalHost, quint16 port = 0,
+                    const QString &path = QStringLiteral("/mcp"));
     /// @brief Whether the HTTP transport is listening.
     bool isListeningHttp() const;
     /// @brief The HTTP port, or 0 if not listening.

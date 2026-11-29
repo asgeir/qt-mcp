@@ -50,16 +50,17 @@ public:
 
     /// @brief Sends a request and waits for its response.
     /// @return The full JSON-RPC response, or an empty object on timeout.
-    QJsonObject request(const QString &method, const QJsonObject &params = {}, int timeoutMs = 5000);
+    QJsonObject request(const QString &method, const QJsonObject &params = { },
+                        int timeoutMs = 5000);
 
     /// @brief Sends a request without waiting; returns the id used.
-    int sendRequest(const QString &method, const QJsonObject &params = {});
+    int sendRequest(const QString &method, const QJsonObject &params = { });
 
     /// @brief Waits for the response to request @p id.
     QJsonObject waitForResponse(int id, int timeoutMs = 5000);
 
     /// @brief Sends a notification (no id).
-    void notify(const QString &method, const QJsonObject &params = {});
+    void notify(const QString &method, const QJsonObject &params = { });
 
     /// @brief Writes raw bytes to the socket.
     void sendRaw(const QByteArray &data);
@@ -68,10 +69,12 @@ public:
     QJsonObject initialize(const QString &protocolVersion = QStringLiteral("2025-06-18"));
 
     /// @brief Calls a tool and returns its result object (empty on JSON-RPC error).
-    QJsonObject callTool(const QString &name, const QJsonObject &arguments = {}, int timeoutMs = 5000);
+    QJsonObject callTool(const QString &name, const QJsonObject &arguments = { },
+                         int timeoutMs = 5000);
 
     /// @brief Calls a tool and returns the concatenated text of its result.
-    QString callToolText(const QString &name, const QJsonObject &arguments = {}, int timeoutMs = 5000);
+    QString callToolText(const QString &name, const QJsonObject &arguments = { },
+                         int timeoutMs = 5000);
 
     /// @brief Waits until a notification with @p method arrives (counting from @p from).
     bool waitForNotification(const QString &method, int timeoutMs = 3000, qsizetype from = 0);
@@ -100,9 +103,9 @@ private:
 /// @brief A parsed HTTP response.
 struct HttpResponse
 {
-    int status = 0;                          ///< Status code, 0 if no response arrived.
-    QHash<QByteArray, QByteArray> headers;   ///< Header fields, names lower-cased.
-    QByteArray body;                         ///< Response body.
+    int status = 0; ///< Status code, 0 if no response arrived.
+    QHash<QByteArray, QByteArray> headers; ///< Header fields, names lower-cased.
+    QByteArray body; ///< Response body.
 
     /// @brief The body parsed as a JSON object.
     QJsonObject json() const { return QJsonDocument::fromJson(body).object(); }
@@ -111,26 +114,28 @@ struct HttpResponse
 };
 
 /// @brief Sends raw request bytes over a fresh connection and reads @p count responses.
-QList<HttpResponse> rawHttp(quint16 port, const QByteArray &request, int count = 1, int timeoutMs = 5000);
+QList<HttpResponse> rawHttp(quint16 port, const QByteArray &request, int count = 1,
+                            int timeoutMs = 5000);
 
 /// @brief Sends one HTTP request and returns its response.
 HttpResponse http(quint16 port, const QByteArray &method, const QByteArray &path,
-                  const QList<QPair<QByteArray, QByteArray>> &headers = {}, const QByteArray &body = {},
-                  int timeoutMs = 5000);
+                  const QList<QPair<QByteArray, QByteArray>> &headers = { },
+                  const QByteArray &body = { }, int timeoutMs = 5000);
 
 /// @brief MCP client for the Streamable HTTP transport.
 class HttpClient
 {
 public:
     /// @brief Creates a client for the server on 127.0.0.1:@p port.
-    explicit HttpClient(quint16 port) : m_port(port) {}
+    explicit HttpClient(quint16 port) : m_port(port) { }
 
     /// @brief Sends initialize and stores the returned session id.
     QJsonObject initialize();
     /// @brief POSTs a JSON-RPC request with the session header.
-    QJsonObject request(const QString &method, const QJsonObject &params = {});
+    QJsonObject request(const QString &method, const QJsonObject &params = { });
     /// @brief POSTs any JSON body with the session header.
-    HttpResponse post(const QJsonValue &body, const QList<QPair<QByteArray, QByteArray>> &extraHeaders = {});
+    HttpResponse post(const QJsonValue &body,
+                      const QList<QPair<QByteArray, QByteArray>> &extraHeaders = { });
     /// @brief The session id from initialize.
     QByteArray sessionId() const { return m_session; }
 

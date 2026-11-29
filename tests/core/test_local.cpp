@@ -55,7 +55,10 @@ TEST(LocalTransport, MessagesSplitAcrossWrites)
     LocalClient c(n);
     c.sendRaw(R"({"jsonrpc":"2.0","id":1,)");
     spin(50);
-    c.sendRaw(R"("method":"ping"})" "\n" R"({"jsonrpc":"2.0","id":2,"method":"ping"})" "\n");
+    c.sendRaw(R"("method":"ping"})"
+              "\n"
+              R"({"jsonrpc":"2.0","id":2,"method":"ping"})"
+              "\n");
     EXPECT_TRUE(c.waitForResponse(1).contains(QStringLiteral("result")));
     EXPECT_TRUE(c.waitForResponse(2).contains(QStringLiteral("result")));
 }
@@ -69,9 +72,12 @@ TEST(LocalTransport, ResponseCarryingAMethodIsIgnored)
     Server s;
     ASSERT_TRUE(s.listenLocal(n));
     LocalClient c(n);
-    c.sendRaw(R"({"jsonrpc":"2.0","id":8,"method":"ping","result":{}})" "\n"
-              R"({"jsonrpc":"2.0","id":9,"method":"tools/call","error":{}})" "\n"
-              R"({"jsonrpc":"2.0","id":10,"method":"ping"})" "\n");
+    c.sendRaw(R"({"jsonrpc":"2.0","id":8,"method":"ping","result":{}})"
+              "\n"
+              R"({"jsonrpc":"2.0","id":9,"method":"tools/call","error":{}})"
+              "\n"
+              R"({"jsonrpc":"2.0","id":10,"method":"ping"})"
+              "\n");
     EXPECT_TRUE(c.waitForResponse(10).contains(QStringLiteral("result")));
 }
 

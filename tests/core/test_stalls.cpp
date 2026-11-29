@@ -19,7 +19,8 @@ TEST(StallEventSource, ReportsABlockedThreadOnceItIsBack)
     EXPECT_EQ(source.name(), QStringLiteral("stalls"));
     EXPECT_EQ(source.threshold(), 150);
     QList<Event> events;
-    QObject::connect(&source, &EventSource::eventOccurred, &source, [&events](const Event &e) { events << e; });
+    QObject::connect(&source, &EventSource::eventOccurred, &source,
+                     [&events](const Event &e) { events << e; });
 
     spin(150);
     // (An idle loop normally reports nothing, but a busy test machine can delay a tick
@@ -31,7 +32,8 @@ TEST(StallEventSource, ReportsABlockedThreadOnceItIsBack)
     });
     ASSERT_NE(blocked, events.cend());
     EXPECT_EQ(blocked->level, LogLevel::Warning);
-    EXPECT_TRUE(blocked->message.startsWith(QStringLiteral("The main thread was blocked for about")));
+    EXPECT_TRUE(
+            blocked->message.startsWith(QStringLiteral("The main thread was blocked for about")));
 }
 
 TEST(StallEventSource, StallsInTheBackgroundAreMarked)
@@ -39,7 +41,8 @@ TEST(StallEventSource, StallsInTheBackgroundAreMarked)
     StallEventSource source(150);
     source.setBackgroundCheck([] { return true; });
     QList<Event> events;
-    QObject::connect(&source, &EventSource::eventOccurred, &source, [&events](const Event &e) { events << e; });
+    QObject::connect(&source, &EventSource::eventOccurred, &source,
+                     [&events](const Event &e) { events << e; });
     spin(150);
     QThread::msleep(400);
     spin(250);

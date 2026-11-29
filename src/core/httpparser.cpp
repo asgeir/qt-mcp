@@ -10,8 +10,8 @@ namespace QtMcp::Http {
 namespace {
 
 /// @brief Reads a body by Content-Length (no header means an empty body).
-ParseStatus readSizedBody(const QByteArray &buffer, qsizetype bodyStart, const ParseLimits &limits, Request *req,
-                          qsizetype *consumed, int *errorStatus)
+ParseStatus readSizedBody(const QByteArray &buffer, qsizetype bodyStart, const ParseLimits &limits,
+                          Request *req, qsizetype *consumed, int *errorStatus)
 {
     bool ok = true;
     const QByteArray cl = req->header("content-length");
@@ -29,8 +29,9 @@ ParseStatus readSizedBody(const QByteArray &buffer, qsizetype bodyStart, const P
 }
 
 /// @brief Reads a chunked body.
-ParseStatus readChunkedBody(const QByteArray &buffer, qsizetype bodyStart, const ParseLimits &limits, Request *req,
-                            qsizetype *consumed, int *errorStatus)
+ParseStatus readChunkedBody(const QByteArray &buffer, qsizetype bodyStart,
+                            const ParseLimits &limits, Request *req, qsizetype *consumed,
+                            int *errorStatus)
 {
     const qsizetype n = decodeChunked(buffer, bodyStart, limits.maxBodyBytes, &req->body);
     if (n < 0) {
@@ -69,15 +70,19 @@ bool parseHead(const QByteArray &head, Request *req)
     for (qsizetype i = 1; i < lines.size(); ++i) {
         const QByteArray &line = lines.at(i);
         const qsizetype colon = line.indexOf(':');
-        if (colon > 0)
-            req->headers.insert(line.left(colon).trimmed().toLower(), line.mid(colon + 1).trimmed());
+        if (colon > 0) {
+            req->headers.insert(line.left(colon).trimmed().toLower(),
+                                line.mid(colon + 1).trimmed());
+        }
     }
     const QByteArray connection = req->header("connection").toLower();
-    req->keepAlive = req->version == "HTTP/1.0" ? connection.contains("keep-alive") : !connection.contains("close");
+    req->keepAlive = req->version == "HTTP/1.0" ? connection.contains("keep-alive")
+                                                : !connection.contains("close");
     return true;
 }
 
-qsizetype decodeChunked(const QByteArray &buffer, qsizetype from, qsizetype maxBody, QByteArray *out)
+qsizetype decodeChunked(const QByteArray &buffer, qsizetype from, qsizetype maxBody,
+                        QByteArray *out)
 {
     qsizetype pos = from;
     out->clear();
@@ -108,7 +113,8 @@ qsizetype decodeChunked(const QByteArray &buffer, qsizetype from, qsizetype maxB
     }
 }
 
-ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request *req, int *errorStatus)
+ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request *req,
+                         int *errorStatus)
 {
     // However the request is framed, a valid one fits in the header limit plus the body
     // limit plus chunk framing (generously, the body limit again). Beyond that the data
@@ -120,7 +126,8 @@ ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request 
     const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
     if (headerEnd < 0 || headerEnd > limits.maxHeaderBytes) {
         *errorStatus = 431;
-        const bool tooLong = headerEnd > limits.maxHeaderBytes || buffer->size() > limits.maxHeaderBytes;
+        const bool tooLong =
+                headerEnd > limits.maxHeaderBytes || buffer->size() > limits.maxHeaderBytes;
         return tooLong ? ParseStatus::Error : ParseStatus::Incomplete;
     }
     if (!parseHead(buffer->left(headerEnd), req)) {
@@ -130,8 +137,8 @@ ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request 
     qsizetype consumed = 0;
     const bool chunked = req->header("transfer-encoding").toLower().contains("chunked");
     const ParseStatus status = chunked
-        ? readChunkedBody(*buffer, headerEnd + 4, limits, req, &consumed, errorStatus)
-        : readSizedBody(*buffer, headerEnd + 4, limits, req, &consumed, errorStatus);
+            ? readChunkedBody(*buffer, headerEnd + 4, limits, req, &consumed, errorStatus)
+            : readSizedBody(*buffer, headerEnd + 4, limits, req, &consumed, errorStatus);
     if (status == ParseStatus::Complete)
         buffer->remove(0, consumed);
     return status;
@@ -140,20 +147,34 @@ ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request 
 QByteArray reasonPhrase(int status)
 {
     switch (status) {
-    case 200: return "OK";
-    case 202: return "Accepted";
-    case 204: return "No Content";
-    case 400: return "Bad Request";
-    case 401: return "Unauthorized";
-    case 403: return "Forbidden";
-    case 404: return "Not Found";
-    case 405: return "Method Not Allowed";
-    case 408: return "Request Timeout";
-    case 413: return "Payload Too Large";
-    case 431: return "Request Header Fields Too Large";
-    case 500: return "Internal Server Error";
-    case 503: return "Service Unavailable";
-    default: return "Unknown";
+    case 200:
+        return "OK";
+    case 202:
+        return "Accepted";
+    case 204:
+        return "No Content";
+    case 400:
+        return "Bad Request";
+    case 401:
+        return "Unauthorized";
+    case 403:
+        return "Forbidden";
+    case 404:
+        return "Not Found";
+    case 405:
+        return "Method Not Allowed";
+    case 408:
+        return "Request Timeout";
+    case 413:
+        return "Payload Too Large";
+    case 431:
+        return "Request Header Fields Too Large";
+    case 500:
+        return "Internal Server Error";
+    case 503:
+        return "Service Unavailable";
+    default:
+        return "Unknown";
     }
 }
 
@@ -163,8 +184,10 @@ bool bearerTokenMatches(const QByteArray &authorization, const QByteArray &token
     // Always look at every byte of the expected value, whatever the input.
     unsigned int diff = authorization.size() == expected.size() ? 0U : 1U;
     for (qsizetype i = 0; i < expected.size(); ++i) {
-        const auto given = static_cast<unsigned char>(i < authorization.size() ? authorization.at(i) : '\0');
-        diff |= static_cast<unsigned int>(given) ^ static_cast<unsigned int>(static_cast<unsigned char>(expected.at(i)));
+        const auto given =
+                static_cast<unsigned char>(i < authorization.size() ? authorization.at(i) : '\0');
+        diff |= static_cast<unsigned int>(given)
+                ^ static_cast<unsigned int>(static_cast<unsigned char>(expected.at(i)));
     }
     return diff == 0;
 }

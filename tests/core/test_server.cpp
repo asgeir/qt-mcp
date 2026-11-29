@@ -31,21 +31,37 @@ protected:
         ToolDefinition def;
         def.name = QStringLiteral("typed");
         def.inputSchema = QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("object")},
-            {QStringLiteral("properties"), QJsonObject{
-                {QStringLiteral("s"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}}},
-                {QStringLiteral("n"), QJsonObject{{QStringLiteral("type"), QStringLiteral("number")}}},
-                {QStringLiteral("i"), QJsonObject{{QStringLiteral("type"), QStringLiteral("integer")}}},
-                {QStringLiteral("b"), QJsonObject{{QStringLiteral("type"), QStringLiteral("boolean")}}},
-                {QStringLiteral("a"), QJsonObject{{QStringLiteral("type"), QStringLiteral("array")}}},
-                {QStringLiteral("o"), QJsonObject{{QStringLiteral("type"), QStringLiteral("object")}}},
-                {QStringLiteral("u"), QJsonObject{{QStringLiteral("type"), QJsonArray{QStringLiteral("string"), QStringLiteral("integer")}}}},
-                {QStringLiteral("e"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
-                                                  {QStringLiteral("enum"), QJsonArray{QStringLiteral("x"), QStringLiteral("y")}}}},
-                {QStringLiteral("free"), QJsonObject{{QStringLiteral("description"), QStringLiteral("untyped")}}},
-            }},
-            {QStringLiteral("required"), QJsonArray{QStringLiteral("s")}}};
-        server.addTool(def, [](const QJsonObject &) { return ToolResult::text(QStringLiteral("ok")); });
+            { QStringLiteral("type"), QStringLiteral("object") },
+            { QStringLiteral("properties"),
+              QJsonObject{
+                      { QStringLiteral("s"),
+                        QJsonObject{ { QStringLiteral("type"), QStringLiteral("string") } } },
+                      { QStringLiteral("n"),
+                        QJsonObject{ { QStringLiteral("type"), QStringLiteral("number") } } },
+                      { QStringLiteral("i"),
+                        QJsonObject{ { QStringLiteral("type"), QStringLiteral("integer") } } },
+                      { QStringLiteral("b"),
+                        QJsonObject{ { QStringLiteral("type"), QStringLiteral("boolean") } } },
+                      { QStringLiteral("a"),
+                        QJsonObject{ { QStringLiteral("type"), QStringLiteral("array") } } },
+                      { QStringLiteral("o"),
+                        QJsonObject{ { QStringLiteral("type"), QStringLiteral("object") } } },
+                      { QStringLiteral("u"),
+                        QJsonObject{ { QStringLiteral("type"),
+                                       QJsonArray{ QStringLiteral("string"),
+                                                   QStringLiteral("integer") } } } },
+                      { QStringLiteral("e"),
+                        QJsonObject{ { QStringLiteral("type"), QStringLiteral("string") },
+                                     { QStringLiteral("enum"),
+                                       QJsonArray{ QStringLiteral("x"), QStringLiteral("y") } } } },
+                      { QStringLiteral("free"),
+                        QJsonObject{
+                                { QStringLiteral("description"), QStringLiteral("untyped") } } },
+              } },
+            { QStringLiteral("required"), QJsonArray{ QStringLiteral("s") } }
+        };
+        server.addTool(def,
+                       [](const QJsonObject &) { return ToolResult::text(QStringLiteral("ok")); });
     }
 
     Server server; ///< Server under test.
@@ -66,17 +82,27 @@ TEST_F(ServerTest, InitializeNegotiatesVersionAndReportsCapabilities)
     server.setInstructions(QStringLiteral("Be nice."));
     int started = 0;
     QJsonObject clientInfo;
-    QObject::connect(&server, &Server::sessionStarted, [&](const QString &, const QJsonObject &info) {
-        ++started;
-        clientInfo = info;
-    });
+    QObject::connect(&server, &Server::sessionStarted,
+                     [&](const QString &, const QJsonObject &info) {
+                         ++started;
+                         clientInfo = info;
+                     });
     LocalClient c(name);
     ASSERT_TRUE(c.isConnected());
 
-    const QJsonObject r = c.initialize(QStringLiteral("2025-03-26")).value(QStringLiteral("result")).toObject();
+    const QJsonObject r =
+            c.initialize(QStringLiteral("2025-03-26")).value(QStringLiteral("result")).toObject();
     EXPECT_EQ(r.value(QStringLiteral("protocolVersion")).toString(), QStringLiteral("2025-03-26"));
-    EXPECT_EQ(r.value(QStringLiteral("serverInfo")).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("srv"));
-    EXPECT_EQ(r.value(QStringLiteral("serverInfo")).toObject().value(QStringLiteral("version")).toString(), QStringLiteral("1.2"));
+    EXPECT_EQ(r.value(QStringLiteral("serverInfo"))
+                      .toObject()
+                      .value(QStringLiteral("name"))
+                      .toString(),
+              QStringLiteral("srv"));
+    EXPECT_EQ(r.value(QStringLiteral("serverInfo"))
+                      .toObject()
+                      .value(QStringLiteral("version"))
+                      .toString(),
+              QStringLiteral("1.2"));
     EXPECT_EQ(r.value(QStringLiteral("instructions")).toString(), QStringLiteral("Be nice."));
     const QJsonObject caps = r.value(QStringLiteral("capabilities")).toObject();
     EXPECT_TRUE(caps.contains(QStringLiteral("tools")));
@@ -93,7 +119,8 @@ TEST_F(ServerTest, InitializeNegotiatesVersionAndReportsCapabilities)
 TEST_F(ServerTest, UnknownProtocolVersionGetsLatest)
 {
     LocalClient c(name);
-    const QJsonObject r = c.initialize(QStringLiteral("1999-01-01")).value(QStringLiteral("result")).toObject();
+    const QJsonObject r =
+            c.initialize(QStringLiteral("1999-01-01")).value(QStringLiteral("result")).toObject();
     EXPECT_EQ(r.value(QStringLiteral("protocolVersion")).toString(), QStringLiteral("2025-11-25"));
     EXPECT_FALSE(r.contains(QStringLiteral("instructions")));
 }
@@ -119,8 +146,12 @@ TEST_F(ServerTest, PingAndUnknownMethod)
 {
     LocalClient c(name);
     c.initialize();
-    EXPECT_TRUE(c.request(QStringLiteral("ping")).value(QStringLiteral("result")).toObject().isEmpty());
-    EXPECT_EQ(errorOf(c.request(QStringLiteral("does/not/exist"))).value(QStringLiteral("code")).toInt(), -32601);
+    EXPECT_TRUE(
+            c.request(QStringLiteral("ping")).value(QStringLiteral("result")).toObject().isEmpty());
+    EXPECT_EQ(errorOf(c.request(QStringLiteral("does/not/exist")))
+                      .value(QStringLiteral("code"))
+                      .toInt(),
+              -32601);
 }
 
 TEST_F(ServerTest, MalformedMessages)
@@ -148,19 +179,26 @@ TEST_F(ServerTest, ToolsListAndCall)
         return ToolResult::text(args.value(QStringLiteral("msg")).toString());
     });
     EXPECT_TRUE(server.hasTool(QStringLiteral("echo")));
-    EXPECT_EQ(server.toolNames(), QStringList{QStringLiteral("echo")});
+    EXPECT_EQ(server.toolNames(), QStringList{ QStringLiteral("echo") });
 
     LocalClient c(name);
     c.initialize();
-    const QJsonArray tools = c.request(QStringLiteral("tools/list")).value(QStringLiteral("result")).toObject()
-                                 .value(QStringLiteral("tools")).toArray();
+    const QJsonArray tools = c.request(QStringLiteral("tools/list"))
+                                     .value(QStringLiteral("result"))
+                                     .toObject()
+                                     .value(QStringLiteral("tools"))
+                                     .toArray();
     ASSERT_EQ(tools.size(), 1);
-    EXPECT_EQ(tools.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("echo"));
+    EXPECT_EQ(tools.at(0).toObject().value(QStringLiteral("name")).toString(),
+              QStringLiteral("echo"));
 
-    EXPECT_EQ(c.callToolText(QStringLiteral("echo"), {{QStringLiteral("msg"), QStringLiteral("hey")}}), QStringLiteral("hey"));
+    EXPECT_EQ(c.callToolText(QStringLiteral("echo"),
+                             { { QStringLiteral("msg"), QStringLiteral("hey") } }),
+              QStringLiteral("hey"));
 
     // Missing arguments object is fine.
-    const QJsonObject r = c.request(QStringLiteral("tools/call"), {{QStringLiteral("name"), QStringLiteral("echo")}});
+    const QJsonObject r = c.request(QStringLiteral("tools/call"),
+                                    { { QStringLiteral("name"), QStringLiteral("echo") } });
     EXPECT_TRUE(r.contains(QStringLiteral("result")));
 }
 
@@ -169,11 +207,13 @@ TEST_F(ServerTest, ToolCallErrors)
     addSchemaTool();
     LocalClient c(name);
     c.initialize();
-    QJsonObject r = c.request(QStringLiteral("tools/call"), {{QStringLiteral("name"), QStringLiteral("nope")}});
+    QJsonObject r = c.request(QStringLiteral("tools/call"),
+                              { { QStringLiteral("name"), QStringLiteral("nope") } });
     EXPECT_EQ(errorOf(r).value(QStringLiteral("code")).toInt(), -32602);
 
-    r = c.request(QStringLiteral("tools/call"), {{QStringLiteral("name"), QStringLiteral("typed")},
-                                                  {QStringLiteral("arguments"), QJsonArray{1}}});
+    r = c.request(QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("typed") },
+                    { QStringLiteral("arguments"), QJsonArray{ 1 } } });
     EXPECT_EQ(errorOf(r).value(QStringLiteral("code")).toInt(), -32602);
 }
 
@@ -185,32 +225,43 @@ TEST_F(ServerTest, SchemaValidation)
     auto call = [&](const QJsonObject &args) { return c.callTool(QStringLiteral("typed"), args); };
     const auto text = [&](const QJsonObject &args) { return resultText(call(args)); };
 
-    EXPECT_TRUE(text({}).contains(QStringLiteral("missing required argument 's'")));
-    EXPECT_EQ(text({{QStringLiteral("s"), QStringLiteral("v")}}), QStringLiteral("ok"));
+    EXPECT_TRUE(text({ }).contains(QStringLiteral("missing required argument 's'")));
+    EXPECT_EQ(text({ { QStringLiteral("s"), QStringLiteral("v") } }), QStringLiteral("ok"));
 
-    const QJsonObject s{{QStringLiteral("s"), QStringLiteral("v")}};
-    const auto with = [&](const QString &k, const QJsonValue &v) { QJsonObject o = s; o.insert(k, v); return o; };
+    const QJsonObject s{ { QStringLiteral("s"), QStringLiteral("v") } };
+    const auto with = [&](const QString &k, const QJsonValue &v) {
+        QJsonObject o = s;
+        o.insert(k, v);
+        return o;
+    };
 
     EXPECT_TRUE(call(with(QStringLiteral("s"), 3)).value(QStringLiteral("isError")).toBool());
-    EXPECT_TRUE(text(with(QStringLiteral("n"), QStringLiteral("x"))).contains(QStringLiteral("type number")));
+    EXPECT_TRUE(text(with(QStringLiteral("n"), QStringLiteral("x")))
+                        .contains(QStringLiteral("type number")));
     EXPECT_EQ(text(with(QStringLiteral("n"), 1.5)), QStringLiteral("ok"));
     EXPECT_TRUE(text(with(QStringLiteral("i"), 1.5)).contains(QStringLiteral("type integer")));
     EXPECT_EQ(text(with(QStringLiteral("i"), 2)), QStringLiteral("ok"));
     EXPECT_TRUE(text(with(QStringLiteral("b"), 1)).contains(QStringLiteral("type boolean")));
     EXPECT_EQ(text(with(QStringLiteral("b"), true)), QStringLiteral("ok"));
-    EXPECT_TRUE(text(with(QStringLiteral("a"), QJsonObject())).contains(QStringLiteral("type array")));
+    EXPECT_TRUE(
+            text(with(QStringLiteral("a"), QJsonObject())).contains(QStringLiteral("type array")));
     EXPECT_EQ(text(with(QStringLiteral("a"), QJsonArray())), QStringLiteral("ok"));
-    EXPECT_TRUE(text(with(QStringLiteral("o"), QJsonArray())).contains(QStringLiteral("type object")));
+    EXPECT_TRUE(
+            text(with(QStringLiteral("o"), QJsonArray())).contains(QStringLiteral("type object")));
     EXPECT_EQ(text(with(QStringLiteral("o"), QJsonObject())), QStringLiteral("ok"));
     EXPECT_EQ(text(with(QStringLiteral("u"), 3)), QStringLiteral("ok"));
-    EXPECT_TRUE(text(with(QStringLiteral("u"), true)).contains(QStringLiteral("string or integer")));
+    EXPECT_TRUE(
+            text(with(QStringLiteral("u"), true)).contains(QStringLiteral("string or integer")));
     EXPECT_EQ(text(with(QStringLiteral("e"), QStringLiteral("y"))), QStringLiteral("ok"));
-    EXPECT_TRUE(text(with(QStringLiteral("e"), QStringLiteral("z"))).contains(QStringLiteral("one of: x, y")));
+    EXPECT_TRUE(text(with(QStringLiteral("e"), QStringLiteral("z")))
+                        .contains(QStringLiteral("one of: x, y")));
     EXPECT_EQ(text(with(QStringLiteral("free"), 12)), QStringLiteral("ok"));
     // An argument the schema doesn't list is refused, naming the ones it does.
     const QString unknown = text(with(QStringLiteral("unknown"), 12));
-    EXPECT_TRUE(unknown.contains(QStringLiteral("unknown argument 'unknown'"))) << unknown.toStdString();
-    EXPECT_TRUE(unknown.contains(QStringLiteral("a, b, e, free, i, n, o, s, u"))) << unknown.toStdString();
+    EXPECT_TRUE(unknown.contains(QStringLiteral("unknown argument 'unknown'")))
+            << unknown.toStdString();
+    EXPECT_TRUE(unknown.contains(QStringLiteral("a, b, e, free, i, n, o, s, u")))
+            << unknown.toStdString();
     EXPECT_EQ(text(with(QStringLiteral("n"), QJsonValue::Null)), QStringLiteral("ok"));
 }
 
@@ -220,26 +271,38 @@ TEST_F(ServerTest, UnknownArgumentsAndAdditionalProperties)
         ToolDefinition def;
         def.name = name;
         def.inputSchema = schema;
-        server.addTool(def, [](const QJsonObject &) { return ToolResult::text(QStringLiteral("ok")); });
+        server.addTool(def,
+                       [](const QJsonObject &) { return ToolResult::text(QStringLiteral("ok")); });
     };
-    const QJsonObject one{{QStringLiteral("x"), QJsonObject{{QStringLiteral("type"), QStringLiteral("number")}}}};
-    add(QStringLiteral("none"), QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
-                                            {QStringLiteral("properties"), QJsonObject{}}});
-    add(QStringLiteral("free"), QJsonObject{});
-    add(QStringLiteral("open"), QJsonObject{{QStringLiteral("properties"), one}, {QStringLiteral("additionalProperties"), true}});
-    add(QStringLiteral("typedExtra"), QJsonObject{{QStringLiteral("properties"), one},
-                                                  {QStringLiteral("additionalProperties"), QJsonObject{}}});
-    add(QStringLiteral("closed"), QJsonObject{{QStringLiteral("properties"), one}, {QStringLiteral("additionalProperties"), false}});
+    const QJsonObject one{
+        { QStringLiteral("x"), QJsonObject{ { QStringLiteral("type"), QStringLiteral("number") } } }
+    };
+    add(QStringLiteral("none"),
+        QJsonObject{ { QStringLiteral("type"), QStringLiteral("object") },
+                     { QStringLiteral("properties"), QJsonObject{ } } });
+    add(QStringLiteral("free"), QJsonObject{ });
+    add(QStringLiteral("open"),
+        QJsonObject{ { QStringLiteral("properties"), one },
+                     { QStringLiteral("additionalProperties"), true } });
+    add(QStringLiteral("typedExtra"),
+        QJsonObject{ { QStringLiteral("properties"), one },
+                     { QStringLiteral("additionalProperties"), QJsonObject{ } } });
+    add(QStringLiteral("closed"),
+        QJsonObject{ { QStringLiteral("properties"), one },
+                     { QStringLiteral("additionalProperties"), false } });
     LocalClient c(name);
     c.initialize();
-    const QJsonObject extra{{QStringLiteral("y"), 1}};
-    const auto text = [&](const char *tool) { return resultText(c.callTool(QString::fromLatin1(tool), extra)); };
+    const QJsonObject extra{ { QStringLiteral("y"), 1 } };
+    const auto text = [&](const char *tool) {
+        return resultText(c.callTool(QString::fromLatin1(tool), extra));
+    };
 
     EXPECT_TRUE(text("none").contains(QStringLiteral("takes no arguments")));
     EXPECT_EQ(text("free"), QStringLiteral("ok"));
     EXPECT_EQ(text("open"), QStringLiteral("ok"));
     EXPECT_EQ(text("typedExtra"), QStringLiteral("ok"));
-    EXPECT_TRUE(text("closed").contains(QStringLiteral("unknown argument 'y' (the arguments are: x)")));
+    EXPECT_TRUE(
+            text("closed").contains(QStringLiteral("unknown argument 'y' (the arguments are: x)")));
 }
 
 TEST_F(ServerTest, RemoveToolAndListChangedNotification)
@@ -250,7 +313,8 @@ TEST_F(ServerTest, RemoveToolAndListChangedNotification)
     ToolDefinition def;
     def.name = QStringLiteral("t");
     server.addTool(def, [](const QJsonObject &) { return ToolResult(); });
-    EXPECT_TRUE(c.waitForNotification(QStringLiteral("notifications/tools/list_changed"), 2000, before));
+    EXPECT_TRUE(c.waitForNotification(QStringLiteral("notifications/tools/list_changed"), 2000,
+                                      before));
 
     EXPECT_TRUE(server.removeTool(QStringLiteral("t")));
     EXPECT_FALSE(server.removeTool(QStringLiteral("t")));
@@ -262,41 +326,74 @@ TEST_F(ServerTest, Resources)
     ResourceDefinition text;
     text.uri = QStringLiteral("app://text");
     text.mimeType = QStringLiteral("text/plain");
-    server.addResource(text, [](const QString &uri) { return ResourceContents::fromText(QStringLiteral("hello ") + uri, QString()); });
+    server.addResource(text, [](const QString &uri) {
+        return ResourceContents::fromText(QStringLiteral("hello ") + uri, QString());
+    });
     ResourceDefinition blob;
     blob.uri = QStringLiteral("app://blob");
-    server.addResource(blob, [](const QString &) { return ResourceContents::fromBlob(QByteArray("\x00\x01", 2), QStringLiteral("application/x-test")); });
+    server.addResource(blob, [](const QString &) {
+        return ResourceContents::fromBlob(QByteArray("\x00\x01", 2),
+                                          QStringLiteral("application/x-test"));
+    });
 
     LocalClient c(name);
     c.initialize();
-    const QJsonArray list = c.request(QStringLiteral("resources/list")).value(QStringLiteral("result")).toObject()
-                                .value(QStringLiteral("resources")).toArray();
+    const QJsonArray list = c.request(QStringLiteral("resources/list"))
+                                    .value(QStringLiteral("result"))
+                                    .toObject()
+                                    .value(QStringLiteral("resources"))
+                                    .toArray();
     EXPECT_EQ(list.size(), 2);
-    EXPECT_TRUE(c.request(QStringLiteral("resources/templates/list")).value(QStringLiteral("result")).toObject()
-                    .value(QStringLiteral("resourceTemplates")).toArray().isEmpty());
+    EXPECT_TRUE(c.request(QStringLiteral("resources/templates/list"))
+                        .value(QStringLiteral("result"))
+                        .toObject()
+                        .value(QStringLiteral("resourceTemplates"))
+                        .toArray()
+                        .isEmpty());
 
-    QJsonObject content = c.request(QStringLiteral("resources/read"), {{QStringLiteral("uri"), QStringLiteral("app://text")}})
-                              .value(QStringLiteral("result")).toObject().value(QStringLiteral("contents")).toArray().at(0).toObject();
+    QJsonObject content = c.request(QStringLiteral("resources/read"),
+                                    { { QStringLiteral("uri"), QStringLiteral("app://text") } })
+                                  .value(QStringLiteral("result"))
+                                  .toObject()
+                                  .value(QStringLiteral("contents"))
+                                  .toArray()
+                                  .at(0)
+                                  .toObject();
     EXPECT_EQ(content.value(QStringLiteral("text")).toString(), QStringLiteral("hello app://text"));
-    EXPECT_EQ(content.value(QStringLiteral("mimeType")).toString(), QStringLiteral("text/plain")); // from definition
+    EXPECT_EQ(content.value(QStringLiteral("mimeType")).toString(),
+              QStringLiteral("text/plain")); // from definition
 
-    content = c.request(QStringLiteral("resources/read"), {{QStringLiteral("uri"), QStringLiteral("app://blob")}})
-                  .value(QStringLiteral("result")).toObject().value(QStringLiteral("contents")).toArray().at(0).toObject();
+    content = c.request(QStringLiteral("resources/read"),
+                        { { QStringLiteral("uri"), QStringLiteral("app://blob") } })
+                      .value(QStringLiteral("result"))
+                      .toObject()
+                      .value(QStringLiteral("contents"))
+                      .toArray()
+                      .at(0)
+                      .toObject();
     EXPECT_EQ(content.value(QStringLiteral("blob")).toString(), QStringLiteral("AAE="));
-    EXPECT_EQ(content.value(QStringLiteral("mimeType")).toString(), QStringLiteral("application/x-test"));
+    EXPECT_EQ(content.value(QStringLiteral("mimeType")).toString(),
+              QStringLiteral("application/x-test"));
 
-    EXPECT_EQ(errorOf(c.request(QStringLiteral("resources/read"), {{QStringLiteral("uri"), QStringLiteral("app://none")}}))
-                  .value(QStringLiteral("code")).toInt(), -32002);
+    EXPECT_EQ(errorOf(c.request(QStringLiteral("resources/read"),
+                                { { QStringLiteral("uri"), QStringLiteral("app://none") } }))
+                      .value(QStringLiteral("code"))
+                      .toInt(),
+              -32002);
 
     // Subscriptions.
-    c.request(QStringLiteral("resources/subscribe"), {{QStringLiteral("uri"), QStringLiteral("app://text")}});
+    c.request(QStringLiteral("resources/subscribe"),
+              { { QStringLiteral("uri"), QStringLiteral("app://text") } });
     qsizetype from = c.notifications().size();
     server.notifyResourceUpdated(QStringLiteral("app://text"));
-    EXPECT_TRUE(c.waitForNotification(QStringLiteral("notifications/resources/updated"), 2000, from));
-    c.request(QStringLiteral("resources/unsubscribe"), {{QStringLiteral("uri"), QStringLiteral("app://text")}});
+    EXPECT_TRUE(
+            c.waitForNotification(QStringLiteral("notifications/resources/updated"), 2000, from));
+    c.request(QStringLiteral("resources/unsubscribe"),
+              { { QStringLiteral("uri"), QStringLiteral("app://text") } });
     from = c.notifications().size();
     server.notifyResourceUpdated(QStringLiteral("app://text"));
-    EXPECT_FALSE(c.waitForNotification(QStringLiteral("notifications/resources/updated"), 200, from));
+    EXPECT_FALSE(
+            c.waitForNotification(QStringLiteral("notifications/resources/updated"), 200, from));
 
     EXPECT_TRUE(server.removeResource(QStringLiteral("app://blob")));
     EXPECT_FALSE(server.removeResource(QStringLiteral("app://blob")));
@@ -306,16 +403,21 @@ TEST_F(ServerTest, LoggingLevelFiltersLogMessages)
 {
     LocalClient c(name);
     c.initialize();
-    EXPECT_EQ(errorOf(c.request(QStringLiteral("logging/setLevel"), {{QStringLiteral("level"), QStringLiteral("loud")}}))
-                  .value(QStringLiteral("code")).toInt(), -32602);
-    c.request(QStringLiteral("logging/setLevel"), {{QStringLiteral("level"), QStringLiteral("error")}});
+    EXPECT_EQ(errorOf(c.request(QStringLiteral("logging/setLevel"),
+                                { { QStringLiteral("level"), QStringLiteral("loud") } }))
+                      .value(QStringLiteral("code"))
+                      .toInt(),
+              -32602);
+    c.request(QStringLiteral("logging/setLevel"),
+              { { QStringLiteral("level"), QStringLiteral("error") } });
 
     const qsizetype from = c.notifications().size();
     server.sendLogMessage(LogLevel::Warning, QStringLiteral("x"), QStringLiteral("quiet"));
     EXPECT_FALSE(c.waitForNotification(QStringLiteral("notifications/message"), 200, from));
     server.sendLogMessage(LogLevel::Critical, QString(), QStringLiteral("loud"));
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/message"), 2000, from));
-    const QJsonObject params = c.notifications().constLast().value(QStringLiteral("params")).toObject();
+    const QJsonObject params =
+            c.notifications().constLast().value(QStringLiteral("params")).toObject();
     EXPECT_EQ(params.value(QStringLiteral("level")).toString(), QStringLiteral("critical"));
     EXPECT_FALSE(params.contains(QStringLiteral("logger")));
 }
@@ -324,13 +426,16 @@ TEST_F(ServerTest, LegacyBatch)
 {
     ToolDefinition def;
     def.name = QStringLiteral("echo");
-    server.addTool(def, [](const QJsonObject &a) { return ToolResult::text(a.value(QStringLiteral("v")).toString()); });
+    server.addTool(def, [](const QJsonObject &a) {
+        return ToolResult::text(a.value(QStringLiteral("v")).toString());
+    });
     LocalClient c(name);
     c.initialize();
-    c.sendRaw(R"([{"jsonrpc":"2.0","id":100,"method":"ping"},)"
-              R"({"jsonrpc":"2.0","method":"notifications/initialized"},)"
-              R"({"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"echo","arguments":{"v":"b"}}}])"
-              "\n");
+    c.sendRaw(
+            R"([{"jsonrpc":"2.0","id":100,"method":"ping"},)"
+            R"({"jsonrpc":"2.0","method":"notifications/initialized"},)"
+            R"({"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"echo","arguments":{"v":"b"}}}])"
+            "\n");
     ASSERT_TRUE(waitUntil([&] { return !c.batches().isEmpty(); }));
     EXPECT_EQ(c.batches().constFirst().size(), 2);
 }
@@ -423,7 +528,7 @@ public:
             qunsetenv(name);
         } else {
             qputenv(name, value);
-}
+        }
     }
     /// @brief Unsets the variable.
     ~EnvGuard() { qunsetenv(m_name); }
@@ -460,13 +565,15 @@ TEST(ServerEnvironment, PortOnlyWithToken)
     Server s;
     ASSERT_TRUE(s.listenFromEnvironment());
     EXPECT_EQ(s.httpPort(), port);
-    EXPECT_EQ(http(port, "POST", "/mcp", {}, "{}").status, 401);
-    EXPECT_EQ(http(port, "POST", "/mcp", {{"Authorization", "Bearer sekrit"}}, "{}").status, 400);
+    EXPECT_EQ(http(port, "POST", "/mcp", { }, "{}").status, 401);
+    EXPECT_EQ(http(port, "POST", "/mcp", { { "Authorization", "Bearer sekrit" } }, "{}").status,
+              400);
 }
 
 TEST(ServerEnvironment, HostVariants)
 {
-    for (const QByteArray &host : {QByteArray("127.0.0.1"), QByteArray("localhost"), QByteArray("[::1]")}) {
+    for (const QByteArray &host :
+         { QByteArray("127.0.0.1"), QByteArray("localhost"), QByteArray("[::1]") }) {
         const quint16 port = freePort();
         const EnvGuard h("QTMCP_HTTP", host + ':' + QByteArray::number(port));
         Server s;
@@ -514,10 +621,13 @@ TEST(ServerAuth, TokenSetBeforeAndAfterListen)
     Server s;
     s.setHttpAuthToken(QStringLiteral("t1"));
     ASSERT_TRUE(s.listenHttp());
-    EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", {{"Authorization", "Bearer t1"}}, "{}").status, 400);
+    EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", { { "Authorization", "Bearer t1" } }, "{}").status,
+              400);
     s.setHttpAuthToken(QStringLiteral("t2"));
-    EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", {{"Authorization", "Bearer t1"}}, "{}").status, 401);
-    EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", {{"Authorization", "Bearer t2"}}, "{}").status, 400);
+    EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", { { "Authorization", "Bearer t1" } }, "{}").status,
+              401);
+    EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", { { "Authorization", "Bearer t2" } }, "{}").status,
+              400);
 }
 
 // --- regressions from the code review -----------------------------------------
@@ -527,14 +637,15 @@ TEST_F(ServerTest, HugeIntegerArgumentIsValidatedWithoutOverflow)
     addSchemaTool();
     LocalClient c(name);
     c.initialize();
-    const QJsonObject base{{QStringLiteral("s"), QStringLiteral("v")}};
+    const QJsonObject base{ { QStringLiteral("s"), QStringLiteral("v") } };
     QJsonObject args = base;
     args.insert(QStringLiteral("i"), 1e20); // a whole number far outside qint64
     EXPECT_EQ(resultText(c.callTool(QStringLiteral("typed"), args)), QStringLiteral("ok"));
     args.insert(QStringLiteral("i"), 1e20 + 0.5); // still whole at this magnitude
     EXPECT_EQ(resultText(c.callTool(QStringLiteral("typed"), args)), QStringLiteral("ok"));
     args.insert(QStringLiteral("i"), 2.5);
-    EXPECT_TRUE(resultText(c.callTool(QStringLiteral("typed"), args)).contains(QStringLiteral("type integer")));
+    EXPECT_TRUE(resultText(c.callTool(QStringLiteral("typed"), args))
+                        .contains(QStringLiteral("type integer")));
 }
 
 TEST_F(ServerTest, DestructorEmitsNoSignalsForLocalSessions)

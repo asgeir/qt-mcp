@@ -15,11 +15,9 @@
 
 namespace QtMcp {
 
-
-LocalTransport::LocalTransport(ServerPrivate *server)
-    : d(server), m_server(new QLocalServer(this))
+LocalTransport::LocalTransport(ServerPrivate *server) : d(server), m_server(new QLocalServer(this))
 {
-    
+
     m_server->setSocketOptions(QLocalServer::UserAccessOption);
     connect(m_server, &QLocalServer::newConnection, this, &LocalTransport::onNewConnection);
 }
@@ -48,7 +46,8 @@ bool LocalTransport::listen(const QString &name)
         QLocalSocket probe;
         probe.connectToServer(name);
         if (probe.waitForConnected(200)) {
-            qWarning("QtMcp: local server name '%s' is in use by another process", qPrintable(name));
+            qWarning("QtMcp: local server name '%s' is in use by another process",
+                     qPrintable(name));
             return false;
         }
     }
@@ -65,15 +64,21 @@ bool LocalTransport::listen(const QString &name)
     return false;
 }
 
-QString LocalTransport::fullServerName() const { return m_server->fullServerName(); }
-QString LocalTransport::serverName() const { return m_server->serverName(); }
+QString LocalTransport::fullServerName() const
+{
+    return m_server->fullServerName();
+}
+QString LocalTransport::serverName() const
+{
+    return m_server->serverName();
+}
 
 /// @brief Per-connection state: the socket, its session, and data not yet split into lines.
 struct LocalTransport::Connection
 {
     QPointer<QLocalSocket> socket; ///< The connection (null once it is gone).
-    QString sessionId;             ///< The session this connection carries.
-    QByteArray buffer;             ///< Received bytes after the last complete line.
+    QString sessionId; ///< The session this connection carries.
+    QByteArray buffer; ///< Received bytes after the last complete line.
 
     /// @brief Writes @p json as one line, if the socket is still connected.
     void write(const QJsonDocument &json) const
@@ -90,7 +95,9 @@ void LocalTransport::onNewConnection()
         if (!session) {
             // Over the session limit: say why, then close.
             socket->write(QJsonDocument(JsonRpc::error(QJsonValue::Null, JsonRpc::InternalError,
-                                                       QStringLiteral("Too many sessions"))).toJson(QJsonDocument::Compact) + '\n');
+                                                       QStringLiteral("Too many sessions")))
+                                  .toJson(QJsonDocument::Compact)
+                          + '\n');
             socket->disconnectFromServer();
             connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
             continue;
@@ -138,7 +145,8 @@ void LocalTransport::handleLine(const std::shared_ptr<Connection> &conn, const Q
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
     if (err.error != QJsonParseError::NoError) {
-        conn->write(QJsonDocument(JsonRpc::error(QJsonValue::Null, JsonRpc::ParseError, err.errorString())));
+        conn->write(QJsonDocument(
+                JsonRpc::error(QJsonValue::Null, JsonRpc::ParseError, err.errorString())));
         return;
     }
     if (doc.isArray()) {
@@ -161,8 +169,9 @@ void LocalTransport::handleBatch(const std::shared_ptr<Connection> &conn, const 
         qsizetype remaining = 0; ///< Requests not yet answered.
     };
     const auto pending = std::make_shared<Pending>();
-    pending->remaining = std::count_if(batch.begin(), batch.end(),
-                                       [](const auto &v) { return JsonRpc::expectsResponse(v.toObject()); });
+    pending->remaining = std::count_if(batch.begin(), batch.end(), [](const auto &v) {
+        return JsonRpc::expectsResponse(v.toObject());
+    });
     for (const auto &v : batch) {
         const QJsonObject m = v.toObject();
         if (!JsonRpc::expectsResponse(m)) {

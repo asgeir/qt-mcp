@@ -70,7 +70,7 @@ QList<QJsonObject> messagesIn(const QByteArray &line)
 /// @brief An id as a hash key (its compact JSON text, so 1 and "1" differ).
 QString idKey(const QJsonValue &id)
 {
-    return QString::fromUtf8(QJsonDocument(QJsonArray{id}).toJson(QJsonDocument::Compact));
+    return QString::fromUtf8(QJsonDocument(QJsonArray{ id }).toJson(QJsonDocument::Compact));
 }
 
 /// @brief The ids of the requests (@p requests true: have a method) or responses
@@ -94,10 +94,11 @@ QByteArray jsonLine(const QJsonObject &message)
 /// @brief A JSON-RPC error response to @p id saying the application is not connected.
 QByteArray notConnectedError(const QJsonValue &id, const QString &message)
 {
-    return jsonLine({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                     {QStringLiteral("id"), id},
-                     {QStringLiteral("error"), QJsonObject{{QStringLiteral("code"), kNotConnectedCode},
-                                                           {QStringLiteral("message"), message}}}});
+    return jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                      { QStringLiteral("id"), id },
+                      { QStringLiteral("error"),
+                        QJsonObject{ { QStringLiteral("code"), kNotConnectedCode },
+                                     { QStringLiteral("message"), message } } } });
 }
 
 /// @brief What the client set up on its connection, so it can be replayed to a restarted application.
@@ -112,7 +113,7 @@ public:
         if (method == QLatin1StringView("initialize")) {
             m_initialize = params;
             m_initialized = false;
-            m_logLevel = {};
+            m_logLevel = { };
             m_subscriptions.clear();
         } else if (method == QLatin1StringView("notifications/initialized")) {
             m_initialized = true;
@@ -135,36 +136,40 @@ public:
         const auto request = [&](const QString &method, const QJsonObject &params) {
             const QString id = kOwnIdPrefix + QString::number(++m_nextId);
             ids->insert(idKey(id));
-            out += jsonLine({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), id},
-                             {QStringLiteral("method"), method}, {QStringLiteral("params"), params}});
+            out += jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                              { QStringLiteral("id"), id },
+                              { QStringLiteral("method"), method },
+                              { QStringLiteral("params"), params } });
         };
         request(QStringLiteral("initialize"), m_initialize);
         if (m_initialized) {
-            out += jsonLine({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                             {QStringLiteral("method"), QStringLiteral("notifications/initialized")}});
+            out += jsonLine(
+                    { { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                      { QStringLiteral("method"), QStringLiteral("notifications/initialized") } });
         }
         if (!m_logLevel.isEmpty())
             request(QStringLiteral("logging/setLevel"), m_logLevel);
         for (const QString &uri : m_subscriptions)
-            request(QStringLiteral("resources/subscribe"), {{QStringLiteral("uri"), uri}});
+            request(QStringLiteral("resources/subscribe"), { { QStringLiteral("uri"), uri } });
         return out;
     }
 
 private:
-    QJsonObject m_initialize;    ///< Params of the client's initialize.
-    bool m_initialized = false;  ///< Whether it sent notifications/initialized.
-    QJsonObject m_logLevel;      ///< Params of its last logging/setLevel.
+    QJsonObject m_initialize; ///< Params of the client's initialize.
+    bool m_initialized = false; ///< Whether it sent notifications/initialized.
+    QJsonObject m_logLevel; ///< Params of its last logging/setLevel.
     QSet<QString> m_subscriptions; ///< Resources it subscribed to.
-    int m_nextId = 0;            ///< Counter for the bridge's own request ids.
+    int m_nextId = 0; ///< Counter for the bridge's own request ids.
 };
 
 /// @brief How long to keep retrying a failed connection, and whether to survive a disconnection.
 struct RetryPolicy
 {
-    bool retry = false;     ///< Whether to retry at all.
-    int seconds = 0;        ///< Give up after this long; 0 means never.
+    bool retry = false; ///< Whether to retry at all.
+    int seconds = 0; ///< Give up after this long; 0 means never.
     bool reconnect = false; ///< Whether to reconnect after the server closes the connection.
-    int holdSeconds = kDefaultHoldSeconds; ///< With reconnect: how long to hold requests while the server is away.
+    int holdSeconds =
+            kDefaultHoldSeconds; ///< With reconnect: how long to hold requests while the server is away.
 };
 
 /// @brief Copies lines between stdin/stdout and a QLocalSocket.
@@ -172,9 +177,7 @@ class Bridge : public QObject
 {
 public:
     /// @brief A bridge to the local server @p name.
-    Bridge(QString name, RetryPolicy policy)
-        : m_name(std::move(name))
-        , m_policy(policy)
+    Bridge(QString name, RetryPolicy policy) : m_name(std::move(name)), m_policy(policy)
     {
         m_retry.setSingleShot(true);
         m_retry.setInterval(kRetryIntervalMs);
@@ -206,7 +209,8 @@ public:
         if (m_socket.state() == QLocalSocket::ConnectedState) {
             m_socket.write(line);
         } else if (m_everConnected) {
-            m_held.append({line, ids, QDeadlineTimer(qint64{m_policy.holdSeconds} * 1000)}); // restarting
+            m_held.append({ line, ids,
+                            QDeadlineTimer(qint64{ m_policy.holdSeconds } * 1000) }); // restarting
         } else {
             m_pending += line;
         }
@@ -240,7 +244,8 @@ private:
     ///        replays the handshake first and tells the client its lists may have changed.
     void onConnected()
     {
-        (void)std::fprintf(stderr, "qtmcp-bridge: %s %s\n", m_everConnected ? "reconnected to" : "connected to",
+        (void)std::fprintf(stderr, "qtmcp-bridge: %s %s\n",
+                           m_everConnected ? "reconnected to" : "connected to",
                            qPrintable(m_socket.fullServerName()));
         const bool reconnected = m_everConnected;
         m_everConnected = true;
@@ -249,17 +254,19 @@ private:
             m_holdCheck.stop();
             if (!m_handshake.isEmpty())
                 m_socket.write(m_handshake.replay(&m_ownIds));
-            for (const Held &h : std::exchange(m_held, {}))
+            for (const Held &h : std::exchange(m_held, { }))
                 m_socket.write(h.line);
             if (!m_handshake.isEmpty()) {
-                for (const char *list : {"notifications/tools/list_changed", "notifications/resources/list_changed"}) {
-                    writeStdout(jsonLine({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                                          {QStringLiteral("method"), QString::fromLatin1(list)}}));
+                for (const char *list : { "notifications/tools/list_changed",
+                                          "notifications/resources/list_changed" }) {
+                    writeStdout(
+                            jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                                       { QStringLiteral("method"), QString::fromLatin1(list) } }));
                 }
             }
         }
         if (!m_pending.isEmpty())
-            m_socket.write(std::exchange(m_pending, {}));
+            m_socket.write(std::exchange(m_pending, { }));
         finishIfDone();
     }
 
@@ -272,13 +279,18 @@ private:
             QCoreApplication::exit(0);
             return;
         }
-        (void)std::fprintf(stderr, "qtmcp-bridge: server closed the connection; waiting for it to come back\n");
+        (void)std::fprintf(
+                stderr,
+                "qtmcp-bridge: server closed the connection; waiting for it to come back\n");
         m_buffer.clear();
         m_ownIds.clear();
         for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it) {
-            writeStdout(notConnectedError(it.value(), QStringLiteral(
-                "The application closed the connection before answering (it exited, crashed or is restarting). "
-                "qtmcp-bridge reconnects when it is back; send the request again then.")));
+            writeStdout(notConnectedError(
+                    it.value(),
+                    QStringLiteral("The application closed the connection before answering (it "
+                                   "exited, crashed or is restarting). "
+                                   "qtmcp-bridge reconnects when it is back; send the request "
+                                   "again then.")));
         }
         m_outstanding.clear();
         m_holdCheck.start();
@@ -297,9 +309,12 @@ private:
             }
             for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it) {
                 m_outstanding.remove(it.key());
-                writeStdout(notConnectedError(it.value(), QStringLiteral(
-                    "The application is not running (it may be restarting or have crashed); waited %1 s for it. "
-                    "Try again once it is back.").arg(m_policy.holdSeconds)));
+                writeStdout(notConnectedError(
+                        it.value(),
+                        QStringLiteral("The application is not running (it may be restarting or "
+                                       "have crashed); waited %1 s for it. "
+                                       "Try again once it is back.")
+                                .arg(m_policy.holdSeconds)));
             }
         }
         m_held = std::move(keep);
@@ -309,27 +324,32 @@ private:
     void onError(QLocalSocket::LocalSocketError error)
     {
         // A closed connection is handled by onDisconnected().
-        if (m_socket.state() == QLocalSocket::ConnectedState || error == QLocalSocket::PeerClosedError)
+        if (m_socket.state() == QLocalSocket::ConnectedState
+            || error == QLocalSocket::PeerClosedError)
             return;
         // Only "not there (yet)" is worth waiting for; a permission error won't go away.
         const bool transient = error == QLocalSocket::ServerNotFoundError
-            || error == QLocalSocket::ConnectionRefusedError || error == QLocalSocket::SocketTimeoutError;
+                || error == QLocalSocket::ConnectionRefusedError
+                || error == QLocalSocket::SocketTimeoutError;
         const bool timedOut = !m_everConnected && m_policy.seconds > 0
-            && m_waited.elapsed() >= qint64{m_policy.seconds} * 1000;
+                && m_waited.elapsed() >= qint64{ m_policy.seconds } * 1000;
         // After a successful connection, --reconnect keeps retrying for as long as the client is there.
         const bool retry = m_everConnected ? m_policy.reconnect : m_policy.retry;
         if (retry && transient && !timedOut) {
             if (!m_announcedWait) {
-                (void)std::fprintf(stderr, "qtmcp-bridge: waiting for '%s' (%s)\n", qPrintable(m_name),
-                                   qPrintable(m_socket.errorString()));
+                (void)std::fprintf(stderr, "qtmcp-bridge: waiting for '%s' (%s)\n",
+                                   qPrintable(m_name), qPrintable(m_socket.errorString()));
                 m_announcedWait = true;
             }
             m_retry.start();
             return;
         }
         if (error == QLocalSocket::SocketAccessError) {
-            (void)std::fprintf(stderr, "qtmcp-bridge: permission denied for '%s': the bridge must run as the "
-                                       "same user as the application (or as root)\n", qPrintable(m_name));
+            (void)std::fprintf(
+                    stderr,
+                    "qtmcp-bridge: permission denied for '%s': the bridge must run as the "
+                    "same user as the application (or as root)\n",
+                    qPrintable(m_name));
             QCoreApplication::exit(1);
             return;
         }
@@ -374,8 +394,8 @@ private:
     /// @brief Exits once stdin is closed, everything was written and every request answered.
     void finishIfDone()
     {
-        const bool delivered = m_socket.state() == QLocalSocket::ConnectedState && m_pending.isEmpty()
-            && m_socket.bytesToWrite() == 0;
+        const bool delivered = m_socket.state() == QLocalSocket::ConnectedState
+                && m_pending.isEmpty() && m_socket.bytesToWrite() == 0;
         if (m_stdinClosed && delivered && m_outstanding.isEmpty())
             QCoreApplication::exit(0);
     }
@@ -383,26 +403,26 @@ private:
     /// @brief A line from stdin held while the application is away (--reconnect).
     struct Held
     {
-        QByteArray line;                 ///< The line, newline included.
-        QHash<QString, QJsonValue> ids;  ///< Its requests' ids.
-        QDeadlineTimer deadline;         ///< When to give up on it.
+        QByteArray line; ///< The line, newline included.
+        QHash<QString, QJsonValue> ids; ///< Its requests' ids.
+        QDeadlineTimer deadline; ///< When to give up on it.
     };
 
-    QString m_name;               ///< Server name or socket path.
-    RetryPolicy m_policy;         ///< Whether and how long to retry.
-    QLocalSocket m_socket;        ///< Connection to the application.
-    QByteArray m_pending;         ///< Stdin data received before the first connection.
-    QList<Held> m_held;           ///< Stdin lines received while reconnecting.
-    QByteArray m_buffer;          ///< Socket data not yet ending in a newline.
+    QString m_name; ///< Server name or socket path.
+    RetryPolicy m_policy; ///< Whether and how long to retry.
+    QLocalSocket m_socket; ///< Connection to the application.
+    QByteArray m_pending; ///< Stdin data received before the first connection.
+    QList<Held> m_held; ///< Stdin lines received while reconnecting.
+    QByteArray m_buffer; ///< Socket data not yet ending in a newline.
     QHash<QString, QJsonValue> m_outstanding; ///< Forwarded requests not yet answered, by idKey().
-    QSet<QString> m_ownIds;       ///< Ids of replayed requests whose answers are swallowed.
-    Handshake m_handshake;        ///< The client's session setup, for replaying.
+    QSet<QString> m_ownIds; ///< Ids of replayed requests whose answers are swallowed.
+    Handshake m_handshake; ///< The client's session setup, for replaying.
     bool m_everConnected = false; ///< Whether the first connection succeeded.
-    bool m_stdinClosed = false;   ///< Whether stdin reached end of file.
+    bool m_stdinClosed = false; ///< Whether stdin reached end of file.
     bool m_announcedWait = false; ///< Whether "waiting for ..." was printed.
-    QTimer m_retry;               ///< Delays connection retries.
-    QTimer m_holdCheck;           ///< Expires held lines while reconnecting.
-    QElapsedTimer m_waited;       ///< Time spent trying to connect.
+    QTimer m_retry; ///< Delays connection retries.
+    QTimer m_holdCheck; ///< Expires held lines while reconnecting.
+    QElapsedTimer m_waited; ///< Time spent trying to connect.
 };
 
 } // namespace
@@ -414,26 +434,30 @@ int main(int argc, char **argv)
     QCoreApplication::setApplicationName(QStringLiteral("qtmcp-bridge"));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Bridge stdio to a QtMcp local socket server."));
+    parser.setApplicationDescription(
+            QStringLiteral("Bridge stdio to a QtMcp local socket server."));
     parser.addHelpOption();
-    const QCommandLineOption waitOption(QStringLiteral("wait"),
-                                        QStringLiteral("Keep retrying until the server is available."));
-    const QCommandLineOption waitTimeoutOption(QStringLiteral("wait-timeout"),
-                                               QStringLiteral("Like --wait, but give up after <seconds>."),
-                                               QStringLiteral("seconds"));
+    const QCommandLineOption waitOption(
+            QStringLiteral("wait"), QStringLiteral("Keep retrying until the server is available."));
+    const QCommandLineOption waitTimeoutOption(
+            QStringLiteral("wait-timeout"),
+            QStringLiteral("Like --wait, but give up after <seconds>."), QStringLiteral("seconds"));
     const QCommandLineOption reconnectOption(
-        QStringLiteral("reconnect"),
-        QStringLiteral("Keep running when the application exits, and reconnect when it is back (implies --wait)."));
+            QStringLiteral("reconnect"),
+            QStringLiteral("Keep running when the application exits, and reconnect when it is back "
+                           "(implies --wait)."));
     parser.addOption(waitOption);
     parser.addOption(waitTimeoutOption);
     const QCommandLineOption holdOption(
-        QStringLiteral("hold"),
-        QStringLiteral("With --reconnect: how long to hold requests while the application is away (default %1).")
-            .arg(kDefaultHoldSeconds),
-        QStringLiteral("seconds"));
+            QStringLiteral("hold"),
+            QStringLiteral("With --reconnect: how long to hold requests while the application is "
+                           "away (default %1).")
+                    .arg(kDefaultHoldSeconds),
+            QStringLiteral("seconds"));
     parser.addOption(reconnectOption);
     parser.addOption(holdOption);
-    parser.addPositionalArgument(QStringLiteral("name"), QStringLiteral("Local server name or socket path."));
+    parser.addPositionalArgument(QStringLiteral("name"),
+                                 QStringLiteral("Local server name or socket path."));
     parser.process(app);
     if (parser.positionalArguments().size() != 1)
         parser.showHelp(2);
@@ -454,7 +478,8 @@ int main(int argc, char **argv)
         bool ok = false;
         policy.holdSeconds = parser.value(holdOption).toInt(&ok);
         if (!ok || policy.holdSeconds < 0 || policy.holdSeconds > 3600) {
-            (void)std::fprintf(stderr, "qtmcp-bridge: --hold needs a number of seconds (0 to 3600)\n");
+            (void)std::fprintf(stderr,
+                               "qtmcp-bridge: --hold needs a number of seconds (0 to 3600)\n");
             return 2;
         }
     }
@@ -467,11 +492,15 @@ int main(int argc, char **argv)
     std::thread reader([&bridge] {
         std::string line;
         while (std::getline(std::cin, line)) {
-            QMetaObject::invokeMethod(&bridge, [&bridge, data = QByteArray::fromStdString(line) + '\n'] {
-                bridge.onStdinLine(data);
-            }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                    &bridge,
+                    [&bridge, data = QByteArray::fromStdString(line) + '\n'] {
+                        bridge.onStdinLine(data);
+                    },
+                    Qt::QueuedConnection);
         }
-        QMetaObject::invokeMethod(&bridge, [&bridge] { bridge.onStdinClosed(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+                &bridge, [&bridge] { bridge.onStdinClosed(); }, Qt::QueuedConnection);
     });
     reader.detach();
 

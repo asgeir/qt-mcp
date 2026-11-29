@@ -12,8 +12,9 @@ namespace {
 /// @brief The structured result of object_layout for @p spec.
 QJsonObject layoutOf(LocalClient *client, const QString &spec)
 {
-    return client->callTool(QStringLiteral("object_layout"), {{QStringLiteral("object"), spec}})
-        .value(QStringLiteral("structuredContent")).toObject();
+    return client->callTool(QStringLiteral("object_layout"), { { QStringLiteral("object"), spec } })
+            .value(QStringLiteral("structuredContent"))
+            .toObject();
 }
 
 /// @brief The notes of a layout result, joined.
@@ -31,10 +32,18 @@ TEST_F(GuiTest, WidgetLayoutFacts)
 {
     const QJsonObject b = layoutOf(client.get(), QStringLiteral("button"));
     EXPECT_TRUE(b.contains(QStringLiteral("sizeHint")));
-    EXPECT_EQ(b.value(QStringLiteral("sizePolicy")).toObject().value(QStringLiteral("vertical")).toString(),
+    EXPECT_EQ(b.value(QStringLiteral("sizePolicy"))
+                      .toObject()
+                      .value(QStringLiteral("vertical"))
+                      .toString(),
               QStringLiteral("Fixed"));
-    EXPECT_GE(b.value(QStringLiteral("inLayout")).toObject().value(QStringLiteral("index")).toInt(), 0);
-    EXPECT_TRUE(b.value(QStringLiteral("inLayout")).toObject().value(QStringLiteral("object")).toString().contains(QStringLiteral("QVBoxLayout")));
+    EXPECT_GE(b.value(QStringLiteral("inLayout")).toObject().value(QStringLiteral("index")).toInt(),
+              0);
+    EXPECT_TRUE(b.value(QStringLiteral("inLayout"))
+                        .toObject()
+                        .value(QStringLiteral("object"))
+                        .toString()
+                        .contains(QStringLiteral("QVBoxLayout")));
     EXPECT_TRUE(notesOf(b).isEmpty()) << notesOf(b).toStdString();
 
     // An overlay that the layout doesn't manage, stacked above the button.
@@ -43,10 +52,19 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     overlay->setGeometry(button->geometry());
     overlay->show();
     const QJsonObject covered = layoutOf(client.get(), QStringLiteral("button"));
-    EXPECT_TRUE(covered.value(QStringLiteral("siblingsAbove")).toArray().first().toString().contains(QStringLiteral("#overlay")));
-    EXPECT_TRUE(notesOf(covered).contains(QStringLiteral("overlapped by siblings"))) << notesOf(covered).toStdString();
-    EXPECT_TRUE(layoutOf(client.get(), QStringLiteral("overlay")).value(QStringLiteral("inLayout")).toObject()
-                    .value(QStringLiteral("note")).toString().contains(QStringLiteral("not managed")));
+    EXPECT_TRUE(covered.value(QStringLiteral("siblingsAbove"))
+                        .toArray()
+                        .first()
+                        .toString()
+                        .contains(QStringLiteral("#overlay")));
+    EXPECT_TRUE(notesOf(covered).contains(QStringLiteral("overlapped by siblings")))
+            << notesOf(covered).toStdString();
+    EXPECT_TRUE(layoutOf(client.get(), QStringLiteral("overlay"))
+                        .value(QStringLiteral("inLayout"))
+                        .toObject()
+                        .value(QStringLiteral("note"))
+                        .toString()
+                        .contains(QStringLiteral("not managed")));
 
     // Squeezed below what its text needs.
     edit->setText(QStringLiteral("a long line of text"));
@@ -56,16 +74,21 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     form->layout()->addWidget(squeezed);
     QTest::qWait(20);
     const QString notes = notesOf(layoutOf(client.get(), QStringLiteral("squeezed")));
-    EXPECT_TRUE(notes.contains(QStringLiteral("smaller than its minimumSizeHint"))) << notes.toStdString();
+    EXPECT_TRUE(notes.contains(QStringLiteral("smaller than its minimumSizeHint")))
+            << notes.toStdString();
     EXPECT_TRUE(notes.contains(QStringLiteral("held at its maximumSize"))) << notes.toStdString();
 
-    EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("hiddenLabel"))).contains(QStringLiteral("hidden")));
+    EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("hiddenLabel")))
+                        .contains(QStringLiteral("hidden")));
 
     // The text form leads with the findings.
-    const QString t = text(QStringLiteral("object_layout"), {{QStringLiteral("object"), QStringLiteral("squeezed")}});
-    EXPECT_TRUE(t.split(QLatin1Char('\n')).value(1).startsWith(QStringLiteral("! "))) << t.toStdString();
-    EXPECT_TRUE(text(QStringLiteral("object_layout"), {{QStringLiteral("object"), QStringLiteral("QShortcut")}})
-                    .contains(QStringLiteral("is not a widget or Qt Quick item")));
+    const QString t = text(QStringLiteral("object_layout"),
+                           { { QStringLiteral("object"), QStringLiteral("squeezed") } });
+    EXPECT_TRUE(t.split(QLatin1Char('\n')).value(1).startsWith(QStringLiteral("! ")))
+            << t.toStdString();
+    EXPECT_TRUE(text(QStringLiteral("object_layout"),
+                     { { QStringLiteral("object"), QStringLiteral("QShortcut") } })
+                        .contains(QStringLiteral("is not a widget or Qt Quick item")));
 }
 
 TEST_F(GuiTest, QuickLayoutFacts)
@@ -74,24 +97,39 @@ TEST_F(GuiTest, QuickLayoutFacts)
     component.setData("import QtQuick\nItem { width: 200; height: 100\n"
                       "  Item { objectName: 'frame'; width: 50; height: 50; clip: true\n"
                       "    Rectangle { objectName: 'wide'; x: 25; width: 100; height: 20 } }\n"
-                      "  Rectangle { objectName: 'anchored'; anchors.fill: parent; anchors.margins: 5; z: -1 }\n"
+                      "  Rectangle { objectName: 'anchored'; anchors.fill: parent; "
+                      "anchors.margins: 5; z: -1 }\n"
                       "  Rectangle { objectName: 'cover'; width: 60; height: 60; opacity: 0 }\n"
-                      "  Item { objectName: 'empty' } }", QUrl());
+                      "  Item { objectName: 'empty' } }",
+                      QUrl());
     const std::unique_ptr<QObject> root(component.create());
     ASSERT_TRUE(root) << component.errorString().toStdString();
     qobject_cast<QQuickItem *>(root.get())->setParentItem(quick->contentItem());
 
     const QJsonObject wide = layoutOf(client.get(), QStringLiteral("wide"));
-    EXPECT_EQ(wide.value(QStringLiteral("clipping")).toObject().value(QStringLiteral("visibleFraction")).toDouble(), 0.25);
-    EXPECT_TRUE(notesOf(wide).contains(QStringLiteral("cut off by an ancestor"))) << notesOf(wide).toStdString();
-    EXPECT_TRUE(notesOf(wide).contains(QStringLiteral("extends outside its parent"))) << notesOf(wide).toStdString();
+    EXPECT_EQ(wide.value(QStringLiteral("clipping"))
+                      .toObject()
+                      .value(QStringLiteral("visibleFraction"))
+                      .toDouble(),
+              0.25);
+    EXPECT_TRUE(notesOf(wide).contains(QStringLiteral("cut off by an ancestor")))
+            << notesOf(wide).toStdString();
+    EXPECT_TRUE(notesOf(wide).contains(QStringLiteral("extends outside its parent")))
+            << notesOf(wide).toStdString();
 
     const QJsonObject anchored = layoutOf(client.get(), QStringLiteral("anchored"));
-    EXPECT_TRUE(anchored.value(QStringLiteral("anchors")).toObject().contains(QStringLiteral("fill")));
-    EXPECT_EQ(anchored.value(QStringLiteral("anchors")).toObject().value(QStringLiteral("margins")).toDouble(), 5);
+    EXPECT_TRUE(
+            anchored.value(QStringLiteral("anchors")).toObject().contains(QStringLiteral("fill")));
+    EXPECT_EQ(anchored.value(QStringLiteral("anchors"))
+                      .toObject()
+                      .value(QStringLiteral("margins"))
+                      .toDouble(),
+              5);
     // z: -1, so the frame, the cover and the empty item are all above it; the visible, overlapping ones count.
     EXPECT_FALSE(anchored.value(QStringLiteral("itemsAbove")).toArray().isEmpty());
 
-    EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("cover"))).contains(QStringLiteral("still takes input")));
-    EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("empty"))).contains(QStringLiteral("has no size")));
+    EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("cover")))
+                        .contains(QStringLiteral("still takes input")));
+    EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("empty")))
+                        .contains(QStringLiteral("has no size")));
 }

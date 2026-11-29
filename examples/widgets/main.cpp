@@ -11,7 +11,7 @@
 
 #include <qtmcp/guitools.h>
 #ifdef QTMCP_DEMO_QML_WINDOWS
-#include <qtmcp/qmltools.h>
+#  include <qtmcp/qmltools.h>
 #endif
 #include <qtmcp/server.h>
 #include <qtmcp/widgetsintegration.h>
@@ -54,7 +54,7 @@ public:
 
         auto *color = new QComboBox;
         color->setObjectName(QStringLiteral("colorCombo"));
-        color->addItems({QStringLiteral("Red"), QStringLiteral("Green"), QStringLiteral("Blue")});
+        color->addItems({ QStringLiteral("Red"), QStringLiteral("Green"), QStringLiteral("Blue") });
         form->addRow(QStringLiteral("Color:"), color);
 
         auto *volume = new QSlider(Qt::Horizontal);
@@ -84,7 +84,9 @@ public:
         setCentralWidget(central);
 
         const auto doGreet = [name, shout, greeting, history, color, this] {
-            QString text = QStringLiteral("Hello, %1!").arg(name->text().isEmpty() ? QStringLiteral("world") : name->text());
+            QString text =
+                    QStringLiteral("Hello, %1!")
+                            .arg(name->text().isEmpty() ? QStringLiteral("world") : name->text());
             if (shout->isChecked())
                 text = text.toUpper();
             greeting->setText(text);
@@ -102,11 +104,11 @@ public:
         });
 
         QMenu *file = menuBar()->addMenu(QStringLiteral("&File"));
-        QAction *clear = file->addAction(QStringLiteral("&Clear history"), QKeySequence(QStringLiteral("Ctrl+L")),
-                                         this, [=] {
-            history->clear();
-            qCInfo(lcDemo) << "History cleared";
-        });
+        QAction *clear = file->addAction(QStringLiteral("&Clear history"),
+                                         QKeySequence(QStringLiteral("Ctrl+L")), this, [=] {
+                                             history->clear();
+                                             qCInfo(lcDemo) << "History cleared";
+                                         });
         clear->setObjectName(QStringLiteral("clearAction"));
         file->addAction(QStringLiteral("&About"), this, [this] {
             QMessageBox::about(this, QStringLiteral("About"), QStringLiteral("QtMcp demo"));
@@ -127,11 +129,13 @@ int main(int argc, char **argv)
 
     QCommandLineParser parser;
     parser.addHelpOption();
-    const QCommandLineOption portOption(QStringLiteral("port"), QStringLiteral("HTTP port (0 = disabled)."),
-                                  QStringLiteral("port"), QStringLiteral("8765"));
-    const QCommandLineOption localOption(QStringLiteral("local"), QStringLiteral("Local socket name (empty = disabled)."),
-                                   QStringLiteral("name"), QStringLiteral("qtmcp-widgets-demo"));
-    parser.addOptions({portOption, localOption});
+    const QCommandLineOption portOption(QStringLiteral("port"),
+                                        QStringLiteral("HTTP port (0 = disabled)."),
+                                        QStringLiteral("port"), QStringLiteral("8765"));
+    const QCommandLineOption localOption(
+            QStringLiteral("local"), QStringLiteral("Local socket name (empty = disabled)."),
+            QStringLiteral("name"), QStringLiteral("qtmcp-widgets-demo"));
+    parser.addOptions({ portOption, localOption });
     parser.process(app);
 
     // --- the drop-in part ---------------------------------------------------
@@ -139,7 +143,7 @@ int main(int argc, char **argv)
     QtMcp::installWidgetsIntegration();
     QtMcp::installStandardTools(mcp);
 #ifdef QTMCP_DEMO_QML_WINDOWS
-    QtMcp::installQmlTools(mcp);   // qml_eval, ui_open_qml, ui_close
+    QtMcp::installQmlTools(mcp); // qml_eval, ui_open_qml, ui_close
 #endif
     if (!mcp.listenFromEnvironment()) {
         if (const quint16 port = parser.value(portOption).toUShort())

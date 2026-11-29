@@ -47,7 +47,8 @@ QQuickItem *itemFrom(QObject *view, const char *name, const QVariant &arg)
         if (!converted.convert(m.parameterMetaType(0)))
             continue;
         QQuickItem *item = nullptr;
-        if (m.invoke(view, Qt::DirectConnection, QGenericReturnArgument("QQuickItem*", static_cast<void *>(&item)),
+        if (m.invoke(view, Qt::DirectConnection,
+                     QGenericReturnArgument("QQuickItem*", static_cast<void *>(&item)),
                      QGenericArgument(m.parameterTypeName(0).constData(), converted.constData())))
             return item;
     }
@@ -72,7 +73,8 @@ void positionAt(QObject *view, const QVariant &index, bool table)
         QVariant mode(table ? kTableViewContain : kItemViewContain);
         if (!first.convert(m.parameterMetaType(0)) || !mode.convert(m.parameterMetaType(1)))
             continue;
-        if (m.invoke(view, Qt::DirectConnection, QGenericArgument(m.parameterTypeName(0).constData(), first.constData()),
+        if (m.invoke(view, Qt::DirectConnection,
+                     QGenericArgument(m.parameterTypeName(0).constData(), first.constData()),
                      QGenericArgument(m.parameterTypeName(1).constData(), mode.constData())))
             return;
     }
@@ -81,8 +83,10 @@ void positionAt(QObject *view, const QVariant &index, bool table)
 /// @brief {"x", "y", "width", "height"}.
 QJsonObject rectJson(const QRectF &r)
 {
-    return {{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
-            {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+    return { { QStringLiteral("x"), r.x() },
+             { QStringLiteral("y"), r.y() },
+             { QStringLiteral("width"), r.width() },
+             { QStringLiteral("height"), r.height() } };
 }
 
 /// @brief The anchors set on @p item, by name (QQuickAnchors is private API, read as properties).
@@ -92,11 +96,12 @@ QJsonObject anchorsJson(const QQuickItem *item)
     const auto *anchors = item->property("anchors").value<QObject *>();
     if (!anchors)
         return out;
-    for (const char *name : {"fill", "centerIn"}) {
+    for (const char *name : { "fill", "centerIn" }) {
         if (const auto *target = anchors->property(name).value<QObject *>())
             out.insert(QString::fromLatin1(name), ObjectTree::describeBrief(target));
     }
-    for (const char *name : {"margins", "leftMargin", "rightMargin", "topMargin", "bottomMargin"}) {
+    for (const char *name :
+         { "margins", "leftMargin", "rightMargin", "topMargin", "bottomMargin" }) {
         const double v = anchors->property(name).toDouble();
         if (v != 0)
             out.insert(QString::fromLatin1(name), v);
@@ -138,10 +143,10 @@ QJsonObject clipJson(const QQuickItem *item)
         const QRectF shown = mine.intersected(bounds);
         const double area = mine.width() * mine.height();
         const double visible = area > 0 ? shown.width() * shown.height() / area : 1.0;
-        return {{QStringLiteral("clippedBy"), ObjectTree::describeBrief(p)},
-                {QStringLiteral("visibleFraction"), qRound(visible * 100) / 100.0}};
+        return { { QStringLiteral("clippedBy"), ObjectTree::describeBrief(p) },
+                 { QStringLiteral("visibleFraction"), qRound(visible * 100) / 100.0 } };
     }
-    return {};
+    return { };
 }
 
 /// @brief Notes that explain an item's size and visibility.
@@ -153,8 +158,9 @@ QJsonArray itemNotes(const QQuickItem *item, const QJsonObject &clip, const QJso
     if (item->implicitWidth() > item->width() || item->implicitHeight() > item->height())
         notes.append(QStringLiteral("smaller than its implicit size: its contents may be cut off"));
     if (!item->isVisible()) {
-        notes.append(item->property("visible").toBool() ? QStringLiteral("not visible: a parent is hidden")
-                                                         : QStringLiteral("hidden"));
+        notes.append(item->property("visible").toBool()
+                             ? QStringLiteral("not visible: a parent is hidden")
+                             : QStringLiteral("hidden"));
     }
     if (item->opacity() <= 0)
         notes.append(QStringLiteral("fully transparent (opacity 0), but it still takes input"));
@@ -197,7 +203,7 @@ public:
     std::optional<QObjectList> children(QObject *object) override
     {
         if (const auto *qw = qobject_cast<QQuickWindow *>(object)) {
-            QObjectList list{qw->contentItem()};
+            QObjectList list{ qw->contentItem() };
             return list;
         }
         if (const auto *item = qobject_cast<QQuickItem *>(object)) {
@@ -226,7 +232,8 @@ public:
         return qobject_cast<QAbstractItemModel *>(object->property("model").value<QObject *>());
     }
 
-    bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window, QRectF *rect) override
+    bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window,
+                      QRectF *rect) override
     {
         if (!qobject_cast<QQuickItem *>(view) || model(view) != index.model())
             return false;
@@ -251,15 +258,17 @@ public:
         const QJsonObject clip = clipJson(item);
         const QJsonArray above = itemsAbove(item);
         QJsonObject info{
-            {QStringLiteral("geometry"), rectJson(QRectF(item->position(), item->size()))},
-            {QStringLiteral("sceneGeometry"), rectJson(item->mapRectToScene(QRectF(0, 0, item->width(), item->height())))},
-            {QStringLiteral("implicitSize"), QJsonObject{{QStringLiteral("width"), item->implicitWidth()},
-                                                         {QStringLiteral("height"), item->implicitHeight()}}},
-            {QStringLiteral("z"), item->z()},
-            {QStringLiteral("opacity"), item->opacity()},
-            {QStringLiteral("clip"), item->clip()},
-            {QStringLiteral("itemsAbove"), above},
-            {QStringLiteral("notes"), itemNotes(item, clip, above)},
+            { QStringLiteral("geometry"), rectJson(QRectF(item->position(), item->size())) },
+            { QStringLiteral("sceneGeometry"),
+              rectJson(item->mapRectToScene(QRectF(0, 0, item->width(), item->height()))) },
+            { QStringLiteral("implicitSize"),
+              QJsonObject{ { QStringLiteral("width"), item->implicitWidth() },
+                           { QStringLiteral("height"), item->implicitHeight() } } },
+            { QStringLiteral("z"), item->z() },
+            { QStringLiteral("opacity"), item->opacity() },
+            { QStringLiteral("clip"), item->clip() },
+            { QStringLiteral("itemsAbove"), above },
+            { QStringLiteral("notes"), itemNotes(item, clip, above) },
         };
         if (const QJsonObject anchors = anchorsJson(item); !anchors.isEmpty())
             info.insert(QStringLiteral("anchors"), anchors);
@@ -274,12 +283,12 @@ QStringList qmlSourceLines(const QObject *object)
 {
     const QQmlContext *context = qmlContext(object);
     if (!context)
-        return {};
+        return { };
     QString line = QStringLiteral("qml: ") + context->baseUrl().toString();
     const QString id = context->nameForObject(object);
     if (!id.isEmpty())
         line += QStringLiteral(", id: ") + id;
-    return {line};
+    return { line };
 }
 
 } // namespace

@@ -40,7 +40,10 @@ protected:
     void TearDown() override { delete root; }
 
     /// @brief Calls a tool and returns its text.
-    QString text(const QString &tool, const QJsonObject &args) { return client->callToolText(tool, args); }
+    QString text(const QString &tool, const QJsonObject &args)
+    {
+        return client->callToolText(tool, args);
+    }
     /// @brief Calls a tool and reports whether it failed.
     bool fails(const QString &tool, const QJsonObject &args)
     {
@@ -60,64 +63,80 @@ protected:
 TEST_F(IntrospectionTest, InstructionsAndTools)
 {
     EXPECT_TRUE(server.instructions().contains(QStringLiteral("object_tree")));
-    for (const char *t : {"object_tree", "object_inspect", "object_set_property", "object_invoke"})
+    for (const char *t :
+         { "object_tree", "object_inspect", "object_set_property", "object_invoke" })
         EXPECT_TRUE(server.hasTool(QString::fromLatin1(t))) << t;
 }
 
 TEST_F(IntrospectionTest, HiddenSubtreesAreNamedAndSearchedByClass)
 {
     // The note says what was left out.
-    const QString tree = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")}});
-    EXPECT_TRUE(tree.contains(QStringLiteral("hidden subtree(s) omitted: ") + ObjectTree::idFor(hidden))) << tree.toStdString();
+    const QString tree = text(QStringLiteral("object_tree"),
+                              { { QStringLiteral("root"), QStringLiteral("iroot") } });
+    EXPECT_TRUE(tree.contains(QStringLiteral("hidden subtree(s) omitted: ")
+                              + ObjectTree::idFor(hidden)))
+            << tree.toStdString();
     EXPECT_TRUE(tree.contains(QStringLiteral("1 object(s)"))) << tree.toStdString();
 
     // A class search looks inside hidden subtrees, unless told not to.
-    const QJsonObject search{{QStringLiteral("root"), QStringLiteral("iroot")},
-                             {QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject")}};
-    EXPECT_TRUE(text(QStringLiteral("object_tree"), search).contains(QStringLiteral("#underHidden")));
+    const QJsonObject search{ { QStringLiteral("root"), QStringLiteral("iroot") },
+                              { QStringLiteral("className"),
+                                QStringLiteral("QtMcpTest::TestObject") } };
+    EXPECT_TRUE(
+            text(QStringLiteral("object_tree"), search).contains(QStringLiteral("#underHidden")));
     QJsonObject visibleOnly = search;
     visibleOnly.insert(QStringLiteral("visibleOnly"), true);
-    EXPECT_FALSE(text(QStringLiteral("object_tree"), visibleOnly).contains(QStringLiteral("#underHidden")));
+    EXPECT_FALSE(text(QStringLiteral("object_tree"), visibleOnly)
+                         .contains(QStringLiteral("#underHidden")));
 }
 
 TEST_F(IntrospectionTest, HiddenSubtreesBeyondTheListAreCounted)
 {
     for (int i = 0; i < 10; ++i)
         (new TestObject(root, QStringLiteral("hidden%1").arg(i)))->m_visible = false;
-    const QString tree = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")}});
+    const QString tree = text(QStringLiteral("object_tree"),
+                              { { QStringLiteral("root"), QStringLiteral("iroot") } });
     EXPECT_TRUE(tree.contains(QStringLiteral("11 hidden subtree(s)"))) << tree.toStdString();
     EXPECT_TRUE(tree.contains(QStringLiteral("3 more"))) << tree.toStdString();
 }
 
 TEST_F(IntrospectionTest, Tree)
 {
-    QString t = text(QStringLiteral("object_tree"), {});
+    QString t = text(QStringLiteral("object_tree"), { });
     EXPECT_TRUE(t.contains(QStringLiteral("#iroot")));
     EXPECT_TRUE(t.contains(QStringLiteral("hidden subtree")));
     EXPECT_FALSE(t.contains(QStringLiteral("underHidden")));
 
-    t = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")},
-                                             {QStringLiteral("visibleOnly"), false}});
+    t = text(QStringLiteral("object_tree"),
+             { { QStringLiteral("root"), QStringLiteral("iroot") },
+               { QStringLiteral("visibleOnly"), false } });
     EXPECT_TRUE(t.contains(QStringLiteral("  ") + QStringLiteral("@")));
     EXPECT_TRUE(t.contains(QStringLiteral("underHidden")));
 
-    t = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")}, {QStringLiteral("depth"), 1}});
+    t = text(QStringLiteral("object_tree"),
+             { { QStringLiteral("root"), QStringLiteral("iroot") },
+               { QStringLiteral("depth"), 1 } });
     EXPECT_TRUE(t.contains(QStringLiteral("[+5 children]")));
 
-    t = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")}, {QStringLiteral("maxNodes"), 2}});
+    t = text(QStringLiteral("object_tree"),
+             { { QStringLiteral("root"), QStringLiteral("iroot") },
+               { QStringLiteral("maxNodes"), 2 } });
     EXPECT_TRUE(t.contains(QStringLiteral("truncated at 2")));
 
-    t = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")},
-                                             {QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject")},
-                                             {QStringLiteral("depth"), 0}});
+    t = text(QStringLiteral("object_tree"),
+             { { QStringLiteral("root"), QStringLiteral("iroot") },
+               { QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject") },
+               { QStringLiteral("depth"), 0 } });
     EXPECT_EQ(t.count(QLatin1Char('\n')), 0); // only iroot itself
 
-    t = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")},
-                                             {QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject")}});
+    t = text(QStringLiteral("object_tree"),
+             { { QStringLiteral("root"), QStringLiteral("iroot") },
+               { QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject") } });
     EXPECT_FALSE(t.contains(QStringLiteral(" QObject")));
     EXPECT_TRUE(t.contains(QStringLiteral("#target")));
 
-    EXPECT_TRUE(fails(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("nothing-here")}}));
+    EXPECT_TRUE(fails(QStringLiteral("object_tree"),
+                      { { QStringLiteral("root"), QStringLiteral("nothing-here") } }));
 }
 
 TEST_F(IntrospectionTest, Inspect)
@@ -125,7 +144,8 @@ TEST_F(IntrospectionTest, Inspect)
     target->setProperty("dyn", 5);
     target->setProperty("_q_hidden", 1);
     target->m_text = QString(300, QLatin1Char('z'));
-    const QString t = text(QStringLiteral("object_inspect"), {{QStringLiteral("object"), QStringLiteral("target")}});
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("target") } });
     EXPECT_TRUE(t.contains(QStringLiteral("inherits: QtMcpTest::TestObject > QObject")));
     EXPECT_TRUE(t.contains(QStringLiteral("parent: ")));
     EXPECT_TRUE(t.contains(QStringLiteral("children: 5")));
@@ -141,25 +161,31 @@ TEST_F(IntrospectionTest, Inspect)
     EXPECT_TRUE(t.contains(QStringLiteral("invokables:")));
     EXPECT_TRUE(t.contains(QStringLiteral("int add(int,int)")));
 
-    const QString noMethods = text(QStringLiteral("object_inspect"), {{QStringLiteral("object"), QStringLiteral("iroot")},
-                                                                       {QStringLiteral("methods"), false}});
+    const QString noMethods = text(QStringLiteral("object_inspect"),
+                                   { { QStringLiteral("object"), QStringLiteral("iroot") },
+                                     { QStringLiteral("methods"), false } });
     EXPECT_FALSE(noMethods.contains(QStringLiteral("signals:")));
-    EXPECT_TRUE(fails(QStringLiteral("object_inspect"), {{QStringLiteral("object"), QStringLiteral("nothing-here")}}));
+    EXPECT_TRUE(fails(QStringLiteral("object_inspect"),
+                      { { QStringLiteral("object"), QStringLiteral("nothing-here") } }));
 }
 
 TEST_F(IntrospectionTest, SetProperty)
 {
     const auto set = [&](const char *prop, const QJsonValue &v) {
         return client->callTool(QStringLiteral("object_set_property"),
-                                {{QStringLiteral("object"), QStringLiteral("target")},
-                                 {QStringLiteral("property"), QString::fromLatin1(prop)},
-                                 {QStringLiteral("value"), v}});
+                                { { QStringLiteral("object"), QStringLiteral("target") },
+                                  { QStringLiteral("property"), QString::fromLatin1(prop) },
+                                  { QStringLiteral("value"), v } });
     };
     EXPECT_TRUE(resultText(set("number", 7)).endsWith(QStringLiteral(".number = 7")));
     EXPECT_EQ(target->m_number, 7);
     set("mode", QStringLiteral("Busy"));
     EXPECT_EQ(target->m_mode, TestObject::Busy);
-    set("rect", QJsonObject{{QStringLiteral("x"), 1}, {QStringLiteral("y"), 2}, {QStringLiteral("width"), 3}, {QStringLiteral("height"), 4}});
+    set("rect",
+        QJsonObject{ { QStringLiteral("x"), 1 },
+                     { QStringLiteral("y"), 2 },
+                     { QStringLiteral("width"), 3 },
+                     { QStringLiteral("height"), 4 } });
     EXPECT_EQ(target->m_rect, QRect(1, 2, 3, 4));
     set("buddy", QStringLiteral("iroot"));
     EXPECT_EQ(target->m_buddy, root);
@@ -168,48 +194,57 @@ TEST_F(IntrospectionTest, SetProperty)
     EXPECT_TRUE(set("mode", QStringLiteral("Sideways")).value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(set("number", QJsonObject()).value(QStringLiteral("isError")).toBool());
 
-    EXPECT_TRUE(resultText(set("brandNew", QStringLiteral("v"))).contains(QStringLiteral("brandNew = \"v\"")));
+    EXPECT_TRUE(resultText(set("brandNew", QStringLiteral("v")))
+                        .contains(QStringLiteral("brandNew = \"v\"")));
     EXPECT_EQ(target->property("brandNew").toString(), QStringLiteral("v"));
 
     EXPECT_TRUE(client->callTool(QStringLiteral("object_set_property"),
-                                 {{QStringLiteral("object"), QStringLiteral("nobody")},
-                                  {QStringLiteral("property"), QStringLiteral("x")},
-                                  {QStringLiteral("value"), 1}})
-                    .value(QStringLiteral("isError")).toBool());
+                                 { { QStringLiteral("object"), QStringLiteral("nobody") },
+                                   { QStringLiteral("property"), QStringLiteral("x") },
+                                   { QStringLiteral("value"), 1 } })
+                        .value(QStringLiteral("isError"))
+                        .toBool());
 }
 
 TEST_F(IntrospectionTest, Invoke)
 {
-    const auto invoke = [&](const char *method, const QJsonArray &args = {}) {
-        QJsonObject a{{QStringLiteral("object"), QStringLiteral("target")}, {QStringLiteral("method"), QString::fromLatin1(method)}};
+    const auto invoke = [&](const char *method, const QJsonArray &args = { }) {
+        QJsonObject a{ { QStringLiteral("object"), QStringLiteral("target") },
+                       { QStringLiteral("method"), QString::fromLatin1(method) } };
         if (!args.isEmpty())
             a.insert(QStringLiteral("args"), args);
         return client->callTool(QStringLiteral("object_invoke"), a);
     };
     EXPECT_TRUE(resultText(invoke("poke")).startsWith(QStringLiteral("Invoked poke()")));
     EXPECT_EQ(target->pokes, 1);
-    EXPECT_TRUE(resultText(invoke("add", {2, 3})).endsWith(QStringLiteral("-> 5")));
-    EXPECT_TRUE(resultText(invoke("describe", {QStringLiteral("s")})).contains(QStringLiteral("\"string:s\"")));
+    EXPECT_TRUE(resultText(invoke("add", { 2, 3 })).endsWith(QStringLiteral("-> 5")));
+    EXPECT_TRUE(resultText(invoke("describe", { QStringLiteral("s") }))
+                        .contains(QStringLiteral("\"string:s\"")));
     EXPECT_TRUE(resultText(invoke("origin")).contains(QStringLiteral("\"x\":1")));
     // Gadgets go in as objects, and come back out inside lists and maps.
-    EXPECT_TRUE(resultText(invoke("sum", {QJsonObject{{QStringLiteral("latitude"), 1.5}, {QStringLiteral("longitude"), 2}}}))
-                    .endsWith(QStringLiteral("-> 3.5")));
-    EXPECT_TRUE(resultText(invoke("places")).contains(QStringLiteral("\"latitude\":64"))) << resultText(invoke("places")).toStdString();
+    EXPECT_TRUE(resultText(invoke("sum",
+                                  { QJsonObject{ { QStringLiteral("latitude"), 1.5 },
+                                                 { QStringLiteral("longitude"), 2 } } }))
+                        .endsWith(QStringLiteral("-> 3.5")));
+    EXPECT_TRUE(resultText(invoke("places")).contains(QStringLiteral("\"latitude\":64")))
+            << resultText(invoke("places")).toStdString();
     // A misspelt argument is refused, rather than leaving the call with none.
-    const QString misspelt = resultText(client->callTool(QStringLiteral("object_invoke"),
-                                                         {{QStringLiteral("object"), QStringLiteral("target")},
-                                                          {QStringLiteral("method"), QStringLiteral("add")},
-                                                          {QStringLiteral("arguments"), QJsonArray{2, 3}}}));
-    EXPECT_TRUE(misspelt.contains(QStringLiteral("unknown argument 'arguments'"))) << misspelt.toStdString();
-    invoke("setMode", {QStringLiteral("Broken")});
+    const QString misspelt =
+            resultText(client->callTool(QStringLiteral("object_invoke"),
+                                        { { QStringLiteral("object"), QStringLiteral("target") },
+                                          { QStringLiteral("method"), QStringLiteral("add") },
+                                          { QStringLiteral("arguments"), QJsonArray{ 2, 3 } } }));
+    EXPECT_TRUE(misspelt.contains(QStringLiteral("unknown argument 'arguments'")))
+            << misspelt.toStdString();
+    invoke("setMode", { QStringLiteral("Broken") });
     EXPECT_EQ(target->m_mode, TestObject::Broken);
 
-    QJsonObject r = invoke("add", {1});
+    QJsonObject r = invoke("add", { 1 });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Candidates: add(int,int)")));
-    r = invoke("add", {QJsonObject(), 1});
+    r = invoke("add", { QJsonObject(), 1 });
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Cannot convert")));
-    r = invoke("takeOpaque", {1});
+    r = invoke("takeOpaque", { 1 });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
     r = invoke("nothing");
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("has no method named")));
@@ -218,6 +253,8 @@ TEST_F(IntrospectionTest, Invoke)
         many.append(i);
     EXPECT_TRUE(resultText(invoke("add", many)).contains(QStringLiteral("At most 10")));
     EXPECT_TRUE(client->callTool(QStringLiteral("object_invoke"),
-                                 {{QStringLiteral("object"), QStringLiteral("nobody")}, {QStringLiteral("method"), QStringLiteral("x")}})
-                    .value(QStringLiteral("isError")).toBool());
+                                 { { QStringLiteral("object"), QStringLiteral("nobody") },
+                                   { QStringLiteral("method"), QStringLiteral("x") } })
+                        .value(QStringLiteral("isError"))
+                        .toBool());
 }

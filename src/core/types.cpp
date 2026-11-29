@@ -42,7 +42,7 @@ QStringList logLevelNames()
 
 QJsonObject ToolDefinition::toJson() const
 {
-    QJsonObject o{{QStringLiteral("name"), name}};
+    QJsonObject o{ { QStringLiteral("name"), name } };
     if (!title.isEmpty())
         o.insert(QStringLiteral("title"), title);
     if (!description.isEmpty())
@@ -76,22 +76,22 @@ ToolResult ToolResult::image(const QByteArray &data, const QString &mimeType)
 ToolResult ToolResult::structured(const QJsonObject &object)
 {
     return ToolResult()
-        .addText(QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented)))
-        .setStructuredContent(object);
+            .addText(QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented)))
+            .setStructuredContent(object);
 }
 
 ToolResult &ToolResult::addText(const QString &text)
 {
-    m_content.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
-                                 {QStringLiteral("text"), text}});
+    m_content.append(QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
+                                  { QStringLiteral("text"), text } });
     return *this;
 }
 
 ToolResult &ToolResult::addImage(const QByteArray &data, const QString &mimeType)
 {
-    m_content.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("image")},
-                                 {QStringLiteral("data"), QString::fromLatin1(data.toBase64())},
-                                 {QStringLiteral("mimeType"), mimeType}});
+    m_content.append(QJsonObject{ { QStringLiteral("type"), QStringLiteral("image") },
+                                  { QStringLiteral("data"), QString::fromLatin1(data.toBase64()) },
+                                  { QStringLiteral("mimeType"), mimeType } });
     return *this;
 }
 
@@ -115,7 +115,7 @@ ToolResult &ToolResult::setError(bool isError)
 
 QJsonObject ToolResult::toJson() const
 {
-    QJsonObject o{{QStringLiteral("content"), m_content}};
+    QJsonObject o{ { QStringLiteral("content"), m_content } };
     if (!m_structured.isEmpty())
         o.insert(QStringLiteral("structuredContent"), m_structured);
     if (m_isError)
@@ -127,7 +127,8 @@ QJsonObject ToolResult::toJson() const
 
 QJsonObject ResourceDefinition::toJson() const
 {
-    QJsonObject o{{QStringLiteral("uri"), uri}, {QStringLiteral("name"), name.isEmpty() ? uri : name}};
+    QJsonObject o{ { QStringLiteral("uri"), uri },
+                   { QStringLiteral("name"), name.isEmpty() ? uri : name } };
     if (!title.isEmpty())
         o.insert(QStringLiteral("title"), title);
     if (!description.isEmpty())
@@ -159,11 +160,11 @@ ResourceContents ResourceContents::fromBlob(const QByteArray &data, const QStrin
 QJsonObject Event::toJson() const
 {
     QJsonObject o{
-        {QStringLiteral("sequence"), static_cast<qint64>(sequence)},
-        {QStringLiteral("timestamp"), timestamp.toString(Qt::ISODateWithMs)},
-        {QStringLiteral("source"), source},
-        {QStringLiteral("level"), logLevelName(level)},
-        {QStringLiteral("message"), message},
+        { QStringLiteral("sequence"), static_cast<qint64>(sequence) },
+        { QStringLiteral("timestamp"), timestamp.toString(Qt::ISODateWithMs) },
+        { QStringLiteral("source"), source },
+        { QStringLiteral("level"), logLevelName(level) },
+        { QStringLiteral("message"), message },
     };
     if (!category.isEmpty())
         o.insert(QStringLiteral("category"), category);
@@ -178,11 +179,13 @@ QString Event::toLine() const
     if (!category.isEmpty())
         where += QLatin1Char('[') + category + QLatin1Char(']');
     QString line = QStringLiteral("#%1 %2 %3 %4: %5")
-                       .arg(sequence)
-                       .arg(timestamp.toString(QStringLiteral("HH:mm:ss.zzz")),
-                            logLevelName(level), where, message);
-    if (!data.isEmpty())
-        line += QLatin1Char(' ') + QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact));
+                           .arg(sequence)
+                           .arg(timestamp.toString(QStringLiteral("HH:mm:ss.zzz")),
+                                logLevelName(level), where, message);
+    if (!data.isEmpty()) {
+        line += QLatin1Char(' ')
+                + QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact));
+    }
     return line;
 }
 

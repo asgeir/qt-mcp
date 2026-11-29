@@ -26,16 +26,17 @@ static constexpr int kRefusedLingerMs = 200;
 struct HttpTransport::Connection
 {
     QByteArray buffer; ///< Received bytes not yet parsed.
-    QElapsedTimer since; ///< Since the current request started arriving, or since the last activity when idle.
+    QElapsedTimer
+            since; ///< Since the current request started arriving, or since the last activity when idle.
     bool busy = false; ///< Waiting for an asynchronous reply; further requests wait.
     bool streaming = false; ///< Turned into an SSE stream; input is ignored.
 };
 
-HttpTransport::HttpTransport(ServerPrivate *server)
-    : d(server), m_server(new QTcpServer(this))
+HttpTransport::HttpTransport(ServerPrivate *server) : d(server), m_server(new QTcpServer(this))
 {
-    
-    connect(m_server, &QTcpServer::pendingConnectionAvailable, this, &HttpTransport::onNewConnection);
+
+    connect(m_server, &QTcpServer::pendingConnectionAvailable, this,
+            &HttpTransport::onNewConnection);
 
     m_pingTimer.setInterval(15000);
     connect(&m_pingTimer, &QTimer::timeout, this, [this] {
@@ -84,8 +85,14 @@ bool HttpTransport::listen(const QHostAddress &address, quint16 port, const QStr
     return true;
 }
 
-quint16 HttpTransport::port() const { return m_server->serverPort(); }
-QHostAddress HttpTransport::address() const { return m_server->serverAddress(); }
+quint16 HttpTransport::port() const
+{
+    return m_server->serverPort();
+}
+QHostAddress HttpTransport::address() const
+{
+    return m_server->serverAddress();
+}
 
 void HttpTransport::sessionEnded(const QString &id)
 {
@@ -103,9 +110,12 @@ void HttpTransport::onNewConnection()
             connect(socket, &QTcpSocket::readyRead, socket, [socket] { socket->readAll(); });
             connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
             const QByteArray body = "Too many connections";
-            socket->write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: "
-                          + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
-            QTimer::singleShot(kRefusedLingerMs, socket, [socket] { socket->disconnectFromHost(); });
+            socket->write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: "
+                          "text/plain\r\nContent-Length: "
+                          + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n"
+                          + body);
+            QTimer::singleShot(kRefusedLingerMs, socket,
+                               [socket] { socket->disconnectFromHost(); });
             continue;
         }
         const auto conn = std::make_shared<Connection>();
@@ -146,12 +156,13 @@ void HttpTransport::onReadyRead(QTcpSocket *socket)
         int errorStatus = 0;
         Http::ParseLimits limits;
         limits.maxBodyBytes = d->limits.maxRequestBytes;
-        const Http::ParseStatus status = Http::parseRequest(&conn->buffer, limits, &req, &errorStatus);
+        const Http::ParseStatus status =
+                Http::parseRequest(&conn->buffer, limits, &req, &errorStatus);
         if (status == Http::ParseStatus::Incomplete)
             return;
         if (status == Http::ParseStatus::Error) {
             req.keepAlive = false;
-            writeResponse(socket, errorStatus, {}, {}, {}, req);
+            writeResponse(socket, errorStatus, { }, { }, { }, req);
             conn->buffer.clear();
             return;
         }
@@ -168,29 +179,30 @@ bool HttpTransport::originAllowed(const QByteArray &origin) const
         return origin.isEmpty();
     const QString host = QUrl(QString::fromLatin1(origin)).host();
     return host == QLatin1StringView("localhost") || host == QLatin1StringView("127.0.0.1")
-        || host == QLatin1StringView("::1") || host.endsWith(QLatin1StringView(".localhost"));
+            || host == QLatin1StringView("::1") || host.endsWith(QLatin1StringView(".localhost"));
 }
 
 void HttpTransport::handleRequest(QTcpSocket *socket, const Request &req)
 {
     if (!originAllowed(req.header("origin"))) {
-        writeResponse(socket, 403, "Forbidden origin", "text/plain", {}, req);
+        writeResponse(socket, 403, "Forbidden origin", "text/plain", { }, req);
         return;
     }
 
     if (req.method == "OPTIONS") {
-        writeResponse(socket, 204, {}, {}, {}, req);
+        writeResponse(socket, 204, { }, { }, { }, req);
         return;
     }
 
     if (req.path != m_path.toUtf8()) {
-        writeResponse(socket, 404, "Not found", "text/plain", {}, req);
+        writeResponse(socket, 404, "Not found", "text/plain", { }, req);
         return;
     }
 
-    if (!m_token.isEmpty() && !Http::bearerTokenMatches(req.header("authorization"), m_token.toUtf8())) {
+    if (!m_token.isEmpty()
+        && !Http::bearerTokenMatches(req.header("authorization"), m_token.toUtf8())) {
         writeResponse(socket, 401, "Unauthorized", "text/plain",
-                      {{"WWW-Authenticate", "Bearer"}}, req);
+                      { { "WWW-Authenticate", "Bearer" } }, req);
         return;
     }
 
@@ -201,13 +213,13 @@ void HttpTransport::handleRequest(QTcpSocket *socket, const Request &req)
     } else if (req.method == "DELETE") {
         const QString id = QString::fromLatin1(req.header("mcp-session-id"));
         if (!d->sessions.contains(id)) {
-            writeResponse(socket, 404, "Session not found", "text/plain", {}, req);
+            writeResponse(socket, 404, "Session not found", "text/plain", { }, req);
             return;
         }
         d->endSession(id);
-        writeResponse(socket, 200, {}, {}, {}, req);
+        writeResponse(socket, 200, { }, { }, { }, req);
     } else {
-        writeResponse(socket, 405, {}, {}, {{"Allow", "GET, POST, DELETE, OPTIONS"}}, req);
+        writeResponse(socket, 405, { }, { }, { { "Allow", "GET, POST, DELETE, OPTIONS" } }, req);
     }
 }
 
@@ -224,7 +236,8 @@ void HttpTransport::handlePost(QTcpSocket *socket, const Request &req)
     dispatchPost(socket, req, session, *messages, batch, isInitialize);
 }
 
-std::optional<QList<QJsonObject>> HttpTransport::parseMessages(QTcpSocket *socket, const Request &req, bool *batch)
+std::optional<QList<QJsonObject>> HttpTransport::parseMessages(QTcpSocket *socket,
+                                                               const Request &req, bool *batch)
 {
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(req.body, &parseError);
@@ -238,42 +251,48 @@ std::optional<QList<QJsonObject>> HttpTransport::parseMessages(QTcpSocket *socke
         messages << doc.object();
     for (const auto &v : doc.array()) {
         if (!v.isObject()) {
-            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("Batch entries must be objects"), req);
+            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest,
+                              QStringLiteral("Batch entries must be objects"), req);
             return std::nullopt;
         }
         messages << v.toObject();
     }
     if (messages.isEmpty()) {
-        writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("Empty request"), req);
+        writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("Empty request"),
+                          req);
         return std::nullopt;
     }
     return messages;
 }
 
-SessionPtr HttpTransport::sessionFor(QTcpSocket *socket, const Request &req, const QList<QJsonObject> &messages,
-                                     bool *isInitialize)
+SessionPtr HttpTransport::sessionFor(QTcpSocket *socket, const Request &req,
+                                     const QList<QJsonObject> &messages, bool *isInitialize)
 {
     *isInitialize = std::any_of(messages.cbegin(), messages.cend(), [](const QJsonObject &m) {
         return m.value(QStringLiteral("method")).toString() == QLatin1StringView("initialize");
     });
     if (*isInitialize) {
         if (messages.size() != 1) {
-            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("initialize must not be part of a batch"), req);
+            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest,
+                              QStringLiteral("initialize must not be part of a batch"), req);
             return nullptr;
         }
         if (SessionPtr session = d->createSession(QStringLiteral("http")))
             return session;
-        writeJsonRpcError(socket, 503, JsonRpc::InternalError, QStringLiteral("Too many sessions"), req);
+        writeJsonRpcError(socket, 503, JsonRpc::InternalError, QStringLiteral("Too many sessions"),
+                          req);
         return nullptr;
     }
     const QString id = QString::fromLatin1(req.header("mcp-session-id"));
     if (id.isEmpty()) {
-        writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("Missing Mcp-Session-Id header"), req);
+        writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest,
+                          QStringLiteral("Missing Mcp-Session-Id header"), req);
         return nullptr;
     }
     SessionPtr session = d->sessions.value(id);
     if (!session || session->transport != QLatin1StringView("http")) {
-        writeJsonRpcError(socket, 404, JsonRpc::InvalidRequest, QStringLiteral("Session not found"), req);
+        writeJsonRpcError(socket, 404, JsonRpc::InvalidRequest, QStringLiteral("Session not found"),
+                          req);
         return nullptr;
     }
     return session;
@@ -303,20 +322,24 @@ void HttpTransport::finishPost(QTcpSocket *socket, const Request &req, const QBy
         c->busy = false;
     writeResponse(socket, 200, body, "application/json", headers, req);
     // Continue with any pipelined request that arrived meanwhile.
-    QMetaObject::invokeMethod(this, [self = QPointer<HttpTransport>(this), sock = QPointer<QTcpSocket>(socket)] {
-        if (self && sock)
-            self->onReadyRead(sock);
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+            this,
+            [self = QPointer<HttpTransport>(this), sock = QPointer<QTcpSocket>(socket)] {
+                if (self && sock)
+                    self->onReadyRead(sock);
+            },
+            Qt::QueuedConnection);
 }
 
 void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const SessionPtr &session,
                                  const QList<QJsonObject> &messages, bool batch, bool isInitialize)
 {
-    const qsizetype requestCount = std::count_if(messages.cbegin(), messages.cend(), JsonRpc::expectsResponse);
+    const qsizetype requestCount =
+            std::count_if(messages.cbegin(), messages.cend(), JsonRpc::expectsResponse);
     if (requestCount == 0) {
         for (const QJsonObject &m : messages)
             d->handleMessage(session, m, nullptr);
-        writeResponse(socket, 202, {}, {}, {}, req);
+        writeResponse(socket, 202, { }, { }, { }, req);
         return;
     }
 
@@ -324,7 +347,7 @@ void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const S
     struct Pending
     {
         QList<QJsonObject> responses; ///< Responses by message index (empty for notifications).
-        qsizetype remaining = 0;      ///< Requests not yet answered.
+        qsizetype remaining = 0; ///< Requests not yet answered.
     };
     const auto pending = std::make_shared<Pending>();
     pending->responses.resize(messages.size());
@@ -333,7 +356,7 @@ void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const S
 
     QList<QPair<QByteArray, QByteArray>> headers;
     if (isInitialize)
-        headers.append({"Mcp-Session-Id", session->id.toLatin1()});
+        headers.append({ "Mcp-Session-Id", session->id.toLatin1() });
 
     const QPointer<HttpTransport> self(this);
     const QPointer<QTcpSocket> sock(socket);
@@ -347,28 +370,29 @@ void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const S
             d->handleMessage(session, messages.at(i), nullptr);
             continue;
         }
-        d->handleMessage(session, messages.at(i), [pending, i, complete](const QJsonObject &response) {
-            pending->responses.replace(i, response);
-            if (--pending->remaining == 0)
-                complete();
-        });
+        d->handleMessage(session, messages.at(i),
+                         [pending, i, complete](const QJsonObject &response) {
+                             pending->responses.replace(i, response);
+                             if (--pending->remaining == 0)
+                                 complete();
+                         });
     }
 }
 
 void HttpTransport::handleGet(QTcpSocket *socket, const Request &req)
 {
     if (!req.header("accept").contains("text/event-stream")) {
-        writeResponse(socket, 405, {}, {}, {{"Allow", "POST, DELETE, OPTIONS"}}, req);
+        writeResponse(socket, 405, { }, { }, { { "Allow", "POST, DELETE, OPTIONS" } }, req);
         return;
     }
     const QString id = QString::fromLatin1(req.header("mcp-session-id"));
     if (id.isEmpty()) {
-        writeResponse(socket, 400, "Missing Mcp-Session-Id header", "text/plain", {}, req);
+        writeResponse(socket, 400, "Missing Mcp-Session-Id header", "text/plain", { }, req);
         return;
     }
     const SessionPtr session = d->sessions.value(id);
     if (!session || session->transport != QLatin1StringView("http")) {
-        writeResponse(socket, 404, "Session not found", "text/plain", {}, req);
+        writeResponse(socket, 404, "Session not found", "text/plain", { }, req);
         return;
     }
 
@@ -390,8 +414,10 @@ void HttpTransport::handleGet(QTcpSocket *socket, const Request &req)
     m_streams.insert(id, socket);
     const QPointer<QTcpSocket> sock(socket);
     session->notify = [sock](const QJsonObject &message) {
-        if (sock)
-            sock->write("event: message\ndata: " + QJsonDocument(message).toJson(QJsonDocument::Compact) + "\n\n");
+        if (sock) {
+            sock->write("event: message\ndata: "
+                        + QJsonDocument(message).toJson(QJsonDocument::Compact) + "\n\n");
+        }
     };
 }
 
@@ -400,7 +426,8 @@ void HttpTransport::writeResponse(QTcpSocket *socket, int status, const QByteArr
                                   const QList<QPair<QByteArray, QByteArray>> &headers,
                                   const Request &request)
 {
-    QByteArray out = "HTTP/1.1 " + QByteArray::number(status) + ' ' + Http::reasonPhrase(status) + "\r\n";
+    QByteArray out =
+            "HTTP/1.1 " + QByteArray::number(status) + ' ' + Http::reasonPhrase(status) + "\r\n";
     if (!contentType.isEmpty())
         out += "Content-Type: " + contentType + "\r\n";
     if (status != 204)
@@ -410,9 +437,10 @@ void HttpTransport::writeResponse(QTcpSocket *socket, int status, const QByteArr
 
     const QByteArray origin = request.header("origin");
     if (!origin.isEmpty() && originAllowed(origin)) {
-        out += "Access-Control-Allow-Origin: " + origin + "\r\n"
-               "Access-Control-Expose-Headers: Mcp-Session-Id\r\n"
-               "Vary: Origin\r\n";
+        out += "Access-Control-Allow-Origin: " + origin
+                + "\r\n"
+                  "Access-Control-Expose-Headers: Mcp-Session-Id\r\n"
+                  "Vary: Origin\r\n";
         if (request.method == "OPTIONS") {
             out += "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
                    "Access-Control-Allow-Headers: Content-Type, Accept, Authorization, "
@@ -428,12 +456,12 @@ void HttpTransport::writeResponse(QTcpSocket *socket, int status, const QByteArr
         socket->disconnectFromHost();
 }
 
-void HttpTransport::writeJsonRpcError(QTcpSocket *socket, int status, int code, const QString &message,
-                                      const Request &request)
+void HttpTransport::writeJsonRpcError(QTcpSocket *socket, int status, int code,
+                                      const QString &message, const Request &request)
 {
     const QByteArray body = QJsonDocument(JsonRpc::error(QJsonValue::Null, code, message))
-                                .toJson(QJsonDocument::Compact);
-    writeResponse(socket, status, body, "application/json", {}, request);
+                                    .toJson(QJsonDocument::Compact);
+    writeResponse(socket, status, body, "application/json", { }, request);
 }
 
 void HttpTransport::expireSessions()
@@ -463,7 +491,7 @@ void HttpTransport::expireConnections()
         Request partial;
         partial.keepAlive = false;
         conn->buffer.clear();
-        writeResponse(socket, 408, "Request timed out", "text/plain", {}, partial);
+        writeResponse(socket, 408, "Request timed out", "text/plain", { }, partial);
     }
 }
 

@@ -18,9 +18,9 @@ namespace {
 /// initialization order well defined.
 struct HandlerState
 {
-    QMutex mutex;                                    ///< Guards instance and installed.
-    LogEventSource *instance = nullptr;              ///< The active source, if any.
-    std::atomic<QtMessageHandler> previous{nullptr}; ///< Handler to chain to.
+    QMutex mutex; ///< Guards instance and installed.
+    LogEventSource *instance = nullptr; ///< The active source, if any.
+    std::atomic<QtMessageHandler> previous{ nullptr }; ///< Handler to chain to.
     /// @brief Whether messageHandler() is part of Qt's handler chain. It can stay
     ///        there, passing messages through, after its source is gone (see ~LogEventSource).
     bool installed = false;
@@ -44,11 +44,16 @@ bool &inHandler()
 LogLevel levelFor(QtMsgType type)
 {
     switch (type) {
-    case QtDebugMsg: return LogLevel::Debug;
-    case QtInfoMsg: return LogLevel::Info;
-    case QtWarningMsg: return LogLevel::Warning;
-    case QtCriticalMsg: return LogLevel::Error;
-    case QtFatalMsg: return LogLevel::Critical;
+    case QtDebugMsg:
+        return LogLevel::Debug;
+    case QtInfoMsg:
+        return LogLevel::Info;
+    case QtWarningMsg:
+        return LogLevel::Warning;
+    case QtCriticalMsg:
+        return LogLevel::Error;
+    case QtFatalMsg:
+        return LogLevel::Critical;
     }
     return LogLevel::Info;
 }
@@ -76,7 +81,8 @@ Event eventFor(QtMsgType type, const QMessageLogContext &context, const QString 
 QString currentThreadName()
 {
     const QString name = QThread::currentThread()->objectName();
-    return name.isEmpty() ? QStringLiteral("0x%1").arg(reinterpret_cast<quintptr>(QThread::currentThreadId()), 0, 16)
+    return name.isEmpty() ? QStringLiteral("0x%1").arg(
+                                    reinterpret_cast<quintptr>(QThread::currentThreadId()), 0, 16)
                           : name;
 }
 
@@ -93,10 +99,13 @@ void post(Event e)
     if (QThread::currentThread() != source->thread())
         e.data.insert(QStringLiteral("thread"), currentThreadName());
     const QPointer<LogEventSource> target(source);
-    QMetaObject::invokeMethod(source, [target, e] {
-        if (target)
-            Q_EMIT target->eventOccurred(e);
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+            source,
+            [target, e] {
+                if (target)
+                    Q_EMIT target->eventOccurred(e);
+            },
+            Qt::QueuedConnection);
 }
 
 /// @brief The installed Qt message handler: queues an event, then chains to the previous handler.
@@ -124,10 +133,10 @@ bool claimInstance(LogEventSource *source)
 } // namespace
 
 LogEventSource::LogEventSource(QObject *parent)
-    : EventSource(QStringLiteral("log"), parent)
-    , m_active(claimInstance(this))
+    : EventSource(QStringLiteral("log"), parent), m_active(claimInstance(this))
 {
-    setDescription(QStringLiteral("Qt log output (qDebug/qInfo/qWarning/qCritical, including categorized logging)"));
+    setDescription(QStringLiteral(
+            "Qt log output (qDebug/qInfo/qWarning/qCritical, including categorized logging)"));
     if (!m_active) {
         qWarning("QtMcp: only one LogEventSource can be active at a time");
         return;

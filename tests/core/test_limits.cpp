@@ -49,10 +49,10 @@ protected:
         return R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})";
     }
 
-    Server server;            ///< Server under test.
-    quint16 port = 0;         ///< HTTP port.
-    QString name;             ///< Local socket name.
-    QList<ToolCall> held;     ///< Calls to the "hold" tool, unfinished.
+    Server server; ///< Server under test.
+    quint16 port = 0; ///< HTTP port.
+    QString name; ///< Local socket name.
+    QList<ToolCall> held; ///< Calls to the "hold" tool, unfinished.
 };
 
 /// @brief Opens a TCP connection to @p port and waits until it is connected.
@@ -77,11 +77,11 @@ TEST_F(LimitsTest, LimitsCanBeReadBack)
 
 TEST_F(LimitsTest, SessionLimitAppliesAcrossTransports)
 {
-    EXPECT_EQ(http(port, "POST", "/mcp", {}, initializeBody()).status, 200);
+    EXPECT_EQ(http(port, "POST", "/mcp", { }, initializeBody()).status, 200);
     const LocalClient local(name);
     ASSERT_TRUE(waitUntil([&] { return server.sessionCount() == 2; }));
 
-    const HttpResponse refused = http(port, "POST", "/mcp", {}, initializeBody());
+    const HttpResponse refused = http(port, "POST", "/mcp", { }, initializeBody());
     EXPECT_EQ(refused.status, 503);
     EXPECT_TRUE(refused.body.contains("Too many sessions"));
 
@@ -102,7 +102,8 @@ TEST_F(LimitsTest, ConnectionLimit)
     EXPECT_EQ(refused.status, 503);
     EXPECT_TRUE(refused.body.contains("Too many connections"));
     open.clear(); // closing frees the slots
-    EXPECT_TRUE(waitUntil([&] { return http(port, "POST", "/mcp", {}, initializeBody()).status == 200; }));
+    EXPECT_TRUE(waitUntil(
+            [&] { return http(port, "POST", "/mcp", { }, initializeBody()).status == 200; }));
 }
 
 TEST_F(LimitsTest, SlowAndIdleConnectionsAreClosed)
@@ -116,13 +117,14 @@ TEST_F(LimitsTest, SlowAndIdleConnectionsAreClosed)
 
     // An idle keep-alive connection is closed.
     const auto idle = openConnection(port);
-    EXPECT_TRUE(waitUntil([&] { return idle->state() == QAbstractSocket::UnconnectedState; }, 3000));
+    EXPECT_TRUE(
+            waitUntil([&] { return idle->state() == QAbstractSocket::UnconnectedState; }, 3000));
 }
 
 TEST_F(LimitsTest, RequestSizeLimit)
 {
     const QByteArray big(2000, 'x');
-    EXPECT_EQ(http(port, "POST", "/mcp", {}, big).status, 413);
+    EXPECT_EQ(http(port, "POST", "/mcp", { }, big).status, 413);
 
     LocalClient c(name);
     ASSERT_TRUE(c.isConnected());
@@ -134,15 +136,18 @@ TEST_F(LimitsTest, ConcurrentToolCallLimit)
 {
     LocalClient c(name);
     c.initialize();
-    c.sendRequest(QStringLiteral("tools/call"), {{QStringLiteral("name"), QStringLiteral("hold")}});
-    c.sendRequest(QStringLiteral("tools/call"), {{QStringLiteral("name"), QStringLiteral("hold")}});
+    c.sendRequest(QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("hold") } });
+    c.sendRequest(QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("hold") } });
     ASSERT_TRUE(waitUntil([&] { return held.size() == 2; }));
     const QJsonObject third = c.callTool(QStringLiteral("hold"));
     EXPECT_TRUE(third.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(third).contains(QStringLiteral("Too many tool calls")));
 
     held.first().finish(ToolResult::text(QStringLiteral("done")));
-    c.sendRequest(QStringLiteral("tools/call"), {{QStringLiteral("name"), QStringLiteral("hold")}});
+    c.sendRequest(QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("hold") } });
     EXPECT_TRUE(waitUntil([&] { return held.size() == 3; })); // a slot was free again
 }
 
@@ -152,8 +157,10 @@ TEST_F(LimitsTest, IdleHttpSessionsExpire)
     c.initialize();
     ASSERT_EQ(server.sessionCount(), 1);
     EXPECT_TRUE(waitUntil([&] { return server.sessionCount() == 0; }, 3000));
-    EXPECT_EQ(c.post(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                                 {QStringLiteral("id"), 2}, {QStringLiteral("method"), QStringLiteral("ping")}}).status,
+    EXPECT_EQ(c.post(QJsonObject{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                                  { QStringLiteral("id"), 2 },
+                                  { QStringLiteral("method"), QStringLiteral("ping") } })
+                      .status,
               404);
 }
 
@@ -165,15 +172,18 @@ TEST_F(LimitsTest, LongCallKeepsItsKeepAliveConnection)
     QByteArray got;
     QObject::connect(socket.get(), &QTcpSocket::readyRead, [&] { got += socket->readAll(); });
     const auto post = [&](const QByteArray &body, const QByteArray &session) {
-        QByteArray head = "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
-                          "Accept: application/json, text/event-stream\r\n";
+        QByteArray head =
+                "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                "Accept: application/json, text/event-stream\r\n";
         if (!session.isEmpty())
             head += "Mcp-Session-Id: " + session + "\r\n";
-        socket->write(head + "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->write(head + "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n"
+                      + body);
     };
-    post(initializeBody(), {});
+    post(initializeBody(), { });
     ASSERT_TRUE(waitUntil([&] { return got.contains("\"result\""); }));
-    const QRegularExpression sessionHeader(QStringLiteral("Mcp-Session-Id: (\\S+)"), QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpression sessionHeader(QStringLiteral("Mcp-Session-Id: (\\S+)"),
+                                           QRegularExpression::CaseInsensitiveOption);
     const QByteArray session = sessionHeader.match(QString::fromLatin1(got)).captured(1).toLatin1();
     ASSERT_FALSE(session.isEmpty()) << got.toStdString();
 

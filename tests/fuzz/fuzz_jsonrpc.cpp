@@ -21,12 +21,12 @@ namespace {
 /// @brief The application, server and event source shared by all inputs.
 struct Fixture
 {
-    int argc = 1;                                    ///< For QCoreApplication.
-    std::array<char, 5> arg0{"fuzz"};                ///< Program name.
-    std::array<char *, 2> argv{arg0.data(), nullptr}; ///< For QCoreApplication.
-    QCoreApplication app{argc, argv.data()};         ///< Needed by sockets, timers and QObject trees.
-    QtMcp::Server server;                               ///< Server under test (not listening).
-    QtMcp::EventSource *events = nullptr;               ///< A source the event tools can read.
+    int argc = 1; ///< For QCoreApplication.
+    std::array<char, 5> arg0{ "fuzz" }; ///< Program name.
+    std::array<char *, 2> argv{ arg0.data(), nullptr }; ///< For QCoreApplication.
+    QCoreApplication app{ argc, argv.data() }; ///< Needed by sockets, timers and QObject trees.
+    QtMcp::Server server; ///< Server under test (not listening).
+    QtMcp::EventSource *events = nullptr; ///< A source the event tools can read.
 
     /// @brief Installs the core tools and an event source with a few events.
     Fixture()
@@ -35,10 +35,12 @@ struct Fixture
         events = new QtMcp::EventSource(QStringLiteral("fuzz"));
         server.addEventSource(events);
         for (int i = 0; i < 5; ++i)
-            events->emitEvent(QtMcp::LogLevel::Info, QStringLiteral("event %1").arg(i), QStringLiteral("cat"));
+            events->emitEvent(QtMcp::LogLevel::Info, QStringLiteral("event %1").arg(i),
+                              QStringLiteral("cat"));
         QtMcp::ToolDefinition echo;
         echo.name = QStringLiteral("echo");
-        server.addTool(echo, [](const QJsonObject &args) { return QtMcp::ToolResult::structured(args); });
+        server.addTool(echo,
+                       [](const QJsonObject &args) { return QtMcp::ToolResult::structured(args); });
     }
 };
 
@@ -66,7 +68,8 @@ void dispatch(QtMcp::ServerPrivate *d, const QtMcp::SessionPtr &session, const Q
     auto replies = std::make_shared<int>(0);
     d->handleMessage(session, message, [replies](const QJsonObject &response) {
         require(++*replies == 1);
-        require(response.contains(QStringLiteral("result")) || response.contains(QStringLiteral("error")));
+        require(response.contains(QStringLiteral("result"))
+                || response.contains(QStringLiteral("error")));
     });
     // Everything except tools/call answers before returning.
     if (message.value(QStringLiteral("method")).toString() != QLatin1StringView("tools/call"))

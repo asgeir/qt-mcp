@@ -28,12 +28,14 @@ protected:
     }
 
     /// @brief Builds tools/call params, optionally requesting progress.
-    static QJsonObject callParams(const QJsonValue &progressToken = {})
+    static QJsonObject callParams(const QJsonValue &progressToken = { })
     {
-        QJsonObject p{{QStringLiteral("name"), QStringLiteral("async")},
-                      {QStringLiteral("arguments"), QJsonObject{{QStringLiteral("k"), 1}}}};
-        if (!progressToken.isUndefined())
-            p.insert(QStringLiteral("_meta"), QJsonObject{{QStringLiteral("progressToken"), progressToken}});
+        QJsonObject p{ { QStringLiteral("name"), QStringLiteral("async") },
+                       { QStringLiteral("arguments"), QJsonObject{ { QStringLiteral("k"), 1 } } } };
+        if (!progressToken.isUndefined()) {
+            p.insert(QStringLiteral("_meta"),
+                     QJsonObject{ { QStringLiteral("progressToken"), progressToken } });
+        }
         return p;
     }
 
@@ -56,7 +58,7 @@ TEST(ToolCallHandle, DefaultConstructedIsInert)
     EXPECT_EQ(call.context(), nullptr);
     call.finish(ToolResult::text(QStringLiteral("x")));
     call.reportProgress(1);
-    call.onCancelled([] {});
+    call.onCancelled([] { });
 }
 
 TEST_F(ToolCallTest, FinishesLaterWithProgress)
@@ -78,7 +80,10 @@ TEST_F(ToolCallTest, FinishesLaterWithProgress)
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/progress")));
     const QJsonObject p = c.notifications().constLast().value(QStringLiteral("params")).toObject();
     EXPECT_TRUE(waitUntil([&] { return c.notifications().size() >= 2; }));
-    const QJsonObject first = c.notifications().at(c.notifications().size() - 2).value(QStringLiteral("params")).toObject();
+    const QJsonObject first = c.notifications()
+                                      .at(c.notifications().size() - 2)
+                                      .value(QStringLiteral("params"))
+                                      .toObject();
     EXPECT_EQ(first.value(QStringLiteral("progressToken")).toString(), QStringLiteral("tok"));
     EXPECT_EQ(first.value(QStringLiteral("total")).toDouble(), 2);
     EXPECT_EQ(first.value(QStringLiteral("message")).toString(), QStringLiteral("half"));
@@ -104,7 +109,11 @@ TEST_F(ToolCallTest, ProgressWithoutTokenIsDropped)
     pending.reportProgress(1);
     EXPECT_FALSE(c.waitForNotification(QStringLiteral("notifications/progress"), 200, from));
     pending.fail(QStringLiteral("nope"));
-    EXPECT_TRUE(c.waitForResponse(id).value(QStringLiteral("result")).toObject().value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(c.waitForResponse(id)
+                        .value(QStringLiteral("result"))
+                        .toObject()
+                        .value(QStringLiteral("isError"))
+                        .toBool());
 }
 
 TEST_F(ToolCallTest, DroppingTheLastHandleAnswersWithAnError)
@@ -128,7 +137,7 @@ TEST_F(ToolCallTest, ClientCancellationSuppressesResponse)
     int cancelled = 0;
     pending.onCancelled([&] { ++cancelled; });
 
-    c.notify(QStringLiteral("notifications/cancelled"), {{QStringLiteral("requestId"), id}});
+    c.notify(QStringLiteral("notifications/cancelled"), { { QStringLiteral("requestId"), id } });
     ASSERT_TRUE(waitUntil([&] { return pending.isCancelled(); }));
     EXPECT_EQ(cancelled, 1);
     EXPECT_TRUE(pending.isFinished());
@@ -138,7 +147,7 @@ TEST_F(ToolCallTest, ClientCancellationSuppressesResponse)
     EXPECT_EQ(cancelled, 1);
 
     // Cancelling an unknown request is harmless.
-    c.notify(QStringLiteral("notifications/cancelled"), {{QStringLiteral("requestId"), 12345}});
+    c.notify(QStringLiteral("notifications/cancelled"), { { QStringLiteral("requestId"), 12345 } });
     EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
 }
 
@@ -168,7 +177,8 @@ TEST_F(ToolCallTest, ServerDestroyedBeforeCallFinishes)
     s->addAsyncTool(def, [&](const ToolCall &call) { held = call; });
     LocalClient c(n);
     c.initialize();
-    c.sendRequest(QStringLiteral("tools/call"), {{QStringLiteral("name"), QStringLiteral("hold")}});
+    c.sendRequest(QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("hold") } });
     ASSERT_TRUE(waitUntil([&] { return held.isValid(); }));
     s.reset();
     EXPECT_TRUE(held.isFinished());

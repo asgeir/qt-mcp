@@ -44,7 +44,7 @@ class QmlEventBridge : public QObject
     Q_OBJECT
 public:
     /// @brief Creates the bridge as a child of @p parent.
-    explicit QmlEventBridge(QObject *parent) : QObject(parent) {}
+    explicit QmlEventBridge(QObject *parent) : QObject(parent) { }
 
     /// @brief Starts re-emitting the events of every source in @p sources not followed yet.
     void follow(const QList<EventSource *> &sources)
@@ -55,13 +55,15 @@ public:
             m_followed.insert(source);
             connect(source, &EventSource::eventOccurred, this,
                     [this](const QtMcp::Event &e) { Q_EMIT event(e.toJson().toVariantMap()); });
-            connect(source, &QObject::destroyed, this, [this, source] { m_followed.remove(source); });
+            connect(source, &QObject::destroyed, this,
+                    [this, source] { m_followed.remove(source); });
         }
     }
 
 Q_SIGNALS:
     /// @brief An event happened: {source, level, category, message, data, time, ...}.
-    void event(const QVariantMap &event); // NOLINT(readability-inconsistent-declaration-parameter-name): moc names it _t1
+    // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): moc names it _t1
+    void event(const QVariantMap &event);
 
 private:
     QSet<const QObject *> m_followed; ///< Sources already connected (compared by address only).
@@ -70,9 +72,9 @@ private:
 /// @brief One window opened by ui_open_qml.
 struct OpenWindow
 {
-    QPointer<QQuickWindow> window;  ///< The window (for an Item root, one we made around it).
-    QPointer<QQmlContext> context;  ///< Its context, holding the objects it was given.
-    QStringList objects;            ///< "name = object" lines, for the reply.
+    QPointer<QQuickWindow> window; ///< The window (for an Item root, one we made around it).
+    QPointer<QQmlContext> context; ///< Its context, holding the objects it was given.
+    QStringList objects; ///< "name = object" lines, for the reply.
 };
 
 /// @brief "line:column: message" for each error.
@@ -89,7 +91,8 @@ class QmlWindows : public QObject
 {
 public:
     /// @brief State for @p server's tools (a child of the server).
-    explicit QmlWindows(Server *server) : QObject(server), m_server(server), m_bridge(new QmlEventBridge(this))
+    explicit QmlWindows(Server *server)
+        : QObject(server), m_server(server), m_bridge(new QmlEventBridge(this))
     {
         // Event sources added after a window opened reach `qtmcp` too: the server has no
         // signal for new sources, so look for them once a second while windows are open.
@@ -119,8 +122,9 @@ public:
         if (!error.isEmpty())
             return ToolResult::error(error);
         if (replaced < 0 && m_windows.size() >= kMaxWindows) {
-            return ToolResult::error(QStringLiteral("Too many windows open (limit %1); close some with ui_close")
-                                         .arg(kMaxWindows));
+            return ToolResult::error(
+                    QStringLiteral("Too many windows open (limit %1); close some with ui_close")
+                            .arg(kMaxWindows));
         }
         OpenWindow w;
         w.context = new QQmlContext(engine()->rootContext(), this);
@@ -133,8 +137,9 @@ public:
         w.context->setContextProperty(QStringLiteral("qtmcp"), m_bridge);
 
         QStringList warnings;
-        const auto collect = connect(engine(), &QQmlEngine::warnings, this,
-                                     [&warnings](const QList<QQmlError> &list) { warnings << errorLines(list); });
+        const auto collect = connect(
+                engine(), &QQmlEngine::warnings, this,
+                [&warnings](const QList<QQmlError> &list) { warnings << errorLines(list); });
         QObject *root = create(args.value(QStringLiteral("qml")).toString(), w.context, &error);
         disconnect(collect);
         if (!root) {
@@ -154,12 +159,14 @@ public:
     {
         if (args.value(QStringLiteral("all")).toBool()) {
             const qsizetype n = m_windows.size();
-            for (const OpenWindow &w : std::exchange(m_windows, {}))
+            for (const OpenWindow &w : std::exchange(m_windows, { }))
                 destroy(w);
             return ToolResult::text(QStringLiteral("Closed %1 window(s)").arg(n));
         }
-        if (!args.contains(QStringLiteral("window")))
-            return ToolResult::error(QStringLiteral("Give 'window' (the id ui_open_qml returned) or 'all': true"));
+        if (!args.contains(QStringLiteral("window"))) {
+            return ToolResult::error(
+                    QStringLiteral("Give 'window' (the id ui_open_qml returned) or 'all': true"));
+        }
         QString error;
         const qsizetype i = indexOf(args.value(QStringLiteral("window")).toString(), &error);
         if (i < 0)
@@ -194,7 +201,9 @@ private:
         for (const OpenWindow &w : m_windows)
             ours << Gui::describeWindow(w.window);
         *error = QStringLiteral("%1 was not opened by ui_open_qml. Windows it opened: %2")
-                     .arg(describe(o), ours.isEmpty() ? QStringLiteral("none") : ours.join(QStringLiteral("; ")));
+                         .arg(describe(o),
+                              ours.isEmpty() ? QStringLiteral("none")
+                                             : ours.join(QStringLiteral("; ")));
         return -1;
     }
 
@@ -212,12 +221,15 @@ private:
         static const QRegularExpression identifier(QStringLiteral("^[a-z_][A-Za-z0-9_]*$"));
         for (auto it = objects.begin(); it != objects.end(); ++it) {
             if (!identifier.match(it.key()).hasMatch() || it.key() == QLatin1StringView("qtmcp")) {
-                *error = QStringLiteral("'%1' can't be a name in QML: use a lower-case identifier other than "
-                                        "'qtmcp'").arg(it.key());
+                *error = QStringLiteral("'%1' can't be a name in QML: use a lower-case identifier "
+                                        "other than "
+                                        "'qtmcp'")
+                                 .arg(it.key());
                 return false;
             }
             if (!it.value().isString()) {
-                *error = QStringLiteral("objects.%1 must be an object spec (a string)").arg(it.key());
+                *error = QStringLiteral("objects.%1 must be an object spec (a string)")
+                                 .arg(it.key());
                 return false;
             }
             QObject *o = find(it.value().toString(), error);
@@ -235,19 +247,22 @@ private:
     QObject *create(const QString &qml, QQmlContext *context, QString *error)
     {
         QQmlComponent component(engine());
-        component.setData(qml.toUtf8(), QUrl(QStringLiteral("ui_open_qml-%1.qml").arg(++m_created)));
+        component.setData(qml.toUtf8(),
+                          QUrl(QStringLiteral("ui_open_qml-%1.qml").arg(++m_created)));
         if (component.isLoading()) {
-            *error = QStringLiteral("The QML loads something asynchronously (a network import?), which is not supported");
+            *error = QStringLiteral("The QML loads something asynchronously (a network import?), "
+                                    "which is not supported");
             return nullptr;
         }
         QObject *root = component.isReady() ? component.create(context) : nullptr;
         if (!root) {
-            *error = QStringLiteral("The QML has errors:\n") + errorLines(component.errors()).join(QLatin1Char('\n'));
+            *error = QStringLiteral("The QML has errors:\n")
+                    + errorLines(component.errors()).join(QLatin1Char('\n'));
             return nullptr;
         }
         if (!qobject_cast<QQuickWindow *>(root) && !qobject_cast<QQuickItem *>(root)) {
             *error = QStringLiteral("The root object is a %1; it must be a Window or an Item")
-                         .arg(QString::fromLatin1(root->metaObject()->className()));
+                             .arg(QString::fromLatin1(root->metaObject()->className()));
             delete root;
             return nullptr;
         }
@@ -290,11 +305,14 @@ private:
         QSize size = w->size().isEmpty() ? kDefaultSize : w->size();
         if (args.contains(QStringLiteral("width")))
             size.setWidth(qBound(kMinEdge, args.value(QStringLiteral("width")).toInt(), kMaxEdge));
-        if (args.contains(QStringLiteral("height")))
-            size.setHeight(qBound(kMinEdge, args.value(QStringLiteral("height")).toInt(), kMaxEdge));
+        if (args.contains(QStringLiteral("height"))) {
+            size.setHeight(
+                    qBound(kMinEdge, args.value(QStringLiteral("height")).toInt(), kMaxEdge));
+        }
         w->resize(size);
         // Not taking focus keeps keyboard tests on the application's own windows.
-        w->setFlag(Qt::WindowDoesNotAcceptFocus, !args.value(QStringLiteral("acceptFocus")).toBool());
+        w->setFlag(Qt::WindowDoesNotAcceptFocus,
+                   !args.value(QStringLiteral("acceptFocus")).toBool());
         // With a transient parent the window is not a "primary" window, so it
         // never keeps the application running after its own windows close.
         QWindow *appWindow = applicationWindow();
@@ -310,7 +328,8 @@ private:
         w->show();
         // Some platforms (offscreen, some window managers) activate a new window
         // regardless of the flag; give focus back to the application's window.
-        if (!args.value(QStringLiteral("acceptFocus")).toBool() && appWindow && QGuiApplication::focusWindow() == w)
+        if (!args.value(QStringLiteral("acceptFocus")).toBool() && appWindow
+            && QGuiApplication::focusWindow() == w)
             appWindow->requestActivate();
     }
 
@@ -334,20 +353,24 @@ private:
     static ToolResult reply(const OpenWindow &w, const QStringList &warnings)
     {
         const QString id = idFor(w.window);
-        QString text = QStringLiteral("Opened %1 (%2x%3). Close it with ui_close {\"window\": \"%4\"}; "
-                                      "screenshot and object_tree work on it too.")
-                           .arg(Gui::describeWindow(w.window))
-                           .arg(w.window->width())
-                           .arg(w.window->height())
-                           .arg(id);
+        QString text =
+                QStringLiteral("Opened %1 (%2x%3). Close it with ui_close {\"window\": \"%4\"}; "
+                               "screenshot and object_tree work on it too.")
+                        .arg(Gui::describeWindow(w.window))
+                        .arg(w.window->width())
+                        .arg(w.window->height())
+                        .arg(id);
         if (!w.objects.isEmpty())
             text += QStringLiteral("\nObjects: ") + w.objects.join(QStringLiteral("; "));
-        if (!warnings.isEmpty())
-            text += QStringLiteral("\nWarnings while creating it:\n") + warnings.join(QLatin1Char('\n'));
-        return ToolResult::text(text).setStructuredContent({{QStringLiteral("window"), id},
-                                                           {QStringLiteral("width"), w.window->width()},
-                                                           {QStringLiteral("height"), w.window->height()},
-                                                           {QStringLiteral("warnings"), QJsonArray::fromStringList(warnings)}});
+        if (!warnings.isEmpty()) {
+            text += QStringLiteral("\nWarnings while creating it:\n")
+                    + warnings.join(QLatin1Char('\n'));
+        }
+        return ToolResult::text(text).setStructuredContent(
+                { { QStringLiteral("window"), id },
+                  { QStringLiteral("width"), w.window->width() },
+                  { QStringLiteral("height"), w.window->height() },
+                  { QStringLiteral("warnings"), QJsonArray::fromStringList(warnings) } });
     }
 
     /// @brief Forgets the window @p window (closed by the user) and deletes it later.
@@ -371,12 +394,12 @@ private:
         delete w.context.data();
     }
 
-    Server *m_server;             ///< The server whose event sources the windows see.
-    QmlEventBridge *m_bridge;     ///< The `qtmcp` context property (a child).
+    Server *m_server; ///< The server whose event sources the windows see.
+    QmlEventBridge *m_bridge; ///< The `qtmcp` context property (a child).
     QQmlEngine *m_engine = nullptr; ///< Engine for the windows (a child), created on first use.
-    QList<OpenWindow> m_windows;  ///< Open windows, oldest first.
-    QTimer m_followTimer;         ///< Picks up event sources added later, while windows are open.
-    int m_created = 0;            ///< Windows created so far, for names.
+    QList<OpenWindow> m_windows; ///< Open windows, oldest first.
+    QTimer m_followTimer; ///< Picks up event sources added later, while windows are open.
+    int m_created = 0; ///< Windows created so far, for names.
 };
 
 } // namespace
@@ -390,30 +413,62 @@ void installQmlWindowTools(Server &server)
     ToolDefinition open;
     open.name = QStringLiteral("ui_open_qml");
     open.title = QStringLiteral("Open a QML window");
-    open.description = QStringLiteral(
-        "Open a window of your own inside the application, written in QML, e.g. to visualize live state "
-        "next to the real UI. The root must be a Window or an Item (wrapped in a window). Pass application "
-        "objects in 'objects' as {name: object spec}; the QML can then bind to their properties "
-        "(`text: orders.count`), react to their signals (`Connections { target: orders; function onChanged() "
-        "{} }`), or show their models. A name becomes null if its object is destroyed. `qtmcp` is also "
-        "available: `Connections { target: qtmcp; function onEvent(e) { ... } }` receives every QtMcp event "
-        "(Qt log, signal watches, ...) as {source, level, category, message, data}. The window doesn't take "
-        "focus (unless acceptFocus) and stays above its application window. QML errors come back with line "
-        "and column. Use 'replace' with a window's id or title to update it in place. At most %1 windows.")
-                           .arg(kMaxWindows);
-    open.inputSchema = Schema::object({
-        {QStringLiteral("qml"), Schema::property("string", QStringLiteral(
-             "QML document, e.g. \"import QtQuick\\nRectangle { width: 200; height: 80; Text { text: x.count } }\"."))},
-        {QStringLiteral("objects"), Schema::property("object", QStringLiteral(
-             "Application objects to pass in: {\"name\": \"object spec\"}. Names are lower-case identifiers."))},
-        {QStringLiteral("title"), Schema::property("string", QStringLiteral("Window title (default: the QML's, or 'QtMcp window N')."))},
-        {QStringLiteral("width"), Schema::property("integer", QStringLiteral("Window width (default: the QML's, or 400)."))},
-        {QStringLiteral("height"), Schema::property("integer", QStringLiteral("Window height (default: the QML's, or 300)."))},
-        {QStringLiteral("replace"), Schema::property("string", QStringLiteral(
-             "Id or title of a window opened earlier to replace (kept if the new QML has errors)."))},
-        {QStringLiteral("acceptFocus"), Schema::property("boolean", QStringLiteral(
-             "Let the window take keyboard focus, for interactive controls (default false)."))},
-    }, {QStringLiteral("qml")});
+    open.description = QStringLiteral("Open a window of your own inside the application, written "
+                                      "in QML, e.g. to visualize live state "
+                                      "next to the real UI. The root must be a Window or an Item "
+                                      "(wrapped in a window). Pass application "
+                                      "objects in 'objects' as {name: object spec}; the QML can "
+                                      "then bind to their properties "
+                                      "(`text: orders.count`), react to their signals "
+                                      "(`Connections { target: orders; function onChanged() "
+                                      "{} }`), or show their models. A name becomes null if its "
+                                      "object is destroyed. `qtmcp` is also "
+                                      "available: `Connections { target: qtmcp; function "
+                                      "onEvent(e) { ... } }` receives every QtMcp event "
+                                      "(Qt log, signal watches, ...) as {source, level, category, "
+                                      "message, data}. The window doesn't take "
+                                      "focus (unless acceptFocus) and stays above its application "
+                                      "window. QML errors come back with line "
+                                      "and column. Use 'replace' with a window's id or title to "
+                                      "update it in place. At most %1 windows.")
+                               .arg(kMaxWindows);
+    open.inputSchema = Schema::object(
+            {
+                    { QStringLiteral("qml"),
+                      Schema::property(
+                              "string",
+                              QStringLiteral(
+                                      "QML document, e.g. \"import QtQuick\\nRectangle { width: "
+                                      "200; height: 80; Text { text: x.count } }\".")) },
+                    { QStringLiteral("objects"),
+                      Schema::property(
+                              "object",
+                              QStringLiteral("Application objects to pass in: {\"name\": \"object "
+                                             "spec\"}. Names are lower-case identifiers.")) },
+                    { QStringLiteral("title"),
+                      Schema::property(
+                              "string",
+                              QStringLiteral(
+                                      "Window title (default: the QML's, or 'QtMcp window N').")) },
+                    { QStringLiteral("width"),
+                      Schema::property(
+                              "integer",
+                              QStringLiteral("Window width (default: the QML's, or 400).")) },
+                    { QStringLiteral("height"),
+                      Schema::property(
+                              "integer",
+                              QStringLiteral("Window height (default: the QML's, or 300).")) },
+                    { QStringLiteral("replace"),
+                      Schema::property(
+                              "string",
+                              QStringLiteral("Id or title of a window opened earlier to replace "
+                                             "(kept if the new QML has errors).")) },
+                    { QStringLiteral("acceptFocus"),
+                      Schema::property("boolean",
+                                       QStringLiteral("Let the window take keyboard focus, for "
+                                                      "interactive controls (default false).")) },
+            },
+            { QStringLiteral("qml") });
     server.addTool(open, [windows](const QJsonObject &args) { return windows->open(args); });
 
     ToolDefinition close;
@@ -421,8 +476,12 @@ void installQmlWindowTools(Server &server)
     close.title = QStringLiteral("Close a QML window");
     close.description = QStringLiteral("Close a window opened with ui_open_qml, or all of them.");
     close.inputSchema = Schema::object({
-        {QStringLiteral("window"), Schema::property("string", QStringLiteral("Id or title of a window from ui_open_qml."))},
-        {QStringLiteral("all"), Schema::property("boolean", QStringLiteral("Close every such window (default false)."))},
+            { QStringLiteral("window"),
+              Schema::property("string",
+                               QStringLiteral("Id or title of a window from ui_open_qml.")) },
+            { QStringLiteral("all"),
+              Schema::property("boolean",
+                               QStringLiteral("Close every such window (default false).")) },
     });
     server.addTool(close, [windows](const QJsonObject &args) { return windows->close(args); });
 }

@@ -92,7 +92,8 @@ QString location(const QAction *action)
                 titles.prepend(withoutMnemonic(stringProperty(m, "title")));
             places << titles.join(QStringLiteral(" > "));
         } else if (o->inherits("QToolBar")) {
-            const QString name = o->objectName().isEmpty() ? stringProperty(o, "windowTitle") : o->objectName();
+            const QString name =
+                    o->objectName().isEmpty() ? stringProperty(o, "windowTitle") : o->objectName();
             places << QStringLiteral("toolbar %1").arg(name).trimmed();
         }
     }
@@ -127,7 +128,7 @@ QWindow *windowOf(QObject *o)
 /// @brief One list_actions entry: a text line and its JSON.
 struct Entry
 {
-    QString line;     ///< "@0x.. QAction#save "Save"  Ctrl+S  [File]".
+    QString line; ///< "@0x.. QAction#save "Save"  Ctrl+S  [File]".
     QJsonObject json; ///< The same as structured content.
 };
 
@@ -155,11 +156,12 @@ Entry describeAction(QObject *o)
     if (!visible)
         line += QStringLiteral(" (hidden)");
 
-    QJsonObject json{{QStringLiteral("id"), idFor(o)},
-                     {QStringLiteral("class"), QString::fromLatin1(o->metaObject()->className())},
-                     {QStringLiteral("text"), text},
-                     {QStringLiteral("enabled"), enabled},
-                     {QStringLiteral("visible"), visible}};
+    QJsonObject json{ { QStringLiteral("id"), idFor(o) },
+                      { QStringLiteral("class"),
+                        QString::fromLatin1(o->metaObject()->className()) },
+                      { QStringLiteral("text"), text },
+                      { QStringLiteral("enabled"), enabled },
+                      { QStringLiteral("visible"), visible } };
     if (!o->objectName().isEmpty())
         json.insert(QStringLiteral("objectName"), o->objectName());
     if (!shortcut.isEmpty())
@@ -168,13 +170,14 @@ Entry describeAction(QObject *o)
         json.insert(QStringLiteral("location"), where);
     if (checkable)
         json.insert(QStringLiteral("checked"), checked);
-    return {line, json};
+    return { line, json };
 }
 
 /// @brief Whether @p o passes the "window" and "text" filters.
 bool matches(QObject *o, const QWindow *window, const QString &text)
 {
-    if (!text.isEmpty() && !withoutMnemonic(stringProperty(o, "text")).contains(text, Qt::CaseInsensitive))
+    if (!text.isEmpty()
+        && !withoutMnemonic(stringProperty(o, "text")).contains(text, Qt::CaseInsensitive))
         return false;
     return !window || windowOf(o) == window;
 }
@@ -207,39 +210,56 @@ ToolResult listActions(const QJsonObject &args)
         lines << e.line;
         list.append(e.json);
     }
-    QString out = lines.isEmpty()
-        ? QStringLiteral("No actions found (only actions owned by objects in the object tree are listed).")
-        : lines.join(QLatin1Char('\n'));
-    if (found > kMaxListed)
-        out += QStringLiteral("\n... %1 more (filter with 'text' or 'window')").arg(found - kMaxListed);
-    return ToolResult::text(out).setStructuredContent({{QStringLiteral("actions"), list}});
+    QString out = lines.isEmpty() ? QStringLiteral("No actions found (only actions owned by "
+                                                   "objects in the object tree are listed).")
+                                  : lines.join(QLatin1Char('\n'));
+    if (found > kMaxListed) {
+        out += QStringLiteral("\n... %1 more (filter with 'text' or 'window')")
+                       .arg(found - kMaxListed);
+    }
+    return ToolResult::text(out).setStructuredContent({ { QStringLiteral("actions"), list } });
 }
 
 } // namespace
 
 void installActionTools(Server &server)
 {
-    server.appendInstructions(QStringLiteral(
-        "Menu, toolbar and shortcut commands are actions (QAction, or Action in Qt Quick Controls): list_actions "
-        "lists them with their menu path, shortcut and state. Run one with object_invoke {object: <id>, method: "
-        "'trigger'}, or with key_press and its shortcut; click through the menus instead when the menus themselves "
-        "are what you are testing."));
+    server.appendInstructions(
+            QStringLiteral("Menu, toolbar and shortcut commands are actions (QAction, or Action in "
+                           "Qt Quick Controls): list_actions "
+                           "lists them with their menu path, shortcut and state. Run one with "
+                           "object_invoke {object: <id>, method: "
+                           "'trigger'}, or with key_press and its shortcut; click through the "
+                           "menus instead when the menus themselves "
+                           "are what you are testing."));
     ToolDefinition def;
     def.name = QStringLiteral("list_actions");
     def.title = QStringLiteral("List actions");
-    def.description = QStringLiteral(
-        "List the application's commands: every QAction (and Qt Quick Controls Action) owned by an object in the "
-        "object tree, including those in closed menus, as '@id Class#name \"text\"  shortcut  [Menu > Submenu] "
-        "(checked) (disabled)'. Separators, the entries that open menus, and actions with neither text nor "
-        "shortcut are left out. To run one: object_invoke with "
-        "method 'trigger' (it runs the command without opening the menu, and does nothing if the action is "
-        "disabled), or key_press with its shortcut (which goes through Qt's shortcut handling). Read the text "
-        "before triggering anything that deletes, quits or overwrites.");
+    def.description =
+            QStringLiteral("List the application's commands: every QAction (and Qt Quick Controls "
+                           "Action) owned by an object in the "
+                           "object tree, including those in closed menus, as '@id Class#name "
+                           "\"text\"  shortcut  [Menu > Submenu] "
+                           "(checked) (disabled)'. Separators, the entries that open menus, and "
+                           "actions with neither text nor "
+                           "shortcut are left out. To run one: object_invoke with "
+                           "method 'trigger' (it runs the command without opening the menu, and "
+                           "does nothing if the action is "
+                           "disabled), or key_press with its shortcut (which goes through Qt's "
+                           "shortcut handling). Read the text "
+                           "before triggering anything that deletes, quits or overwrites.");
     def.inputSchema = Schema::object({
-        {QStringLiteral("text"), Schema::property("string", QStringLiteral("Only actions whose text contains this (case-insensitive)."))},
-        {QStringLiteral("window"), Schema::property("string", QStringLiteral("Only actions belonging to this window (id, title or objectName)."))},
+            { QStringLiteral("text"),
+              Schema::property(
+                      "string",
+                      QStringLiteral(
+                              "Only actions whose text contains this (case-insensitive).")) },
+            { QStringLiteral("window"),
+              Schema::property("string",
+                               QStringLiteral("Only actions belonging to this window (id, title or "
+                                              "objectName).")) },
     });
-    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, listActions);
 }
 

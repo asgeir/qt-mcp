@@ -28,7 +28,7 @@ struct Coordinate
     Q_PROPERTY(bool isValid READ isValid)
 
 public:
-    double latitude = 0;  ///< Degrees north.
+    double latitude = 0; ///< Degrees north.
     double longitude = 0; ///< Degrees east.
 
     /// @brief Whether the coordinate is on the earth (a read-only property).
@@ -52,7 +52,7 @@ struct Box
 
 public:
     Coordinate corner; ///< One corner.
-    double size = 0;   ///< Length of a side.
+    double size = 0; ///< Length of a side.
 };
 
 /// @brief A gadget whose property holds another of its kind, without end.
@@ -63,7 +63,7 @@ struct Chain
 
 public:
     /// @brief Another chain.
-    QVariant next() const { return QVariant::fromValue(Chain{}); }
+    QVariant next() const { return QVariant::fromValue(Chain{ }); }
 };
 
 /// @brief Test object exposing a wide range of property and method types.
@@ -103,8 +103,7 @@ public:
     Q_FLAG(Options)
 
     /// @brief Creates the object with an optional parent and objectName.
-    explicit TestObject(QObject *parent = nullptr, const QString &name = {})
-        : QObject(parent)
+    explicit TestObject(QObject *parent = nullptr, const QString &name = { }) : QObject(parent)
     {
         setObjectName(name);
     }
@@ -119,28 +118,36 @@ public:
     /// @brief Getter of a property whose setter is a no-op.
     int rejecting() const { return 0; }
     /// @brief Setter that ignores its argument.
-    void setRejecting(int /*unused*/) {}
+    void setRejecting(int /*unused*/) { }
 
     /// @brief Invokable that adds two numbers.
     Q_INVOKABLE int add(int a, int b) { return a + b; }
     /// @brief Invokable overloaded on argument type.
     Q_INVOKABLE QString describe(const QString &s) { return QStringLiteral("string:") + s; }
     /// @brief Invokable with an argument that JSON cannot express.
-    Q_INVOKABLE void takeOpaque(QtMcpTest::Opaque /*unused*/) {}
+    Q_INVOKABLE void takeOpaque(QtMcpTest::Opaque /*unused*/) { }
     /// @brief Invokable that returns a point.
-    Q_INVOKABLE QPoint origin() const { return {1, 2}; }
+    Q_INVOKABLE QPoint origin() const { return { 1, 2 }; }
     /// @brief Invokable taking a gadget: the sum of its latitude and longitude.
-    Q_INVOKABLE double sum(const QtMcpTest::Coordinate &c) const { return c.latitude + c.longitude; }
+    Q_INVOKABLE double sum(const QtMcpTest::Coordinate &c) const
+    {
+        return c.latitude + c.longitude;
+    }
     /// @brief Invokable returning a list of maps that hold gadgets, as the viewer's model data does.
     Q_INVOKABLE QVariantList places() const
     {
-        return {QVariantMap{{QStringLiteral("name"), QStringLiteral("a")},
-                            {QStringLiteral("at"), QVariant::fromValue(Coordinate{64, -22})}}};
+        return { QVariantMap{
+                { QStringLiteral("name"), QStringLiteral("a") },
+                { QStringLiteral("at"), QVariant::fromValue(Coordinate{ 64, -22 }) } } };
     }
 
 public Q_SLOTS:
     /// @brief Slot with no arguments that counts calls.
-    void poke() { ++pokes; Q_EMIT poked(); }
+    void poke()
+    {
+        ++pokes;
+        Q_EMIT poked();
+    }
     /// @brief Slot taking an enum.
     void setMode(QtMcpTest::TestObject::Mode mode) { m_mode = mode; }
 
@@ -157,26 +164,26 @@ Q_SIGNALS:
     void nudged(int amount = 1);
 
 public:
-    int pokes = 0;                  ///< Number of poke() calls.
-    QString m_text;                 ///< Backing field.
-    bool m_visible = true;          ///< Backing field.
-    bool m_enabled = true;          ///< Backing field.
-    int m_number = 0;               ///< Backing field.
-    double m_real = 0;              ///< Backing field.
-    QPoint m_point;                 ///< Backing field.
-    QPointF m_pointF;               ///< Backing field.
-    QSize m_size;                   ///< Backing field.
-    QSizeF m_sizeF;                 ///< Backing field.
-    QRect m_rect;                   ///< Backing field.
-    QRectF m_rectF;                 ///< Backing field.
-    QUrl m_url;                     ///< Backing field.
-    QByteArray m_bytes;             ///< Backing field.
-    Mode m_mode = Idle;             ///< Backing field.
-    Options m_options;              ///< Backing field.
-    QObject *m_buddy = nullptr;     ///< Backing field.
-    TestObject *m_peer = nullptr;   ///< Backing field.
-    QVariant m_anything;            ///< Backing field.
-    QStringList m_list;             ///< Backing field.
+    int pokes = 0; ///< Number of poke() calls.
+    QString m_text; ///< Backing field.
+    bool m_visible = true; ///< Backing field.
+    bool m_enabled = true; ///< Backing field.
+    int m_number = 0; ///< Backing field.
+    double m_real = 0; ///< Backing field.
+    QPoint m_point; ///< Backing field.
+    QPointF m_pointF; ///< Backing field.
+    QSize m_size; ///< Backing field.
+    QSizeF m_sizeF; ///< Backing field.
+    QRect m_rect; ///< Backing field.
+    QRectF m_rectF; ///< Backing field.
+    QUrl m_url; ///< Backing field.
+    QByteArray m_bytes; ///< Backing field.
+    Mode m_mode = Idle; ///< Backing field.
+    Options m_options; ///< Backing field.
+    QObject *m_buddy = nullptr; ///< Backing field.
+    TestObject *m_peer = nullptr; ///< Backing field.
+    QVariant m_anything; ///< Backing field.
+    QStringList m_list; ///< Backing field.
 };
 
 } // namespace QtMcpTest

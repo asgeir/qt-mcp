@@ -42,16 +42,16 @@ public:
 
     /// @brief Emits an event. Thread-safe: from other threads the event is
     ///        queued to the source's thread.
-    void emitEvent(LogLevel level, const QString &message,
-                   const QString &category = {}, const QJsonObject &data = {});
+    void emitEvent(LogLevel level, const QString &message, const QString &category = { },
+                   const QJsonObject &data = { });
 
 Q_SIGNALS:
     /// @brief An event was emitted (sequence is still 0; the server assigns it).
     void eventOccurred(const QtMcp::Event &event);
 
 private:
-    QString m_name;         ///< Source name.
-    QString m_description;  ///< Description for tools.
+    QString m_name; ///< Source name.
+    QString m_description; ///< Description for tools.
 };
 
 } // namespace QtMcp

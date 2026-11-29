@@ -28,14 +28,14 @@ class Server;
 
 /// @brief MCP (RFC 5424) log levels, from lowest to highest severity.
 enum class LogLevel {
-    Debug,      ///< Detailed debugging information.
-    Info,       ///< General informational messages.
-    Notice,     ///< Normal but significant events.
-    Warning,    ///< Warning conditions.
-    Error,      ///< Error conditions.
-    Critical,   ///< Critical conditions.
-    Alert,      ///< Action must be taken immediately.
-    Emergency,  ///< The system is unusable.
+    Debug, ///< Detailed debugging information.
+    Info, ///< General informational messages.
+    Notice, ///< Normal but significant events.
+    Warning, ///< Warning conditions.
+    Error, ///< Error conditions.
+    Critical, ///< Critical conditions.
+    Alert, ///< Action must be taken immediately.
+    Emergency, ///< The system is unusable.
 };
 
 /// @brief The MCP wire name of @p level, e.g. "warning".
@@ -53,12 +53,12 @@ QTMCP_CORE_EXPORT QStringList logLevelNames();
 /// @brief Describes a tool as advertised in tools/list.
 struct QTMCP_CORE_EXPORT ToolDefinition
 {
-    QString name;             ///< Unique name, characters [A-Za-z0-9_.-].
-    QString title;            ///< Optional human-readable title.
-    QString description;      ///< What the model reads to decide when to use the tool.
-    QJsonObject inputSchema;  ///< JSON Schema of the arguments; empty means {"type":"object"}.
+    QString name; ///< Unique name, characters [A-Za-z0-9_.-].
+    QString title; ///< Optional human-readable title.
+    QString description; ///< What the model reads to decide when to use the tool.
+    QJsonObject inputSchema; ///< JSON Schema of the arguments; empty means {"type":"object"}.
     QJsonObject outputSchema; ///< Optional JSON Schema of structuredContent.
-    QJsonObject annotations;  ///< Optional hints (readOnlyHint, destructiveHint, ...).
+    QJsonObject annotations; ///< Optional hints (readOnlyHint, destructiveHint, ...).
 
     /// @brief The definition as a tools/list entry.
     QJsonObject toJson() const;
@@ -108,9 +108,9 @@ public:
     QJsonObject toJson() const;
 
 private:
-    QJsonArray m_content;      ///< Content blocks in order.
-    QJsonObject m_structured;  ///< structuredContent, omitted when empty.
-    bool m_isError = false;    ///< Whether isError is reported.
+    QJsonArray m_content; ///< Content blocks in order.
+    QJsonObject m_structured; ///< structuredContent, omitted when empty.
+    bool m_isError = false; ///< Whether isError is reported.
 };
 
 class ToolCallPrivate;
@@ -150,7 +150,7 @@ public:
     /// @param progress Progress so far.
     /// @param total Total amount of work, or a negative value if unknown.
     /// @param message Optional human-readable status.
-    void reportProgress(double progress, double total = -1, const QString &message = {}) const;
+    void reportProgress(double progress, double total = -1, const QString &message = { }) const;
 
     /// @brief Registers @p callback to run when the client cancels the request
     ///        or disconnects. Ignored once the call has finished.
@@ -165,7 +165,7 @@ public:
 private:
     friend class ServerPrivate;
     /// @brief Wraps the shared call state (created by the server).
-    explicit ToolCall(std::shared_ptr<ToolCallPrivate> d) : d(std::move(d)) {}
+    explicit ToolCall(std::shared_ptr<ToolCallPrivate> d) : d(std::move(d)) { }
     std::shared_ptr<ToolCallPrivate> d; ///< Shared call state.
 };
 
@@ -181,11 +181,11 @@ using AsyncToolHandler = std::function<void(const ToolCall &call)>;
 /// @brief Describes a resource as advertised in resources/list.
 struct QTMCP_CORE_EXPORT ResourceDefinition
 {
-    QString uri;          ///< Unique URI, e.g. "app://config".
-    QString name;         ///< Short name; defaults to the URI.
-    QString title;        ///< Optional human-readable title.
-    QString description;  ///< Optional description.
-    QString mimeType;     ///< Default MIME type of the contents.
+    QString uri; ///< Unique URI, e.g. "app://config".
+    QString name; ///< Short name; defaults to the URI.
+    QString title; ///< Optional human-readable title.
+    QString description; ///< Optional description.
+    QString mimeType; ///< Default MIME type of the contents.
 
     /// @brief The definition as a resources/list entry.
     QJsonObject toJson() const;
@@ -194,13 +194,14 @@ struct QTMCP_CORE_EXPORT ResourceDefinition
 /// @brief Contents returned by a ResourceReader: text or binary data.
 struct QTMCP_CORE_EXPORT ResourceContents
 {
-    QString mimeType;       ///< MIME type; empty falls back to the definition's.
-    QString text;           ///< Text contents, used when !isBinary.
-    QByteArray blob;        ///< Raw bytes, used when isBinary (base64-encoded on the wire).
-    bool isBinary = false;  ///< Whether blob rather than text holds the contents.
+    QString mimeType; ///< MIME type; empty falls back to the definition's.
+    QString text; ///< Text contents, used when !isBinary.
+    QByteArray blob; ///< Raw bytes, used when isBinary (base64-encoded on the wire).
+    bool isBinary = false; ///< Whether blob rather than text holds the contents.
 
     /// @brief Text contents.
-    static ResourceContents fromText(const QString &text, const QString &mimeType = QStringLiteral("text/plain"));
+    static ResourceContents fromText(const QString &text,
+                                     const QString &mimeType = QStringLiteral("text/plain"));
     /// @brief Binary contents.
     static ResourceContents fromBlob(const QByteArray &data, const QString &mimeType);
 };
@@ -215,13 +216,13 @@ using ResourceReader = std::function<ResourceContents(const QString &uri)>;
 /// @brief One entry of an event stream (see EventSource).
 struct QTMCP_CORE_EXPORT Event
 {
-    quint64 sequence = 0;             ///< Assigned by the server; increases monotonically.
-    QDateTime timestamp;              ///< When the event happened.
-    QString source;                   ///< EventSource::name() of the producer.
-    LogLevel level = LogLevel::Info;  ///< Severity.
-    QString category;                 ///< Optional sub-category, e.g. a Qt logging category.
-    QString message;                  ///< Human-readable message.
-    QJsonObject data;                 ///< Extra source-specific fields.
+    quint64 sequence = 0; ///< Assigned by the server; increases monotonically.
+    QDateTime timestamp; ///< When the event happened.
+    QString source; ///< EventSource::name() of the producer.
+    LogLevel level = LogLevel::Info; ///< Severity.
+    QString category; ///< Optional sub-category, e.g. a Qt logging category.
+    QString message; ///< Human-readable message.
+    QJsonObject data; ///< Extra source-specific fields.
 
     /// @brief The event as JSON (used for log notifications).
     QJsonObject toJson() const;

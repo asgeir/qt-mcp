@@ -42,7 +42,7 @@ protected:
         QtMcp::installWidgetsIntegration();
         QtMcp::installQuickIntegration();
         QtMcp::installStandardTools(server);
-        QtMcp::installQmlTools(server);   // qml_eval, ui_open_qml, ui_close
+        QtMcp::installQmlTools(server); // qml_eval, ui_open_qml, ui_close
         name = uniqueName(QStringLiteral("gui"));
         ASSERT_TRUE(server.listenLocal(name));
 
@@ -70,11 +70,17 @@ protected:
     virtual bool withQuick() const { return true; }
 
     /// @brief Calls a tool and returns its result.
-    QJsonObject call(const QString &tool, const QJsonObject &args = {}) { return client->callTool(tool, args); }
+    QJsonObject call(const QString &tool, const QJsonObject &args = { })
+    {
+        return client->callTool(tool, args);
+    }
     /// @brief Calls a tool and returns its text.
-    QString text(const QString &tool, const QJsonObject &args = {}) { return client->callToolText(tool, args); }
+    QString text(const QString &tool, const QJsonObject &args = { })
+    {
+        return client->callToolText(tool, args);
+    }
     /// @brief Calls a tool and reports whether it returned an error result.
-    bool fails(const QString &tool, const QJsonObject &args = {})
+    bool fails(const QString &tool, const QJsonObject &args = { })
     {
         return call(tool, args).value(QStringLiteral("isError")).toBool();
     }
@@ -121,7 +127,8 @@ private:
         hiddenLabel = new QLabel(QStringLiteral("secret"));
         hiddenLabel->setObjectName(QStringLiteral("hiddenLabel"));
         hiddenLabel->hide();
-        for (QWidget *w : std::initializer_list<QWidget *>{edit, button, check, slider, list, hiddenLabel})
+        for (QWidget *w :
+             std::initializer_list<QWidget *>{ edit, button, check, slider, list, hiddenLabel })
             layout->addWidget(w);
         auto *shortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), form.get());
         shortcut->setContext(Qt::ApplicationShortcut);
@@ -153,7 +160,8 @@ private:
                 TextInput { objectName: "input"; x: 10; y: 100; width: 200; height: 30 }
                 Rectangle { objectName: "invisible"; visible: false; width: 10; height: 10 }
                 Rectangle { objectName: "transparent"; x: 250; y: 150; width: 40; height: 40; opacity: 0 }
-            })", QUrl());
+            })",
+                          QUrl());
         quick.reset(qobject_cast<QQuickWindow *>(component.create()));
         ASSERT_TRUE(quick) << component.errorString().toStdString();
         ASSERT_TRUE(QTest::qWaitForWindowExposed(quick.get()));

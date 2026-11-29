@@ -53,7 +53,9 @@ public:
         });
         connect(&m_socket, &QTcpSocket::disconnected, this, &HubConnection::connectedChanged);
         connect(&m_socket, &QTcpSocket::errorOccurred, this, [this] {
-            QTimer::singleShot(1000, this, [this] { m_socket.connectToHost(QStringLiteral("127.0.0.1"), m_port); });
+            QTimer::singleShot(1000, this, [this] {
+                m_socket.connectToHost(QStringLiteral("127.0.0.1"), m_port);
+            });
         });
         m_socket.connectToHost(QStringLiteral("127.0.0.1"), m_port);
     }
@@ -74,22 +76,24 @@ public Q_SLOTS:
         const QJsonObject packet = QJsonDocument::fromJson(m_socket.readLine()).object();
         ++m_packets;
         m_lastSequence = packet.value(QStringLiteral("seq")).toInt();
-        qCDebug(lcHub) << "packet" << m_lastSequence << packet.value(QStringLiteral("sensor")).toString()
+        qCDebug(lcHub) << "packet" << m_lastSequence
+                       << packet.value(QStringLiteral("sensor")).toString()
                        << packet.value(QStringLiteral("value")).toDouble();
         Q_EMIT packetReceived(packet.toVariantMap());
     }
 
 Q_SIGNALS:
     /// @brief A packet was handled: {seq, ts, sensor, value}.
-    void packetReceived(const QVariantMap &packet); // NOLINT(readability-inconsistent-declaration-parameter-name): moc names it _t1
+    // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): moc names it _t1
+    void packetReceived(const QVariantMap &packet);
     /// @brief The connection was made or lost.
     void connectedChanged();
 
 private:
-    quint16 m_port;          ///< Hub port.
-    QTcpSocket m_socket;     ///< Connection to the hub.
-    int m_packets = 0;       ///< Packets handled.
-    int m_lastSequence = 0;  ///< Last "seq" handled.
+    quint16 m_port; ///< Hub port.
+    QTcpSocket m_socket; ///< Connection to the hub.
+    int m_packets = 0; ///< Packets handled.
+    int m_lastSequence = 0; ///< Last "seq" handled.
 };
 
 /// @brief The dashboard: a table of sensors and the pump-2 alarm.
@@ -97,7 +101,8 @@ class MonitorWindow : public QMainWindow
 {
 public:
     /// @brief Builds the dashboard and follows @p hub.
-    explicit MonitorWindow(HubConnection *hub) : m_table(new QTableWidget(0, 3)), m_alarm(new QLabel)
+    explicit MonitorWindow(HubConnection *hub)
+        : m_table(new QTableWidget(0, 3)), m_alarm(new QLabel)
     {
         setObjectName(QStringLiteral("monitorWindow"));
         setWindowTitle(QStringLiteral("Pump Monitor"));
@@ -107,7 +112,9 @@ public:
         m_alarm->setAlignment(Qt::AlignCenter);
         m_alarm->setMinimumHeight(48);
         m_table->setObjectName(QStringLiteral("sensorTable"));
-        m_table->setHorizontalHeaderLabels({QStringLiteral("Sensor"), QStringLiteral("Value (bar)"), QStringLiteral("Updated")});
+        m_table->setHorizontalHeaderLabels({ QStringLiteral("Sensor"),
+                                             QStringLiteral("Value (bar)"),
+                                             QStringLiteral("Updated") });
         m_table->horizontalHeader()->setStretchLastSection(true);
         m_table->verticalHeader()->hide();
         layout->addWidget(m_alarm);
@@ -151,12 +158,13 @@ private:
     void setAlarm(bool on)
     {
         m_alarm->setText(on ? QStringLiteral("PUMP 2 PRESSURE HIGH") : QStringLiteral("Pump 2 OK"));
-        m_alarm->setStyleSheet(on ? QStringLiteral("background: #c62828; color: white; font-weight: bold;")
-                                  : QStringLiteral("background: #2e7d32; color: white;"));
+        m_alarm->setStyleSheet(
+                on ? QStringLiteral("background: #c62828; color: white; font-weight: bold;")
+                   : QStringLiteral("background: #2e7d32; color: white;"));
     }
 
     QTableWidget *m_table; ///< One row per sensor.
-    QLabel *m_alarm;       ///< The pump-2 alarm.
+    QLabel *m_alarm; ///< The pump-2 alarm.
 };
 
 /// @brief Starts the monitor with the QtMcp debug server (QTMCP_HTTP / QTMCP_LOCAL).
@@ -168,7 +176,7 @@ int main(int argc, char **argv)
     QtMcp::Server mcp;
     QtMcp::installWidgetsIntegration();
     QtMcp::installStandardTools(mcp);
-    QtMcp::installQmlTools(mcp);   // qml_eval, ui_open_qml, ui_close
+    QtMcp::installQmlTools(mcp); // qml_eval, ui_open_qml, ui_close
     mcp.listenFromEnvironment();
 
     const int port = qEnvironmentVariableIntValue("PUMP_HUB_PORT");

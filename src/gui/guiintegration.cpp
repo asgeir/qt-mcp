@@ -50,13 +50,14 @@ void ensureObjectTreeProviders()
         }
         return roots;
     });
-    ObjectTree::addChildrenProvider(QStringLiteral("gui"), [](QObject *o) -> std::optional<QObjectList> {
-        for (const auto &i : integrations()) {
-            if (auto c = i->children(o))
-                return c;
-        }
-        return std::nullopt;
-    });
+    ObjectTree::addChildrenProvider(QStringLiteral("gui"),
+                                    [](QObject *o) -> std::optional<QObjectList> {
+                                        for (const auto &i : integrations()) {
+                                            if (auto c = i->children(o))
+                                                return c;
+                                        }
+                                        return std::nullopt;
+                                    });
 }
 
 } // namespace
@@ -133,17 +134,19 @@ QImage grabWindow(QWindow *window, QString *errorMessage)
             return pm.toImage();
     }
     if (errorMessage) {
-        *errorMessage = QStringLiteral("Could not grab %1 (no integration handles this window type and "
-                                       "the platform grab failed)").arg(describeWindow(window));
-}
-    return {};
+        *errorMessage =
+                QStringLiteral("Could not grab %1 (no integration handles this window type and "
+                               "the platform grab failed)")
+                        .arg(describeWindow(window));
+    }
+    return { };
 }
 
 QString describeWindow(QWindow *w)
 {
     const QObject *o = objectForWindow(w);
     QString s = ObjectTree::idFor(w) + QLatin1Char(' ')
-              + QString::fromLatin1((o ? o : w)->metaObject()->className());
+            + QString::fromLatin1((o ? o : w)->metaObject()->className());
     if (!w->title().isEmpty())
         s += QStringLiteral(" \"%1\"").arg(w->title());
     return s;
@@ -182,16 +185,22 @@ QWindow *firstWindow(const QList<QWindow *> &windows, Predicate matches)
 /// @brief A window named by id, exact title, objectName or partial title (in that order).
 QWindow *windowByName(const QString &s, const QList<QWindow *> &visible)
 {
-    if (s.startsWith(QLatin1Char('@')))
-        return firstWindow(QGuiApplication::allWindows(), [&s](const QWindow *w) { return ObjectTree::idFor(w) == s; });
-    if (QWindow *w = firstWindow(visible, [&s](const QWindow *w) { return w->title().compare(s, Qt::CaseInsensitive) == 0; }))
+    if (s.startsWith(QLatin1Char('@'))) {
+        return firstWindow(QGuiApplication::allWindows(),
+                           [&s](const QWindow *w) { return ObjectTree::idFor(w) == s; });
+    }
+    if (QWindow *w = firstWindow(visible, [&s](const QWindow *w) {
+            return w->title().compare(s, Qt::CaseInsensitive) == 0;
+        }))
         return w;
     if (QWindow *w = firstWindow(visible, [&s](QWindow *w) {
             const QObject *o = objectForWindow(w);
             return w->objectName() == s || (o && o->objectName() == s);
         }))
         return w;
-    return firstWindow(visible, [&s](const QWindow *w) { return w->title().contains(s, Qt::CaseInsensitive); });
+    return firstWindow(visible, [&s](const QWindow *w) {
+        return w->title().contains(s, Qt::CaseInsensitive);
+    });
 }
 
 /// @brief The window that shows the object named by object spec @p s, or nullptr with @p error set.
@@ -232,7 +241,9 @@ QWindow *findWindow(const QString &spec, QString *errorMessage)
         for (QWindow *w : visible)
             names << describeWindow(w);
         *errorMessage = QStringLiteral("No window matches '%1' (%2). Visible windows: %3")
-                            .arg(s, error, names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral("; ")));
+                                .arg(s, error,
+                                     names.isEmpty() ? QStringLiteral("none")
+                                                     : names.join(QStringLiteral("; ")));
     }
     return nullptr;
 }
@@ -250,7 +261,8 @@ QAbstractItemModel *modelFor(QObject *object)
     return qobject_cast<QAbstractItemModel *>(object->property("model").value<QObject *>());
 }
 
-bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window, QRectF *rect)
+bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window,
+                  QRectF *rect)
 {
     for (const auto &i : integrations()) {
         if (i->cellGeometry(view, index, scroll, window, rect))

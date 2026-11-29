@@ -40,16 +40,20 @@ public:
     ///        system may delay a background application's timers on purpose (macOS
     ///        App Nap, timer coalescing), which looks like a block but isn't one.
     ///        installStandardTools() sets one from QGuiApplication::applicationState().
-    void setBackgroundCheck(std::function<bool()> inBackground) { m_inBackground = std::move(inBackground); }
+    void setBackgroundCheck(std::function<bool()> inBackground)
+    {
+        m_inBackground = std::move(inBackground);
+    }
 
 private:
     /// @brief Checks how late the tick that just fired is.
     void tick();
 
-    int m_threshold;        ///< Smallest stall reported, in ms.
-    QTimer m_timer;         ///< The 100 ms tick.
-    QElapsedTimer m_since;  ///< Time since the previous tick.
-    std::function<bool()> m_inBackground; ///< Optional: whether the application is in the background.
+    int m_threshold; ///< Smallest stall reported, in ms.
+    QTimer m_timer; ///< The 100 ms tick.
+    QElapsedTimer m_since; ///< Time since the previous tick.
+    std::function<bool()>
+            m_inBackground; ///< Optional: whether the application is in the background.
 };
 
 } // namespace QtMcp

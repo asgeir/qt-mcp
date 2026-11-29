@@ -47,22 +47,28 @@ struct Condition
     /// @brief A property value, an object appearing, or an object going.
     enum class Kind { Property, Exists, Gone };
     Kind kind = Kind::Property; ///< Which kind of condition.
-    QString spec;               ///< The object (to read, or to find).
-    QByteArray property;        ///< Property to read (Kind::Property).
-    QString test;               ///< "equals", "notEquals", "contains" or "" (true-ish).
-    QJsonValue expected;        ///< The value the test compares with.
+    QString spec; ///< The object (to read, or to find).
+    QByteArray property; ///< Property to read (Kind::Property).
+    QString test; ///< "equals", "notEquals", "contains" or "" (true-ish).
+    QJsonValue expected; ///< The value the test compares with.
 };
 
 /// @brief Whether @p v counts as true: true, non-zero, or a non-empty string, array or object.
 bool truthy(const QJsonValue &v)
 {
     switch (v.type()) {
-    case QJsonValue::Bool: return v.toBool();
-    case QJsonValue::Double: return v.toDouble() != 0;
-    case QJsonValue::String: return !v.toString().isEmpty();
-    case QJsonValue::Array: return !v.toArray().isEmpty();
-    case QJsonValue::Object: return !v.toObject().isEmpty();
-    default: return false;
+    case QJsonValue::Bool:
+        return v.toBool();
+    case QJsonValue::Double:
+        return v.toDouble() != 0;
+    case QJsonValue::String:
+        return !v.toString().isEmpty();
+    case QJsonValue::Array:
+        return !v.toArray().isEmpty();
+    case QJsonValue::Object:
+        return !v.toObject().isEmpty();
+    default:
+        return false;
     }
 }
 
@@ -86,10 +92,13 @@ std::optional<Condition> parseCondition(const QJsonObject &args, QString *error)
 {
     Condition c;
     const int given = static_cast<int>(args.contains(QStringLiteral("property")))
-        + static_cast<int>(args.contains(QStringLiteral("exists"))) + static_cast<int>(args.contains(QStringLiteral("gone")));
+            + static_cast<int>(args.contains(QStringLiteral("exists")))
+            + static_cast<int>(args.contains(QStringLiteral("gone")));
     if (given != 1) {
-        *error = QStringLiteral("Give exactly one of: object + property (with equals, notEquals or contains, or none "
-                                "to wait until it is true), exists (an object spec), or gone (an object spec)");
+        *error = QStringLiteral(
+                "Give exactly one of: object + property (with equals, notEquals or contains, or "
+                "none "
+                "to wait until it is true), exists (an object spec), or gone (an object spec)");
         return std::nullopt;
     }
     if (args.contains(QStringLiteral("exists")) || args.contains(QStringLiteral("gone"))) {
@@ -104,7 +113,7 @@ std::optional<Condition> parseCondition(const QJsonObject &args, QString *error)
         *error = QStringLiteral("'property' needs 'object'");
         return std::nullopt;
     }
-    for (const char *test : {"equals", "notEquals", "contains"}) {
+    for (const char *test : { "equals", "notEquals", "contains" }) {
         if (args.contains(QLatin1StringView(test))) {
             if (!c.test.isEmpty()) {
                 *error = QStringLiteral("Give at most one of equals, notEquals and contains");
@@ -135,12 +144,15 @@ bool check(const Condition &c, QString *state, QJsonValue *value, QString *error
         *state = QStringLiteral("%1 not found yet").arg(c.spec);
         return false;
     }
-    if (o->metaObject()->indexOfProperty(c.property.constData()) < 0 && !o->dynamicPropertyNames().contains(c.property)) {
-        *error = QStringLiteral("%1 has no property '%2'").arg(describe(o), QString::fromLatin1(c.property));
+    if (o->metaObject()->indexOfProperty(c.property.constData()) < 0
+        && !o->dynamicPropertyNames().contains(c.property)) {
+        *error = QStringLiteral("%1 has no property '%2'")
+                         .arg(describe(o), QString::fromLatin1(c.property));
         return false;
     }
     *value = variantToJson(o->property(c.property.constData()));
-    *state = QStringLiteral("%1 %2 = %3").arg(describeBrief(o), QString::fromLatin1(c.property), jsonText(*value));
+    *state = QStringLiteral("%1 %2 = %3")
+                     .arg(describeBrief(o), QString::fromLatin1(c.property), jsonText(*value));
     return passes(c, *value);
 }
 
@@ -153,7 +165,9 @@ void waitUntil(const ToolCall &call)
         call.fail(error);
         return;
     }
-    const int timeout = qBound(0, call.arguments().value(QStringLiteral("timeoutMs")).toInt(kDefaultTimeoutMs), kMaxTimeoutMs);
+    const int timeout =
+            qBound(0, call.arguments().value(QStringLiteral("timeoutMs")).toInt(kDefaultTimeoutMs),
+                   kMaxTimeoutMs);
     const auto elapsed = std::make_shared<QElapsedTimer>();
     elapsed->start();
 
@@ -170,12 +184,15 @@ void waitUntil(const ToolCall &call)
         const qint64 waited = elapsed->elapsed();
         if (!met && waited < timeout)
             return false;
-        QJsonObject result{{QStringLiteral("met"), met}, {QStringLiteral("waitedMs"), waited},
-                           {QStringLiteral("state"), state}};
+        QJsonObject result{ { QStringLiteral("met"), met },
+                            { QStringLiteral("waitedMs"), waited },
+                            { QStringLiteral("state"), state } };
         if (condition->kind == Condition::Kind::Property)
             result.insert(QStringLiteral("value"), value);
-        call.finish(ToolResult::text(met ? QStringLiteral("Condition met after %1 ms: %2").arg(waited).arg(state)
-                                         : QStringLiteral("Timed out after %1 ms; %2").arg(waited).arg(state))
+        call.finish(
+                ToolResult::text(
+                        met ? QStringLiteral("Condition met after %1 ms: %2").arg(waited).arg(state)
+                            : QStringLiteral("Timed out after %1 ms; %2").arg(waited).arg(state))
                         .setStructuredContent(result));
         return true;
     };
@@ -194,20 +211,21 @@ void waitUntil(const ToolCall &call)
 /// @brief One object in a snapshot.
 struct ObjectState
 {
-    QString description;           ///< describeBrief() when the snapshot was taken.
-    QByteArray className;          ///< Class, so a new object at a freed address isn't taken for the old one.
+    QString description; ///< describeBrief() when the snapshot was taken.
+    QByteArray
+            className; ///< Class, so a new object at a freed address isn't taken for the old one.
     QMap<QString, QString> values; ///< Property name -> compact JSON text.
 };
 
 /// @brief A snapshot: objects by id, in tree order.
 struct Snapshot
 {
-    QString name;                       ///< "s1", "s2", ...
-    QString root;                       ///< The "root" spec it started from (empty: the whole tree).
+    QString name; ///< "s1", "s2", ...
+    QString root; ///< The "root" spec it started from (empty: the whole tree).
     int maxObjects = kDefaultSnapshotObjects; ///< The object limit it was taken with.
     QHash<QString, ObjectState> objects; ///< By idFor().
-    QStringList order;                   ///< Ids in tree order.
-    bool truncated = false;              ///< Whether the object limit was reached.
+    QStringList order; ///< Ids in tree order.
+    bool truncated = false; ///< Whether the object limit was reached.
 };
 
 /// @brief The readable properties of @p o, as compact JSON text.
@@ -244,7 +262,7 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects)
         seen.insert(o);
         const QString id = idFor(o);
         s.order << id;
-        s.objects.insert(id, {describeBrief(o), o->metaObject()->className(), propertyValues(o)});
+        s.objects.insert(id, { describeBrief(o), o->metaObject()->className(), propertyValues(o) });
         queue << children(o);
     }
     return s;
@@ -254,7 +272,7 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects)
 struct Snapshots
 {
     QList<Snapshot> list; ///< At most kMaxSnapshots.
-    int next = 1;         ///< Number of the next snapshot.
+    int next = 1; ///< Number of the next snapshot.
 
     /// @brief The snapshot called @p name, or nullptr.
     const Snapshot *byName(const QString &name) const
@@ -284,7 +302,7 @@ std::optional<QObjectList> snapshotStart(const QString &root, QString *error)
     QObject *o = find(root, error);
     if (!o)
         return std::nullopt;
-    return QObjectList{o};
+    return QObjectList{ o };
 }
 
 /// @brief The state_snapshot tool.
@@ -295,7 +313,9 @@ ToolResult stateSnapshot(Snapshots *snapshots, const QJsonObject &args)
     const auto start = snapshotStart(root, &error);
     if (!start)
         return ToolResult::error(error);
-    const int maxObjects = qBound(1, args.value(QStringLiteral("maxObjects")).toInt(kDefaultSnapshotObjects), kMaxSnapshotObjects);
+    const int maxObjects =
+            qBound(1, args.value(QStringLiteral("maxObjects")).toInt(kDefaultSnapshotObjects),
+                   kMaxSnapshotObjects);
     Snapshot s = takeSnapshot(*start, maxObjects);
     const QString name = QStringLiteral("s%1").arg(snapshots->next++);
     s.name = name;
@@ -304,18 +324,24 @@ ToolResult stateSnapshot(Snapshots *snapshots, const QJsonObject &args)
     qsizetype values = 0;
     for (const ObjectState &o : std::as_const(s.objects))
         values += o.values.size();
-    QString text = QStringLiteral("Snapshot %1: %2 object(s), %3 property value(s). Compare with state_diff "
-                                  "{\"from\": \"%1\"} after acting.").arg(name).arg(s.order.size()).arg(values);
+    QString text =
+            QStringLiteral(
+                    "Snapshot %1: %2 object(s), %3 property value(s). Compare with state_diff "
+                    "{\"from\": \"%1\"} after acting.")
+                    .arg(name)
+                    .arg(s.order.size())
+                    .arg(values);
     if (s.truncated)
         text += QStringLiteral(" Stopped at %1 objects; use 'root' to narrow it.").arg(maxObjects);
     snapshots->list << std::move(s);
     if (snapshots->list.size() > kMaxSnapshots)
         snapshots->list.removeFirst();
-    return ToolResult::text(text).setStructuredContent({{QStringLiteral("snapshot"), name}});
+    return ToolResult::text(text).setStructuredContent({ { QStringLiteral("snapshot"), name } });
 }
 
 /// @brief Appends the changes of one object to @p lines, skipping @p ignore. @return How many.
-int objectChanges(const ObjectState &before, const ObjectState &after, const QSet<QString> &ignore, QStringList *lines)
+int objectChanges(const ObjectState &before, const ObjectState &after, const QSet<QString> &ignore,
+                  QStringList *lines)
 {
     int n = 0;
     for (auto it = after.values.cbegin(); it != after.values.cend(); ++it) {
@@ -324,14 +350,16 @@ int objectChanges(const ObjectState &before, const ObjectState &after, const QSe
         const QString old = before.values.value(it.key());
         if (old == it.value())
             continue;
-        *lines << QStringLiteral("~ %1: %2 %3 -> %4").arg(after.description, it.key(), old, it.value());
+        *lines << QStringLiteral("~ %1: %2 %3 -> %4")
+                          .arg(after.description, it.key(), old, it.value());
         ++n;
     }
     return n;
 }
 
 /// @brief The "+", "-" and "~" lines from @p from to @p to. @return How many changes.
-int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ignore, QStringList *lines)
+int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ignore,
+              QStringList *lines)
 {
     int changes = 0;
     for (const QString &id : to.order) {
@@ -355,12 +383,15 @@ int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ign
 }
 
 /// @brief The snapshot named by the argument @p key, with an error listing the kept ones if there is none.
-const Snapshot *namedSnapshot(const Snapshots *snapshots, const QJsonObject &args, const QString &key, QString *error)
+const Snapshot *namedSnapshot(const Snapshots *snapshots, const QJsonObject &args,
+                              const QString &key, QString *error)
 {
     const QString name = args.value(key).toString();
     const Snapshot *s = snapshots->byName(name);
-    if (!s)
-        *error = QStringLiteral("No snapshot '%1'. Snapshots kept: %2").arg(name, snapshots->names());
+    if (!s) {
+        *error = QStringLiteral("No snapshot '%1'. Snapshots kept: %2")
+                         .arg(name, snapshots->names());
+    }
     return s;
 }
 
@@ -388,21 +419,27 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
     QSet<QString> ignore;
     for (const auto &v : args.value(QStringLiteral("ignore")).toArray())
         ignore.insert(v.toString());
-    const int maxChanges = qBound(1, args.value(QStringLiteral("maxChanges")).toInt(kDefaultChanges), kMaxChanges);
+    const int maxChanges =
+            qBound(1, args.value(QStringLiteral("maxChanges")).toInt(kDefaultChanges), kMaxChanges);
 
     QStringList lines;
     const int changes = diffLines(*from, *to, ignore, &lines);
     const QString toName = to == &now ? QStringLiteral("now") : to->name;
-    QString text = changes == 0 ? QStringLiteral("No changes from %1 to %2.").arg(from->name, toName)
-                                : QStringLiteral("%1 change(s) from %2 to %3:\n").arg(changes).arg(from->name, toName)
-                                      + lines.mid(0, maxChanges).join(QLatin1Char('\n'));
-    if (lines.size() > maxChanges)
-        text += QStringLiteral("\n... %1 more (raise maxChanges, or 'ignore' noisy properties)").arg(lines.size() - maxChanges);
-    if (from->truncated || to->truncated) {
-        text += QStringLiteral("\n(Snapshots stop at %1 objects, so objects near that limit may show as new or gone "
-                               "only because the tree grew or shrank; narrow it with 'root'.)").arg(from->maxObjects);
+    QString text = changes == 0
+            ? QStringLiteral("No changes from %1 to %2.").arg(from->name, toName)
+            : QStringLiteral("%1 change(s) from %2 to %3:\n").arg(changes).arg(from->name, toName)
+                    + lines.mid(0, maxChanges).join(QLatin1Char('\n'));
+    if (lines.size() > maxChanges) {
+        text += QStringLiteral("\n... %1 more (raise maxChanges, or 'ignore' noisy properties)")
+                        .arg(lines.size() - maxChanges);
     }
-    return ToolResult::text(text).setStructuredContent({{QStringLiteral("changes"), changes}});
+    if (from->truncated || to->truncated) {
+        text += QStringLiteral("\n(Snapshots stop at %1 objects, so objects near that limit may "
+                               "show as new or gone "
+                               "only because the tree grew or shrank; narrow it with 'root'.)")
+                        .arg(from->maxObjects);
+    }
+    return ToolResult::text(text).setStructuredContent({ { QStringLiteral("changes"), changes } });
 }
 
 /// @brief Registers wait_until.
@@ -411,25 +448,45 @@ void installWaitUntil(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("wait_until");
     def.title = QStringLiteral("Wait for a condition");
-    def.description = QStringLiteral(
-        "Wait until a condition holds, instead of sleeping and polling: a property of an object has a value "
-        "(object + property, with equals / notEquals / contains, or none to wait until it is true: true, non-zero "
-        "or non-empty), an object exists (exists: object spec, e.g. a dialog appearing, \"[windowTitle=Export]\"), "
-        "or no longer exists (gone: object spec). The object is looked up again each time, so it may appear later. "
-        "Checks every %1 ms. A timeout is not an error: the result says met=false and what was seen last.")
-                          .arg(kPollMs);
+    def.description = QStringLiteral("Wait until a condition holds, instead of sleeping and "
+                                     "polling: a property of an object has a value "
+                                     "(object + property, with equals / notEquals / contains, or "
+                                     "none to wait until it is true: true, non-zero "
+                                     "or non-empty), an object exists (exists: object spec, e.g. a "
+                                     "dialog appearing, \"[windowTitle=Export]\"), "
+                                     "or no longer exists (gone: object spec). The object is "
+                                     "looked up again each time, so it may appear later. "
+                                     "Checks every %1 ms. A timeout is not an error: the result "
+                                     "says met=false and what was seen last.")
+                              .arg(kPollMs);
     def.inputSchema = Schema::object({
-        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec whose property to watch."))},
-        {QStringLiteral("property"), Schema::property("string", QStringLiteral("Property name, e.g. 'enabled' or 'text'."))},
-        {QStringLiteral("equals"), Schema::anyProperty(QStringLiteral("Wait until the property equals this JSON value."))},
-        {QStringLiteral("notEquals"), Schema::anyProperty(QStringLiteral("Wait until the property differs from this value."))},
-        {QStringLiteral("contains"), Schema::anyProperty(QStringLiteral("Wait until the property (text or list) contains this."))},
-        {QStringLiteral("exists"), Schema::property("string", QStringLiteral("Wait until an object matching this spec exists."))},
-        {QStringLiteral("gone"), Schema::property("string", QStringLiteral("Wait until no object matches this spec."))},
-        {QStringLiteral("timeoutMs"), Schema::property("integer", QStringLiteral(
-             "Longest wait (default %1, at most %2).").arg(kDefaultTimeoutMs).arg(kMaxTimeoutMs))},
+            { QStringLiteral("object"),
+              Schema::property("string", QStringLiteral("Object spec whose property to watch.")) },
+            { QStringLiteral("property"),
+              Schema::property("string",
+                               QStringLiteral("Property name, e.g. 'enabled' or 'text'.")) },
+            { QStringLiteral("equals"),
+              Schema::anyProperty(
+                      QStringLiteral("Wait until the property equals this JSON value.")) },
+            { QStringLiteral("notEquals"),
+              Schema::anyProperty(
+                      QStringLiteral("Wait until the property differs from this value.")) },
+            { QStringLiteral("contains"),
+              Schema::anyProperty(
+                      QStringLiteral("Wait until the property (text or list) contains this.")) },
+            { QStringLiteral("exists"),
+              Schema::property("string",
+                               QStringLiteral("Wait until an object matching this spec exists.")) },
+            { QStringLiteral("gone"),
+              Schema::property("string",
+                               QStringLiteral("Wait until no object matches this spec.")) },
+            { QStringLiteral("timeoutMs"),
+              Schema::property("integer",
+                               QStringLiteral("Longest wait (default %1, at most %2).")
+                                       .arg(kDefaultTimeoutMs)
+                                       .arg(kMaxTimeoutMs)) },
     });
-    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addAsyncTool(def, waitUntil);
 }
 
@@ -441,34 +498,59 @@ void installSnapshots(Server &server)
     ToolDefinition snap;
     snap.name = QStringLiteral("state_snapshot");
     snap.title = QStringLiteral("Snapshot the state");
-    snap.description = QStringLiteral(
-        "Record every object in the tree (or under 'root') and its readable properties, so state_diff can show "
-        "what an action changed. Hidden objects are included. Snapshots are kept on the server (the %1 most "
-        "recent), named s1, s2, ...").arg(kMaxSnapshots);
+    snap.description = QStringLiteral("Record every object in the tree (or under 'root') and its "
+                                      "readable properties, so state_diff can show "
+                                      "what an action changed. Hidden objects are included. "
+                                      "Snapshots are kept on the server (the %1 most "
+                                      "recent), named s1, s2, ...")
+                               .arg(kMaxSnapshots);
     snap.inputSchema = Schema::object({
-        {QStringLiteral("root"), Schema::property("string", QStringLiteral("Object spec to start from (default: the whole tree)."))},
-        {QStringLiteral("maxObjects"), Schema::property("integer", QStringLiteral(
-             "Most objects to record (default %1, at most %2).").arg(kDefaultSnapshotObjects).arg(kMaxSnapshotObjects))},
+            { QStringLiteral("root"),
+              Schema::property(
+                      "string",
+                      QStringLiteral("Object spec to start from (default: the whole tree).")) },
+            { QStringLiteral("maxObjects"),
+              Schema::property("integer",
+                               QStringLiteral("Most objects to record (default %1, at most %2).")
+                                       .arg(kDefaultSnapshotObjects)
+                                       .arg(kMaxSnapshotObjects)) },
     });
-    snap.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-    server.addTool(snap, [snapshots](const QJsonObject &args) { return stateSnapshot(snapshots.get(), args); });
+    snap.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
+    server.addTool(snap, [snapshots](const QJsonObject &args) {
+        return stateSnapshot(snapshots.get(), args);
+    });
 
     ToolDefinition diff;
     diff.name = QStringLiteral("state_diff");
     diff.title = QStringLiteral("Compare states");
-    diff.description = QStringLiteral(
-        "Show what changed between a snapshot and now (or another snapshot): objects created (+), destroyed (-), "
-        "and properties whose value changed (~ object: property old -> new). 'ignore' leaves out noisy properties.");
-    diff.inputSchema = Schema::object({
-        {QStringLiteral("from"), Schema::property("string", QStringLiteral("Snapshot name, e.g. 's1'."))},
-        {QStringLiteral("to"), Schema::property("string", QStringLiteral("Later snapshot to compare with (default: now)."))},
-        {QStringLiteral("ignore"), Schema::arrayProperty(Schema::property("string", QStringLiteral("A property name.")),
-                                                         QStringLiteral("Property names to leave out, e.g. ['geometry'].")) },
-        {QStringLiteral("maxChanges"), Schema::property("integer", QStringLiteral(
-             "Most changes to list (default %1, at most %2).").arg(kDefaultChanges).arg(kMaxChanges))},
-    }, {QStringLiteral("from")});
-    diff.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-    server.addTool(diff, [snapshots](const QJsonObject &args) { return stateDiff(snapshots.get(), args); });
+    diff.description = QStringLiteral("Show what changed between a snapshot and now (or another "
+                                      "snapshot): objects created (+), destroyed (-), "
+                                      "and properties whose value changed (~ object: property old "
+                                      "-> new). 'ignore' leaves out noisy properties.");
+    diff.inputSchema = Schema::object(
+            {
+                    { QStringLiteral("from"),
+                      Schema::property("string", QStringLiteral("Snapshot name, e.g. 's1'.")) },
+                    { QStringLiteral("to"),
+                      Schema::property(
+                              "string",
+                              QStringLiteral("Later snapshot to compare with (default: now).")) },
+                    { QStringLiteral("ignore"),
+                      Schema::arrayProperty(
+                              Schema::property("string", QStringLiteral("A property name.")),
+                              QStringLiteral("Property names to leave out, e.g. ['geometry'].")) },
+                    { QStringLiteral("maxChanges"),
+                      Schema::property(
+                              "integer",
+                              QStringLiteral("Most changes to list (default %1, at most %2).")
+                                      .arg(kDefaultChanges)
+                                      .arg(kMaxChanges)) },
+            },
+            { QStringLiteral("from") });
+    diff.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
+    server.addTool(diff, [snapshots](const QJsonObject &args) {
+        return stateDiff(snapshots.get(), args);
+    });
 }
 
 } // namespace
@@ -477,10 +559,12 @@ void installStateTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("wait_until")))
         return;
-    server.appendInstructions(QStringLiteral(
-        "To wait for the application, use wait_until (a property value, an object appearing or going) or "
-        "events_wait (a log line or signal) rather than sleeping. To see what an action changed, take a "
-        "state_snapshot before it and call state_diff after it."));
+    server.appendInstructions(
+            QStringLiteral("To wait for the application, use wait_until (a property value, an "
+                           "object appearing or going) or "
+                           "events_wait (a log line or signal) rather than sleeping. To see what "
+                           "an action changed, take a "
+                           "state_snapshot before it and call state_diff after it."));
     installWaitUntil(server);
     installSnapshots(server);
 }

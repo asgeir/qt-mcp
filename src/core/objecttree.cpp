@@ -51,7 +51,7 @@ void upsert(List &list, const QString &key, Value value)
             return;
         }
     }
-    list.append({key, std::move(value)});
+    list.append({ key, std::move(value) });
 }
 
 /// @brief Safety limit on the number of objects one search visits.
@@ -158,8 +158,8 @@ struct Segment
 /// @brief Parses one spec segment ("Class#name[prop=value]" and its parts).
 std::optional<Segment> parseSegment(const QString &text, QString *error)
 {
-    static const QRegularExpression re(QStringLiteral(
-        R"(^([A-Za-z_][\w:]*)?(?:#([^\[\]/]+))?(?:\[([A-Za-z_]\w*)=(.*)\])?$)"));
+    static const QRegularExpression re(
+            QStringLiteral(R"(^([A-Za-z_][\w:]*)?(?:#([^\[\]/]+))?(?:\[([A-Za-z_]\w*)=(.*)\])?$)"));
     const auto m = re.match(text.trimmed());
     if (!m.hasMatch()) {
         if (error)
@@ -173,13 +173,15 @@ std::optional<Segment> parseSegment(const QString &text, QString *error)
         s.bare = cls;
     } else {
         s.className = cls;
-}
+    }
     s.property = m.captured(3);
     s.value = m.captured(4);
-    if (s.value.size() >= 2 && (s.value.startsWith(QLatin1Char('"')) || s.value.startsWith(QLatin1Char('\'')))
+    if (s.value.size() >= 2
+        && (s.value.startsWith(QLatin1Char('"')) || s.value.startsWith(QLatin1Char('\'')))
         && s.value.endsWith(s.value.front()))
         s.value = s.value.mid(1, s.value.size() - 2);
-    if (s.bare.isEmpty() && s.className.isEmpty() && s.objectName.isEmpty() && s.property.isEmpty()) {
+    if (s.bare.isEmpty() && s.className.isEmpty() && s.objectName.isEmpty()
+        && s.property.isEmpty()) {
         if (error)
             *error = QStringLiteral("Empty object spec segment");
         return std::nullopt;
@@ -190,7 +192,8 @@ std::optional<Segment> parseSegment(const QString &text, QString *error)
 /// @brief Whether @p o matches @p s (ignoring mnemonic ampersands in property values).
 bool matches(const QObject *o, const Segment &s)
 {
-    if (!s.bare.isEmpty() && o->objectName() != s.bare && !o->inherits(s.bare.toLatin1().constData()))
+    if (!s.bare.isEmpty() && o->objectName() != s.bare
+        && !o->inherits(s.bare.toLatin1().constData()))
         return false;
     if (!s.className.isEmpty() && !o->inherits(s.className.toLatin1().constData()))
         return false;
@@ -264,8 +267,10 @@ QObject *find(const QString &spec, QString *errorMessage)
                 return false;
             });
         }
-        if (!found && errorMessage)
-            *errorMessage = QStringLiteral("No live object with id %1 (it may have been destroyed)").arg(trimmed);
+        if (!found && errorMessage) {
+            *errorMessage = QStringLiteral("No live object with id %1 (it may have been destroyed)")
+                                    .arg(trimmed);
+        }
         return found;
     }
 
@@ -287,8 +292,10 @@ QObject *find(const QString &spec, QString *errorMessage)
         if (!match) {
             if (errorMessage) {
                 *errorMessage = QStringLiteral("No object matches '%1'%2")
-                                    .arg(part, current ? QStringLiteral(" below ") + describe(current) : QString());
-}
+                                        .arg(part,
+                                             current ? QStringLiteral(" below ") + describe(current)
+                                                     : QString());
+            }
             return nullptr;
         }
         current = match;
@@ -309,7 +316,8 @@ QString describe(const QObject *o)
 {
     QString s = describeBrief(o);
 
-    static constexpr std::array<const char *, 5> interesting{"text", "title", "windowTitle", "placeholderText", "currentText"};
+    static constexpr std::array<const char *, 5> interesting{ "text", "title", "windowTitle",
+                                                              "placeholderText", "currentText" };
     for (const char *prop : interesting) {
         const int idx = o->metaObject()->indexOfProperty(prop);
         if (idx < 0)
@@ -352,8 +360,10 @@ QJsonObject gadgetToJson(const QVariant &v, const QMetaObject *mo, int depth)
     QJsonObject o;
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
-        if (p.isReadable())
-            o.insert(QString::fromLatin1(p.name()), toJson(p.readOnGadget(v.constData()), depth + 1));
+        if (p.isReadable()) {
+            o.insert(QString::fromLatin1(p.name()),
+                     toJson(p.readOnGadget(v.constData()), depth + 1));
+        }
     }
     return o;
 }
@@ -362,19 +372,22 @@ QJsonObject gadgetToJson(const QVariant &v, const QMetaObject *mo, int depth)
 std::optional<QJsonValue> geometryToJson(const QVariant &v)
 {
     const auto rect = [](const QRectF &r) {
-        return QJsonObject{{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
-                           {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+        return QJsonObject{ { QStringLiteral("x"), r.x() },
+                            { QStringLiteral("y"), r.y() },
+                            { QStringLiteral("width"), r.width() },
+                            { QStringLiteral("height"), r.height() } };
     };
     switch (v.metaType().id()) {
     case QMetaType::QPoint:
     case QMetaType::QPointF: {
         const QPointF p = v.toPointF();
-        return QJsonObject{{QStringLiteral("x"), p.x()}, {QStringLiteral("y"), p.y()}};
+        return QJsonObject{ { QStringLiteral("x"), p.x() }, { QStringLiteral("y"), p.y() } };
     }
     case QMetaType::QSize:
     case QMetaType::QSizeF: {
         const QSizeF s = v.toSizeF();
-        return QJsonObject{{QStringLiteral("width"), s.width()}, {QStringLiteral("height"), s.height()}};
+        return QJsonObject{ { QStringLiteral("width"), s.width() },
+                            { QStringLiteral("height"), s.height() } };
     }
     case QMetaType::QRect:
     case QMetaType::QRectF:
@@ -434,15 +447,19 @@ std::optional<QJsonValue> compositeToJson(const QVariant &v, int depth)
 QJsonValue toJson(const QVariant &v, int depth)
 {
     if (!v.isValid())
-        return {QJsonValue::Null};
+        return { QJsonValue::Null };
     const QMetaType type = v.metaType();
     if (auto geometry = geometryToJson(v))
         return *geometry;
     switch (type.id()) {
-    case QMetaType::QUrl: return v.toUrl().toString();
-    case QMetaType::QByteArray: return QString::fromUtf8(v.toByteArray());
-    case QMetaType::QString: return v.toString();
-    default: break;
+    case QMetaType::QUrl:
+        return v.toUrl().toString();
+    case QMetaType::QByteArray:
+        return QString::fromUtf8(v.toByteArray());
+    case QMetaType::QString:
+        return v.toString();
+    default:
+        break;
     }
     if (type.flags() & QMetaType::IsEnumeration)
         return enumToJson(v);
@@ -485,7 +502,8 @@ bool jsonToGadget(const QJsonObject &json, QMetaType type, QVariant *out, QStrin
                 for (int i = 0; i < mo->propertyCount(); ++i)
                     names << QString::fromLatin1(mo->property(i).name());
                 *error = QStringLiteral("%1 has no property '%2' (it has: %3)")
-                             .arg(QString::fromLatin1(type.name()), it.key(), names.join(QStringLiteral(", ")));
+                                 .arg(QString::fromLatin1(type.name()), it.key(),
+                                      names.join(QStringLiteral(", ")));
             }
             return false;
         }
@@ -518,15 +536,20 @@ bool fail(QString *error, const QString &message)
 bool intField(const QJsonObject &o, const char *key, int *out, QString *error)
 {
     const double d = o.value(QLatin1StringView(key)).toDouble();
-    if (!std::isfinite(d) || d < std::numeric_limits<int>::min() || d > std::numeric_limits<int>::max())
-        return fail(error, QStringLiteral("'%1' is out of range for an integer").arg(QLatin1StringView(key)));
+    if (!std::isfinite(d) || d < std::numeric_limits<int>::min()
+        || d > std::numeric_limits<int>::max()) {
+        return fail(
+                error,
+                QStringLiteral("'%1' is out of range for an integer").arg(QLatin1StringView(key)));
+    }
     *out = static_cast<int>(d);
     return true;
 }
 
 /// @brief Reads the int fields @p keys of @p o into @p out, in order.
 template <std::size_t N>
-bool intFields(const QJsonObject &o, const std::array<const char *, N> &keys, std::array<int, N> *out, QString *error)
+bool intFields(const QJsonObject &o, const std::array<const char *, N> &keys,
+               std::array<int, N> *out, QString *error)
 {
     for (std::size_t i = 0; i < N; ++i) {
         if (!intField(o, keys.at(i), &out->at(i), error))
@@ -536,27 +559,34 @@ bool intFields(const QJsonObject &o, const std::array<const char *, N> &keys, st
 }
 
 /// @brief jsonToVariant() for the geometry types; std::nullopt if @p type isn't one.
-std::optional<bool> jsonToGeometry(const QJsonObject &o, QMetaType type, QVariant *out, QString *error)
+std::optional<bool> jsonToGeometry(const QJsonObject &o, QMetaType type, QVariant *out,
+                                   QString *error)
 {
     const auto num = [&o](const char *k) { return o.value(QLatin1StringView(k)).toDouble(); };
-    std::array<int, 2> pair{};
-    std::array<int, 4> quad{};
+    std::array<int, 2> pair{ };
+    std::array<int, 4> quad{ };
     switch (type.id()) {
-    case QMetaType::QPointF: *out = QPointF(num("x"), num("y")); return true;
-    case QMetaType::QSizeF: *out = QSizeF(num("width"), num("height")); return true;
-    case QMetaType::QRectF: *out = QRectF(num("x"), num("y"), num("width"), num("height")); return true;
+    case QMetaType::QPointF:
+        *out = QPointF(num("x"), num("y"));
+        return true;
+    case QMetaType::QSizeF:
+        *out = QSizeF(num("width"), num("height"));
+        return true;
+    case QMetaType::QRectF:
+        *out = QRectF(num("x"), num("y"), num("width"), num("height"));
+        return true;
     case QMetaType::QPoint:
-        if (!intFields<2>(o, {"x", "y"}, &pair, error))
+        if (!intFields<2>(o, { "x", "y" }, &pair, error))
             return false;
         *out = QPoint(pair.at(0), pair.at(1));
         return true;
     case QMetaType::QSize:
-        if (!intFields<2>(o, {"width", "height"}, &pair, error))
+        if (!intFields<2>(o, { "width", "height" }, &pair, error))
             return false;
         *out = QSize(pair.at(0), pair.at(1));
         return true;
     case QMetaType::QRect:
-        if (!intFields<4>(o, {"x", "y", "width", "height"}, &quad, error))
+        if (!intFields<4>(o, { "x", "y", "width", "height" }, &quad, error))
             return false;
         *out = QRect(quad.at(0), quad.at(1), quad.at(2), quad.at(3));
         return true;
@@ -566,7 +596,8 @@ std::optional<bool> jsonToGeometry(const QJsonObject &o, QMetaType type, QVarian
 }
 
 /// @brief jsonToVariant() for an enum or flags type given key name(s); std::nullopt if not applicable.
-std::optional<bool> jsonToEnum(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
+std::optional<bool> jsonToEnum(const QJsonValue &json, QMetaType type, QVariant *out,
+                               QString *error)
 {
     if (!(type.flags() & QMetaType::IsEnumeration) || !json.isString())
         return std::nullopt;
@@ -575,9 +606,13 @@ std::optional<bool> jsonToEnum(const QJsonValue &json, QMetaType type, QVariant 
         return std::nullopt;
     bool ok = false;
     const QByteArray key = json.toString().toLatin1();
-    const int value = e->isFlag() ? e->keysToValue(key.constData(), &ok) : e->keyToValue(key.constData(), &ok);
-    if (!ok)
-        return fail(error, QStringLiteral("'%1' is not a valid %2").arg(json.toString(), QString::fromLatin1(type.name())));
+    const int value = e->isFlag() ? e->keysToValue(key.constData(), &ok)
+                                  : e->keyToValue(key.constData(), &ok);
+    if (!ok) {
+        return fail(error,
+                    QStringLiteral("'%1' is not a valid %2")
+                            .arg(json.toString(), QString::fromLatin1(type.name())));
+    }
     QVariant v(type);
     QMetaType::convert(QMetaType::fromType<int>(), &value, type, v.data());
     *out = std::move(v);
@@ -595,8 +630,11 @@ bool jsonToObjectPointer(const QJsonValue &json, QMetaType type, QVariant *out, 
     if (!target)
         return false;
     QVariant v = QVariant::fromValue(target);
-    if (!v.convert(type))
-        return fail(error, QStringLiteral("%1 is not a %2").arg(describe(target), QString::fromLatin1(type.name())));
+    if (!v.convert(type)) {
+        return fail(error,
+                    QStringLiteral("%1 is not a %2")
+                            .arg(describe(target), QString::fromLatin1(type.name())));
+    }
     *out = std::move(v);
     return true;
 }
@@ -620,9 +658,11 @@ bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QStrin
 
     QVariant v = json.toVariant();
     if (v.metaType() != type && !v.convert(type)) {
-        return fail(error, QStringLiteral("Cannot convert %1 to %2")
-                               .arg(QString::fromUtf8(QJsonDocument(QJsonArray{json}).toJson(QJsonDocument::Compact)),
-                                    QString::fromLatin1(type.name())));
+        return fail(error,
+                    QStringLiteral("Cannot convert %1 to %2")
+                            .arg(QString::fromUtf8(QJsonDocument(QJsonArray{ json })
+                                                           .toJson(QJsonDocument::Compact)),
+                                 QString::fromLatin1(type.name())));
     }
     *out = std::move(v);
     return true;

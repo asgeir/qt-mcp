@@ -25,10 +25,11 @@ QImage imageOf(const QJsonObject &result, QString *mime = nullptr)
         if (o.value(QStringLiteral("type")).toString() == QLatin1StringView("image")) {
             if (mime)
                 *mime = o.value(QStringLiteral("mimeType")).toString();
-            return QImage::fromData(QByteArray::fromBase64(o.value(QStringLiteral("data")).toString().toLatin1()));
+            return QImage::fromData(
+                    QByteArray::fromBase64(o.value(QStringLiteral("data")).toString().toLatin1()));
         }
     }
-    return {};
+    return { };
 }
 
 /// @brief A plain QRasterWindow, handled by no integration.
@@ -55,8 +56,10 @@ public:
 
 TEST_F(GuiTest, AppInfo)
 {
-    const QJsonObject info = call(QStringLiteral("app_info")).value(QStringLiteral("structuredContent")).toObject();
-    EXPECT_EQ(info.value(QStringLiteral("applicationName")).toString(), QStringLiteral("qtmcp-gui-tests"));
+    const QJsonObject info =
+            call(QStringLiteral("app_info")).value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(info.value(QStringLiteral("applicationName")).toString(),
+              QStringLiteral("qtmcp-gui-tests"));
     EXPECT_EQ(info.value(QStringLiteral("platform")).toString(), QGuiApplication::platformName());
     EXPECT_FALSE(info.value(QStringLiteral("screens")).toArray().isEmpty());
     EXPECT_TRUE(info.contains(QStringLiteral("focusObject")));
@@ -64,8 +67,11 @@ TEST_F(GuiTest, AppInfo)
 
 TEST_F(GuiTest, ListWindows)
 {
-    QJsonArray wins = call(QStringLiteral("list_windows")).value(QStringLiteral("structuredContent")).toObject()
-                          .value(QStringLiteral("windows")).toArray();
+    QJsonArray wins = call(QStringLiteral("list_windows"))
+                              .value(QStringLiteral("structuredContent"))
+                              .toObject()
+                              .value(QStringLiteral("windows"))
+                              .toArray();
     QStringList titles;
     for (const auto &w : wins)
         titles << w.toObject().value(QStringLiteral("title")).toString();
@@ -83,18 +89,24 @@ TEST_F(GuiTest, ListWindows)
     QWidget hidden;
     hidden.setWindowTitle(QStringLiteral("Hidden"));
     hidden.winId(); // create the QWindow without showing it
-    wins = call(QStringLiteral("list_windows"), {{QStringLiteral("includeHidden"), true}})
-               .value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("windows")).toArray();
+    wins = call(QStringLiteral("list_windows"), { { QStringLiteral("includeHidden"), true } })
+                   .value(QStringLiteral("structuredContent"))
+                   .toObject()
+                   .value(QStringLiteral("windows"))
+                   .toArray();
     bool sawHidden = false;
-    for (const auto &w : wins)
-        sawHidden |= w.toObject().value(QStringLiteral("title")).toString() == QLatin1StringView("Hidden");
+    for (const auto &w : wins) {
+        sawHidden |= w.toObject().value(QStringLiteral("title")).toString()
+                == QLatin1StringView("Hidden");
+    }
     EXPECT_TRUE(sawHidden);
 }
 
 TEST_F(GuiTest, ScreenshotOfWindow)
 {
     QString mime;
-    const QJsonObject r = call(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("Form Window")}});
+    const QJsonObject r = call(QStringLiteral("screenshot"),
+                               { { QStringLiteral("window"), QStringLiteral("Form Window") } });
     const QImage img = imageOf(r, &mime);
     EXPECT_EQ(mime, QStringLiteral("image/png"));
     EXPECT_EQ(img.size(), form->size());
@@ -104,16 +116,18 @@ TEST_F(GuiTest, ScreenshotOfWindow)
 TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)
 {
     QString mime;
-    QJsonObject r = call(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("form")},
-                                                        {QStringLiteral("format"), QStringLiteral("jpeg")},
-                                                        {QStringLiteral("quality"), 50},
-                                                        {QStringLiteral("maxSize"), 240}});
+    QJsonObject r = call(QStringLiteral("screenshot"),
+                         { { QStringLiteral("window"), QStringLiteral("form") },
+                           { QStringLiteral("format"), QStringLiteral("jpeg") },
+                           { QStringLiteral("quality"), 50 },
+                           { QStringLiteral("maxSize"), 240 } });
     QImage img = imageOf(r, &mime);
     EXPECT_EQ(mime, QStringLiteral("image/jpeg"));
     EXPECT_EQ(img.height(), 240);
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Window coordinate =")));
 
-    r = call(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("button")}});
+    r = call(QStringLiteral("screenshot"),
+             { { QStringLiteral("object"), QStringLiteral("button") } });
     img = imageOf(r);
     EXPECT_EQ(img.size(), button->size());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("QPushButton#button")));
@@ -121,32 +135,41 @@ TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)
 
 TEST_F(GuiTest, ScreenshotErrors)
 {
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("nobody")}}));
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("hiddenLabel")}}));
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("No Such Window")}}));
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+                      { { QStringLiteral("object"), QStringLiteral("nobody") } }));
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+                      { { QStringLiteral("object"), QStringLiteral("hiddenLabel") } }));
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+                      { { QStringLiteral("window"), QStringLiteral("No Such Window") } }));
 
     QWidget hidden;
     hidden.setWindowTitle(QStringLiteral("Hidden"));
     hidden.winId();
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("window"), ObjectTree::idFor(hidden.windowHandle())}}));
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+                      { { QStringLiteral("window"), ObjectTree::idFor(hidden.windowHandle()) } }));
 
     auto *zero = new QWidget(form.get());
     zero->setObjectName(QStringLiteral("zeroChild"));
     zero->setGeometry(0, 0, 0, 0);
     zero->show();
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("zeroChild")}}));
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+                      { { QStringLiteral("object"), QStringLiteral("zeroChild") } }));
 }
 
 TEST_F(GuiTest, ObjectAt)
 {
     const QPoint center = button->mapTo(form.get(), button->rect().center());
-    const QString t = text(QStringLiteral("object_at"), {{QStringLiteral("window"), QStringLiteral("form")},
-                                                   {QStringLiteral("x"), center.x()}, {QStringLiteral("y"), center.y()}});
+    const QString t = text(QStringLiteral("object_at"),
+                           { { QStringLiteral("window"), QStringLiteral("form") },
+                             { QStringLiteral("x"), center.x() },
+                             { QStringLiteral("y"), center.y() } });
     EXPECT_TRUE(t.startsWith(ObjectTree::idFor(button))) << t.toStdString();
     EXPECT_TRUE(t.contains(QStringLiteral("geometry in window")));
     EXPECT_TRUE(t.contains(QStringLiteral("in ") + ObjectTree::idFor(form.get())));
-    EXPECT_TRUE(fails(QStringLiteral("object_at"), {{QStringLiteral("window"), QStringLiteral("nope")},
-                                                    {QStringLiteral("x"), 1}, {QStringLiteral("y"), 1}}));
+    EXPECT_TRUE(fails(QStringLiteral("object_at"),
+                      { { QStringLiteral("window"), QStringLiteral("nope") },
+                        { QStringLiteral("x"), 1 },
+                        { QStringLiteral("y"), 1 } }));
 }
 
 TEST_F(GuiTest, FindWindowVariants)
@@ -166,7 +189,8 @@ TEST_F(GuiTest, FindWindowVariants)
     EXPECT_TRUE(error.contains(QStringLiteral("Visible windows:")));
     EXPECT_EQ(Gui::findWindow(QStringLiteral("zzz")), nullptr);
     EXPECT_NE(Gui::findWindow(QString()), nullptr);
-    EXPECT_EQ(Gui::describeWindow(formWindow), ObjectTree::idFor(formWindow) + QStringLiteral(" QWidget \"Form Window\""));
+    EXPECT_EQ(Gui::describeWindow(formWindow),
+              ObjectTree::idFor(formWindow) + QStringLiteral(" QWidget \"Form Window\""));
 }
 
 TEST_F(GuiTest, PlainWindowUsesGenericPaths)
@@ -193,15 +217,18 @@ TEST_F(GuiTest, PlainWindowUsesGenericPaths)
     EXPECT_EQ(Gui::findWindow(QStringLiteral("plainWindow")), &plain);
     EXPECT_TRUE(ObjectTree::roots().contains(&plain));
 
-    const QString t = text(QStringLiteral("object_at"), {{QStringLiteral("window"), QStringLiteral("Plain")},
-                                                        {QStringLiteral("x"), 5}, {QStringLiteral("y"), 5}});
+    const QString t = text(QStringLiteral("object_at"),
+                           { { QStringLiteral("window"), QStringLiteral("Plain") },
+                             { QStringLiteral("x"), 5 },
+                             { QStringLiteral("y"), 5 } });
     EXPECT_TRUE(t.startsWith(QStringLiteral("Nothing found")));
 
     // QScreen::grabWindow() fallback: either an image or a clear error.
     QString error;
     const QImage img = Gui::grabWindow(&plain, &error);
     EXPECT_TRUE(!img.isNull() || error.contains(QStringLiteral("Could not grab")));
-    const QJsonObject r = call(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("Plain")}});
+    const QJsonObject r = call(QStringLiteral("screenshot"),
+                               { { QStringLiteral("window"), QStringLiteral("Plain") } });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool() || !imageOf(r).isNull());
 }
 
@@ -258,7 +285,10 @@ TEST(GuiStandalone, NonNativeDialogsOnRequest)
         EXPECT_TRUE(QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
         const auto sources = s.eventSources();
         EXPECT_EQ(std::count_if(sources.cbegin(), sources.cend(),
-                                [](const EventSource *e) { return e->name() == QLatin1StringView("stalls"); }), 1);
+                                [](const EventSource *e) {
+                                    return e->name() == QLatin1StringView("stalls");
+                                }),
+                  1);
     }
     qunsetenv("QTMCP_NON_NATIVE_DIALOGS");
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, before);

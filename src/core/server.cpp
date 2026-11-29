@@ -34,25 +34,26 @@ namespace JsonRpc {
 
 QJsonObject result(const QJsonValue &id, const QJsonValue &result)
 {
-    return QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                       {QStringLiteral("id"), id},
-                       {QStringLiteral("result"), result}};
+    return QJsonObject{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                        { QStringLiteral("id"), id },
+                        { QStringLiteral("result"), result } };
 }
 
 QJsonObject error(const QJsonValue &id, int code, const QString &message, const QJsonValue &data)
 {
-    QJsonObject err{{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};
+    QJsonObject err{ { QStringLiteral("code"), code }, { QStringLiteral("message"), message } };
     if (!data.isUndefined() && !data.isNull())
         err.insert(QStringLiteral("data"), data);
-    return QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                       {QStringLiteral("id"), id.isUndefined() ? QJsonValue(QJsonValue::Null) : id},
-                       {QStringLiteral("error"), err}};
+    return QJsonObject{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                        { QStringLiteral("id"),
+                          id.isUndefined() ? QJsonValue(QJsonValue::Null) : id },
+                        { QStringLiteral("error"), err } };
 }
 
 QJsonObject notification(const QString &method, const QJsonObject &params)
 {
-    QJsonObject o{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                  {QStringLiteral("method"), method}};
+    QJsonObject o{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                   { QStringLiteral("method"), method } };
     if (!params.isEmpty())
         o.insert(QStringLiteral("params"), params);
     return o;
@@ -66,7 +67,7 @@ bool isRequest(const QJsonObject &message)
 bool expectsResponse(const QJsonObject &message)
 {
     return message.contains(QStringLiteral("id")) && !message.contains(QStringLiteral("result"))
-        && !message.contains(QStringLiteral("error"));
+            && !message.contains(QStringLiteral("error"));
 }
 
 } // namespace JsonRpc
@@ -74,7 +75,7 @@ bool expectsResponse(const QJsonObject &message)
 /// @brief A JSON-RPC id serialized for use as a hash key.
 static QString requestKey(const QJsonValue &id)
 {
-    return QString::fromUtf8(QJsonDocument(QJsonArray{id}).toJson(QJsonDocument::Compact));
+    return QString::fromUtf8(QJsonDocument(QJsonArray{ id }).toJson(QJsonDocument::Compact));
 }
 
 /// @brief Whether @p d is a whole number. Checked without converting to an integer
@@ -111,19 +112,21 @@ static QString unknownArgument(const QJsonObject &schema, const QJsonObject &arg
 {
     const QJsonValue additional = schema.value(QStringLiteral("additionalProperties"));
     const bool closed = schema.contains(QStringLiteral("properties"))
-        && !(additional.isBool() && additional.toBool()) && !additional.isObject();
+            && !(additional.isBool() && additional.toBool()) && !additional.isObject();
     if (!closed)
-        return {};
+        return { };
     const QJsonObject props = schema.value(QStringLiteral("properties")).toObject();
     for (auto it = args.begin(); it != args.end(); ++it) {
         if (props.contains(it.key()))
             continue;
-        if (props.isEmpty())
-            return QStringLiteral("unknown argument '%1': this tool takes no arguments").arg(it.key());
+        if (props.isEmpty()) {
+            return QStringLiteral("unknown argument '%1': this tool takes no arguments")
+                    .arg(it.key());
+        }
         return QStringLiteral("unknown argument '%1' (the arguments are: %2)")
-            .arg(it.key(), props.keys().join(QLatin1StringView(", ")));
+                .arg(it.key(), props.keys().join(QLatin1StringView(", ")));
     }
-    return {};
+    return { };
 }
 
 /// @brief Checks one argument against its property schema (type and enum). @return An error message, or empty.
@@ -138,18 +141,22 @@ static QString checkArgument(const QString &name, const QJsonValue &v, const QJs
             types << tv.toString();
     }
     const bool typeOk = types.isEmpty()
-        || std::any_of(types.cbegin(), types.cend(), [&v](const QString &type) { return hasSchemaType(v, type); });
-    if (!typeOk)
-        return QStringLiteral("argument '%1' must be of type %2").arg(name, types.join(QLatin1StringView(" or ")));
+            || std::any_of(types.cbegin(), types.cend(),
+                           [&v](const QString &type) { return hasSchemaType(v, type); });
+    if (!typeOk) {
+        return QStringLiteral("argument '%1' must be of type %2")
+                .arg(name, types.join(QLatin1StringView(" or ")));
+    }
 
     const QJsonArray allowed = prop.value(QStringLiteral("enum")).toArray();
     if (!allowed.isEmpty() && !allowed.contains(v)) {
         QStringList names;
         for (const auto &a : allowed)
             names << a.toVariant().toString();
-        return QStringLiteral("argument '%1' must be one of: %2").arg(name, names.join(QLatin1StringView(", ")));
+        return QStringLiteral("argument '%1' must be one of: %2")
+                .arg(name, names.join(QLatin1StringView(", ")));
     }
-    return {};
+    return { };
 }
 
 /// @brief Minimal JSON Schema check: unknown arguments, required properties, and
@@ -175,7 +182,7 @@ static QString validateArguments(const QJsonObject &schema, const QJsonObject &a
         if (QString error = checkArgument(it.key(), it.value(), prop); !error.isEmpty())
             return error;
     }
-    return {};
+    return { };
 }
 
 // ---------------------------------------------------------------------------
@@ -186,8 +193,9 @@ ToolCallPrivate::~ToolCallPrivate()
 {
     if (!finished) {
         finish(ToolResult::error(QStringLiteral("Internal error: the tool handler for '%1' "
-                                                "did not produce a result.").arg(toolName)));
-}
+                                                "did not produce a result.")
+                                         .arg(toolName)));
+    }
 }
 
 void ToolCallPrivate::finish(const ToolResult &result)
@@ -212,18 +220,36 @@ void ToolCallPrivate::cancel()
     if (finished || cancelled)
         return;
     cancelled = true;
-    const auto handlers = std::exchange(cancelHandlers, {});
+    const auto handlers = std::exchange(cancelHandlers, { });
     for (const auto &h : handlers)
         h();
     finish(ToolResult::error(QStringLiteral("Cancelled")));
 }
 
-QString ToolCall::toolName() const { return d ? d->toolName : QString(); }
-QJsonObject ToolCall::arguments() const { return d ? d->arguments : QJsonObject(); }
-QString ToolCall::sessionId() const { return d ? d->sessionId : QString(); }
-bool ToolCall::isFinished() const { return !d || d->finished; }
-bool ToolCall::isCancelled() const { return d && d->cancelled; }
-QObject *ToolCall::context() const { return d ? d->context : nullptr; }
+QString ToolCall::toolName() const
+{
+    return d ? d->toolName : QString();
+}
+QJsonObject ToolCall::arguments() const
+{
+    return d ? d->arguments : QJsonObject();
+}
+QString ToolCall::sessionId() const
+{
+    return d ? d->sessionId : QString();
+}
+bool ToolCall::isFinished() const
+{
+    return !d || d->finished;
+}
+bool ToolCall::isCancelled() const
+{
+    return d && d->cancelled;
+}
+QObject *ToolCall::context() const
+{
+    return d ? d->context : nullptr;
+}
 
 void ToolCall::finish(const ToolResult &result) const
 {
@@ -233,13 +259,14 @@ void ToolCall::finish(const ToolResult &result) const
 
 void ToolCall::reportProgress(double progress, double total, const QString &message) const
 {
-    if (!d || d->finished || d->progressToken.isUndefined() || d->progressToken.isNull() || !d->server)
+    if (!d || d->finished || d->progressToken.isUndefined() || d->progressToken.isNull()
+        || !d->server)
         return;
     const auto s = d->session.lock();
     if (!s)
         return;
-    QJsonObject params{{QStringLiteral("progressToken"), d->progressToken},
-                       {QStringLiteral("progress"), progress}};
+    QJsonObject params{ { QStringLiteral("progressToken"), d->progressToken },
+                        { QStringLiteral("progress"), progress } };
     if (total >= 0)
         params.insert(QStringLiteral("total"), total);
     if (!message.isEmpty())
@@ -258,8 +285,7 @@ void ToolCall::onCancelled(std::function<void()> callback) const
 // ServerPrivate
 // ---------------------------------------------------------------------------
 
-ServerPrivate::ServerPrivate(Server *q)
-    : q(q)
+ServerPrivate::ServerPrivate(Server *q) : q(q)
 {
     name = QCoreApplication::applicationName();
     if (name.isEmpty())
@@ -271,15 +297,15 @@ ServerPrivate::ServerPrivate(Server *q)
     listChangedTimer.setSingleShot(true);
     listChangedTimer.setInterval(0);
     QObject::connect(&listChangedTimer, &QTimer::timeout, q, [this] {
-        const auto methods = std::exchange(pendingListChanged, {});
+        const auto methods = std::exchange(pendingListChanged, { });
         for (const QString &m : methods)
-            broadcast(m, {});
+            broadcast(m, { });
     });
 
     eventResourceTimer.setSingleShot(true);
     eventResourceTimer.setInterval(250);
     QObject::connect(&eventResourceTimer, &QTimer::timeout, q, [this] {
-        const auto uris = std::exchange(dirtyEventResources, {});
+        const auto uris = std::exchange(dirtyEventResources, { });
         for (const QString &uri : uris)
             this->q->notifyResourceUpdated(uri);
     });
@@ -357,7 +383,8 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
     if (!reply)
         return; // defensive: a request with nowhere to send the answer
     if (method.isEmpty()) {
-        reply(JsonRpc::error(id, JsonRpc::InvalidRequest, QStringLiteral("Invalid JSON-RPC message")));
+        reply(JsonRpc::error(id, JsonRpc::InvalidRequest,
+                             QStringLiteral("Invalid JSON-RPC message")));
         return;
     }
     if (method == QLatin1StringView("tools/call")) {
@@ -367,7 +394,8 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
     reply(handleRequest(*session, method, id, params));
 }
 
-void ServerPrivate::handleNotification(Session &session, const QString &method, const QJsonObject &params)
+void ServerPrivate::handleNotification(Session &session, const QString &method,
+                                       const QJsonObject &params)
 {
     if (method == QLatin1StringView("notifications/initialized")) {
         session.initialized = true;
@@ -378,60 +406,73 @@ void ServerPrivate::handleNotification(Session &session, const QString &method, 
     }
 }
 
-QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method, const QJsonValue &id,
-                                         const QJsonObject &params)
+QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method,
+                                         const QJsonValue &id, const QJsonObject &params)
 {
     using Handler = std::function<QJsonValue(ServerPrivate *, Session &, const QJsonObject &)>;
-    const auto empty = [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue { return QJsonObject(); };
+    const auto empty = [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue {
+        return QJsonObject();
+    };
     static const QHash<QString, Handler> handlers{
-        {QStringLiteral("initialize"), [](ServerPrivate *d, Session &s, const QJsonObject &p) -> QJsonValue {
-             const bool first = s.protocolVersion.isEmpty();
-             QJsonObject result = d->handleInitialize(s, p);
-             if (first)
-                 Q_EMIT d->q->sessionStarted(s.id, s.clientInfo);
-             return result;
-         }},
-        {QStringLiteral("ping"), empty},
-        {QStringLiteral("tools/list"), [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
-             QJsonArray list;
-             for (const auto &t : std::as_const(d->tools))
-                 list.append(t.definition.toJson());
-             return QJsonObject{{QStringLiteral("tools"), list}};
-         }},
-        {QStringLiteral("resources/list"), [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
-             QJsonArray list;
-             for (const auto &r : std::as_const(d->resources))
-                 list.append(r.definition.toJson());
-             return QJsonObject{{QStringLiteral("resources"), list}};
-         }},
-        {QStringLiteral("resources/templates/list"), [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue {
-             return QJsonObject{{QStringLiteral("resourceTemplates"), QJsonArray()}};
-         }},
-        {QStringLiteral("resources/subscribe"), [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
-             s.subscriptions.insert(p.value(QStringLiteral("uri")).toString());
-             return QJsonObject();
-         }},
-        {QStringLiteral("resources/unsubscribe"), [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
-             s.subscriptions.remove(p.value(QStringLiteral("uri")).toString());
-             return QJsonObject();
-         }},
-        {QStringLiteral("logging/setLevel"), [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
-             const auto level = logLevelFromName(p.value(QStringLiteral("level")).toString());
-             if (!level)
-                 return QJsonValue::Undefined; // invalid params
-             s.logLevel = *level;
-             return QJsonObject();
-         }},
+        { QStringLiteral("initialize"),
+          [](ServerPrivate *d, Session &s, const QJsonObject &p) -> QJsonValue {
+              const bool first = s.protocolVersion.isEmpty();
+              QJsonObject result = d->handleInitialize(s, p);
+              if (first)
+                  Q_EMIT d->q->sessionStarted(s.id, s.clientInfo);
+              return result;
+          } },
+        { QStringLiteral("ping"), empty },
+        { QStringLiteral("tools/list"),
+          [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
+              QJsonArray list;
+              for (const auto &t : std::as_const(d->tools))
+                  list.append(t.definition.toJson());
+              return QJsonObject{ { QStringLiteral("tools"), list } };
+          } },
+        { QStringLiteral("resources/list"),
+          [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
+              QJsonArray list;
+              for (const auto &r : std::as_const(d->resources))
+                  list.append(r.definition.toJson());
+              return QJsonObject{ { QStringLiteral("resources"), list } };
+          } },
+        { QStringLiteral("resources/templates/list"),
+          [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue {
+              return QJsonObject{ { QStringLiteral("resourceTemplates"), QJsonArray() } };
+          } },
+        { QStringLiteral("resources/subscribe"),
+          [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
+              s.subscriptions.insert(p.value(QStringLiteral("uri")).toString());
+              return QJsonObject();
+          } },
+        { QStringLiteral("resources/unsubscribe"),
+          [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
+              s.subscriptions.remove(p.value(QStringLiteral("uri")).toString());
+              return QJsonObject();
+          } },
+        { QStringLiteral("logging/setLevel"),
+          [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
+              const auto level = logLevelFromName(p.value(QStringLiteral("level")).toString());
+              if (!level)
+                  return QJsonValue::Undefined; // invalid params
+              s.logLevel = *level;
+              return QJsonObject();
+          } },
     };
 
     if (method == QLatin1StringView("resources/read"))
         return handleResourcesRead(id, params); // builds its own error responses
     const auto it = handlers.constFind(method);
-    if (it == handlers.cend())
-        return JsonRpc::error(id, JsonRpc::MethodNotFound, QStringLiteral("Method not found: %1").arg(method));
+    if (it == handlers.cend()) {
+        return JsonRpc::error(id, JsonRpc::MethodNotFound,
+                              QStringLiteral("Method not found: %1").arg(method));
+    }
     const QJsonValue result = (*it)(this, session, params);
-    if (result.isUndefined())
-        return JsonRpc::error(id, JsonRpc::InvalidParams, QStringLiteral("Invalid parameters for %1").arg(method));
+    if (result.isUndefined()) {
+        return JsonRpc::error(id, JsonRpc::InvalidParams,
+                              QStringLiteral("Invalid parameters for %1").arg(method));
+    }
     return JsonRpc::result(id, result);
 }
 
@@ -444,16 +485,17 @@ QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject 
     session.clientCapabilities = params.value(QStringLiteral("capabilities")).toObject();
 
     const QJsonObject capabilities{
-        {QStringLiteral("tools"), QJsonObject{{QStringLiteral("listChanged"), true}}},
-        {QStringLiteral("resources"), QJsonObject{{QStringLiteral("subscribe"), true},
-                                                  {QStringLiteral("listChanged"), true}}},
-        {QStringLiteral("logging"), QJsonObject()},
+        { QStringLiteral("tools"), QJsonObject{ { QStringLiteral("listChanged"), true } } },
+        { QStringLiteral("resources"),
+          QJsonObject{ { QStringLiteral("subscribe"), true },
+                       { QStringLiteral("listChanged"), true } } },
+        { QStringLiteral("logging"), QJsonObject() },
     };
     QJsonObject result{
-        {QStringLiteral("protocolVersion"), session.protocolVersion},
-        {QStringLiteral("capabilities"), capabilities},
-        {QStringLiteral("serverInfo"), QJsonObject{{QStringLiteral("name"), name},
-                                                   {QStringLiteral("version"), version}}},
+        { QStringLiteral("protocolVersion"), session.protocolVersion },
+        { QStringLiteral("capabilities"), capabilities },
+        { QStringLiteral("serverInfo"),
+          QJsonObject{ { QStringLiteral("name"), name }, { QStringLiteral("version"), version } } },
     };
     if (!instructions.isEmpty())
         result.insert(QStringLiteral("instructions"), instructions);
@@ -466,19 +508,25 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     const QString toolName = params.value(QStringLiteral("name")).toString();
     const auto it = tools.constFind(toolName);
     if (it == tools.cend()) {
-        reply(JsonRpc::error(id, JsonRpc::InvalidParams, QStringLiteral("Unknown tool: %1").arg(toolName)));
+        reply(JsonRpc::error(id, JsonRpc::InvalidParams,
+                             QStringLiteral("Unknown tool: %1").arg(toolName)));
         return;
     }
 
     if (session->activeCalls.size() >= limits.maxConcurrentToolCalls) {
-        reply(JsonRpc::result(id, ToolResult::error(QStringLiteral(
-            "Too many tool calls in progress (limit %1); wait for some to finish").arg(limits.maxConcurrentToolCalls)).toJson()));
+        reply(JsonRpc::result(
+                id,
+                ToolResult::error(QStringLiteral("Too many tool calls in progress (limit %1); wait "
+                                                 "for some to finish")
+                                          .arg(limits.maxConcurrentToolCalls))
+                        .toJson()));
         return;
     }
 
     const QJsonValue rawArgs = params.value(QStringLiteral("arguments"));
     if (!rawArgs.isUndefined() && !rawArgs.isNull() && !rawArgs.isObject()) {
-        reply(JsonRpc::error(id, JsonRpc::InvalidParams, QStringLiteral("'arguments' must be an object")));
+        reply(JsonRpc::error(id, JsonRpc::InvalidParams,
+                             QStringLiteral("'arguments' must be an object")));
         return;
     }
     const QJsonObject args = rawArgs.toObject();
@@ -487,7 +535,10 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     // correct itself.
     const QString validationError = validateArguments(it->definition.inputSchema, args);
     if (!validationError.isEmpty()) {
-        reply(JsonRpc::result(id, ToolResult::error(QStringLiteral("Invalid arguments: ") + validationError).toJson()));
+        reply(JsonRpc::result(
+                id,
+                ToolResult::error(QStringLiteral("Invalid arguments: ") + validationError)
+                        .toJson()));
         return;
     }
 
@@ -499,7 +550,8 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->arguments = args;
     call->requestId = id;
     call->requestKey = requestKey(id);
-    call->progressToken = params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
+    call->progressToken =
+            params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
     call->reply = reply;
     call->context = new QObject;
     session->activeCalls.insert(call->requestKey, call);
@@ -508,17 +560,18 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     handler(ToolCall(std::move(call)));
 }
 
-QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id, const QJsonObject &params) const
+QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id,
+                                               const QJsonObject &params) const
 {
     const QString uri = params.value(QStringLiteral("uri")).toString();
     const auto it = resources.constFind(uri);
     if (it == resources.cend()) {
         return JsonRpc::error(id, -32002, QStringLiteral("Resource not found"),
-                              QJsonObject{{QStringLiteral("uri"), uri}});
-}
+                              QJsonObject{ { QStringLiteral("uri"), uri } });
+    }
 
     const ResourceContents c = it->reader(uri);
-    QJsonObject content{{QStringLiteral("uri"), uri}};
+    QJsonObject content{ { QStringLiteral("uri"), uri } };
     const QString mime = c.mimeType.isEmpty() ? it->definition.mimeType : c.mimeType;
     if (!mime.isEmpty())
         content.insert(QStringLiteral("mimeType"), mime);
@@ -526,19 +579,16 @@ QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id, const QJson
         content.insert(QStringLiteral("blob"), QString::fromLatin1(c.blob.toBase64()));
     } else {
         content.insert(QStringLiteral("text"), c.text);
-}
-    return JsonRpc::result(id, QJsonObject{{QStringLiteral("contents"), QJsonArray{content}}});
+    }
+    return JsonRpc::result(id,
+                           QJsonObject{ { QStringLiteral("contents"), QJsonArray{ content } } });
 }
 
 // ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
 
-Server::Server(QObject *parent)
-    : QObject(parent)
-    , d(std::make_unique<ServerPrivate>(this))
-{
-}
+Server::Server(QObject *parent) : QObject(parent), d(std::make_unique<ServerPrivate>(this)) { }
 
 Server::~Server()
 {
@@ -559,10 +609,19 @@ void Server::setServerInfo(const QString &name, const QString &version)
     d->version = version;
 }
 
-QString Server::serverName() const { return d->name; }
-QString Server::serverVersion() const { return d->version; }
+QString Server::serverName() const
+{
+    return d->name;
+}
+QString Server::serverVersion() const
+{
+    return d->version;
+}
 
-void Server::setInstructions(const QString &instructions) { d->instructions = instructions; }
+void Server::setInstructions(const QString &instructions)
+{
+    d->instructions = instructions;
+}
 
 void Server::appendInstructions(const QString &paragraph)
 {
@@ -573,7 +632,10 @@ void Server::appendInstructions(const QString &paragraph)
     d->instructions += paragraph;
 }
 
-QString Server::instructions() const { return d->instructions; }
+QString Server::instructions() const
+{
+    return d->instructions;
+}
 
 bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString &path)
 {
@@ -589,19 +651,26 @@ bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString
     return true;
 }
 
-bool Server::isListeningHttp() const { return d->http != nullptr; }
-quint16 Server::httpPort() const { return d->http ? d->http->port() : 0; }
+bool Server::isListeningHttp() const
+{
+    return d->http != nullptr;
+}
+quint16 Server::httpPort() const
+{
+    return d->http ? d->http->port() : 0;
+}
 
 QUrl Server::httpUrl() const
 {
     if (!d->http)
-        return {};
+        return { };
     QHostAddress addr = d->http->address();
-    if (addr == QHostAddress::Any || addr == QHostAddress::AnyIPv4 || addr == QHostAddress::LocalHost) {
+    if (addr == QHostAddress::Any || addr == QHostAddress::AnyIPv4
+        || addr == QHostAddress::LocalHost) {
         addr = QHostAddress(QHostAddress::LocalHost);
     } else if (addr == QHostAddress::AnyIPv6) {
         addr = QHostAddress(QHostAddress::LocalHostIPv6);
-}
+    }
     QUrl url;
     url.setScheme(QStringLiteral("http"));
     url.setHost(addr.toString());
@@ -630,8 +699,14 @@ bool Server::listenLocal(const QString &name)
     return true;
 }
 
-bool Server::isListeningLocal() const { return d->local != nullptr; }
-QString Server::localServerName() const { return d->local ? d->local->fullServerName() : QString(); }
+bool Server::isListeningLocal() const
+{
+    return d->local != nullptr;
+}
+QString Server::localServerName() const
+{
+    return d->local ? d->local->fullServerName() : QString();
+}
 
 bool Server::listenFromEnvironment()
 {
@@ -652,8 +727,9 @@ bool Server::listenFromEnvironment()
             } else if (QHostAddress parsed; parsed.setAddress(hostPart)) {
                 host = std::move(parsed);
             } else {
-                qWarning("QtMcp: invalid host in QTMCP_HTTP: %s (using 127.0.0.1)", qPrintable(hostPart));
-}
+                qWarning("QtMcp: invalid host in QTMCP_HTTP: %s (using 127.0.0.1)",
+                         qPrintable(hostPart));
+            }
             portPart = http.mid(colon + 1);
         }
         bool ok = false;
@@ -693,7 +769,7 @@ void Server::addTool(const ToolDefinition &definition, ToolHandler handler)
 void Server::addAsyncTool(const ToolDefinition &definition, AsyncToolHandler handler)
 {
     Q_ASSERT(!definition.name.isEmpty());
-    d->tools.insert(definition.name, {definition, std::move(handler)});
+    d->tools.insert(definition.name, { definition, std::move(handler) });
     d->scheduleListChanged(QStringLiteral("notifications/tools/list_changed"));
 }
 
@@ -705,13 +781,19 @@ bool Server::removeTool(const QString &name)
     return true;
 }
 
-bool Server::hasTool(const QString &name) const { return d->tools.contains(name); }
-QStringList Server::toolNames() const { return d->tools.keys(); }
+bool Server::hasTool(const QString &name) const
+{
+    return d->tools.contains(name);
+}
+QStringList Server::toolNames() const
+{
+    return d->tools.keys();
+}
 
 void Server::addResource(const ResourceDefinition &definition, ResourceReader reader)
 {
     Q_ASSERT(!definition.uri.isEmpty());
-    d->resources.insert(definition.uri, {definition, std::move(reader)});
+    d->resources.insert(definition.uri, { definition, std::move(reader) });
     d->scheduleListChanged(QStringLiteral("notifications/resources/list_changed"));
 }
 
@@ -729,14 +811,15 @@ void Server::notifyResourceUpdated(const QString &uri)
     for (const SessionPtr &s : all) {
         if (s->subscriptions.contains(uri)) {
             d->notify(*s, QStringLiteral("notifications/resources/updated"),
-                      QJsonObject{{QStringLiteral("uri"), uri}});
-}
+                      QJsonObject{ { QStringLiteral("uri"), uri } });
+        }
     }
 }
 
 void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonValue &data)
 {
-    QJsonObject params{{QStringLiteral("level"), logLevelName(level)}, {QStringLiteral("data"), data}};
+    QJsonObject params{ { QStringLiteral("level"), logLevelName(level) },
+                        { QStringLiteral("data"), data } };
     if (!logger.isEmpty())
         params.insert(QStringLiteral("logger"), logger);
     const auto all = d->sessions;
@@ -746,9 +829,18 @@ void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonVa
     }
 }
 
-int Server::sessionCount() const { return static_cast<int>(d->sessions.size()); }
+int Server::sessionCount() const
+{
+    return static_cast<int>(d->sessions.size());
+}
 
-void Server::setLimits(const ServerLimits &limits) { d->limits = limits; }
-ServerLimits Server::limits() const { return d->limits; }
+void Server::setLimits(const ServerLimits &limits)
+{
+    d->limits = limits;
+}
+ServerLimits Server::limits() const
+{
+    return d->limits;
+}
 
 } // namespace QtMcp

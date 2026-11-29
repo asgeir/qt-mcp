@@ -59,8 +59,8 @@ constexpr int kAnglePerNotch = 120;
 struct PointerState
 {
     Qt::MouseButtons buttons; ///< Buttons currently pressed by the tools.
-    qint64 timestamp = 0;     ///< Last synthetic event time (ms); 64-bit so it never overflows.
-    QElapsedTimer clock;      ///< Keeps synthetic timestamps at or after real time.
+    qint64 timestamp = 0; ///< Last synthetic event time (ms); 64-bit so it never overflows.
+    QElapsedTimer clock; ///< Keeps synthetic timestamps at or after real time.
 };
 
 /// @brief The process-wide pointer state.
@@ -81,7 +81,7 @@ int nextTimestamp(int delta = 10)
     if (!p.clock.isValid())
         p.clock.start();
     p.timestamp = qMax(p.timestamp + delta, p.clock.elapsed());
-    return static_cast<int>(p.timestamp % (qint64{INT_MAX} + 1));
+    return static_cast<int>(p.timestamp % (qint64{ INT_MAX } + 1));
 }
 
 // --- schemas ---------------------------------------------------------------
@@ -89,31 +89,45 @@ int nextTimestamp(int delta = 10)
 /// @brief Schema of the settleMs argument.
 QJsonObject settleProperty()
 {
-    return Schema::property("integer", QStringLiteral("Milliseconds to let the application process the input before "
-                                                      "replying (default %1).").arg(kDefaultSettleMs));
+    return Schema::property(
+            "integer",
+            QStringLiteral("Milliseconds to let the application process the input before "
+                           "replying (default %1).")
+                    .arg(kDefaultSettleMs));
 }
 
 /// @brief Schema of the modifiers argument.
 QJsonObject modifiersProperty()
 {
     return Schema::arrayProperty(
-        Schema::enumProperty({QStringLiteral("shift"), QStringLiteral("ctrl"), QStringLiteral("alt"), QStringLiteral("meta")},
-                             QStringLiteral("A modifier.")),
-        QStringLiteral("Keyboard modifiers held during the action. 'ctrl' is Qt's ControlModifier (Command on macOS)."));
+            Schema::enumProperty({ QStringLiteral("shift"), QStringLiteral("ctrl"),
+                                   QStringLiteral("alt"), QStringLiteral("meta") },
+                                 QStringLiteral("A modifier.")),
+            QStringLiteral("Keyboard modifiers held during the action. 'ctrl' is Qt's "
+                           "ControlModifier (Command on macOS)."));
 }
 
 /// @brief The argument schema of a pointer tool: window, object, x, y, modifiers, settleMs, plus @p extra.
 QJsonObject pointerSchema(const QJsonObject &extra)
 {
     QJsonObject props{
-        {QStringLiteral("window"), Schema::property("string", QStringLiteral("Window id, title or objectName (default: focused/main window)."))},
-        {QStringLiteral("object"), Schema::property("string", QStringLiteral(
-             "Object spec to target instead of coordinates, e.g. 'QPushButton[text=OK]' or an '@0x..' id. "
-             "With x/y, those are relative to the object's top-left corner; otherwise its center is used."))},
-        {QStringLiteral("x"), Schema::property("number", QStringLiteral("X in window coordinates (logical pixels)."))},
-        {QStringLiteral("y"), Schema::property("number", QStringLiteral("Y in window coordinates (logical pixels)."))},
-        {QStringLiteral("modifiers"), modifiersProperty()},
-        {QStringLiteral("settleMs"), settleProperty()},
+        { QStringLiteral("window"),
+          Schema::property(
+                  "string",
+                  QStringLiteral(
+                          "Window id, title or objectName (default: focused/main window).")) },
+        { QStringLiteral("object"),
+          Schema::property("string",
+                           QStringLiteral("Object spec to target instead of coordinates, e.g. "
+                                          "'QPushButton[text=OK]' or an '@0x..' id. "
+                                          "With x/y, those are relative to the object's top-left "
+                                          "corner; otherwise its center is used.")) },
+        { QStringLiteral("x"),
+          Schema::property("number", QStringLiteral("X in window coordinates (logical pixels).")) },
+        { QStringLiteral("y"),
+          Schema::property("number", QStringLiteral("Y in window coordinates (logical pixels).")) },
+        { QStringLiteral("modifiers"), modifiersProperty() },
+        { QStringLiteral("settleMs"), settleProperty() },
     };
     for (auto it = extra.begin(); it != extra.end(); ++it)
         props.insert(it.key(), it.value());
@@ -121,17 +135,24 @@ QJsonObject pointerSchema(const QJsonObject &extra)
 }
 
 /// @brief The argument schema of a keyboard tool: @p main (required), window, object, settleMs, plus @p extra.
-QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty, const QJsonObject &extra = {})
+QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
+                           const QJsonObject &extra = { })
 {
     QJsonObject props{
-        {main, mainProperty},
-        {QStringLiteral("window"), Schema::property("string", QStringLiteral("Window id, title or objectName (default: focused/main window)."))},
-        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec to give focus to first (optional)."))},
-        {QStringLiteral("settleMs"), settleProperty()},
+        { main, mainProperty },
+        { QStringLiteral("window"),
+          Schema::property(
+                  "string",
+                  QStringLiteral(
+                          "Window id, title or objectName (default: focused/main window).")) },
+        { QStringLiteral("object"),
+          Schema::property("string",
+                           QStringLiteral("Object spec to give focus to first (optional).")) },
+        { QStringLiteral("settleMs"), settleProperty() },
     };
     for (auto it = extra.begin(); it != extra.end(); ++it)
         props.insert(it.key(), it.value());
-    return Schema::object(props, {main});
+    return Schema::object(props, { main });
 }
 
 // --- argument parsing ------------------------------------------------------
@@ -139,10 +160,13 @@ QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
 /// @brief Parses a modifiers array ("shift", "ctrl"/"control", "alt", "meta").
 Qt::KeyboardModifiers parseModifiers(const QJsonValue &v)
 {
-    static const std::array<std::pair<QLatin1StringView, Qt::KeyboardModifier>, 5> names{{
-        {QLatin1StringView("shift"), Qt::ShiftModifier}, {QLatin1StringView("ctrl"), Qt::ControlModifier},
-        {QLatin1StringView("control"), Qt::ControlModifier}, {QLatin1StringView("alt"), Qt::AltModifier},
-        {QLatin1StringView("meta"), Qt::MetaModifier}}};
+    static const std::array<std::pair<QLatin1StringView, Qt::KeyboardModifier>, 5> names{
+        { { QLatin1StringView("shift"), Qt::ShiftModifier },
+          { QLatin1StringView("ctrl"), Qt::ControlModifier },
+          { QLatin1StringView("control"), Qt::ControlModifier },
+          { QLatin1StringView("alt"), Qt::AltModifier },
+          { QLatin1StringView("meta"), Qt::MetaModifier } }
+    };
     Qt::KeyboardModifiers mods;
     for (const auto &m : v.toArray()) {
         const QString s = m.toString().toLower();
@@ -157,10 +181,13 @@ Qt::KeyboardModifiers parseModifiers(const QJsonValue &v)
 /// @brief Parses a button name (default "left"); std::nullopt if unknown.
 std::optional<Qt::MouseButton> parseButton(const QJsonValue &v)
 {
-    static const std::array<std::pair<QLatin1StringView, Qt::MouseButton>, 5> names{{
-        {QLatin1StringView("left"), Qt::LeftButton}, {QLatin1StringView("right"), Qt::RightButton},
-        {QLatin1StringView("middle"), Qt::MiddleButton}, {QLatin1StringView("back"), Qt::BackButton},
-        {QLatin1StringView("forward"), Qt::ForwardButton}}};
+    static const std::array<std::pair<QLatin1StringView, Qt::MouseButton>, 5> names{
+        { { QLatin1StringView("left"), Qt::LeftButton },
+          { QLatin1StringView("right"), Qt::RightButton },
+          { QLatin1StringView("middle"), Qt::MiddleButton },
+          { QLatin1StringView("back"), Qt::BackButton },
+          { QLatin1StringView("forward"), Qt::ForwardButton } }
+    };
     const QString s = v.toString(QStringLiteral("left")).toLower();
     for (const auto &[name, button] : names) {
         if (s == name)
@@ -173,8 +200,8 @@ std::optional<Qt::MouseButton> parseButton(const QJsonValue &v)
 struct Target
 {
     QPointer<QWindow> window; ///< Window that receives the events.
-    QPointF pos;              ///< Position in window coordinates.
-    QString description;      ///< Targeted object, if one was given.
+    QPointF pos; ///< Position in window coordinates.
+    QString description; ///< Targeted object, if one was given.
     QPointer<QObject> object; ///< Targeted object, if one was given.
 };
 
@@ -182,8 +209,8 @@ struct Target
 struct TargetKeys
 {
     QString object = QStringLiteral("object"); ///< Key of the object spec.
-    QString x = QStringLiteral("x");           ///< Key of the X coordinate.
-    QString y = QStringLiteral("y");           ///< Key of the Y coordinate.
+    QString x = QStringLiteral("x"); ///< Key of the X coordinate.
+    QString y = QStringLiteral("y"); ///< Key of the Y coordinate.
 };
 
 /// @brief Resolves the object named by @p spec to its window and on-screen rectangle.
@@ -213,8 +240,11 @@ bool checkTarget(const Target &t, QString *error)
     const QRectF bounds(QPointF(0, 0), QSizeF(t.window->size()));
     if (!bounds.contains(t.pos)) {
         *error = QStringLiteral("Point (%1, %2) is outside %3 (size %4x%5)")
-                     .arg(t.pos.x()).arg(t.pos.y()).arg(Gui::describeWindow(t.window))
-                     .arg(t.window->width()).arg(t.window->height());
+                         .arg(t.pos.x())
+                         .arg(t.pos.y())
+                         .arg(Gui::describeWindow(t.window))
+                         .arg(t.window->width())
+                         .arg(t.window->height());
         return false;
     }
     return true;
@@ -225,7 +255,8 @@ bool checkTarget(const Target &t, QString *error)
 /// With an object, x/y are relative to its top-left corner, and its center is
 /// used without them. Without an object, x/y are window coordinates in the
 /// "window" argument's window.
-std::optional<Target> resolveTarget(const QJsonObject &args, QString *error, const TargetKeys &keys = {})
+std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
+                                    const TargetKeys &keys = { })
 {
     const bool hasX = args.contains(keys.x);
     if (hasX != args.contains(keys.y)) {
@@ -293,7 +324,8 @@ class DeliveryRecorder : public QObject
 {
 public:
     /// @brief Starts recording; @p target (optional) is the object the tool aimed at.
-    explicit DeliveryRecorder(const QObject *target = nullptr) : m_previous(s_current), m_target(target)
+    explicit DeliveryRecorder(const QObject *target = nullptr)
+        : m_previous(s_current), m_target(target)
     {
         s_current = this;
         QCoreApplication::instance()->installEventFilter(this);
@@ -311,15 +343,17 @@ public:
     static void mark(QEvent::Type type)
     {
         if (s_current)
-            s_current->m_chains.append({labelFor(type), {}, false});
+            s_current->m_chains.append({ labelFor(type), { }, false });
     }
 
     /// @brief What the first recorded chain was: "press", "wheel event", "key" ("press" if none).
     QString firstChainEvent() const
     {
         for (const Chain &c : m_chains) {
-            if (!c.label.isEmpty())
-                return c.label == QLatin1StringView("wheel") ? QStringLiteral("wheel event") : c.label;
+            if (!c.label.isEmpty()) {
+                return c.label == QLatin1StringView("wheel") ? QStringLiteral("wheel event")
+                                                             : c.label;
+            }
         }
         return QStringLiteral("press");
     }
@@ -359,9 +393,12 @@ public:
         }
         flush();
         if (lines.isEmpty())
-            return {};
-        QString text = QStringLiteral("\nDelivered to (in order; each object before the last ignored the event "
-                                      "and Qt passed it on):\n") + lines.join(QLatin1Char('\n'));
+            return { };
+        QString text =
+                QStringLiteral(
+                        "\nDelivered to (in order; each object before the last ignored the event "
+                        "and Qt passed it on):\n")
+                + lines.join(QLatin1Char('\n'));
         if (m_count >= kMaxDeliveries)
             text += QStringLiteral("\n  (later deliveries not recorded)");
         return text;
@@ -371,14 +408,17 @@ public:
     bool eventFilter(QObject *receiver, QEvent *event) override
     {
         const QString label = labelFor(event->type());
-        if (label.isEmpty() || m_chains.isEmpty() || m_count >= kMaxDeliveries || receiver->isWindowType())
+        if (label.isEmpty() || m_chains.isEmpty() || m_count >= kMaxDeliveries
+            || receiver->isWindowType())
             return false;
         Chain &chain = m_chains.last();
         if (chain.label.isEmpty())
             return false; // an event this recorder doesn't follow (a release, say)
         QString who = describeBrief(receiver);
-        if (label != chain.label)
-            who = QStringLiteral("(%1) ").arg(label) + who; // e.g. a key press that became a shortcut
+        if (label != chain.label) {
+            who = QStringLiteral("(%1) ").arg(label)
+                    + who; // e.g. a key press that became a shortcut
+        }
         chain.receivers << who;
         if (m_target && isWithin(receiver, m_target))
             chain.reachedTarget = true;
@@ -390,7 +430,7 @@ private:
     /// @brief One injected event and the objects it reached.
     struct Chain
     {
-        QString label;         ///< "press", "key", ...; empty for events that aren't recorded.
+        QString label; ///< "press", "key", ...; empty for events that aren't recorded.
         QStringList receivers; ///< describeBrief() of each receiver, in order.
         bool reachedTarget = false; ///< Whether a receiver was the target or inside it.
     };
@@ -399,12 +439,18 @@ private:
     static QString labelFor(QEvent::Type type)
     {
         switch (type) {
-        case QEvent::MouseButtonPress: return QStringLiteral("press");
-        case QEvent::MouseButtonDblClick: return QStringLiteral("double-click");
-        case QEvent::Wheel: return QStringLiteral("wheel");
-        case QEvent::KeyPress: return QStringLiteral("key");
-        case QEvent::Shortcut: return QStringLiteral("shortcut");
-        default: return {};
+        case QEvent::MouseButtonPress:
+            return QStringLiteral("press");
+        case QEvent::MouseButtonDblClick:
+            return QStringLiteral("double-click");
+        case QEvent::Wheel:
+            return QStringLiteral("wheel");
+        case QEvent::KeyPress:
+            return QStringLiteral("key");
+        case QEvent::Shortcut:
+            return QStringLiteral("shortcut");
+        default:
+            return { };
         }
     }
 
@@ -424,19 +470,20 @@ private:
     }
 
     static inline DeliveryRecorder *s_current = nullptr; ///< The innermost live recorder.
-    DeliveryRecorder *m_previous = nullptr;              ///< The recorder this one hides, if nested.
-    const QObject *m_target = nullptr;                   ///< Compared by address only, never dereferenced.
-    QList<Chain> m_chains;                               ///< One per injected event.
-    qsizetype m_count = 0;                               ///< Deliveries recorded so far.
+    DeliveryRecorder *m_previous = nullptr; ///< The recorder this one hides, if nested.
+    const QObject *m_target = nullptr; ///< Compared by address only, never dereferenced.
+    QList<Chain> m_chains; ///< One per injected event.
+    qsizetype m_count = 0; ///< Deliveries recorded so far.
 };
 
 /// @brief A note when the tool aimed at an object that the press never reached.
 QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
 {
     if (target.description.isEmpty() || recorder.firstChainReachedTarget())
-        return {};
+        return { };
     return QStringLiteral("\nNote: the %1 did not reach %2 or anything inside it; "
-                          "something else is receiving input at that point.").arg(recorder.firstChainEvent(), target.description);
+                          "something else is receiving input at that point.")
+            .arg(recorder.firstChainEvent(), target.description);
 }
 
 // --- event delivery and replies --------------------------------------------
@@ -454,7 +501,8 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
     }
     DeliveryRecorder::mark(type);
     qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), pointer().buttons,
-                        type == QEvent::MouseMove ? Qt::NoButton : button, type, mods, nextTimestamp(delta));
+                        type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
+                        nextTimestamp(delta));
 }
 
 /// @brief Describes the object at @p pos (or the window).
@@ -485,7 +533,8 @@ QString pointText(const Target &t)
 /// state after it reacted (and must cope with windows that closed meanwhile).
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary)
 {
-    const int settle = qBound(0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
+    const int settle = qBound(
+            0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
     QTimer::singleShot(settle, call.context(), [call, summary = std::move(summary)] {
         call.finish(ToolResult::text(summary()));
     });
@@ -532,11 +581,14 @@ void mouseClick(const ToolCall &call)
     }
     nextTimestamp(dblInterval + 1); // never merge with the next click
 
-    static const std::array<QString, 3> verbs{QStringLiteral("Clicked"), QStringLiteral("Double-clicked"),
-                                              QStringLiteral("Triple-clicked")};
-    finishAfterSettle(call, [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit, delivery] {
-        return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery;
-    });
+    static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
+                                               QStringLiteral("Double-clicked"),
+                                               QStringLiteral("Triple-clicked") };
+    finishAfterSettle(
+            call,
+            [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit, delivery] {
+                return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery;
+            });
 }
 
 /// @brief The mouse_move tool.
@@ -552,7 +604,8 @@ void mouseMove(const ToolCall &call)
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton,
           parseModifiers(args.value(QStringLiteral("modifiers"))));
     finishAfterSettle(call, [t = *target] {
-        return QStringLiteral("Pointer at %1 over %2").arg(pointText(t), hitDescription(t.window, t.pos));
+        return QStringLiteral("Pointer at %1 over %2")
+                .arg(pointText(t), hitDescription(t.window, t.pos));
     });
 }
 
@@ -565,8 +618,9 @@ bool resolveDrag(const QJsonObject &args, Target *from, Target *to, QString *err
         return false;
     QJsonObject endArgs = args;
     endArgs.insert(QStringLiteral("window"), ObjectTree::idFor(start->window));
-    const auto end = resolveTarget(endArgs, error,
-                                   {QStringLiteral("toObject"), QStringLiteral("toX"), QStringLiteral("toY")});
+    const auto end = resolveTarget(
+            endArgs, error,
+            { QStringLiteral("toObject"), QStringLiteral("toX"), QStringLiteral("toY") });
     if (!end)
         return false;
     if (end->window != start->window) {
@@ -615,8 +669,12 @@ void mouseDrag(const ToolCall &call)
 
     finishAfterSettle(call, [a = from, b = to, delivery] {
         return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
-            .arg(a.pos.x()).arg(a.pos.y()).arg(b.pos.x()).arg(b.pos.y())
-            .arg(windowText(b.window), hitDescription(b.window, b.pos)) + delivery;
+                       .arg(a.pos.x())
+                       .arg(a.pos.y())
+                       .arg(b.pos.x())
+                       .arg(b.pos.y())
+                       .arg(windowText(b.window), hitDescription(b.window, b.pos))
+                + delivery;
     });
 }
 
@@ -626,7 +684,9 @@ std::optional<int> wheelAngle(const QJsonObject &args, const QString &key, QStri
 {
     const double notches = args.value(key).toDouble();
     if (!std::isfinite(notches) || std::abs(notches) > kMaxScrollNotches) {
-        *error = QStringLiteral("'%1' must be between -%2 and %2 notches").arg(key).arg(kMaxScrollNotches);
+        *error = QStringLiteral("'%1' must be between -%2 and %2 notches")
+                         .arg(key)
+                         .arg(kMaxScrollNotches);
         return std::nullopt;
     }
     return qRound(-notches * kAnglePerNotch);
@@ -652,8 +712,8 @@ void mouseScroll(const ToolCall &call)
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     QWindow *w = target->window;
     mouse(w, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
-    QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle, pointer().buttons, mods,
-                   Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedByApplication);
+    QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle, pointer().buttons,
+                   mods, Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedByApplication);
     ev.setTimestamp(static_cast<ulong>(nextTimestamp()));
     QString delivery;
     {
@@ -664,9 +724,10 @@ void mouseScroll(const ToolCall &call)
     }
     finishAfterSettle(call, [t = *target, angle, delivery] {
         return QStringLiteral("Scrolled (%1, %2) notches at %3 over %4")
-            .arg(-angle.x() / static_cast<double>(kAnglePerNotch))
-            .arg(-angle.y() / static_cast<double>(kAnglePerNotch))
-            .arg(pointText(t), hitDescription(t.window, t.pos)) + delivery;
+                       .arg(-angle.x() / static_cast<double>(kAnglePerNotch))
+                       .arg(-angle.y() / static_cast<double>(kAnglePerNotch))
+                       .arg(pointText(t), hitDescription(t.window, t.pos))
+                + delivery;
     });
 }
 
@@ -676,17 +737,21 @@ void mouseScroll(const ToolCall &call)
 QString textForKey(int key, Qt::KeyboardModifiers mods)
 {
     if (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
-        return {};
+        return { };
     switch (key) {
     case Qt::Key_Return:
-    case Qt::Key_Enter: return QStringLiteral("\r");
-    case Qt::Key_Tab: return QStringLiteral("\t");
-    case Qt::Key_Space: return QStringLiteral(" ");
-    default: break;
+    case Qt::Key_Enter:
+        return QStringLiteral("\r");
+    case Qt::Key_Tab:
+        return QStringLiteral("\t");
+    case Qt::Key_Space:
+        return QStringLiteral(" ");
+    default:
+        break;
     }
     const bool printable = (key >= 0x21 && key < 0x7f) || (key >= 0xa0 && key < 0x01000000);
     if (!printable)
-        return {};
+        return { };
     // Qt key codes for letters are upper case; the text follows Shift.
     const auto ucs = static_cast<char32_t>(key);
     const QString s = QString::fromUcs4(&ucs, 1);
@@ -694,13 +759,15 @@ QString textForKey(int key, Qt::KeyboardModifiers mods)
 }
 
 /// @brief Delivers one key event to @p w (if it still exists).
-void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods, const QString &text)
+void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods,
+             const QString &text)
 {
     if (!w)
         return;
     // Modifier keys on their own are left out of the delivery report: they rarely matter, and the
     // chain they produce (ignored by every widget) would distract from the key that does.
-    const bool modifierOnly = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta;
+    const bool modifierOnly = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt
+            || key == Qt::Key_Meta;
     DeliveryRecorder::mark(modifierOnly ? QEvent::None : type);
     qt_handleKeyEvent(w, type, key, mods, text, false, 1);
 }
@@ -710,12 +777,15 @@ void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &te
 {
     const QPointer<QWindow> win(w);
     Qt::KeyboardModifiers held;
-    static constexpr std::array<std::pair<Qt::KeyboardModifier, int>, 4> order{{
-        {Qt::ShiftModifier, Qt::Key_Shift}, {Qt::ControlModifier, Qt::Key_Control},
-        {Qt::AltModifier, Qt::Key_Alt}, {Qt::MetaModifier, Qt::Key_Meta}}};
+    static constexpr std::array<std::pair<Qt::KeyboardModifier, int>, 4> order{
+        { { Qt::ShiftModifier, Qt::Key_Shift },
+          { Qt::ControlModifier, Qt::Key_Control },
+          { Qt::AltModifier, Qt::Key_Alt },
+          { Qt::MetaModifier, Qt::Key_Meta } }
+    };
     for (const auto &[mod, modKey] : order) {
         if (mods & mod) {
-            sendKey(win, QEvent::KeyPress, modKey, held, {});
+            sendKey(win, QEvent::KeyPress, modKey, held, { });
             held |= mod;
         }
     }
@@ -724,7 +794,7 @@ void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &te
     for (auto it = order.crbegin(); it != order.crend(); ++it) {
         if (mods & it->first) {
             held &= ~it->first;
-            sendKey(win, QEvent::KeyRelease, it->second, held, {});
+            sendKey(win, QEvent::KeyRelease, it->second, held, { });
         }
     }
 }
@@ -761,7 +831,8 @@ QWindow *keyboardTarget(const QJsonObject &args, QString *error)
 constexpr int kActivationTimeoutMs = 500;
 
 /// @brief Runs @p action once @p window is active (or the activation timeout passed).
-void whenActive(const ToolCall &call, const QPointer<QWindow> &window, const std::function<void()> &action)
+void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
+                const std::function<void()> &action)
 {
     if (!window || window->isActive()) {
         action();
@@ -831,11 +902,15 @@ void keyPress(const ToolCall &call)
             pressSequence(w, seq, repeat);
             delivery = recorder.report();
         }
-        finishAfterSettle(call, [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
-                                 delivery] {
-            const QString times = repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-            return QStringLiteral("Pressed %1%2 in %3. %4").arg(pressed, times, where, focusSummary()) + delivery;
-        });
+        finishAfterSettle(call,
+                          [pressed = seq.toString(QKeySequence::PortableText),
+                           where = windowText(w), repeat, delivery] {
+                              const QString times =
+                                      repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
+                              return QStringLiteral("Pressed %1%2 in %3. %4")
+                                             .arg(pressed, times, where, focusSummary())
+                                      + delivery;
+                          });
     });
 }
 
@@ -843,9 +918,9 @@ void keyPress(const ToolCall &call)
 ///        a code unit, or a surrogate pair).
 struct TypedKey
 {
-    int key = Qt::Key_unknown;   ///< Qt key code.
-    Qt::KeyboardModifiers mods;  ///< Shift for upper-case letters.
-    QString text;                ///< Event text.
+    int key = Qt::Key_unknown; ///< Qt key code.
+    Qt::KeyboardModifiers mods; ///< Shift for upper-case letters.
+    QString text; ///< Event text.
 };
 
 /// @brief How to type @p chunk (one character) as a key event.
@@ -888,7 +963,10 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
         delivery = recorder.report();
     }
     finishAfterSettle(call, [typed, where = windowText(w), delivery] {
-        return QStringLiteral("Typed %1 character(s) in %2. %3").arg(typed).arg(where, focusSummary()) + delivery;
+        return QStringLiteral("Typed %1 character(s) in %2. %3")
+                       .arg(typed)
+                       .arg(where, focusSummary())
+                + delivery;
     });
 }
 
@@ -902,7 +980,9 @@ void typeTextTool(const ToolCall &call)
         call.fail(error);
         return;
     }
-    whenActive(call, w, [call, w, text = args.value(QStringLiteral("text")).toString()] { typeText(call, w, text); });
+    whenActive(call, w, [call, w, text = args.value(QStringLiteral("text")).toString()] {
+        typeText(call, w, text);
+    });
 }
 
 // --- registration ------------------------------------------------------------
@@ -923,39 +1003,66 @@ void addTool(Server &server, const char *name, const char *title, const QString 
 void installMouseTools(Server &server)
 {
     addTool(server, "mouse_click", "Click",
-            QStringLiteral("Click (or double-click) at a window coordinate or on an object. Reports what was under the "
-                           "pointer, and which objects actually received the press, in delivery order: when a press "
-                           "goes to an unexpected object (an overlay, a disabled widget's parent), this shows it."),
+            QStringLiteral("Click (or double-click) at a window coordinate or on an object. "
+                           "Reports what was under the "
+                           "pointer, and which objects actually received the press, in delivery "
+                           "order: when a press "
+                           "goes to an unexpected object (an overlay, a disabled widget's parent), "
+                           "this shows it."),
             pointerSchema({
-                {QStringLiteral("button"), Schema::enumProperty({QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("middle"),
-                                                                 QStringLiteral("back"), QStringLiteral("forward")},
-                                                                QStringLiteral("Mouse button (default left)."))},
-                {QStringLiteral("count"), Schema::property("integer", QStringLiteral("1 = click, 2 = double-click, 3 = triple-click (default 1)."))},
+                    { QStringLiteral("button"),
+                      Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
+                                             QStringLiteral("middle"), QStringLiteral("back"),
+                                             QStringLiteral("forward") },
+                                           QStringLiteral("Mouse button (default left).")) },
+                    { QStringLiteral("count"),
+                      Schema::property("integer",
+                                       QStringLiteral("1 = click, 2 = double-click, 3 = "
+                                                      "triple-click (default 1).")) },
             }),
             mouseClick);
     addTool(server, "mouse_move", "Move pointer",
             QStringLiteral("Move the mouse pointer (hover) to a window coordinate or object. "
                            "Buttons pressed by earlier tools stay pressed."),
-            pointerSchema({}), mouseMove);
+            pointerSchema({ }), mouseMove);
     addTool(server, "mouse_drag", "Drag",
-            QStringLiteral("Press at a start point, move to an end point in steps, and release. For sliders, "
-                           "scrollbars, splitters, selections and item dragging within the application. Native "
-                           "drag-and-drop (QDrag) is not supported. Both points must be in the same window."),
+            QStringLiteral("Press at a start point, move to an end point in steps, and release. "
+                           "For sliders, "
+                           "scrollbars, splitters, selections and item dragging within the "
+                           "application. Native "
+                           "drag-and-drop (QDrag) is not supported. Both points must be in the "
+                           "same window."),
             pointerSchema({
-                {QStringLiteral("toObject"), Schema::property("string", QStringLiteral("Object spec of the drop target (center)."))},
-                {QStringLiteral("toX"), Schema::property("number", QStringLiteral("End X in window coordinates."))},
-                {QStringLiteral("toY"), Schema::property("number", QStringLiteral("End Y in window coordinates."))},
-                {QStringLiteral("button"), Schema::enumProperty({QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("middle")},
-                                                                QStringLiteral("Mouse button (default left)."))},
-                {QStringLiteral("steps"), Schema::property("integer", QStringLiteral("Intermediate move events (default 10)."))},
+                    { QStringLiteral("toObject"),
+                      Schema::property(
+                              "string",
+                              QStringLiteral("Object spec of the drop target (center).")) },
+                    { QStringLiteral("toX"),
+                      Schema::property("number", QStringLiteral("End X in window coordinates.")) },
+                    { QStringLiteral("toY"),
+                      Schema::property("number", QStringLiteral("End Y in window coordinates.")) },
+                    { QStringLiteral("button"),
+                      Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
+                                             QStringLiteral("middle") },
+                                           QStringLiteral("Mouse button (default left).")) },
+                    { QStringLiteral("steps"),
+                      Schema::property("integer",
+                                       QStringLiteral("Intermediate move events (default 10).")) },
             }),
             mouseDrag);
     addTool(server, "mouse_scroll", "Scroll",
-            QStringLiteral("Turn the mouse wheel over a window coordinate or object. Reports which objects "
+            QStringLiteral("Turn the mouse wheel over a window coordinate or object. Reports which "
+                           "objects "
                            "received the wheel event."),
             pointerSchema({
-                {QStringLiteral("deltaY"), Schema::property("number", QStringLiteral("Wheel notches; positive scrolls down (default 0, at most 1000)."))},
-                {QStringLiteral("deltaX"), Schema::property("number", QStringLiteral("Wheel notches; positive scrolls right (default 0, at most 1000)."))},
+                    { QStringLiteral("deltaY"),
+                      Schema::property("number",
+                                       QStringLiteral("Wheel notches; positive scrolls down "
+                                                      "(default 0, at most 1000).")) },
+                    { QStringLiteral("deltaX"),
+                      Schema::property("number",
+                                       QStringLiteral("Wheel notches; positive scrolls right "
+                                                      "(default 0, at most 1000).")) },
             }),
             mouseScroll);
 }
@@ -964,19 +1071,32 @@ void installMouseTools(Server &server)
 void installKeyboardTools(Server &server)
 {
     addTool(server, "key_press", "Press keys",
-            QStringLiteral("Press a key or key combination, in QKeySequence portable syntax: 'Return', 'Escape', 'Tab', "
-                           "'Backspace', 'Delete', 'Up', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', 'Ctrl+Shift+Z', or a "
-                           "comma-separated sequence like 'Ctrl+K, Ctrl+C'. 'Ctrl' means Qt's ControlModifier, which is "
-                           "Command on macOS, so it matches the application's shortcuts. Shortcuts are honored. "
-                           "Keys go to the focused object of the target window; the result reports which objects "
+            QStringLiteral("Press a key or key combination, in QKeySequence portable syntax: "
+                           "'Return', 'Escape', 'Tab', "
+                           "'Backspace', 'Delete', 'Up', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', "
+                           "'Ctrl+Shift+Z', or a "
+                           "comma-separated sequence like 'Ctrl+K, Ctrl+C'. 'Ctrl' means Qt's "
+                           "ControlModifier, which is "
+                           "Command on macOS, so it matches the application's shortcuts. Shortcuts "
+                           "are honored. "
+                           "Keys go to the focused object of the target window; the result reports "
+                           "which objects "
                            "received them (or which shortcut took them)."),
-            keyboardSchema(QStringLiteral("keys"), Schema::property("string", QStringLiteral("Key sequence.")),
-                           {{QStringLiteral("repeat"), Schema::property("integer", QStringLiteral("Press the sequence this many times (default 1)."))}}),
+            keyboardSchema(
+                    QStringLiteral("keys"),
+                    Schema::property("string", QStringLiteral("Key sequence.")),
+                    { { QStringLiteral("repeat"),
+                        Schema::property(
+                                "integer",
+                                QStringLiteral(
+                                        "Press the sequence this many times (default 1).")) } }),
             keyPress);
     addTool(server, "type_text", "Type text",
-            QStringLiteral("Type text into the focused object as individual key events ('\\n' presses Return, "
+            QStringLiteral("Type text into the focused object as individual key events ('\\n' "
+                           "presses Return, "
                            "'\\t' Tab). Pass 'object' to focus a field first."),
-            keyboardSchema(QStringLiteral("text"), Schema::property("string", QStringLiteral("Text to type."))),
+            keyboardSchema(QStringLiteral("text"),
+                           Schema::property("string", QStringLiteral("Text to type."))),
             typeTextTool);
 }
 
@@ -984,9 +1104,10 @@ void installKeyboardTools(Server &server)
 
 void installInputTools(Server &server)
 {
-    server.appendInstructions(QStringLiteral(
-        "Input tools inject synthetic mouse and keyboard events into the application. After acting, "
-        "check the result with screenshot, object_inspect or events_read rather than assuming it worked."));
+    server.appendInstructions(QStringLiteral("Input tools inject synthetic mouse and keyboard "
+                                             "events into the application. After acting, "
+                                             "check the result with screenshot, object_inspect or "
+                                             "events_read rather than assuming it worked."));
     installMouseTools(server);
     installKeyboardTools(server);
 }

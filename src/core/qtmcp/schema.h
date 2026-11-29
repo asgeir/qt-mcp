@@ -24,29 +24,29 @@ namespace QtMcp::Schema {
 /// @brief A property of a JSON @p type ("string", "integer", "number", "boolean", "array" or "object").
 inline QJsonObject property(const char *type, const QString &description)
 {
-    return QJsonObject{{QStringLiteral("type"), QString::fromLatin1(type)},
-                       {QStringLiteral("description"), description}};
+    return QJsonObject{ { QStringLiteral("type"), QString::fromLatin1(type) },
+                        { QStringLiteral("description"), description } };
 }
 
 /// @brief A property of any JSON type.
 inline QJsonObject anyProperty(const QString &description)
 {
-    return QJsonObject{{QStringLiteral("description"), description}};
+    return QJsonObject{ { QStringLiteral("description"), description } };
 }
 
 /// @brief A string property restricted to @p values.
 inline QJsonObject enumProperty(const QStringList &values, const QString &description)
 {
-    return QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
-                       {QStringLiteral("enum"), QJsonArray::fromStringList(values)},
-                       {QStringLiteral("description"), description}};
+    return QJsonObject{ { QStringLiteral("type"), QStringLiteral("string") },
+                        { QStringLiteral("enum"), QJsonArray::fromStringList(values) },
+                        { QStringLiteral("description"), description } };
 }
 
 /// @brief An array property whose elements match @p items (an empty object allows anything).
 inline QJsonObject arrayProperty(const QJsonObject &items, const QString &description)
 {
-    QJsonObject p{{QStringLiteral("type"), QStringLiteral("array")},
-                  {QStringLiteral("description"), description}};
+    QJsonObject p{ { QStringLiteral("type"), QStringLiteral("array") },
+                   { QStringLiteral("description"), description } };
     if (!items.isEmpty())
         p.insert(QStringLiteral("items"), items);
     return p;
@@ -56,10 +56,10 @@ inline QJsonObject arrayProperty(const QJsonObject &items, const QString &descri
 ///
 /// Arguments not listed in @p properties are refused by the server (see the
 /// user guide), so list every argument the tool accepts.
-inline QJsonObject object(const QJsonObject &properties, const QStringList &required = {})
+inline QJsonObject object(const QJsonObject &properties, const QStringList &required = { })
 {
-    QJsonObject s{{QStringLiteral("type"), QStringLiteral("object")},
-                  {QStringLiteral("properties"), properties}};
+    QJsonObject s{ { QStringLiteral("type"), QStringLiteral("object") },
+                   { QStringLiteral("properties"), properties } };
     if (!required.isEmpty())
         s.insert(QStringLiteral("required"), QJsonArray::fromStringList(required));
     return s;

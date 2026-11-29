@@ -94,6 +94,7 @@ QTMCP_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);
 /// @param out Receives the converted value.
 /// @param error Receives a description if conversion fails (optional).
 /// @return Whether the conversion succeeded.
-QTMCP_CORE_EXPORT bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QString *error);
+QTMCP_CORE_EXPORT bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out,
+                                     QString *error);
 
 } // namespace QtMcp::ObjectTree

@@ -25,9 +25,10 @@ namespace {
 
 /// @brief Object-spec syntax, appended to tool descriptions.
 constexpr QLatin1StringView kObjectSpecHelp(
-    "Object spec: an id like '@0x7f..' from object_tree, an objectName or class name, "
-    "'Class#objectName', 'Class[property=value]' (e.g. 'QPushButton[text=OK]'), or a '/'-separated "
-    "path of those where each part is searched below the previous one.");
+        "Object spec: an id like '@0x7f..' from object_tree, an objectName or class name, "
+        "'Class#objectName', 'Class[property=value]' (e.g. 'QPushButton[text=OK]'), or a "
+        "'/'-separated "
+        "path of those where each part is searched below the previous one.");
 
 /// @brief Most arguments object_invoke passes (QMetaMethod::invoke's limit).
 constexpr qsizetype kMaxInvokeArguments = 10;
@@ -58,10 +59,10 @@ public:
     /// given: a closed menu is hidden, but its actions are what such a search
     /// is usually for.
     explicit TreePrinter(const QJsonObject &args)
-        : m_maxDepth(qBound(0, args.value(QStringLiteral("depth")).toInt(8), 64))
-        , m_maxNodes(qBound(1, args.value(QStringLiteral("maxNodes")).toInt(500), 20000))
-        , m_className(args.value(QStringLiteral("className")).toString().toLatin1())
-        , m_visibleOnly(args.value(QStringLiteral("visibleOnly")).toBool(m_className.isEmpty()))
+        : m_maxDepth(qBound(0, args.value(QStringLiteral("depth")).toInt(8), 64)),
+          m_maxNodes(qBound(1, args.value(QStringLiteral("maxNodes")).toInt(500), 20000)),
+          m_className(args.value(QStringLiteral("className")).toString().toLatin1()),
+          m_visibleOnly(args.value(QStringLiteral("visibleOnly")).toBool(m_className.isEmpty()))
     {
     }
 
@@ -92,18 +93,21 @@ public:
     QString text() const
     {
         QString text = m_lines.join(QLatin1Char('\n'));
-        if (m_truncated)
-            text += QStringLiteral("\n... truncated at %1 lines (use root/depth/maxNodes)").arg(m_maxNodes);
+        if (m_truncated) {
+            text += QStringLiteral("\n... truncated at %1 lines (use root/depth/maxNodes)")
+                            .arg(m_maxNodes);
+        }
         if (!m_hidden.isEmpty()) {
             QStringList shown;
             for (qsizetype i = 0; i < qMin(m_hidden.size(), kHiddenListed); ++i)
                 shown << m_hidden.at(i).text;
             if (m_hidden.size() > kHiddenListed)
                 shown << QStringLiteral("%1 more").arg(m_hidden.size() - kHiddenListed);
-            text += QStringLiteral("\n(%1 hidden subtree(s) omitted: %2. Pass visibleOnly=false, or root=<id>, "
+            text += QStringLiteral("\n(%1 hidden subtree(s) omitted: %2. Pass visibleOnly=false, "
+                                   "or root=<id>, "
                                    "to include them)")
-                        .arg(m_hidden.size())
-                        .arg(shown.join(QStringLiteral("; ")));
+                            .arg(m_hidden.size())
+                            .arg(shown.join(QStringLiteral("; ")));
         }
         return text;
     }
@@ -135,15 +139,16 @@ private:
                 note += QStringLiteral(", %1 QAction").arg(actions);
         }
         // Subtrees with actions in them (closed menus) are listed first: they are usually what matters.
-        const auto pos = std::find_if(m_hidden.begin(), m_hidden.end(), [](const HiddenNote &h) { return h.actions == 0; });
-        m_hidden.insert(actions > 0 ? pos : m_hidden.end(), {note, actions});
+        const auto pos = std::find_if(m_hidden.begin(), m_hidden.end(),
+                                      [](const HiddenNote &h) { return h.actions == 0; });
+        m_hidden.insert(actions > 0 ? pos : m_hidden.end(), { note, actions });
     }
 
     /// @brief One hidden subtree in the note.
     struct HiddenNote
     {
         QString text; ///< describe() and what it holds.
-        int actions;  ///< QActions inside.
+        int actions; ///< QActions inside.
     };
 
     /// @brief Appends the line for @p o. @return False once the line limit is reached.
@@ -157,12 +162,12 @@ private:
         return true;
     }
 
-    int m_maxDepth;          ///< Deepest level printed.
-    int m_maxNodes;          ///< Most lines printed.
-    QByteArray m_className;  ///< Only print objects inheriting this (empty: all).
-    bool m_visibleOnly;      ///< Skip hidden subtrees.
-    QStringList m_lines;     ///< Output so far.
-    QSet<QObject *> m_seen;  ///< Visited objects (guards against cycles in custom trees).
+    int m_maxDepth; ///< Deepest level printed.
+    int m_maxNodes; ///< Most lines printed.
+    QByteArray m_className; ///< Only print objects inheriting this (empty: all).
+    bool m_visibleOnly; ///< Skip hidden subtrees.
+    QStringList m_lines; ///< Output so far.
+    QSet<QObject *> m_seen; ///< Visited objects (guards against cycles in custom trees).
     QList<HiddenNote> m_hidden; ///< The hidden subtrees left out, those with actions first.
     bool m_truncated = false; ///< Whether m_maxNodes was reached.
 };
@@ -192,22 +197,35 @@ void installObjectTree(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_tree");
     def.title = QStringLiteral("Object tree");
-    def.description = QStringLiteral(
-        "Print the QObject tree as indented lines '@id Class#objectName text=\"...\"'. "
-        "Starts from the top-level windows and application object unless 'root' is given. ")
-        + kObjectSpecHelp;
+    def.description =
+            QStringLiteral(
+                    "Print the QObject tree as indented lines '@id Class#objectName text=\"...\"'. "
+                    "Starts from the top-level windows and application object unless 'root' is "
+                    "given. ")
+            + kObjectSpecHelp;
     def.inputSchema = Schema::object({
-        {QStringLiteral("root"), Schema::property("string", QStringLiteral("Object spec of the subtree root (optional)."))},
-        {QStringLiteral("depth"), Schema::property("integer", QStringLiteral("Maximum depth (default 8)."))},
-        {QStringLiteral("maxNodes"), Schema::property("integer", QStringLiteral("Maximum number of lines (default 500)."))},
-        {QStringLiteral("visibleOnly"), Schema::property("boolean", QStringLiteral(
-             "Skip hidden objects and their children, such as closed menus and dialogs (default true, but false "
-             "with className). Skipped subtrees are listed at the end."))},
-        {QStringLiteral("className"), Schema::property("string", QStringLiteral(
-             "Only print objects inheriting this class, e.g. 'QAction' (their ancestors are still traversed, "
-             "including hidden ones unless visibleOnly is true)."))},
+            { QStringLiteral("root"),
+              Schema::property("string",
+                               QStringLiteral("Object spec of the subtree root (optional).")) },
+            { QStringLiteral("depth"),
+              Schema::property("integer", QStringLiteral("Maximum depth (default 8).")) },
+            { QStringLiteral("maxNodes"),
+              Schema::property("integer",
+                               QStringLiteral("Maximum number of lines (default 500).")) },
+            { QStringLiteral("visibleOnly"),
+              Schema::property(
+                      "boolean",
+                      QStringLiteral("Skip hidden objects and their children, such as closed menus "
+                                     "and dialogs (default true, but false "
+                                     "with className). Skipped subtrees are listed at the end.")) },
+            { QStringLiteral("className"),
+              Schema::property(
+                      "string",
+                      QStringLiteral("Only print objects inheriting this class, e.g. 'QAction' "
+                                     "(their ancestors are still traversed, "
+                                     "including hidden ones unless visibleOnly is true).")) },
     });
-    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, objectTree);
 }
 
@@ -224,15 +242,16 @@ QStringList propertyLines(const QObject *o)
         if (value.size() > 200)
             value = value.left(197) + QStringLiteral("...");
         out << QStringLiteral("  %1: %2 = %3%4")
-                   .arg(QString::fromLatin1(p.name()), QString::fromLatin1(p.typeName()), value,
-                        p.isWritable() ? QString() : QStringLiteral(" (read-only)"));
+                        .arg(QString::fromLatin1(p.name()), QString::fromLatin1(p.typeName()),
+                             value, p.isWritable() ? QString() : QStringLiteral(" (read-only)"));
     }
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
         if (name.startsWith("_q_"))
             continue;
         out << QStringLiteral("  %1 (dynamic) = %2")
-                   .arg(QString::fromLatin1(name), jsonText(variantToJson(o->property(name.constData()))));
+                        .arg(QString::fromLatin1(name),
+                             jsonText(variantToJson(o->property(name.constData()))));
     }
     return out;
 }
@@ -247,18 +266,28 @@ QStringList methodLines(const QMetaObject *mo)
         const QMetaMethod m = mo->method(i);
         if (m.access() == QMetaMethod::Private || m.name().startsWith("_q_"))
             continue;
-        const QString sig = QString::fromLatin1(m.typeName()) + QLatin1Char(' ') + QString::fromLatin1(m.methodSignature());
+        const QString sig = QString::fromLatin1(m.typeName()) + QLatin1Char(' ')
+                + QString::fromLatin1(m.methodSignature());
         switch (m.methodType()) {
-        case QMetaMethod::Signal: sigList << sig; break;
-        case QMetaMethod::Slot: slotList << sig; break;
-        case QMetaMethod::Method: invokables << sig; break;
-        default: break;
+        case QMetaMethod::Signal:
+            sigList << sig;
+            break;
+        case QMetaMethod::Slot:
+            slotList << sig;
+            break;
+        case QMetaMethod::Method:
+            invokables << sig;
+            break;
+        default:
+            break;
         }
     }
     QStringList out;
-    const std::array<std::pair<QString, const QStringList *>, 3> sections{{
-        {QStringLiteral("signals:"), &sigList}, {QStringLiteral("slots:"), &slotList},
-        {QStringLiteral("invokables:"), &invokables}}};
+    const std::array<std::pair<QString, const QStringList *>, 3> sections{
+        { { QStringLiteral("signals:"), &sigList },
+          { QStringLiteral("slots:"), &slotList },
+          { QStringLiteral("invokables:"), &invokables } }
+    };
     for (const auto &[title, list] : sections) {
         if (!list->isEmpty())
             out << QString() << title << QStringLiteral("  ") + list->join(QStringLiteral("\n  "));
@@ -278,7 +307,8 @@ ToolResult objectInspect(const QJsonObject &args)
     for (const QMetaObject *mo = o->metaObject(); mo; mo = mo->superClass())
         chain << QString::fromLatin1(mo->className());
 
-    QStringList out{describe(o), QStringLiteral("inherits: ") + chain.join(QStringLiteral(" > "))};
+    QStringList out{ describe(o),
+                     QStringLiteral("inherits: ") + chain.join(QStringLiteral(" > ")) };
     if (const QObject *p = o->parent())
         out << QStringLiteral("parent: ") + describe(p);
     out << QStringLiteral("children: %1").arg(children(o).size());
@@ -295,14 +325,21 @@ void installObjectInspect(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_inspect");
     def.title = QStringLiteral("Inspect object");
-    def.description = QStringLiteral(
-        "Show an object's class hierarchy, properties with current values, signals, slots and "
-        "invokable methods. ") + kObjectSpecHelp;
-    def.inputSchema = Schema::object({
-        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec."))},
-        {QStringLiteral("methods"), Schema::property("boolean", QStringLiteral("Include signals/slots/invokables (default true)."))},
-    }, {QStringLiteral("object")});
-    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    def.description = QStringLiteral("Show an object's class hierarchy, properties with current "
+                                     "values, signals, slots and "
+                                     "invokable methods. ")
+            + kObjectSpecHelp;
+    def.inputSchema = Schema::object(
+            {
+                    { QStringLiteral("object"),
+                      Schema::property("string", QStringLiteral("Object spec.")) },
+                    { QStringLiteral("methods"),
+                      Schema::property(
+                              "boolean",
+                              QStringLiteral("Include signals/slots/invokables (default true).")) },
+            },
+            { QStringLiteral("object") });
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, objectInspect);
 }
 
@@ -322,17 +359,21 @@ ToolResult objectSetProperty(const QJsonObject &args)
         o->setProperty(name.constData(), value.toVariant()); // dynamic property
     } else {
         const QMetaProperty p = o->metaObject()->property(idx);
-        if (!p.isWritable())
-            return ToolResult::error(QStringLiteral("Property '%1' is read-only").arg(QString::fromLatin1(name)));
+        if (!p.isWritable()) {
+            return ToolResult::error(
+                    QStringLiteral("Property '%1' is read-only").arg(QString::fromLatin1(name)));
+        }
         QVariant v;
         if (!jsonToVariant(value, p.metaType(), &v, &error))
             return ToolResult::error(error);
-        if (!p.write(o, v))
-            return ToolResult::error(QStringLiteral("Writing property '%1' failed").arg(QString::fromLatin1(name)));
+        if (!p.write(o, v)) {
+            return ToolResult::error(
+                    QStringLiteral("Writing property '%1' failed").arg(QString::fromLatin1(name)));
+        }
     }
     return ToolResult::text(QStringLiteral("%1.%2 = %3")
-                                .arg(describe(o), QString::fromLatin1(name),
-                                     jsonText(variantToJson(o->property(name.constData())))));
+                                    .arg(describe(o), QString::fromLatin1(name),
+                                         jsonText(variantToJson(o->property(name.constData())))));
 }
 
 /// @brief Registers object_set_property.
@@ -341,16 +382,24 @@ void installObjectSetProperty(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_set_property");
     def.title = QStringLiteral("Set property");
-    def.description = QStringLiteral(
-        "Set a property on an object. Values are JSON: numbers, strings, booleans, enum key names, "
-        "{x,y,width,height} for geometry types, object specs for QObject* properties. "
-        "Unknown property names create dynamic properties. ") + kObjectSpecHelp;
-    def.inputSchema = Schema::object({
-        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec."))},
-        {QStringLiteral("property"), Schema::property("string", QStringLiteral("Property name."))},
-        {QStringLiteral("value"), Schema::anyProperty(QStringLiteral("New value (any JSON type)."))},
-    }, {QStringLiteral("object"), QStringLiteral("property"), QStringLiteral("value")});
-    def.annotations = QJsonObject{{QStringLiteral("destructiveHint"), false}};
+    def.description =
+            QStringLiteral(
+                    "Set a property on an object. Values are JSON: numbers, strings, booleans, "
+                    "enum key names, "
+                    "{x,y,width,height} for geometry types, object specs for QObject* properties. "
+                    "Unknown property names create dynamic properties. ")
+            + kObjectSpecHelp;
+    def.inputSchema = Schema::object(
+            {
+                    { QStringLiteral("object"),
+                      Schema::property("string", QStringLiteral("Object spec.")) },
+                    { QStringLiteral("property"),
+                      Schema::property("string", QStringLiteral("Property name.")) },
+                    { QStringLiteral("value"),
+                      Schema::anyProperty(QStringLiteral("New value (any JSON type).")) },
+            },
+            { QStringLiteral("object"), QStringLiteral("property"), QStringLiteral("value") });
+    def.annotations = QJsonObject{ { QStringLiteral("destructiveHint"), false } };
     server.addTool(def, objectSetProperty);
 }
 
@@ -372,19 +421,22 @@ std::optional<ToolResult> tryInvoke(QObject *o, const QMetaMethod &m, const QJso
         typeNames << m.parameterTypeName(a);
     }
 
-    std::array<QGenericArgument, kMaxInvokeArguments> g{};
-    for (qsizetype a = 0; a < values.size(); ++a)
-        g.at(static_cast<std::size_t>(a)) = QGenericArgument(typeNames.at(a).constData(), values.at(a).constData());
+    std::array<QGenericArgument, kMaxInvokeArguments> g{ };
+    for (qsizetype a = 0; a < values.size(); ++a) {
+        g.at(static_cast<std::size_t>(a)) =
+                QGenericArgument(typeNames.at(a).constData(), values.at(a).constData());
+    }
 
     QVariant ret;
     bool invoked = false;
     if (m.returnMetaType().isValid() && m.returnMetaType().id() != QMetaType::Void) {
         ret = QVariant(m.returnMetaType());
-        invoked = m.invoke(o, Qt::DirectConnection, QGenericReturnArgument(m.typeName(), ret.data()),
-                           g.at(0), g.at(1), g.at(2), g.at(3), g.at(4), g.at(5), g.at(6), g.at(7), g.at(8), g.at(9));
-    } else {
         invoked = m.invoke(o, Qt::DirectConnection,
-                           g.at(0), g.at(1), g.at(2), g.at(3), g.at(4), g.at(5), g.at(6), g.at(7), g.at(8), g.at(9));
+                           QGenericReturnArgument(m.typeName(), ret.data()), g.at(0), g.at(1),
+                           g.at(2), g.at(3), g.at(4), g.at(5), g.at(6), g.at(7), g.at(8), g.at(9));
+    } else {
+        invoked = m.invoke(o, Qt::DirectConnection, g.at(0), g.at(1), g.at(2), g.at(3), g.at(4),
+                           g.at(5), g.at(6), g.at(7), g.at(8), g.at(9));
     }
     const QString signature = QString::fromLatin1(m.methodSignature());
     if (!invoked)
@@ -404,8 +456,10 @@ ToolResult objectInvoke(const QJsonObject &args)
         return ToolResult::error(error);
     const QByteArray name = args.value(QStringLiteral("method")).toString().toLatin1();
     const QJsonArray callArgs = args.value(QStringLiteral("args")).toArray();
-    if (callArgs.size() > kMaxInvokeArguments)
-        return ToolResult::error(QStringLiteral("At most %1 arguments are supported").arg(kMaxInvokeArguments));
+    if (callArgs.size() > kMaxInvokeArguments) {
+        return ToolResult::error(
+                QStringLiteral("At most %1 arguments are supported").arg(kMaxInvokeArguments));
+    }
 
     const QMetaObject *mo = o->metaObject();
     QStringList candidates;
@@ -420,11 +474,15 @@ ToolResult objectInvoke(const QJsonObject &args)
         if (auto result = tryInvoke(o, m, callArgs, &lastError))
             return *result;
     }
-    if (candidates.isEmpty())
-        return ToolResult::error(QStringLiteral("%1 has no method named '%2'").arg(describe(o), QString::fromLatin1(name)));
-    const QString reason = lastError.isEmpty() ? QString() : QStringLiteral(" (") + lastError + QLatin1Char(')');
-    return ToolResult::error(QStringLiteral("No overload of '%1' accepts these arguments%2. Candidates: %3")
-                                 .arg(QString::fromLatin1(name), reason, candidates.join(QStringLiteral(", "))));
+    if (candidates.isEmpty()) {
+        return ToolResult::error(QStringLiteral("%1 has no method named '%2'")
+                                         .arg(describe(o), QString::fromLatin1(name)));
+    }
+    const QString reason =
+            lastError.isEmpty() ? QString() : QStringLiteral(" (") + lastError + QLatin1Char(')');
+    return ToolResult::error(
+            QStringLiteral("No overload of '%1' accepts these arguments%2. Candidates: %3")
+                    .arg(QString::fromLatin1(name), reason, candidates.join(QStringLiteral(", "))));
 }
 
 /// @brief Registers object_invoke.
@@ -433,15 +491,22 @@ void installObjectInvoke(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_invoke");
     def.title = QStringLiteral("Invoke method");
-    def.description = QStringLiteral(
-        "Invoke a slot, signal or Q_INVOKABLE method on an object (e.g. 'click', 'close', "
-        "'setCurrentIndex'). Arguments are converted from JSON to the parameter types; up to 10. ")
-        + kObjectSpecHelp;
-    def.inputSchema = Schema::object({
-        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec."))},
-        {QStringLiteral("method"), Schema::property("string", QStringLiteral("Method name (without signature)."))},
-        {QStringLiteral("args"), Schema::arrayProperty({}, QStringLiteral("Arguments (default none)."))},
-    }, {QStringLiteral("object"), QStringLiteral("method")});
+    def.description = QStringLiteral("Invoke a slot, signal or Q_INVOKABLE method on an object "
+                                     "(e.g. 'click', 'close', "
+                                     "'setCurrentIndex'). Arguments are converted from JSON to the "
+                                     "parameter types; up to 10. ")
+            + kObjectSpecHelp;
+    def.inputSchema = Schema::object(
+            {
+                    { QStringLiteral("object"),
+                      Schema::property("string", QStringLiteral("Object spec.")) },
+                    { QStringLiteral("method"),
+                      Schema::property("string",
+                                       QStringLiteral("Method name (without signature).")) },
+                    { QStringLiteral("args"),
+                      Schema::arrayProperty({ }, QStringLiteral("Arguments (default none).")) },
+            },
+            { QStringLiteral("object"), QStringLiteral("method") });
     server.addTool(def, objectInvoke);
 }
 
@@ -449,10 +514,12 @@ void installObjectInvoke(Server &server)
 
 void installIntrospectionTools(Server &server)
 {
-    server.appendInstructions(QStringLiteral(
-        "Use object_tree to discover the application's objects (widgets, Qt Quick items, windows) "
-        "and object_inspect / object_set_property / object_invoke to examine and manipulate them. "
-        "Objects are addressed by specs such as '@0x..' ids, objectNames or 'Class[text=Label]'."));
+    server.appendInstructions(QStringLiteral("Use object_tree to discover the application's "
+                                             "objects (widgets, Qt Quick items, windows) "
+                                             "and object_inspect / object_set_property / "
+                                             "object_invoke to examine and manipulate them. "
+                                             "Objects are addressed by specs such as '@0x..' ids, "
+                                             "objectNames or 'Class[text=Label]'."));
     installObjectTree(server);
     installObjectInspect(server);
     installObjectSetProperty(server);

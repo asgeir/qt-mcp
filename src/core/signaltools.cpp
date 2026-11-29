@@ -42,16 +42,16 @@ class SignalWatcher : public QObject
 public:
     /// @brief Connects @p signal of @p sender; emissions go to @p events as watch @p watch.
     SignalWatcher(int watch, QObject *sender, const QMetaMethod &signal, EventSource *events)
-        : QObject(events)
-        , m_watch(watch)
-        , m_signal(signal)
-        , m_events(events)
-        , m_sender(describeBrief(sender))
-        , m_senderId(idFor(sender))
+        : QObject(events),
+          m_watch(watch),
+          m_signal(signal),
+          m_events(events),
+          m_sender(describeBrief(sender)),
+          m_senderId(idFor(sender))
     {
-        m_connected = static_cast<bool>(QMetaObject::connect(sender, signal.methodIndex(), this,
-                                                             QObject::staticMetaObject.methodCount(),
-                                                             Qt::DirectConnection, nullptr));
+        m_connected = static_cast<bool>(QMetaObject::connect(
+                sender, signal.methodIndex(), this, QObject::staticMetaObject.methodCount(),
+                Qt::DirectConnection, nullptr));
     }
     Q_DISABLE_COPY_MOVE(SignalWatcher)
     ~SignalWatcher() override = default;
@@ -91,7 +91,8 @@ private:
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): Qt's argv convention, i + 1 <= parameterCount
             const void *arg = argv[i + 1];
             if (!type.isValid()) {
-                args << QStringLiteral("<%1>").arg(QString::fromLatin1(m_signal.parameterTypeName(i)));
+                args << QStringLiteral("<%1>").arg(
+                        QString::fromLatin1(m_signal.parameterTypeName(i)));
             } else if (type.flags() & QMetaType::PointerToQObject) {
                 // Kept as a guarded pointer: by the time it is described, the object may be gone.
                 args << QVariant::fromValue(QPointer<QObject>(*static_cast<QObject *const *>(arg)));
@@ -104,7 +105,8 @@ private:
         } else {
             // Emitted from another thread (the object lives here, but a worker emitted the signal):
             // describe it and emit the event on this thread, where the tree may be touched.
-            QMetaObject::invokeMethod(this, [this, args] { emitRecorded(args); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                    this, [this, args] { emitRecorded(args); }, Qt::QueuedConnection);
         }
         s_recording = false;
     }
@@ -126,29 +128,32 @@ private:
             texts << jsonText(v);
         }
         const QString name = QString::fromLatin1(m_signal.name());
-        m_events->emitEvent(LogLevel::Info, QStringLiteral("%1 %2(%3)").arg(m_sender, name, texts.join(QStringLiteral(", "))),
-                            name,
-                            {{QStringLiteral("watch"), m_watch},
-                             {QStringLiteral("object"), m_senderId},
-                             {QStringLiteral("signal"), signature()},
-                             {QStringLiteral("arguments"), values}});
+        m_events->emitEvent(
+                LogLevel::Info,
+                QStringLiteral("%1 %2(%3)").arg(m_sender, name, texts.join(QStringLiteral(", "))),
+                name,
+                { { QStringLiteral("watch"), m_watch },
+                  { QStringLiteral("object"), m_senderId },
+                  { QStringLiteral("signal"), signature() },
+                  { QStringLiteral("arguments"), values } });
     }
 
-    static inline thread_local bool s_recording = false; ///< Set while this thread records an emission.
-    int m_watch;                            ///< Watch id.
-    QMetaMethod m_signal;                   ///< The watched signal.
-    EventSource *m_events;                  ///< Where emissions go (this object's parent).
-    QString m_sender;                       ///< describeBrief() of the sender, taken when the watch started.
-    QString m_senderId;                     ///< idFor() of the sender.
-    bool m_connected = false;               ///< Whether QMetaObject::connect succeeded.
+    static inline thread_local bool s_recording =
+            false; ///< Set while this thread records an emission.
+    int m_watch; ///< Watch id.
+    QMetaMethod m_signal; ///< The watched signal.
+    EventSource *m_events; ///< Where emissions go (this object's parent).
+    QString m_sender; ///< describeBrief() of the sender, taken when the watch started.
+    QString m_senderId; ///< idFor() of the sender.
+    bool m_connected = false; ///< Whether QMetaObject::connect succeeded.
 };
 
 /// @brief The active watches: an id each, and one watcher per watched overload.
 struct Watches
 {
-    QPointer<EventSource> events;             ///< The "signals" source; owns the watchers.
+    QPointer<EventSource> events; ///< The "signals" source; owns the watchers.
     QMap<int, QList<SignalWatcher *>> active; ///< Watchers by watch id.
-    int nextId = 1;                           ///< Id of the next watch.
+    int nextId = 1; ///< Id of the next watch.
 
     /// @brief Ends watch @p id. @return What it watched, or an empty string if there is no such watch.
     QString remove(int id)
@@ -166,7 +171,9 @@ struct Watches
 /// @brief Whether @p m is a copy moc made for a default argument.
 bool isClone(const QMetaMethod &m)
 {
-    return (static_cast<unsigned int>(m.attributes()) & static_cast<unsigned int>(QMetaMethod::Cloned)) != 0;
+    return (static_cast<unsigned int>(m.attributes())
+            & static_cast<unsigned int>(QMetaMethod::Cloned))
+            != 0;
 }
 
 /// @brief The signals of @p mo named @p name, or with exactly that signature if @p name contains '('.
@@ -178,14 +185,15 @@ bool isClone(const QMetaMethod &m)
 QList<QMetaMethod> matchingSignals(const QMetaObject *mo, const QString &name)
 {
     const bool bySignature = name.contains(QLatin1Char('('));
-    const QByteArray wanted = bySignature ? QMetaObject::normalizedSignature(name.toLatin1().constData()) : name.toLatin1();
+    const QByteArray wanted = bySignature
+            ? QMetaObject::normalizedSignature(name.toLatin1().constData())
+            : name.toLatin1();
     QList<QMetaMethod> found;
     for (int i = 0; i < mo->methodCount(); ++i) {
         const QMetaMethod m = mo->method(i);
         if (m.methodType() != QMetaMethod::Signal)
             continue;
-        if (bySignature ? m.methodSignature() == wanted
-                        : (m.name() == wanted && !isClone(m))) {
+        if (bySignature ? m.methodSignature() == wanted : (m.name() == wanted && !isClone(m))) {
             found << m;
         }
     }
@@ -205,26 +213,33 @@ QString signalNames(const QMetaObject *mo)
 }
 
 /// @brief The signal_watch tool.
-ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches, const QJsonObject &args)
+ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
+                       const QJsonObject &args)
 {
-    if (!watches->events)
-        return ToolResult::error(QStringLiteral("The '%1' event source was removed").arg(kSourceName));
+    if (!watches->events) {
+        return ToolResult::error(
+                QStringLiteral("The '%1' event source was removed").arg(kSourceName));
+    }
     QString error;
     QObject *o = find(args.value(QStringLiteral("object")).toString(), &error);
     if (!o)
         return ToolResult::error(error);
     if (o->thread() != watches->events->thread()) {
-        return ToolResult::error(QStringLiteral("%1 lives in another thread; only objects in the main thread can be watched")
-                                     .arg(describe(o)));
+        return ToolResult::error(QStringLiteral("%1 lives in another thread; only objects in the "
+                                                "main thread can be watched")
+                                         .arg(describe(o)));
     }
     const QString name = args.value(QStringLiteral("signal")).toString();
     const QList<QMetaMethod> matches = matchingSignals(o->metaObject(), name);
     if (matches.isEmpty()) {
         return ToolResult::error(QStringLiteral("%1 has no signal '%2'. Its signals: %3")
-                                     .arg(describe(o), name, signalNames(o->metaObject())));
+                                         .arg(describe(o), name, signalNames(o->metaObject())));
     }
-    if (watches->active.size() >= kMaxWatches)
-        return ToolResult::error(QStringLiteral("Too many watches (limit %1); end some with signal_unwatch").arg(kMaxWatches));
+    if (watches->active.size() >= kMaxWatches) {
+        return ToolResult::error(
+                QStringLiteral("Too many watches (limit %1); end some with signal_unwatch")
+                        .arg(kMaxWatches));
+    }
 
     const int id = watches->nextId++;
     QList<SignalWatcher *> watchers;
@@ -238,36 +253,43 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches, 
         watchers << w;
         signatures << w->signature();
     }
-    if (watchers.isEmpty())
-        return ToolResult::error(QStringLiteral("Could not connect to '%1' of %2").arg(name, describe(o)));
+    if (watchers.isEmpty()) {
+        return ToolResult::error(
+                QStringLiteral("Could not connect to '%1' of %2").arg(name, describe(o)));
+    }
     watches->active.insert(id, watchers);
 
     // The watch ends with the object. Only the first watcher's connection does
     // the work; the context object makes it go away with the watcher.
-    QObject::connect(o, &QObject::destroyed, watchers.constFirst(),
-                     [weak = std::weak_ptr<Watches>(watches), id, what = describeBrief(o)] {
-                         const auto ws = weak.lock();
-                         if (!ws || !ws->active.contains(id))
-                             return;
-                         ws->remove(id);
-                         if (ws->events) {
-                             ws->events->emitEvent(LogLevel::Info,
-                                                   QStringLiteral("%1 was destroyed; watch %2 ended").arg(what).arg(id),
-                                                   QStringLiteral("destroyed"), {{QStringLiteral("watch"), id}});
-                         }
-                     });
+    QObject::connect(
+            o, &QObject::destroyed, watchers.constFirst(),
+            [weak = std::weak_ptr<Watches>(watches), id, what = describeBrief(o)] {
+                const auto ws = weak.lock();
+                if (!ws || !ws->active.contains(id))
+                    return;
+                ws->remove(id);
+                if (ws->events) {
+                    ws->events->emitEvent(
+                            LogLevel::Info,
+                            QStringLiteral("%1 was destroyed; watch %2 ended").arg(what).arg(id),
+                            QStringLiteral("destroyed"), { { QStringLiteral("watch"), id } });
+                }
+            });
 
     const quint64 last = ServerPrivate::get(&server)->lastSequence();
-    const QJsonObject result{{QStringLiteral("watch"), id},
-                             {QStringLiteral("object"), idFor(o)},
-                             {QStringLiteral("signals"), QJsonArray::fromStringList(signatures)},
-                             {QStringLiteral("lastSequence"), static_cast<qint64>(last)}};
-    return ToolResult::text(QStringLiteral(
-               "Watch %1: %2 %3. Each emission becomes an event from source '%4'. After acting, call "
-               "events_wait with sources=['%4'] and sinceSequence=%5 (or events_read) to see them.")
-                                .arg(id).arg(describeBrief(o), signatures.join(QStringLiteral(", ")), kSourceName)
-                                .arg(last))
-        .setStructuredContent(result);
+    const QJsonObject result{ { QStringLiteral("watch"), id },
+                              { QStringLiteral("object"), idFor(o) },
+                              { QStringLiteral("signals"), QJsonArray::fromStringList(signatures) },
+                              { QStringLiteral("lastSequence"), static_cast<qint64>(last) } };
+    return ToolResult::text(QStringLiteral("Watch %1: %2 %3. Each emission becomes an event from "
+                                           "source '%4'. After acting, call "
+                                           "events_wait with sources=['%4'] and sinceSequence=%5 "
+                                           "(or events_read) to see them.")
+                                    .arg(id)
+                                    .arg(describeBrief(o), signatures.join(QStringLiteral(", ")),
+                                         kSourceName)
+                                    .arg(last))
+            .setStructuredContent(result);
 }
 
 /// @brief The signal_unwatch tool.
@@ -279,8 +301,10 @@ ToolResult signalUnwatch(const std::shared_ptr<Watches> &watches, const QJsonObj
             watches->remove(id);
         return ToolResult::text(QStringLiteral("Ended %1 watch(es)").arg(ids.size()));
     }
-    if (!args.contains(QStringLiteral("watch")))
-        return ToolResult::error(QStringLiteral("Give 'watch' (an id from signal_watch) or 'all': true"));
+    if (!args.contains(QStringLiteral("watch"))) {
+        return ToolResult::error(
+                QStringLiteral("Give 'watch' (an id from signal_watch) or 'all': true"));
+    }
     const double requested = args.value(QStringLiteral("watch")).toDouble();
     const int id = requested >= 1 && requested <= watches->nextId ? static_cast<int>(requested) : 0;
     const QString what = watches->remove(id);
@@ -289,8 +313,9 @@ ToolResult signalUnwatch(const std::shared_ptr<Watches> &watches, const QJsonObj
         for (const int active : watches->active.keys())
             ids << QString::number(active);
         return ToolResult::error(QStringLiteral("No watch %1. Active watches: %2")
-                                     .arg(requested)
-                                     .arg(ids.isEmpty() ? QStringLiteral("none") : ids.join(QStringLiteral(", "))));
+                                         .arg(requested)
+                                         .arg(ids.isEmpty() ? QStringLiteral("none")
+                                                            : ids.join(QStringLiteral(", "))));
     }
     return ToolResult::text(QStringLiteral("Ended watch %1 (%2)").arg(id).arg(what));
 }
@@ -310,29 +335,43 @@ void installSignalTools(Server &server)
     ToolDefinition watch;
     watch.name = QStringLiteral("signal_watch");
     watch.title = QStringLiteral("Watch a signal");
-    watch.description = QStringLiteral(
-        "Record every emission of a signal of an object as an event (source 'signals'), with its arguments, "
-        "e.g. to check that clicking a button emits clicked(), or to see which signals fire and in what order. "
-        "Returns a watch id and lastSequence: act (mouse_click, key_press, ...), then call events_wait with "
-        "sources=['signals'] and that sinceSequence. The watch lasts until signal_unwatch or until the object is "
-        "destroyed, across sessions; at most %1 at once. Give 'signal' as a name (every overload is watched) or "
-        "a signature such as 'valueChanged(int)'. object_inspect lists an object's signals.")
-                            .arg(kMaxWatches);
-    watch.inputSchema = Schema::object({
-        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec."))},
-        {QStringLiteral("signal"), Schema::property("string", QStringLiteral("Signal name or signature."))},
-    }, {QStringLiteral("object"), QStringLiteral("signal")});
-    server.addTool(watch, [&server, watches](const QJsonObject &args) { return signalWatch(server, watches, args); });
+    watch.description = QStringLiteral("Record every emission of a signal of an object as an event "
+                                       "(source 'signals'), with its arguments, "
+                                       "e.g. to check that clicking a button emits clicked(), or "
+                                       "to see which signals fire and in what order. "
+                                       "Returns a watch id and lastSequence: act (mouse_click, "
+                                       "key_press, ...), then call events_wait with "
+                                       "sources=['signals'] and that sinceSequence. The watch "
+                                       "lasts until signal_unwatch or until the object is "
+                                       "destroyed, across sessions; at most %1 at once. Give "
+                                       "'signal' as a name (every overload is watched) or "
+                                       "a signature such as 'valueChanged(int)'. object_inspect "
+                                       "lists an object's signals.")
+                                .arg(kMaxWatches);
+    watch.inputSchema = Schema::object(
+            {
+                    { QStringLiteral("object"),
+                      Schema::property("string", QStringLiteral("Object spec.")) },
+                    { QStringLiteral("signal"),
+                      Schema::property("string", QStringLiteral("Signal name or signature.")) },
+            },
+            { QStringLiteral("object"), QStringLiteral("signal") });
+    server.addTool(watch, [&server, watches](const QJsonObject &args) {
+        return signalWatch(server, watches, args);
+    });
 
     ToolDefinition unwatch;
     unwatch.name = QStringLiteral("signal_unwatch");
     unwatch.title = QStringLiteral("Stop watching a signal");
     unwatch.description = QStringLiteral("End a watch started with signal_watch, or all of them.");
     unwatch.inputSchema = Schema::object({
-        {QStringLiteral("watch"), Schema::property("integer", QStringLiteral("Watch id from signal_watch."))},
-        {QStringLiteral("all"), Schema::property("boolean", QStringLiteral("End every watch (default false)."))},
+            { QStringLiteral("watch"),
+              Schema::property("integer", QStringLiteral("Watch id from signal_watch.")) },
+            { QStringLiteral("all"),
+              Schema::property("boolean", QStringLiteral("End every watch (default false).")) },
     });
-    server.addTool(unwatch, [watches](const QJsonObject &args) { return signalUnwatch(watches, args); });
+    server.addTool(unwatch,
+                   [watches](const QJsonObject &args) { return signalUnwatch(watches, args); });
 }
 
 } // namespace QtMcp

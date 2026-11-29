@@ -33,7 +33,10 @@ void spin(int ms)
 QString uniqueName(const QString &prefix)
 {
     static QAtomicInt counter;
-    return QStringLiteral("%1-%2-%3").arg(prefix).arg(QCoreApplication::applicationPid()).arg(counter.fetchAndAddRelaxed(1));
+    return QStringLiteral("%1-%2-%3")
+            .arg(prefix)
+            .arg(QCoreApplication::applicationPid())
+            .arg(counter.fetchAndAddRelaxed(1));
 }
 
 QString resultText(const QJsonObject &toolResult)
@@ -77,16 +80,16 @@ void LocalClient::onReadyRead()
             m_responses.insert(o.value(QStringLiteral("id")).toInt(-1), o);
         } else {
             m_notifications << o;
-}
+        }
     }
 }
 
 int LocalClient::sendRequest(const QString &method, const QJsonObject &params)
 {
     const int id = m_nextId++;
-    QJsonObject msg{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                    {QStringLiteral("id"), id},
-                    {QStringLiteral("method"), method}};
+    QJsonObject msg{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                     { QStringLiteral("id"), id },
+                     { QStringLiteral("method"), method } };
     if (!params.isEmpty())
         msg.insert(QStringLiteral("params"), params);
     sendRaw(QJsonDocument(msg).toJson(QJsonDocument::Compact) + '\n');
@@ -106,7 +109,8 @@ QJsonObject LocalClient::request(const QString &method, const QJsonObject &param
 
 void LocalClient::notify(const QString &method, const QJsonObject &params)
 {
-    QJsonObject msg{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), method}};
+    QJsonObject msg{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                     { QStringLiteral("method"), method } };
     if (!params.isEmpty())
         msg.insert(QStringLiteral("params"), params);
     sendRaw(QJsonDocument(msg).toJson(QJsonDocument::Compact) + '\n');
@@ -120,19 +124,23 @@ void LocalClient::sendRaw(const QByteArray &data)
 
 QJsonObject LocalClient::initialize(const QString &protocolVersion)
 {
-    const QJsonObject r = request(QStringLiteral("initialize"),
-                                  {{QStringLiteral("protocolVersion"), protocolVersion},
-                                   {QStringLiteral("capabilities"), QJsonObject()},
-                                   {QStringLiteral("clientInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("gtest")},
-                                                                              {QStringLiteral("version"), QStringLiteral("1")}}}});
+    const QJsonObject r =
+            request(QStringLiteral("initialize"),
+                    { { QStringLiteral("protocolVersion"), protocolVersion },
+                      { QStringLiteral("capabilities"), QJsonObject() },
+                      { QStringLiteral("clientInfo"),
+                        QJsonObject{ { QStringLiteral("name"), QStringLiteral("gtest") },
+                                     { QStringLiteral("version"), QStringLiteral("1") } } } });
     notify(QStringLiteral("notifications/initialized"));
     return r;
 }
 
 QJsonObject LocalClient::callTool(const QString &name, const QJsonObject &arguments, int timeoutMs)
 {
-    const QJsonObject r = request(QStringLiteral("tools/call"),
-                                  {{QStringLiteral("name"), name}, {QStringLiteral("arguments"), arguments}}, timeoutMs);
+    const QJsonObject r = request(
+            QStringLiteral("tools/call"),
+            { { QStringLiteral("name"), name }, { QStringLiteral("arguments"), arguments } },
+            timeoutMs);
     return r.value(QStringLiteral("result")).toObject();
 }
 
@@ -143,13 +151,15 @@ QString LocalClient::callToolText(const QString &name, const QJsonObject &argume
 
 bool LocalClient::waitForNotification(const QString &method, int timeoutMs, qsizetype from)
 {
-    return waitUntil([&] {
-        for (qsizetype i = from; i < m_notifications.size(); ++i) {
-            if (m_notifications.at(i).value(QStringLiteral("method")).toString() == method)
-                return true;
-}
-        return false;
-    }, timeoutMs);
+    return waitUntil(
+            [&] {
+                for (qsizetype i = from; i < m_notifications.size(); ++i) {
+                    if (m_notifications.at(i).value(QStringLiteral("method")).toString() == method)
+                        return true;
+                }
+                return false;
+            },
+            timeoutMs);
 }
 
 // ---------------------------------------------------------------------------
@@ -167,8 +177,10 @@ bool parseResponse(QByteArray &buf, HttpResponse *out, bool closed)
     r.status = lines.value(0).split(' ').value(1).toInt();
     for (qsizetype i = 1; i < lines.size(); ++i) {
         const qsizetype c = lines.at(i).indexOf(':');
-        if (c > 0)
-            r.headers.insert(lines.at(i).left(c).trimmed().toLower(), lines.at(i).mid(c + 1).trimmed());
+        if (c > 0) {
+            r.headers.insert(lines.at(i).left(c).trimmed().toLower(),
+                             lines.at(i).mid(c + 1).trimmed());
+        }
     }
     const qsizetype bodyStart = headEnd + 4;
     if (r.headers.contains("content-length")) {
@@ -205,17 +217,20 @@ QList<HttpResponse> rawHttp(quint16 port, const QByteArray &request, int count, 
     if (!waitUntil([&] { return socket.state() == QAbstractSocket::ConnectedState; }, timeoutMs))
         return out;
     socket.write(request);
-    waitUntil([&] {
-        HttpResponse r;
-        while (out.size() < count && parseResponse(buf, &r, closed))
-            out << r;
-        return out.size() >= count || (closed && buf.isEmpty());
-    }, timeoutMs);
+    waitUntil(
+            [&] {
+                HttpResponse r;
+                while (out.size() < count && parseResponse(buf, &r, closed))
+                    out << r;
+                return out.size() >= count || (closed && buf.isEmpty());
+            },
+            timeoutMs);
     return out;
 }
 
 HttpResponse http(quint16 port, const QByteArray &method, const QByteArray &path,
-                  const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body, int timeoutMs)
+                  const QList<QPair<QByteArray, QByteArray>> &headers, const QByteArray &body,
+                  int timeoutMs)
 {
     QByteArray req = method + ' ' + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n";
     for (const auto &h : headers)
@@ -229,10 +244,13 @@ HttpResponse http(quint16 port, const QByteArray &method, const QByteArray &path
 
 QJsonObject HttpClient::initialize()
 {
-    const QJsonObject msg{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                          {QStringLiteral("id"), m_nextId++},
-                          {QStringLiteral("method"), QStringLiteral("initialize")},
-                          {QStringLiteral("params"), QJsonObject{{QStringLiteral("protocolVersion"), QStringLiteral("2025-06-18")}}}};
+    const QJsonObject msg{
+        { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+        { QStringLiteral("id"), m_nextId++ },
+        { QStringLiteral("method"), QStringLiteral("initialize") },
+        { QStringLiteral("params"),
+          QJsonObject{ { QStringLiteral("protocolVersion"), QStringLiteral("2025-06-18") } } }
+    };
     const HttpResponse r = post(msg);
     m_session = r.header("mcp-session-id");
     return r.json();
@@ -240,23 +258,26 @@ QJsonObject HttpClient::initialize()
 
 QJsonObject HttpClient::request(const QString &method, const QJsonObject &params)
 {
-    QJsonObject msg{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                    {QStringLiteral("id"), m_nextId++},
-                    {QStringLiteral("method"), method}};
+    QJsonObject msg{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                     { QStringLiteral("id"), m_nextId++ },
+                     { QStringLiteral("method"), method } };
     if (!params.isEmpty())
         msg.insert(QStringLiteral("params"), params);
     return post(msg).json();
 }
 
-HttpResponse HttpClient::post(const QJsonValue &body, const QList<QPair<QByteArray, QByteArray>> &extraHeaders)
+HttpResponse HttpClient::post(const QJsonValue &body,
+                              const QList<QPair<QByteArray, QByteArray>> &extraHeaders)
 {
-    QList<QPair<QByteArray, QByteArray>> headers{{"Content-Type", "application/json"},
-                                                {"Accept", "application/json, text/event-stream"}};
+    QList<QPair<QByteArray, QByteArray>> headers{
+        { "Content-Type", "application/json" }, { "Accept", "application/json, text/event-stream" }
+    };
     if (!m_session.isEmpty())
-        headers.append({"Mcp-Session-Id", m_session});
+        headers.append({ "Mcp-Session-Id", m_session });
     headers.append(extraHeaders);
-    const QByteArray data = body.isArray() ? QJsonDocument(body.toArray()).toJson(QJsonDocument::Compact)
-                                           : QJsonDocument(body.toObject()).toJson(QJsonDocument::Compact);
+    const QByteArray data = body.isArray()
+            ? QJsonDocument(body.toArray()).toJson(QJsonDocument::Compact)
+            : QJsonDocument(body.toObject()).toJson(QJsonDocument::Compact);
     return http(m_port, "POST", "/mcp", headers, data);
 }
 
@@ -264,7 +285,8 @@ SseStream::SseStream(quint16 port, const QByteArray &session)
 {
     QObject::connect(&m_socket, &QTcpSocket::readyRead, [this] { onReadyRead(); });
     QObject::connect(&m_socket, &QTcpSocket::connected, [this, session] {
-        m_socket.write("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\nMcp-Session-Id: "
+        m_socket.write("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: "
+                       "text/event-stream\r\nMcp-Session-Id: "
                        + session + "\r\n\r\n");
     });
     m_socket.connectToHost(QStringLiteral("127.0.0.1"), port);
@@ -299,11 +321,14 @@ int SseStream::waitForStatus(int timeoutMs)
 
 bool SseStream::waitForMessage(const QString &method, int timeoutMs)
 {
-    return waitUntil([&] {
-        return std::any_of(m_messages.cbegin(), m_messages.cend(), [&](const QJsonObject &m) {
-            return m.value(QStringLiteral("method")).toString() == method;
-        });
-    }, timeoutMs);
+    return waitUntil(
+            [&] {
+                return std::any_of(
+                        m_messages.cbegin(), m_messages.cend(), [&](const QJsonObject &m) {
+                            return m.value(QStringLiteral("method")).toString() == method;
+                        });
+            },
+            timeoutMs);
 }
 
 } // namespace QtMcpTest

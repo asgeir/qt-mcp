@@ -34,10 +34,7 @@ class OrderWindow : public QMainWindow
 {
 public:
     /// @brief Builds the form.
-    OrderWindow()
-        : m_quantity(new QSpinBox)
-        , m_coupon(new QLineEdit)
-        , m_total(new QLabel)
+    OrderWindow() : m_quantity(new QSpinBox), m_coupon(new QLineEdit), m_total(new QLabel)
     {
         setObjectName(QStringLiteral("orderWindow"));
         setWindowTitle(QStringLiteral("Acme Orders"));
@@ -75,7 +72,8 @@ public:
         m_toast = new QLabel(central);
         m_toast->setObjectName(QStringLiteral("toast"));
         m_toast->setAlignment(Qt::AlignCenter);
-        m_toast->setStyleSheet(QStringLiteral("QLabel#toast { color: #1b5e20; font-weight: bold; background: transparent; }"));
+        m_toast->setStyleSheet(QStringLiteral(
+                "QLabel#toast { color: #1b5e20; font-weight: bold; background: transparent; }"));
         m_toast->hide();
 
         connect(m_quantity, &QSpinBox::valueChanged, this, &OrderWindow::updateTotal);
@@ -121,16 +119,17 @@ private:
     /// @brief Places the order (logs it and updates the status bar).
     void placeOrder()
     {
-        qCInfo(lcOrder) << "Order placed: quantity" << m_quantity->value() << "total" << m_total->text();
+        qCInfo(lcOrder) << "Order placed: quantity" << m_quantity->value() << "total"
+                        << m_total->text();
         statusBar()->showMessage(QStringLiteral("Order placed. Thank you!"));
     }
 
-    QSpinBox *m_quantity = nullptr;      ///< Quantity, 1-99.
-    QLineEdit *m_coupon = nullptr;       ///< Coupon code entry.
-    QLabel *m_total = nullptr;           ///< Order total.
+    QSpinBox *m_quantity = nullptr; ///< Quantity, 1-99.
+    QLineEdit *m_coupon = nullptr; ///< Coupon code entry.
+    QLabel *m_total = nullptr; ///< Order total.
     QPushButton *m_placeOrder = nullptr; ///< The "Place order" button.
-    QLabel *m_toast = nullptr;           ///< Transient confirmation message.
-    double m_discount = 0.0;             ///< Fraction taken off the total.
+    QLabel *m_toast = nullptr; ///< Transient confirmation message.
+    double m_discount = 0.0; ///< Fraction taken off the total.
 };
 
 /// @brief Starts the form, with MCP listeners from the QTMCP_* environment variables.

@@ -51,7 +51,8 @@ std::optional<EventFilter> EventFilter::fromArguments(const QJsonObject &args, Q
     if (args.contains(QStringLiteral("minLevel"))) {
         const auto level = logLevelFromName(args.value(QStringLiteral("minLevel")).toString());
         if (!level) {
-            *error = QStringLiteral("Unknown minLevel; use one of: ") + logLevelNames().join(QStringLiteral(", "));
+            *error = QStringLiteral("Unknown minLevel; use one of: ")
+                    + logLevelNames().join(QStringLiteral(", "));
             return std::nullopt;
         }
         f.minLevel = *level;
@@ -122,10 +123,12 @@ void ServerPrivate::recordEvent(const Event &incoming)
                 continue;
             const QList<Event> matched = queryEvents(w->filter, w->limit, false);
             waiters.removeOne(w);
-            w->call.finish(ToolResult::text(formatEvents(matched))
-                               .setStructuredContent(QJsonObject{
-                                   {QStringLiteral("matched"), true},
-                                   {QStringLiteral("lastSequence"), static_cast<qint64>(matched.constLast().sequence)}}));
+            w->call.finish(
+                    ToolResult::text(formatEvents(matched))
+                            .setStructuredContent(QJsonObject{
+                                    { QStringLiteral("matched"), true },
+                                    { QStringLiteral("lastSequence"),
+                                      static_cast<qint64>(matched.constLast().sequence) } }));
         }
     }
 
@@ -140,13 +143,24 @@ namespace {
 QJsonObject filterProperties(const QStringList &sourceNames)
 {
     return QJsonObject{
-        {QStringLiteral("sources"), Schema::arrayProperty(Schema::enumProperty(sourceNames, QStringLiteral("A source name.")),
-                                                          QStringLiteral("Only these event sources (default: all)."))},
-        {QStringLiteral("minLevel"), Schema::enumProperty(logLevelNames(), QStringLiteral("Minimum severity (default: debug)."))},
-        {QStringLiteral("contains"), Schema::property("string", QStringLiteral("Case-insensitive substring of message or category."))},
-        {QStringLiteral("regex"), Schema::property("string", QStringLiteral("Regular expression matched against message or category."))},
-        {QStringLiteral("limit"), Schema::property("integer", QStringLiteral("Maximum events to return (default %1, max %2).")
-                                                                  .arg(kDefaultReadLimit).arg(kMaxReadLimit))},
+        { QStringLiteral("sources"),
+          Schema::arrayProperty(Schema::enumProperty(sourceNames, QStringLiteral("A source name.")),
+                                QStringLiteral("Only these event sources (default: all).")) },
+        { QStringLiteral("minLevel"),
+          Schema::enumProperty(logLevelNames(),
+                               QStringLiteral("Minimum severity (default: debug).")) },
+        { QStringLiteral("contains"),
+          Schema::property("string",
+                           QStringLiteral("Case-insensitive substring of message or category.")) },
+        { QStringLiteral("regex"),
+          Schema::property(
+                  "string",
+                  QStringLiteral("Regular expression matched against message or category.")) },
+        { QStringLiteral("limit"),
+          Schema::property("integer",
+                           QStringLiteral("Maximum events to return (default %1, max %2).")
+                                   .arg(kDefaultReadLimit)
+                                   .arg(kMaxReadLimit)) },
     };
 }
 
@@ -160,14 +174,19 @@ int limitArgument(const QJsonObject &args)
 ToolResult waitResult(const QList<Event> &matched, quint64 lastSequence, int timeoutMs)
 {
     if (matched.isEmpty()) {
-        return ToolResult::text(QStringLiteral("Timed out after %1 ms; no matching events. lastSequence=%2")
-                                    .arg(timeoutMs).arg(lastSequence))
-            .setStructuredContent(QJsonObject{{QStringLiteral("matched"), false},
-                                              {QStringLiteral("lastSequence"), static_cast<qint64>(lastSequence)}});
+        return ToolResult::text(
+                       QStringLiteral("Timed out after %1 ms; no matching events. lastSequence=%2")
+                               .arg(timeoutMs)
+                               .arg(lastSequence))
+                .setStructuredContent(QJsonObject{
+                        { QStringLiteral("matched"), false },
+                        { QStringLiteral("lastSequence"), static_cast<qint64>(lastSequence) } });
     }
     return ToolResult::text(ServerPrivate::formatEvents(matched))
-        .setStructuredContent(QJsonObject{{QStringLiteral("matched"), true},
-                                          {QStringLiteral("lastSequence"), static_cast<qint64>(matched.constLast().sequence)}});
+            .setStructuredContent(
+                    QJsonObject{ { QStringLiteral("matched"), true },
+                                 { QStringLiteral("lastSequence"),
+                                   static_cast<qint64>(matched.constLast().sequence) } });
 }
 
 } // namespace
@@ -195,10 +214,10 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
         last = filter->since;
 
     QString text = QStringLiteral("%1 event(s); lastSequence=%2; buffer holds #%3..#%4")
-                       .arg(shown.size())
-                       .arg(last)
-                       .arg(events.empty() ? 0 : events.front().sequence)
-                       .arg(lastSequence());
+                           .arg(shown.size())
+                           .arg(last)
+                           .arg(events.empty() ? 0 : events.front().sequence)
+                           .arg(lastSequence());
     if (more && tail) {
         text += QStringLiteral("; more available (call again with sinceSequence=%1)").arg(last);
     } else if (more) {
@@ -206,10 +225,10 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
     }
     if (!shown.isEmpty())
         text += QLatin1Char('\n') + formatEvents(shown);
-    return ToolResult::text(text).setStructuredContent(QJsonObject{
-        {QStringLiteral("count"), shown.size()},
-        {QStringLiteral("lastSequence"), static_cast<qint64>(last)},
-        {QStringLiteral("more"), more}});
+    return ToolResult::text(text).setStructuredContent(
+            QJsonObject{ { QStringLiteral("count"), shown.size() },
+                         { QStringLiteral("lastSequence"), static_cast<qint64>(last) },
+                         { QStringLiteral("more"), more } });
 }
 
 void ServerPrivate::eventsWait(const ToolCall &call)
@@ -224,7 +243,8 @@ void ServerPrivate::eventsWait(const ToolCall &call)
     if (!args.contains(QStringLiteral("sinceSequence")))
         filter->since = lastSequence();
     const int limit = limitArgument(args);
-    const int timeout = qBound(0, args.value(QStringLiteral("timeoutMs")).toInt(kDefaultWaitMs), kMaxWaitMs);
+    const int timeout =
+            qBound(0, args.value(QStringLiteral("timeoutMs")).toInt(kDefaultWaitMs), kMaxWaitMs);
 
     if (const QList<Event> existing = queryEvents(*filter, limit, false); !existing.isEmpty()) {
         call.finish(waitResult(existing, lastSequence(), timeout));
@@ -242,7 +262,7 @@ void ServerPrivate::eventsWait(const ToolCall &call)
     QTimer::singleShot(timeout, call.context(), [this, weak, timeout] {
         if (const auto w = weak.lock()) {
             waiters.removeOne(w);
-            w->call.finish(waitResult({}, lastSequence(), timeout));
+            w->call.finish(waitResult({ }, lastSequence(), timeout));
         }
     });
     call.onCancelled([this, weak] {
@@ -259,41 +279,57 @@ void ServerPrivate::registerEventTools()
         if (!s)
             continue;
         names << s->name();
-        described << (s->description().isEmpty() ? s->name()
-                                                  : QStringLiteral("%1 (%2)").arg(s->name(), s->description()));
+        described << (s->description().isEmpty()
+                              ? s->name()
+                              : QStringLiteral("%1 (%2)").arg(s->name(), s->description()));
     }
     const QString sourceList = described.join(QStringLiteral("; "));
     const QJsonObject filterProps = filterProperties(names);
 
     QJsonObject readProps = filterProps;
-    readProps.insert(QStringLiteral("sinceSequence"), Schema::property("integer", QStringLiteral(
-        "Only events with a sequence number greater than this, oldest first. "
-        "Pass the lastSequence of a previous call to tail. Without it the newest events are returned.")));
+    readProps.insert(
+            QStringLiteral("sinceSequence"),
+            Schema::property(
+                    "integer",
+                    QStringLiteral(
+                            "Only events with a sequence number greater than this, oldest first. "
+                            "Pass the lastSequence of a previous call to tail. Without it the "
+                            "newest events are returned.")));
     ToolDefinition read;
     read.name = QStringLiteral("events_read");
     read.title = QStringLiteral("Read events");
-    read.description = QStringLiteral(
-        "Read buffered application events (newest last). Each line is "
-        "'#sequence time level source[category]: message'. Sources: %1.").arg(sourceList);
+    read.description =
+            QStringLiteral("Read buffered application events (newest last). Each line is "
+                           "'#sequence time level source[category]: message'. Sources: %1.")
+                    .arg(sourceList);
     read.inputSchema = Schema::object(readProps);
-    read.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     q->addTool(read, [this](const QJsonObject &args) { return eventsRead(args); });
 
     QJsonObject waitProps = filterProps;
-    waitProps.insert(QStringLiteral("sinceSequence"), Schema::property("integer", QStringLiteral(
-        "Consider events after this sequence number. Defaults to the current last "
-        "sequence, i.e. only events that happen after the call.")));
-    waitProps.insert(QStringLiteral("timeoutMs"), Schema::property("integer", QStringLiteral(
-        "How long to wait (default %1, max %2).").arg(kDefaultWaitMs).arg(kMaxWaitMs)));
+    waitProps.insert(
+            QStringLiteral("sinceSequence"),
+            Schema::property(
+                    "integer",
+                    QStringLiteral("Consider events after this sequence number. Defaults to the "
+                                   "current last "
+                                   "sequence, i.e. only events that happen after the call.")));
+    waitProps.insert(QStringLiteral("timeoutMs"),
+                     Schema::property("integer",
+                                      QStringLiteral("How long to wait (default %1, max %2).")
+                                              .arg(kDefaultWaitMs)
+                                              .arg(kMaxWaitMs)));
     ToolDefinition wait;
     wait.name = QStringLiteral("events_wait");
     wait.title = QStringLiteral("Wait for an event");
-    wait.description = QStringLiteral(
-        "Wait until an event matching the filter occurs, then return the matching events. "
-        "Useful after injecting input: note lastSequence from events_read, act, then wait "
-        "with that sinceSequence. Sources: %1.").arg(sourceList);
+    wait.description = QStringLiteral("Wait until an event matching the filter occurs, then return "
+                                      "the matching events. "
+                                      "Useful after injecting input: note lastSequence from "
+                                      "events_read, act, then wait "
+                                      "with that sinceSequence. Sources: %1.")
+                               .arg(sourceList);
     wait.inputSchema = Schema::object(waitProps);
-    wait.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    wait.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     q->addAsyncTool(wait, [this](const ToolCall &call) { eventsWait(call); });
 }
 
@@ -308,7 +344,8 @@ void Server::addEventSource(EventSource *source)
         source->setParent(this);
     d->sources.append(source);
 
-    connect(source, &EventSource::eventOccurred, this, [this](const QtMcp::Event &e) { d->recordEvent(e); });
+    connect(source, &EventSource::eventOccurred, this,
+            [this](const QtMcp::Event &e) { d->recordEvent(e); });
     const QString name = source->name();
     connect(source, &QObject::destroyed, this, [this, name] {
         d->sources.removeAll(nullptr);
@@ -321,13 +358,14 @@ void Server::addEventSource(EventSource *source)
     res.name = name;
     res.title = QStringLiteral("%1 events").arg(name);
     res.description = source->description().isEmpty()
-        ? QStringLiteral("Most recent events from '%1'").arg(name)
-        : QStringLiteral("Most recent events: %1").arg(source->description());
+            ? QStringLiteral("Most recent events from '%1'").arg(name)
+            : QStringLiteral("Most recent events: %1").arg(source->description());
     res.mimeType = QStringLiteral("text/plain");
     addResource(res, [this, name](const QString &) {
         EventFilter f;
         f.sources << name;
-        return ResourceContents::fromText(ServerPrivate::formatEvents(d->queryEvents(f, 500, true)));
+        return ResourceContents::fromText(
+                ServerPrivate::formatEvents(d->queryEvents(f, 500, true)));
     });
 
     d->registerEventTools();
@@ -339,7 +377,7 @@ QList<EventSource *> Server::eventSources() const
     for (const auto &s : d->sources) {
         if (s)
             list << s.data();
-}
+    }
     return list;
 }
 
@@ -352,6 +390,9 @@ void Server::setEventBufferCapacity(int capacity)
     }
 }
 
-int Server::eventBufferCapacity() const { return d->eventCapacity; }
+int Server::eventBufferCapacity() const
+{
+    return d->eventCapacity;
+}
 
 } // namespace QtMcp

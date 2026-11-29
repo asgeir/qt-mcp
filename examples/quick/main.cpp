@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     QtMcp::Server mcp;
     QtMcp::installQuickIntegration();
     QtMcp::installStandardTools(mcp);
-    QtMcp::installQmlTools(mcp);   // qml_eval, ui_open_qml, ui_close
+    QtMcp::installQmlTools(mcp); // qml_eval, ui_open_qml, ui_close
     if (!mcp.listenFromEnvironment()) {
         mcp.listenHttp(QHostAddress::LocalHost, 8766);
         mcp.listenLocal(QStringLiteral("qtmcp-quick-demo"));
@@ -30,8 +30,9 @@ int main(int argc, char **argv)
     qInfo("MCP (HTTP): %s", qPrintable(mcp.httpUrl().toString()));
 
     QQmlApplicationEngine engine;
-    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
-                     [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    QObject::connect(
+            &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+            [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("QtMcpDemo", "Main");
     return QGuiApplication::exec();
 }
