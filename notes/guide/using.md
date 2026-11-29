@@ -57,7 +57,7 @@ Or fetch it at configure time:
 include(FetchContent)
 FetchContent_Declare(qtmcp
     GIT_REPOSITORY https://github.com/asgeir/qt-mcp.git
-    GIT_TAG        main)
+    GIT_TAG        master)
 FetchContent_MakeAvailable(qtmcp)
 ```
 
