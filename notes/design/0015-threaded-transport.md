@@ -1,0 +1,395 @@
+# 0015: Answering while the main thread is blocked
+
+| | |
+|---|---|
+| **Status** | Accepted; phases 1 and 2 implemented, 3 to 6 not yet |
+| **Created** | 2026-11-29 |
+| **Updated** | 2026-11-29 |
+| **Implemented in** | Phases 1 and 2: the commit after the one that added this roster ("Make ToolCall thread-safe and give dispatch a catalog snapshot") |
+| **Updates** | [0002](0002-core-server.md) (one thread; ToolCall; dispatch) |
+| **Related** | [0005](0005-events.md) and [0013](0013-models-state-and-layout.md) (the stall source, which stays independent), [0007](0007-limits-hardening-fuzzing.md) (limits) |
+
+This was the first document written *before* its implementation. It
+assumes you have read [architecture.md](../guide/architecture.md),
+especially "Rules the code relies on".
+
+- [The problem](#the-problem)
+- [Goals and non-goals](#goals-and-non-goals)
+- [The idea in one picture](#the-idea-in-one-picture)
+- [Public API](#public-api)
+- [Who owns what](#who-owns-what)
+- [A tool call, step by step](#a-tool-call-step-by-step)
+- [When the GUI thread doesn't answer](#when-the-gui-thread-doesnt-answer)
+- [Tools that may run on the worker](#tools-that-may-run-on-the-worker)
+- [Rules that replace "one thread"](#rules-that-replace-one-thread)
+- [Starting and stopping](#starting-and-stopping)
+- [Testing](#testing)
+- [Phases](#phases)
+- [Rejected alternatives](#rejected-alternatives)
+- [Decisions](#decisions)
+- [Implementation notes](#implementation-notes)
+
+## The problem
+
+All of QtMcp runs on one thread, the one that owns the `Server`, which in
+practice is the GUI thread. That keeps the code simple: no locks, and tool
+handlers may touch widgets, Qt Quick items and models directly.
+
+The price is paid exactly when an agent could help most. When the GUI thread
+is blocked (a long computation, a synchronous network call, a deadlock, a
+modal loop gone wrong), QtMcp can't read the sockets either:
+
+- a client's request hangs until the client gives up, with no explanation;
+- `ping`, `initialize` and `tools/list` hang too, so the client can't even
+  tell the application is alive;
+- the `stalls` event source reports the freeze, but only after it ends.
+
+An agent asked "why does the app freeze when I click Export?" sees nothing
+while the freeze happens.
+
+## Goals and non-goals
+
+Goals:
+
+1. **The protocol keeps working while the GUI thread is blocked.**
+   `initialize`, `ping`, `tools/list`, `resources/list` and session handling
+   answer at once.
+2. **A tool call that the GUI thread can't start fails clearly.** For
+   example: "the main thread has not responded for 4.2 s; it may be blocked
+   (see app_status)". It does not hang.
+3. **The agent can ask whether, and for how long, the GUI thread is
+   blocked,** through a new `app_status` tool, while it is happening.
+4. **Tool handlers don't change.** Every existing handler, ours and every
+   user's, keeps running on the GUI thread, with the same `ToolCall` API.
+5. **It is opt-in.** Without it, QtMcp behaves and performs exactly as today.
+
+Non-goals:
+
+- Running ordinary tools on another thread. They touch GUI objects, which Qt
+  only allows on the GUI thread.
+- Inspecting objects while the GUI thread is blocked. It might be in the
+  middle of changing them.
+- A pool of worker threads. One is enough for a debugging server.
+- Main-thread stack samples ("where is it stuck?"). That is the natural next
+  step, but needs platform-specific code; see [Phases](#phases).
+
+## The idea in one picture
+
+```
+ GUI thread (the Server's thread)            worker thread ("qtmcp-io")
+ --------------------------------            --------------------------
+ Server object, registries                   HttpTransport, LocalTransport
+ tool handlers, resource readers   <--post--  sessions, JSON-RPC dispatch
+ event sources, ObjectTree         --post-->  replies, notifications
+ heartbeat timer  ----(atomic time)---------> "GUI unresponsive for N ms"
+```
+
+The worker owns everything that talks to clients. The GUI thread owns
+everything that touches the application. They only exchange messages: queued
+calls (`QMetaObject::invokeMethod(..., Qt::QueuedConnection)`), plus a few
+atomics and immutable snapshots. Neither side reaches into the other's state.
+
+## Public API
+
+```cpp
+// qtmcp/server.h
+enum class ServerThreading {
+    GuiThread,   ///< Everything on the server's thread (today's behaviour, the default).
+    WorkerThread ///< Transports and dispatch on a worker; tools still on the server's thread.
+};
+
+/// Must be called before the first listen*() call; returns false (with a warning) afterwards.
+bool setThreading(ServerThreading threading);
+ServerThreading threading() const;
+
+struct ServerLimits {
+    // ... existing fields ...
+    int guiResponseTimeoutMs = 5000; ///< WorkerThread only: a tool call the GUI thread hasn't
+                                     ///< started within this time fails with an explanation.
+};
+```
+
+`listenFromEnvironment()` also reads `QTMCP_THREADED=1`, so a developer can
+switch it on without rebuilding.
+
+Everything else keeps its signature. A few functions change behaviour, all
+from the GUI thread's point of view:
+
+| Function | In WorkerThread mode |
+|----------|---------------------|
+| `listenHttp()`, `listenLocal()`, `close()` | Run on the worker. The GUI thread waits for the result (see rule 3). |
+| `sessionCount()` | Reads an atomic counter the worker keeps. |
+| `sessionStarted` / `sessionEnded` | Still emitted on the GUI thread, queued from the worker. |
+| `addTool()`, `removeTool()`, `addResource()`, ... | Update the registry, then publish a new snapshot to the worker. |
+| `sendLogMessage()`, `notifyResourceUpdated()` | Post to the worker. |
+| `ToolCall::finish()`, `reportProgress()` | May be called from any thread, in both modes (a change from today). |
+
+## Who owns what
+
+Every piece of state has exactly one owning thread. Only that thread
+writes it.
+
+| State (today in `ServerPrivate` / `Session`) | Owner | How the other thread sees it |
+|---|---|---|
+| Tools, resources, instructions, server info | GUI | An immutable `Catalog` snapshot (see below) |
+| Sessions: protocol version, client info, log level, subscriptions, `notify` | Worker | Only through queued messages |
+| Active tool calls per session (`activeCalls`) | Worker | Not at all |
+| `ToolCallPrivate` | Shared, behind a mutex | See [the next section](#a-tool-call-step-by-step) |
+| Transports, sockets, HTTP connections | Worker | Not at all |
+| Event buffer, waiters (`events`, `waiters`) | GUI, until phase 4 | Phase 4: a mutex, so `events_*` can run on the worker |
+| Coalescing timers (`listChangedTimer`, `eventResourceTimer`) | Worker | The GUI thread posts "something changed" |
+| Event sources, `LogEventSource`, `ObjectTree`, integrations | GUI | Unchanged |
+| Heartbeat | GUI writes | The worker reads an `std::atomic<qint64>` |
+| `ServerLimits` | GUI sets, before listening | Copied to the worker when it starts |
+
+**The catalog snapshot.** `tools/list`, `resources/list`, `initialize` and
+argument validation need the registries, which belong to the GUI thread. The
+worker must not wait for the GUI thread to read them, because that is
+exactly what fails while it is blocked. So:
+- After every change, the GUI thread builds a new
+  `std::shared_ptr<const Catalog>`, holding definitions and schemas but not
+  the handlers, and swaps it in under a small mutex.
+- The worker copies the pointer and reads the snapshot without any lock.
+- Changes are rare (registration happens at startup), so copying is cheap.
+- `list_changed` is sent once the new snapshot is published.
+
+## A tool call, step by step
+
+1. **On the worker,** the transport hands `tools/call` to dispatch.
+   - Dispatch checks the session and the concurrent-call limit, and checks
+     the arguments against the catalog snapshot.
+   - It creates the `ToolCallPrivate`, records it in `activeCalls`, and
+     notes the time.
+2. **The worker posts the call to the GUI thread,** with
+   `invokeMethod(guiContext, ...)`. Nothing waits.
+3. **On the GUI thread:**
+   - It looks the handler up in the real registry. The tool may have been
+     removed since the snapshot; then it answers "unknown tool".
+   - It marks the call **started**, creates `context()` (a GUI-thread
+     QObject, as today), and runs the handler.
+4. **The handler finishes the call,** now or later, from the GUI thread or
+   any other. `finish()`:
+   - takes the mutex, marks the call finished (a second `finish` does
+     nothing), and takes the reply out;
+   - posts the reply to the worker;
+   - has the context deleted on the GUI thread.
+5. **On the worker,** the reply is written to the client, and the call
+   leaves `activeCalls`.
+
+**Cancelling** (`notifications/cancelled`, or the session ending) starts on
+the worker:
+- It marks the call cancelled under the mutex. If the call has started, it
+  posts the cancel handlers to the GUI thread, because handlers expect to
+  run there, exactly as today.
+- If the call hasn't started, the GUI thread will find it cancelled and
+  never run the handler.
+
+**Progress** (`reportProgress()`) posts a notification to the worker.
+
+## When the GUI thread doesn't answer
+
+**The heartbeat.** A 100 ms timer on the GUI thread stores the current time
+in an atomic. It uses the same idea as `StallEventSource`, but is a
+separate timer: see [Decisions](#decisions). The worker computes "GUI
+unresponsive for N ms" as now minus that time, minus 100 ms.
+
+**The start timeout.** When dispatch posts a call, it starts a single-shot
+timer on the worker of `guiResponseTimeoutMs`. If the call hasn't *started*
+when it fires:
+- the worker marks it cancelled, so a late start does nothing, and answers
+  with a tool error:
+
+  > The application's main thread has not responded for 5.3 s, so `screenshot`
+  > could not run. It is probably blocked (a long computation, a synchronous
+  > call or a deadlock). `app_status` reports how long; the `stalls` events
+  > will say when it recovers.
+
+- The timeout only covers *starting*. A call that started and is still
+  running, such as a 30-second `events_wait` or an asynchronous tool waiting
+  for the application, is not limited, as today.
+
+**`app_status`**, a new tool that runs on the worker, returns:
+- whether the GUI thread is responding, and for how long it hasn't been;
+- the number of calls waiting to start, and how long the oldest has waited;
+- the last few stall events, once phase 4 makes the buffer readable from
+  the worker.
+
+## Tools that may run on the worker
+
+Some tools never touch the application: they read QtMcp's own thread-safe
+state. A new field marks them:
+
+```cpp
+// internal: ServerPrivate::ToolEntry, not the public ToolDefinition (see Decisions)
+struct ToolEntry {
+    // ...
+    bool threadSafe = false; ///< WorkerThread mode: run the handler on the worker thread.
+};
+```
+
+The handler of a `threadSafe` tool runs on the worker, and must not touch
+GUI objects. In GuiThread mode the field does nothing. Built-in candidates:
+- `app_status`;
+- after phase 4, `events_read` and `events_wait`, so the agent can watch the
+  log while the GUI thread is stuck. Log messages from other threads, and
+  `stalls`, still arrive.
+
+The flag stays internal at first (see [Decisions](#decisions)). If it is ever
+made public, its documentation must say plainly what it promises.
+
+## Rules that replace "one thread"
+
+Rule 1 in architecture.md ("one thread") becomes these:
+
+1. **Two threads, one owner per piece of state** (the table above). Change
+   state only on its owning thread.
+2. **Threads only exchange queued messages,** plus the heartbeat atomic, the
+   catalog snapshot and the `ToolCallPrivate` mutex. Nothing else is shared.
+3. **The worker never waits for the GUI thread.** Not with
+   `BlockingQueuedConnection`, not with a mutex the GUI thread holds while
+   running application code. The GUI thread may wait for the worker, in
+   `listen*()`, `close()` and the destructor, because the worker never waits
+   back, so this can't deadlock.
+4. **Tool handlers, resource readers and cancel handlers run on the GUI
+   thread,** unless the tool is `threadSafe`.
+5. **No `QObject` is used from both threads,** and none is moved across them
+   except the transports, which are created on the worker.
+
+## Starting and stopping
+
+- **Starting:** the first `listen*()` call in WorkerThread mode starts a
+  `QThread` called "qtmcp-io", and creates the transports on it. It then
+  waits for the listen result.
+- **Stopping** happens in `~Server`, `close()` or at application exit, on
+  the GUI thread:
+  1. Post "shut down" to the worker. The worker closes the listeners and
+     every session; their calls are marked cancelled. It posts their cancel
+     handlers to the GUI thread, then exits its event loop.
+  2. Wait for the thread to finish. This doesn't deadlock: the worker never
+     waits for the GUI thread.
+  3. Run the cancel handlers posted in step 1 now, before the registries go.
+     Then destroy the rest, as today.
+- **If the application exits while the GUI thread is blocked,** nothing new
+  happens: the process just ends.
+
+## Testing
+
+- **Both modes, everywhere:** the core and GUI test programs run twice under
+  ctest, once with `QTMCP_TEST_THREADING=worker`. The fixtures read it and
+  call `setThreading()`. Every existing test becomes a test of the new mode.
+- **New tests:**
+  - With the GUI thread blocked (a test tool that sleeps), `ping`,
+    `initialize` and `tools/list` answer at once.
+  - A call made while it is blocked fails after `guiResponseTimeoutMs` with
+    the "not responded" message; `app_status` reports the block.
+  - After the block, calls work again. A call that timed out doesn't run
+    late.
+  - Races: `finish` against `cancel`, a session ending during a call,
+    `removeTool` while a call is queued, and destroying the server with
+    calls in flight.
+- **ThreadSanitizer:** a TSan build (`-fsanitize=thread`) of the whole suite
+  in both modes. It is the only tool that sees data races; the existing
+  UBSan and ASan runs can't. Phase 1 showed that it works against a normal
+  Qt, not built with TSan, as long as every hand-over between threads goes
+  through `HomeLink`. Its mutex makes the hand-over visible to TSan; see
+  architecture.md, "`ToolCall` and `ToolCallPrivate`". The command is in
+  developing.md's sanitizer section.
+- **The fuzzers** drive `handleMessage` on one thread, as now. A second
+  fuzz target sends messages through the worker while the GUI thread is
+  busy.
+- **The smoke test** gains a run with `QTMCP_THREADED=1`.
+
+## Phases
+
+Each phase is a separate change that leaves everything working.
+
+1. **Make `ToolCall` thread-safe.** A mutex in `ToolCallPrivate`;
+   `finish()`, `cancel()` and `reportProgress()` safe from any thread.
+   Nothing else changes. This is also useful on its own: async handlers that
+   finish from a worker thread.
+2. **The catalog snapshot,** used by dispatch in both modes. There's still
+   only one thread.
+3. **The worker thread.** `setThreading()`, the transports and sessions on
+   the worker, tool calls posted to the GUI thread. The tests run in both
+   modes, plus the TSan build.
+4. **The heartbeat, the start timeout and `app_status`.**
+5. **A thread-safe event buffer,** `threadSafe` tools, and `events_*` on the
+   worker.
+6. **Later, separately:** main-thread stack samples in `app_status`: thread
+   state on macOS, a signal handler on Linux. Without debug info it gives
+   addresses only.
+
+Phases 1 and 2 are safe to do first, even if the rest waits. Both are done:
+- **Phase 1:** `ToolCall` is thread-safe, with `HomeLink`.
+- **Phase 2:** dispatch reads a `Catalog` snapshot, and `startToolCall()`
+  is split from `handleToolsCall()`.
+
+Their tests are in `tests/core/test_toolcall.cpp`. The full suite is clean
+under ThreadSanitizer.
+
+## Rejected alternatives
+
+- **A helper that moves the whole `Server` to a worker thread.** Every GUI
+  tool would then touch widgets and items from the wrong thread. That
+  crashes now and then, rather than failing cleanly. It is the trap this
+  design exists to avoid.
+- **A second, tiny server on its own thread, answering only `ping` and
+  status.** Clients connect to one endpoint, so they would need two MCP
+  servers configured, and the main one would still hang.
+- **Letting the bridge answer on the application's behalf.** It only covers
+  the local socket. And the bridge can't tell "blocked" from "slow" without
+  a heartbeat from the application, which needs the same thread.
+- **`BlockingQueuedConnection` from the worker to the GUI thread for each
+  call.** Simple, but the worker would block with the GUI thread, which
+  defeats the purpose. It also deadlocks if the GUI thread ever waits for
+  the worker.
+
+## Decisions
+
+The questions this proposal first left open, as decided:
+
+1. **`guiResponseTimeoutMs` defaults to 5 seconds,** and is configurable
+   through `ServerLimits`. Some applications do long-running work on the GUI
+   thread on purpose; they raise it.
+2. **GuiThread stays the default for now.** WorkerThread may become the
+   default in a later release, but GuiThread remains an option for
+   applications that won't allow the extra thread.
+3. **`threadSafe` stays internal** (a field of the private tool entry, not of
+   the public `ToolDefinition`) until someone needs it.
+4. **The `stalls` source stays independent** of the threading mode and of the
+   worker. It keeps its own timer on the GUI thread. The worker's heartbeat is
+   a separate GUI-thread timer, so a busy worker can't skew the stall
+   reports, and the stall reports don't depend on the server.
+5. **Windows is out of scope.** The project is developed and tested on Linux
+   and macOS. Nothing in the design is meant to rule Windows out, but it isn't
+   tested there.
+
+Phases 1 and 2 are approved to start.
+
+## Implementation notes
+
+**Phases 1 and 2** ("Make ToolCall thread-safe and give dispatch a catalog snapshot"):
+- **`HomeLink`.** A call finished on another thread posts its reply to the
+  server's thread. It must not post to a `Server` that is being destroyed
+  on its own thread, because `QMetaObject::invokeMethod` on such an object
+  is a race. So posts go through `HomeLink`, whose mutex `~Server` takes to
+  clear it before tearing anything down. This wasn't in the design; the
+  lifetime question came up while writing phase 1.
+- **ThreadSanitizer works against a normal Qt.** The design expected TSan to
+  need a TSan build of Qt, because it can't see the locking inside an
+  uninstrumented Qt's event queue. Phase 1's first TSan run reported every
+  hand-over as a race: 11 false positives. A process-wide hand-over mutex,
+  taken around each post and again before the posted function touches its
+  captures, makes the ordering visible. The whole suite is now clean under
+  TSan, so phase 3 won't need a special Qt. The rule that all hand-overs go
+  through `HomeLink` follows from it.
+- **The call's `context` is created in `startToolCall()`,** on the server's
+  thread, not in `handleToolsCall()`. In phase 3 that code runs on the
+  worker, and the context has to live where the handlers use it.
+- **`startToolCall()` checks the registry again,** because a tool can be
+  removed between dispatch reading the catalog and the call starting. It
+  also skips calls cancelled before they started. Both are tested, single
+  threaded for now.
+- **`handleInitialize()`, `handleToolsCall()` and `startToolCall()` became
+  `const`,** since they no longer touch the registries. clang-tidy asked for
+  it.

@@ -1,0 +1,85 @@
+# 0005: Events
+
+| | |
+|---|---|
+| **Status** | Implemented |
+| **Created** | 2026-11-29 (after the fact) |
+| **Updated** | 2026-11-29 |
+| **Implemented in** | 3b78a01; fixes in fbe8968, 9a15645 |
+| **Updated by** | [0009](0009-signal-watches.md) (the `signals` source), [0013](0013-models-state-and-layout.md) (the `stalls` source) |
+| **Related** | [0011](0011-qml-windows.md) (events in QML) |
+
+## Summary
+
+Anything that happens in the application can become an *event*:
+- a Qt log message, through `LogEventSource`;
+- a signal emission, through `signal_watch`;
+- a main-thread stall;
+- the application's own events, through `EventSource`.
+
+The server numbers events and keeps them in a ring buffer. Clients read
+them with `events_read`, wait for them with `events_wait`, subscribe to
+`events://<source>` resources, and receive them as MCP log notifications.
+
+## Motivation
+
+After acting, an agent needs to know what the application *did*.
+Screenshots show the result, but not "the save failed with a warning", or
+"the request timed out". The Qt log usually says. An agent also needs to
+*wait* for something to happen, without sleeping and polling.
+
+MCP log notifications alone aren't enough. Many clients don't show them to
+the model, and they can't be read back later or waited for.
+
+## Design
+
+- **`EventSource`:** a named stream. `emitEvent()` is safe from any thread:
+  from another thread the event is queued to the source's thread. Add
+  sources with `Server::addEventSource()`.
+- **The buffer:** the newest 5000 events, each numbered with an increasing
+  sequence number. `events_read` filters by source, level, category, text,
+  regular expression and `sinceSequence`. It pages, and says when older
+  events were dropped.
+- **`events_wait`:** waits up to a timeout for the first matching event
+  after `sinceSequence`. Note `lastSequence` before acting, then wait from
+  it, and nothing that happened in between is missed.
+- **`LogEventSource`:** a Qt message handler.
+  - It *chains* to the previous handler, so the console output stays.
+  - It follows Qt's logging rules.
+  - Only one can be active per process; a second one reports that it is
+    inactive.
+- **Each source is also** a subscribable resource (`events://name`), and
+  each event an MCP `notifications/message` at its level.
+
+## Alternatives considered
+
+- **Log notifications only:** clients often ignore them, and there's no
+  history and no way to wait.
+- **Tailing a log file:** applications don't all log to files, and the
+  sequence numbers and waiting would be lost.
+
+## Implementation notes
+
+- **An automatic clang-tidy fix** moved `m_active = true` into a
+  constructor's initializer list. A second, *inactive* `LogEventSource` then
+  believed it was active, and its destructor would have removed the first
+  one's message handler. It was found and fixed by hand. The lesson, to
+  read tool-generated diffs as carefully as hand-written ones, is in
+  [reviewing.md](../guide/reviewing.md).
+- **fbe8968:** destroying a `LogEventSource` restored *its* previous handler
+  even when another handler had been installed after it, which broke the
+  chain. It now only restores the handler if its own is still the current
+  one.
+- **Later additions:**
+  - the `signals` source ([0009](0009-signal-watches.md));
+  - the `stalls` source, whose stalls while the application is in the
+    background are marked as such since 9a15645
+    ([0013](0013-models-state-and-layout.md));
+  - the `qtmcp` object in agent-made QML windows, which receives every
+    event ([0011](0011-qml-windows.md)).
+
+## References
+
+- `src/core/events.cpp`, `eventsource.cpp`, `logeventsource.cpp`
+- [using.md, "The application log and other events"](../guide/using.md#the-application-log-and-other-events)
+- `tests/core/test_events.cpp`

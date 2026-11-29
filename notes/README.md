@@ -23,6 +23,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
+| Find out *why* something is designed the way it is, or propose a change | [design/README.md](design/README.md): numbered design documents, RFC style |
 | See what QtMcp can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
 | See an agent visualize live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
@@ -69,6 +70,10 @@ notes/
 │   ├── containers.md      applications in Docker containers, launched from an IDE
 │   ├── release.md         an MCP interface in a release build: what to do and not do
 │   └── images/            screenshots used by the guides
+├── design/                numbered design documents (RFC style): why things are the way they are
+│   ├── README.md          the roster, with status
+│   ├── 0001-design-documents.md   how design documents work
+│   └── 0002-...md to 0015-...md   one per design
 └── examples/
     ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working
     ├── packet-lag.md          walkthrough: a network timing bug, found with an agent-made QML window
@@ -81,6 +86,10 @@ notes/
   same change. Reviewers check for this (see [reviewing.md](guide/reviewing.md)).
 - When you add a document under `notes/`, add it to the table and the contents
   tree above.
+- **Design changes get a design document** in `design/`, numbered and never
+  deleted. Implementing one updates its status and its "Implementation
+  notes" (what changed along the way), not its design. See
+  [design/0001](design/0001-design-documents.md).
 - Walkthroughs in `examples/` show real output. Re-run them when the tools'
   output changes, and keep their example applications in `examples/` working.
 - Write for a junior developer. Explain project-specific terms the first time

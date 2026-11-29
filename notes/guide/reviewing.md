@@ -153,6 +153,14 @@ These are the most common source of crashes in asynchronous Qt code.
       `ServerLimits` field, and the limit has a test in `test_limits.cpp`.
 - [ ] Secrets are compared with `Http::bearerTokenMatches` (constant time),
       not `==`.
+- [ ] A change of design (architecture, public API, threads or processes) has
+      a [design document](../design/README.md), or updates one: its status,
+      "Implemented in" and implementation notes, including what changed
+      while implementing it.
+- [ ] Data that crosses threads goes through `HomeLink::run()` (or is an
+      atomic or behind a mutex), and the change was run under
+      [ThreadSanitizer](developing.md#sanitizers). Code that changes a
+      registry calls `publishCatalog()`.
 - [ ] A change to a `GuiIntegration` hook (`model`, `cellGeometry`,
       `layoutInfo`, ...) covers both Qt Widgets and Qt Quick, or says why
       not, and is tested with both.

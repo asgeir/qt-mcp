@@ -1,0 +1,108 @@
+# 0001: Design documents
+
+| | |
+|---|---|
+| **Status** | Active |
+| **Created** | 2026-11-29 |
+| **Updated** | 2026-11-29 |
+| **Related** | Every document in [this directory](README.md) |
+
+## Summary
+
+QtMcp records its designs as numbered documents in `notes/design/`, in the
+style of RFCs:
+- each one has a permanent number, a status and links to the documents it
+  updates or replaces;
+- it says what was decided and why;
+- once it is implemented, it also says what changed while it was being
+  implemented.
+
+This document says how they work.
+
+## Why
+
+The guides in `notes/guide/` describe how QtMcp works *now*, and they change
+with the code. That is right for someone using or changing the library. It
+loses the *why*:
+- the alternatives that were rejected;
+- the bugs that shaped a design;
+- the reason an odd-looking piece of code is the way it is.
+
+Design documents keep that, permanently and in one place, so a contributor,
+a reviewer or an AI agent can find out why before changing something.
+
+## When to write one
+
+- **Before** building a feature that changes the architecture, adds a public
+  API, adds threads or processes, or that a reviewer would otherwise ask
+  "why this way?" about.
+- **After the fact,** for something already built without one, if a future
+  contributor would need its reasoning. Most of 0002 to 0014 are like this.
+- **Not** for bug fixes, small tools that follow an existing pattern, or
+  documentation changes. Those are recorded in the commit message and, if
+  instructive, in [reviewing.md, "Problems we have actually hit"](../guide/reviewing.md#problems-we-have-actually-hit).
+
+## The file
+
+- **Name:** `NNNN-short-name.md`. The number is the next free one, in order
+  of creation. It is never reused, and the file is never renumbered or
+  deleted.
+- **Header:** a table with these rows. Leave out link rows that would be
+  empty.
+
+  | Row | Meaning |
+  |-----|---------|
+  | Status | One of the statuses below |
+  | Created | Date the document was first written |
+  | Updated | Date of the last change |
+  | Implemented in | The commits (short hashes) that implemented it |
+  | Updates | Earlier documents this one extends or changes in part |
+  | Updated by | Later documents that extend or change this one in part |
+  | Supersedes | Earlier documents this one replaces |
+  | Superseded by | Later documents that replace this one |
+  | Related | Other documents worth reading alongside |
+
+- **Sections**, in this order. Leave out the ones that don't apply.
+  1. **Summary:** a paragraph.
+  2. **Motivation:** the problem, and the goals and non-goals.
+  3. **Design:** what was decided. Concrete: APIs, data, rules.
+  4. **Alternatives considered:** what was rejected, and why.
+  5. **Implementation notes:** what changed while it was being implemented,
+     and afterwards (review findings, test discoveries), each with its commit.
+     This is the part RFCs usually lack, and the most useful one later.
+  6. **Open questions** or **Decisions:** questions still open, or how they
+     were settled.
+  7. **References:** the code, tests and guides involved.
+
+## Statuses
+
+| Status | Meaning |
+|--------|---------|
+| Draft | Being written or discussed; not agreed |
+| Accepted | Agreed; not (fully) implemented. Say which parts are done. |
+| Implemented | Built as described, or with the changes listed in its implementation notes |
+| Superseded | Replaced by a later document (see "Superseded by") |
+| Withdrawn | Abandoned; kept for the record, with the reason |
+| Active | For process documents like this one |
+
+## Changing a document
+
+- **Before it is implemented:** edit freely, and update the date.
+- **While and after it is implemented:** change the status, the
+  "Implemented in" row and the implementation notes. Fix mistakes and add
+  clarifications. Don't rewrite the design to match what was built; record
+  the difference in the implementation notes instead. The design as decided
+  is part of the record.
+- **A real change of design:** write a new document. It "updates" the old one
+  (for a change to one part) or "supersedes" it (for a replacement). Add the
+  reverse link ("Updated by" or "Superseded by") to the old one.
+- **Cross-links** go both ways, and use relative links (`0005-events.md`), so
+  they work on GitHub and in the link check (`tests/check_links.py`).
+
+## Implementation notes
+
+- [README.md](README.md) in this directory lists every document. Add yours
+  there in the same change.
+- 0002 to 0014 were written after the fact, from the commit history and the
+  review records, on the day 0015 was being implemented. Their "Created"
+  dates are that day; "Implemented in" gives the real history.
