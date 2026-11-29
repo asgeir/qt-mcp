@@ -1,0 +1,6 @@
+{
+  "build": ["cmake", "--build", "../../build", "--target", "pump-monitor"],
+  "run": ["../../build/examples/pump-monitor/pump-monitor"],
+  "local": "pump-monitor-mcp",
+  "http": 8799
+}

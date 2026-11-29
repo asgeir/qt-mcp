@@ -28,7 +28,9 @@ The core depends only on QtCore and QtNetwork. It speaks JSON-RPC through
 [applications in Docker containers](notes/guide/containers.md) and
 [an MCP interface in release builds](notes/guide/release.md). To see what it can do, follow
 [the walkthrough](notes/examples/invisible-overlay.md), which diagnoses a real
-UI bug step by step.
+UI bug step by step, and [the packet-lag walkthrough](notes/examples/packet-lag.md),
+where the agent draws its own QML window inside the app to find a network
+timing bug.
 
 ## Drop it in
 
@@ -89,6 +91,7 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 | `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
 | `signal_watch` / `signal_unwatch` | record each emission of a signal (with its arguments) as an event |
+| `ui_open_qml` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (QtMcp::Quick, `installQmlWindowTools()`) |
 | `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
 | `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |
 | `type_text` | type a string into the focused (or given) object |

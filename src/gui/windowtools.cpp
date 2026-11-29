@@ -66,6 +66,8 @@ QJsonObject windowJson(QWindow *w)
         j.insert(QStringLiteral("screen"), w->screen()->name());
     if (w == QGuiApplication::focusWindow())
         j.insert(QStringLiteral("focus"), true);
+    if (w->property("qtmcpCreatedWindow").toBool())
+        j.insert(QStringLiteral("createdBy"), QStringLiteral("ui_open_qml"));
     return j;
 }
 

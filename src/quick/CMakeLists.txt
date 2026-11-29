@@ -1,6 +1,8 @@
 qt_add_library(QtMcpQuick ${QTMCP_LIBRARY_TYPE}
     qtmcp/quickintegration.h
+    qtmcp/qmlwindowtools.h
     quickintegration.cpp
+    qmlwindowtools.cpp
 )
 add_library(QtMcp::Quick ALIAS QtMcpQuick)
 
@@ -15,4 +17,4 @@ target_include_directories(QtMcpQuick PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_BINARY_DIR})
 
-target_link_libraries(QtMcpQuick PUBLIC QtMcp::Gui Qt6::Quick)
+target_link_libraries(QtMcpQuick PUBLIC QtMcp::Gui Qt6::Quick Qt6::Qml)

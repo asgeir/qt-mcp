@@ -304,12 +304,19 @@ argument schema are sent to the client, so an AI agent can read how to use them.
 | `mouse_scroll` | Turn the mouse wheel |
 | `key_press` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C` |
 | `type_text` | Type a string |
+| `ui_open_qml` | Open a window of the agent's own, written in QML and bound to live application objects (QtMcp::Quick; see [below](#windows-the-agent-writes-in-qml)) |
+| `ui_close` | Close such a window |
 | `events_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
 | `events_wait` | Wait until a matching event happens |
 
 You can also install subsets: `installWindowTools()`, `installInputTools()`
 (both in `<qtmcp/guitools.h>`) and `installIntrospectionTools()`
 (`<qtmcp/introspectiontools.h>`, which includes `installSignalTools()`).
+
+`ui_open_qml` and `ui_close` are not part of `installStandardTools()`, because
+they need Qt Quick. Install them with `installQmlWindowTools(server)` from
+`<qtmcp/qmlwindowtools.h>` (link `QtMcp::Quick`). That works in Qt Widgets
+applications too.
 
 ### Where did the input go?
 
@@ -367,6 +374,53 @@ mcp events_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000
 - A signal that fires very often (a timer, a mouse-move handler) fills the
   event buffer quickly and pushes older events out. Unwatch it when you are
   done.
+
+### Windows the agent writes in QML
+
+`ui_open_qml` lets the agent open a window of its own inside your
+application, to show what is going on: a live counter, a log of signals as
+they fire, a plot of a value over time, next to the real UI. The agent writes
+the QML and passes in your objects by spec:
+
+```json
+{
+  "qml": "import QtQuick\nWindow { width: 260; height: 80\n  Text { text: 'Queue: ' + queue.pending + ' pending' } }",
+  "objects": { "queue": "JobQueue#main" },
+  "title": "Queue"
+}
+```
+
+- Each name in `objects` becomes a context property, so the QML can bind to
+  the object's properties, react to its signals with `Connections`, or show
+  its model in a `ListView`.
+- **Bindings only update for properties with a NOTIFY signal.** Many widget
+  properties have none (`QLabel::text`, `QAbstractButton::text`), so a
+  binding to them shows the first value and stops there; QML prints
+  "depends on non-bindable properties". Read such properties from a `Timer`
+  instead: `Timer { interval: 200; running: true; repeat: true; onTriggered: t.text = label.text }`.
+  Your own classes' `Q_PROPERTY`s with `NOTIFY` work directly.
+- `qtmcp` is always there: `Connections { target: qtmcp; function onEvent(e) {...} }`
+  receives every QtMcp event as it happens, as `{source, level, category,
+  message, data}`. That includes the Qt log and [signal watches](#did-the-signal-fire).
+- The window is an ordinary top-level window: `screenshot`, `object_tree`
+  and the input tools work on it, and `list_windows` marks it with
+  `"createdBy": "ui_open_qml"`. It is never the default target of the other
+  tools.
+- It doesn't take focus (pass `acceptFocus: true` for interactive controls),
+  and it has your application's window as its transient parent, so it stays
+  above it and never keeps the application running on its own.
+- QML errors come back with line and column, and warnings while creating it
+  are reported too. `replace` with a window id swaps in new QML, keeping the
+  old window if the new QML doesn't compile.
+- The QML runs in an engine of QtMcp's own, not your application's, so it
+  doesn't see your engine's context properties. Your QML modules can still
+  be imported. At most 16 windows are open at once.
+- An object that is destroyed turns into `null` in the QML, so write
+  `label ? label.text : ''` where that can happen.
+
+[The packet-lag walkthrough](../examples/packet-lag.md) shows it in use:
+the agent plots the age of every network packet as the application handles
+it, which shows a timing bug at a glance.
 
 ### Object specs
 

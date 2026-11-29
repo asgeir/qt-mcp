@@ -31,6 +31,7 @@ else, such as `server_p.h`, is internal and may change without notice.
 | `qtmcp/guiintegration.h` | QtMcp::Gui | QtMcp::GuiIntegration, QtMcp::Gui |
 | `qtmcp/widgetsintegration.h` | QtMcp::Widgets | QtMcp::installWidgetsIntegration() |
 | `qtmcp/quickintegration.h` | QtMcp::Quick | QtMcp::installQuickIntegration() |
+| `qtmcp/qmlwindowtools.h` | QtMcp::Quick | QtMcp::installQmlWindowTools(): ui_open_qml, ui_close |
 
 ## The shortest working example
 

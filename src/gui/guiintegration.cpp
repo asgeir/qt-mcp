@@ -154,11 +154,17 @@ namespace {
 ///        first visible normal window, or any visible window.
 QWindow *defaultWindow(const QList<QWindow *> &visible)
 {
-    if (QWindow *w = QGuiApplication::focusWindow())
-        return w;
+    // Windows a client opened with ui_open_qml are never the default target.
+    QWindow *focus = QGuiApplication::focusWindow();
+    if (focus && focus->property("qtmcpCreatedWindow").toBool() && focus->transientParent())
+        focus = focus->transientParent();
+    if (focus)
+        return focus;
     if (QWindow *w = QGuiApplication::modalWindow())
         return w;
-    const auto normal = std::find_if(visible.cbegin(), visible.cend(), isNormalWindow);
+    const auto normal = std::find_if(visible.cbegin(), visible.cend(), [](const QWindow *w) {
+        return isNormalWindow(w) && !w->property("qtmcpCreatedWindow").toBool();
+    });
     if (normal != visible.cend())
         return *normal;
     return visible.isEmpty() ? nullptr : visible.constFirst();

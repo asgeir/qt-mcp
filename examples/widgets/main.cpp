@@ -10,6 +10,9 @@
 //   claude mcp add widgets-demo -- qtmcp-bridge --wait qtmcp-widgets-demo
 
 #include <qtmcp/guitools.h>
+#ifdef QTMCP_DEMO_QML_WINDOWS
+#include <qtmcp/qmlwindowtools.h>
+#endif
 #include <qtmcp/server.h>
 #include <qtmcp/widgetsintegration.h>
 
@@ -135,6 +138,9 @@ int main(int argc, char **argv)
     QtMcp::Server mcp;
     QtMcp::installWidgetsIntegration();
     QtMcp::installStandardTools(mcp);
+#ifdef QTMCP_DEMO_QML_WINDOWS
+    QtMcp::installQmlWindowTools(mcp);   // ui_open_qml / ui_close
+#endif
     if (!mcp.listenFromEnvironment()) {
         if (const quint16 port = parser.value(portOption).toUShort())
             mcp.listenHttp(QHostAddress::LocalHost, port);

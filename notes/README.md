@@ -23,6 +23,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
 | See what QtMcp can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
+| See an agent visualize live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
 | Look up a class or function                                | [api-reference.md](api-reference.md), then the generated reference: `cmake --build build --target docs` and open `build/docs/html/index.html` |
 
@@ -69,6 +70,7 @@ notes/
 │   └── images/            screenshots used by the guides
 └── examples/
     ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working
+    ├── packet-lag.md          walkthrough: a network timing bug, found with an agent-made QML window
     └── images/                screenshots used by the walkthroughs
 ```
 

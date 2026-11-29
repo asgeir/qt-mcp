@@ -73,13 +73,14 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `screenshot`, `object_at`, `installStandardTools()` |
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
+| `src/quick/qtmcp/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML |
 | `tools/bridge/main.cpp` | `qtmcp-bridge` |
 | `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `qtmcp-bridge` in it with `docker exec` |
 | `tools/mcpcall.py` | A command-line MCP client for calling tools by hand (Python, standard library only) |
 | `tools/qtmcp-run` | Builds, (re)starts and stops an application for an agent, and waits until QtMcp listens (see [agent-loop.md](agent-loop.md)) |
 | `templates/` | Files for users to copy: `.qtmcp-run.json`, VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests QtMcp, runs `acme-orders` |
-| `examples/` | Demo applications. `acme-orders` contains a deliberate bug and is used by [the walkthrough](../examples/invisible-overlay.md); don't "fix" it. |
+| `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |
@@ -458,6 +459,36 @@ mapping whenever it is not 1:1.
   tree node for its window.
 - **Quick:** `QQuickWindow::grabWindow()`, `mapRectToScene()`, a depth-first
   search of visible items for hit-testing, and `childItems()` as children.
+
+### QML windows (`qmlwindowtools.cpp`)
+
+`QmlWindows` (a child of the `Server`) owns a `QQmlEngine` of its own and
+the windows made with it.
+
+- **Why its own engine.** The application's engine can be destroyed before
+  the server, for example when it is a local in `main()` declared after the
+  server. Objects created in an engine that is gone crash when they are
+  deleted. With an engine of our own, `~QmlWindows` deletes the windows
+  first, then the engine (a child) goes.
+- **Creating one.** A `QQmlComponent` is compiled from the client's text
+  (`setData`, with a made-up URL so errors say `ui_open_qml-N.qml:line:col`).
+  It is created in a child `QQmlContext` holding the named objects and
+  `qtmcp`, a `QmlEventBridge` that re-emits every event source's
+  `eventOccurred`. The engine's `warnings` signal is collected while the
+  component is created and returned to the client.
+- **The window.** An `Item` root gets a `QQuickWindow` made around it, and
+  follows the window's size. The window is hidden first, then shown with
+  its flags. Transient parent: the application's window, which makes it a
+  non-primary window, so `quitOnLastWindowClosed` ignores it.
+  `WindowDoesNotAcceptFocus` is set, and if the platform activates it
+  anyway, the application's window is activated again.
+- **Marking.** A dynamic property, `qtmcpCreatedWindow`, marks the window.
+  `list_windows` reports it, and `defaultWindow()` in `guiintegration.cpp`
+  skips it, so input and screenshots without a `window` argument still go to
+  the application.
+- **Closing.** A window closed by the user (`QQuickWindow::closing`) is
+  forgotten and deleted later. `replace` creates the new window first, and
+  only then destroys the old one.
 
 ## Rules the code relies on
 
