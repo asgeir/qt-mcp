@@ -1,0 +1,306 @@
+# Letting an agent run, restart and check your application
+
+An AI coding agent that can only edit code has to ask you whether its change
+worked. With QtMcp it can look for itself, but only if it can also **build,
+start and restart** the application, and reconnect each time. This guide sets
+that up, with templates for VS Code and CLion.
+
+**Audience:** application developers who use an AI coding agent (Claude Code
+or similar) on a Qt application that already embeds QtMcp in debug builds.
+Read [using.md](using.md) first.
+
+- [The loop](#the-loop)
+- [Two ways to run the application](#two-ways-to-run-the-application)
+- [Set up once](#set-up-once)
+- [VS Code](#vs-code)
+- [CLion](#clion)
+- [What a session looks like](#what-a-session-looks-like)
+- [Things that go wrong](#things-that-go-wrong)
+- [What is tested](#what-is-tested)
+
+## The loop
+
+What we want the agent to be able to do on its own, as often as it needs:
+
+1. Build the application, and read the errors if the build fails.
+2. Start it, replacing the copy it started last time, and wait until QtMcp
+   is listening.
+3. Reproduce the problem with the tools, or exercise the new feature.
+4. Change the code, then go back to step 1.
+5. Stop when the problem no longer reproduces, and say what it checked.
+
+Steps 1, 2 and 4 are where agents usually get stuck. They start the
+application in the foreground and block. They start a second copy while the
+first still runs. They lose their connection on every restart. Or they never
+notice that the build failed. `tools/qtmcp-run` deals with all of that.
+
+## Two ways to run the application
+
+**A. The agent runs it** with `qtmcp-run`. This is what you want for the
+agent's own fix-and-check loop. It can restart the application as often as
+it likes, without asking you.
+
+**B. You run it** from your IDE, often in the debugger, and the agent connects
+to that copy. This is what you want when *you* hit a bug and want help. The
+agent can investigate, but it must not restart your copy. It asks you to
+relaunch instead.
+
+Both use the same socket name and port, so the agent's connection settings
+work for either. Only one copy can listen at a time:
+- the IDE templates below stop the agent's copy before you launch yours;
+- `qtmcp-run` refuses to start while another copy is listening.
+
+## Set up once
+
+### 1. Make debug builds listen when asked
+
+The application must start QtMcp from the environment, as in
+[using.md, step 3](using.md#step-3-switch-it-on):
+
+```cpp
+QtMcp::Server mcp;
+QtMcp::installWidgetsIntegration();
+QtMcp::installStandardTools(mcp);
+mcp.listenFromEnvironment();   // QTMCP_LOCAL / QTMCP_HTTP
+```
+
+Nothing listens unless those variables are set, so this is safe to leave in
+every debug build.
+
+### 2. Describe the application to `qtmcp-run`
+
+Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
+`.qtmcp-run.json` at the root of your project, and edit it:
+
+```json
+{
+  "build": ["cmake", "--build", "build", "--target", "myapp"],
+  "run": ["build/myapp"],
+  "env": {},
+  "local": "myapp-mcp",
+  "http": 8765,
+  "readyTimeout": 30
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `build` | Command that builds the application. Optional. Use the build directory your IDE uses: CLion's default is `cmake-build-debug`, VS Code's CMake Tools uses `build`. |
+| `run` | The program and its arguments. Paths are relative to the file. |
+| `env` | Extra environment variables, e.g. `QT_LOGGING_RULES`, or `QT_QPA_PLATFORM: offscreen` to keep windows off your screen. |
+| `local` | Local socket name; sets `QTMCP_LOCAL`. |
+| `http` | Port; sets `QTMCP_HTTP` (localhost only). |
+| `readyTimeout` | Seconds to wait for the listeners (default 30). |
+
+Add `.qtmcp-run/` to your `.gitignore`: it holds the process id and the logs.
+
+Then try it:
+
+```bash
+python3 third_party/qt-mcp/tools/qtmcp-run restart
+```
+
+```
+built in 4.2 s
+started pid 63104
+ready: local socket myapp-mcp, http://127.0.0.1:8765/mcp
+```
+
+The other commands are `stop`, `status` and `log -n 100`. Output is kept
+short for agents. The end of the build or application output is printed only
+when something fails, and the exit status says what happened:
+- 0: success;
+- 1: the application didn't start or become ready;
+- 2: the build failed;
+- 3: the configuration is wrong.
+
+### 3. Choose how the agent connects
+
+There are two ways. They differ in what happens on a restart.
+
+**From its shell with `mcpcall.py`.** The agent runs
+[tools/mcpcall.py](../../tools/mcpcall.py) like any other command:
+
+```bash
+export QTMCP_URL=http://127.0.0.1:8765/mcp
+python3 third_party/qt-mcp/tools/mcpcall.py mouse_click '{"object": "saveButton"}'
+```
+
+- **It survives restarts:** when the application restarts, `mcpcall.py`
+  notices the old session is gone and starts a new one.
+- It needs nothing in the agent's MCP configuration.
+- It uses HTTP on localhost. That is the agent's *shell* making the request,
+  so it works even with agents whose MCP client refuses HTTP servers.
+
+**As an MCP server through `qtmcp-bridge --reconnect`.** The tools appear
+among the agent's own tools, which some agents use more readily, and it
+needs no HTTP. Put this in `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "myapp": {
+      "command": "third_party/qt-mcp/build/tools/bridge/qtmcp-bridge",
+      "args": ["--reconnect", "myapp-mcp"]
+    }
+  }
+}
+```
+
+`--reconnect` keeps the bridge running when the application exits, so the
+agent's MCP connection survives restarts:
+
+- **A request the application didn't get to answer** gets a JSON-RPC error
+  saying the application closed the connection. The agent sees that and
+  tries again.
+- **Requests sent while the application is away** are held for up to 15
+  seconds (`--hold SECONDS` to change it), then answered with an error saying
+  the application isn't running. So a call made just after `qtmcp-run
+  restart` simply waits until the new copy is up.
+- **When the application is back,** the bridge connects again. It replays
+  the client's `initialize`, `notifications/initialized`, log level and
+  resource subscriptions, and swallows the answers, so the new copy has a
+  session as if nothing happened. It then sends `tools/list_changed` and
+  `resources/list_changed`, since a rebuild may have changed the tools.
+
+Without `--reconnect` (just `--wait`), the bridge exits when the application
+does, and someone has to reconnect the MCP server (in Claude Code, `/mcp`).
+Agents usually can't do that themselves.
+
+Either route works for both ways of running the application. You can set up
+both: the agent uses whichever is connected.
+
+### 4. Tell the agent
+
+Paste [templates/agent-instructions.md](../../templates/agent-instructions.md)
+into your project's `CLAUDE.md` or `AGENTS.md`, adjusting paths and names. It
+tells the agent:
+- how to restart the application, talk to it and read its log;
+- how to check a change: reproduce first, then repeat the same steps after
+  the fix, and check state and signals, not just screenshots;
+- not to touch a copy you are running in the debugger.
+
+Agents follow concrete instructions like these much more reliably than
+general advice.
+
+## VS Code
+
+Copy [templates/vscode/](../../templates/vscode/) into your project's
+`.vscode/` folder, merging with any files already there.
+
+- **tasks.json** adds three tasks, run with *Terminal → Run Task*:
+  - *QtMcp: restart app for agent*;
+  - *QtMcp: stop app for agent*;
+  - *QtMcp: show app log*.
+
+  The restart task's build errors appear in the Problems panel.
+- **launch.json** adds two debug configurations that start your application
+  with `QTMCP_LOCAL` and `QTMCP_HTTP` set:
+  - one for the C/C++ extension (`cppdbg`);
+  - one for CodeLLDB (`lldb`).
+
+  Both run *QtMcp: stop app for agent* first, so your copy can take the
+  socket name. The program comes from the CMake Tools extension
+  (`${command:cmake.launchTargetPath}`); without that extension, put the
+  path in instead.
+
+Change `third_party/qt-mcp`, `myapp-mcp` and `8765` to match your project.
+On Windows the tasks run `python` instead of `python3`.
+
+## CLion
+
+Copy the [templates/clion/.run/](../../templates/clion/.run/) folder into
+your project. CLion picks up run configurations stored in `.run/`, and they
+appear under *Run → Edit Configurations*:
+
+- **myapp (QtMcp on)** runs or debugs your CMake target with `QTMCP_LOCAL` and
+  `QTMCP_HTTP` set. Replace `myapp` with your CMake project and target names
+  (the `PROJECT_NAME`, `TARGET_NAME` and `RUN_TARGET_*` attributes). To have
+  it stop the agent's copy first, add *Restart app for agent*'s command, with
+  `stop` in place of `restart`, under *Before launch*.
+- **Restart app for agent** is a Shell Script configuration that runs
+  `qtmcp-run restart`.
+
+If CLion doesn't load a file, set the configuration up by hand: in your
+existing configuration, set *Environment variables* to
+`QTMCP_LOCAL=myapp-mcp;QTMCP_HTTP=8765`. Then add a Shell Script
+configuration that runs `python3 third_party/qt-mcp/tools/qtmcp-run restart`
+in the project directory.
+
+## What a session looks like
+
+You ask the agent to fix "the Save button does nothing after an import". With
+the setup above, it can work through it like this, without you:
+
+1. `qtmcp-run restart`, which prints `ready`.
+2. Reproduce with `mcpcall.py`: import a file, then call `signal_watch` on
+   `saveButton`'s `clicked`, then `mouse_click` on `saveButton`. The click
+   reply's delivery report shows the press went to an overlay; the
+   `signals` events show `clicked()` never fired.
+3. `object_tree` and `object_inspect` on the overlay: a progress widget from
+   the import, left visible but fully transparent.
+4. Fix the code that should hide it, then `qtmcp-run restart` again. The
+   build fails; it reads the error, fixes it, and restarts again.
+5. Repeat step 2: the press now reaches the button, and `clicked(false)`
+   appears.
+6. Report what it changed and what it verified.
+
+[The walkthrough](../examples/invisible-overlay.md) shows this kind of
+investigation in full, with real output.
+
+## Things that go wrong
+
+**"something else is already listening".** Another copy holds the socket
+name or port: usually one you started from the IDE. Stop it, or have the
+agent connect to it instead (way B). Agents should ask before stopping it;
+the instructions template says so.
+
+**Tool calls time out.** The application is probably paused in the
+debugger, at a breakpoint or after a crash. Its event loop isn't running,
+so QtMcp can't answer. Continue it in the IDE.
+
+**"not listening after 30 s".** The application started but QtMcp didn't
+listen. Check that it calls `listenFromEnvironment()`, and look at
+`qtmcp-run log` for QtMcp warnings. If a listener can't start, `qtmcp-run`
+prints QtMcp's warning about it.
+
+**The agent's MCP server disappeared.** The application restarted and the
+bridge exited, because it was started without `--reconnect` (see
+[step 3](#3-choose-how-the-agent-connects)). Add `--reconnect`, then
+reconnect the server once (in Claude Code, `/mcp`).
+
+**A tool call failed with "The application closed the connection before
+answering".** The application exited or restarted while the call was in
+progress. That's expected after a restart; send it again. If it happens
+without a restart, the application crashed: check `qtmcp-run log`.
+
+**Windows pop up on your screen while the agent works.** Set
+`"env": {"QT_QPA_PLATFORM": "offscreen"}` in `.qtmcp-run.json`. Screenshots
+still work, because QtMcp renders them itself. Leave it out when you want to
+watch what the agent does.
+
+**The application runs in a container.** Use [containers.md](containers.md)
+instead. `qtmcp-run` starts local processes only.
+
+## What is tested
+
+- **`qtmcp-bridge --reconnect`** is covered by the end-to-end test. It
+  kills and restarts the application under one bridge and checks that:
+  - the request in flight gets an error;
+  - a request sent meanwhile is answered by the new copy;
+  - the client gets `list_changed`, but not the replayed handshake's answers;
+  - `--hold` expires held requests;
+  - closing stdin while reconnecting answers what is held, then exits.
+- **`qtmcp-run`** is covered by the end-to-end test (`tests/smoke_test.py`).
+  The test checks:
+  - start;
+  - `mcpcall.py` across a restart;
+  - status;
+  - refusing to start while another copy holds the name;
+  - stop.
+
+  That runs on macOS. The Windows code paths (named pipes, `python`) have not
+  been run.
+- **The templates** are checked to be valid JSON and XML, but have not been
+  tried in VS Code or CLion. If something in them doesn't work, please fix it
+  and say what you changed.

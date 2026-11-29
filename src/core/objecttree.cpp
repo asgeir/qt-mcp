@@ -281,11 +281,17 @@ QObject *find(const QString &spec, QString *errorMessage)
     return current;
 }
 
-QString describe(const QObject *o)
+QString describeBrief(const QObject *o)
 {
     QString s = idFor(o) + QLatin1Char(' ') + QString::fromLatin1(o->metaObject()->className());
     if (!o->objectName().isEmpty())
         s += QLatin1Char('#') + o->objectName();
+    return s;
+}
+
+QString describe(const QObject *o)
+{
+    QString s = describeBrief(o);
 
     static constexpr std::array<const char *, 5> interesting{"text", "title", "windowTitle", "placeholderText", "currentText"};
     for (const char *prop : interesting) {

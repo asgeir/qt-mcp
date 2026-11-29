@@ -1,6 +1,8 @@
 /// @file introspectiontools.cpp
 /// @brief The object_tree / object_inspect / object_set_property / object_invoke tools.
 
+#include "server_p.h"
+
 #include <qtmcp/introspectiontools.h>
 #include <qtmcp/objecttree.h>
 #include <qtmcp/schema.h>
@@ -34,13 +36,6 @@ bool isHidden(const QObject *o)
 {
     const int vis = o->metaObject()->indexOfProperty("visible");
     return vis >= 0 && !o->metaObject()->property(vis).read(o).toBool();
-}
-
-/// @brief @p value as compact JSON text, e.g. `"abc"`, `42` or `{"x":1}`.
-QString jsonText(const QJsonValue &value)
-{
-    const QString wrapped = QString::fromUtf8(QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact));
-    return wrapped.mid(1, wrapped.size() - 2); // strip the array brackets
 }
 
 /// @brief Resolves the "object" argument, or explains why it can't.
@@ -406,6 +401,7 @@ void installIntrospectionTools(Server &server)
     installObjectInspect(server);
     installObjectSetProperty(server);
     installObjectInvoke(server);
+    installSignalTools(server);
 }
 
 } // namespace QtMcp

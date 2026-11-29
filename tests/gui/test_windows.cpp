@@ -219,7 +219,8 @@ TEST(GuiStandalone, LogSourceAlreadyTaken)
     const LogEventSource taken; // occupies the process-wide message handler
     Server s;
     installStandardTools(s);
-    EXPECT_TRUE(s.eventSources().isEmpty());
+    for (EventSource *source : s.eventSources())
+        EXPECT_EQ(qobject_cast<LogEventSource *>(source), nullptr) << source->name().toStdString();
 }
 
 TEST(GuiStandalone, NoVisibleWindows)

@@ -1,0 +1,34 @@
+// Copy into your project's .vscode/ folder (merge with an existing launch.json).
+// Both configurations debug your application with QtMcp listening, so an agent
+// can connect to the copy you are debugging. They first stop the copy that
+// qtmcp-run started, because only one process can hold the socket name.
+// The program comes from the CMake Tools extension; replace it with a path if
+// you don't use that extension.
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "myapp (QtMcp on)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${command:cmake.launchTargetPath}",
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        { "name": "QTMCP_LOCAL", "value": "myapp-mcp" },
+        { "name": "QTMCP_HTTP", "value": "8765" }
+      ],
+      "MIMode": "gdb",
+      "osx": { "MIMode": "lldb" },
+      "preLaunchTask": "QtMcp: stop app for agent"
+    },
+    {
+      "name": "myapp (QtMcp on, CodeLLDB)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${command:cmake.launchTargetPath}",
+      "cwd": "${workspaceFolder}",
+      "env": { "QTMCP_LOCAL": "myapp-mcp", "QTMCP_HTTP": "8765" },
+      "preLaunchTask": "QtMcp: stop app for agent"
+    }
+  ]
+}

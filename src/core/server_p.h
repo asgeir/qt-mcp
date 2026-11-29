@@ -10,6 +10,8 @@
 #include <qtmcp/server.h>
 
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QHash>
 #include <QtCore/QMap>
 #include <QtCore/QPointer>
@@ -28,6 +30,14 @@ class QTcpSocket;
 QT_END_NAMESPACE
 
 namespace QtMcp {
+
+/// @brief @p value as compact JSON text, e.g. `"abc"`, `42` or `{"x":1}`.
+inline QString jsonText(const QJsonValue &value)
+{
+    const QString wrapped = QString::fromUtf8(QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact));
+    return wrapped.mid(1, wrapped.size() - 2); // strip the array brackets
+}
+
 
 /// @brief JSON-RPC 2.0 message helpers.
 namespace JsonRpc {

@@ -55,3 +55,13 @@ TEST_F(GuiTest, QuickScreenshot)
     EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("100x50")));
 }
+
+TEST_F(GuiTest, QuickClickReportsDelivery)
+{
+    const QString t = text(QStringLiteral("mouse_click"), {{QStringLiteral("object"), QStringLiteral("boxArea")},
+                                                           {QStringLiteral("settleMs"), 0}});
+    EXPECT_EQ(quick->property("clicks").toInt(), 1);
+    EXPECT_TRUE(t.contains(QStringLiteral("press: ") + ObjectTree::idFor(quick->findChild<QObject *>(QStringLiteral("boxArea")))))
+        << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+}

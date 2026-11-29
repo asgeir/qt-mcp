@@ -1,0 +1,8 @@
+{
+  "build": ["cmake", "--build", "build", "--target", "myapp"],
+  "run": ["build/myapp"],
+  "env": {},
+  "local": "myapp-mcp",
+  "http": 8765,
+  "readyTimeout": 30
+}

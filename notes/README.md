@@ -16,6 +16,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | I want to...                                               | Read |
 |------------------------------------------------------------|------|
 | Add QtMcp to my application and connect a client to it     | [guide/using.md](guide/using.md) |
+| Let an agent build, restart and check my application itself (VS Code, CLion templates) | [guide/agent-loop.md](guide/agent-loop.md) |
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
 | Offer an MCP interface in a release build, safely           | [guide/release.md](guide/release.md) |
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
@@ -30,7 +31,9 @@ release; [guide/release.md](guide/release.md) explains how.
 - **New to QtMcp, or deciding whether to use it:** the walkthrough
   [examples/invisible-overlay.md](examples/invisible-overlay.md). It shows
   the tools solving a real bug, with real output.
-- **Library user (application developer):** [using.md](guide/using.md). Read
+- **Library user (application developer):** [using.md](guide/using.md), then
+  [agent-loop.md](guide/agent-loop.md) to let your coding agent run and check
+  the application itself. Read
   the "Security" section before enabling the server anywhere other than your
   own machine, and [release.md](guide/release.md) before shipping any MCP
   interface to users.
@@ -60,6 +63,7 @@ notes/
 │   ├── architecture.md    how the library is put together
 │   ├── developing.md      building, testing, extending
 │   ├── reviewing.md       how to review changes
+│   ├── agent-loop.md      letting an agent build, run and restart the application; IDE templates
 │   ├── containers.md      applications in Docker containers, launched from an IDE
 │   ├── release.md         an MCP interface in a release build: what to do and not do
 │   └── images/            screenshots used by the guides

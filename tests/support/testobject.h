@@ -147,6 +147,14 @@ public Q_SLOTS:
 Q_SIGNALS:
     /// @brief Emitted by poke().
     void poked();
+    /// @brief Emitted by tests, with two arguments.
+    void pinged(int count, const QString &note);
+    /// @brief Overload of pinged() without arguments.
+    void pinged();
+    /// @brief Emitted by tests, with an argument JSON can't express.
+    void sentOpaque(QtMcpTest::Opaque value);
+    /// @brief Emitted by tests; the default argument makes moc add a clone, nudged().
+    void nudged(int amount = 1);
 
 public:
     int pokes = 0;                  ///< Number of poke() calls.

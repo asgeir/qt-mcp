@@ -180,6 +180,12 @@ The agent edits the code; you rebuild and relaunch from your IDE as usual.
 - Reconnect the agent's MCP server once the new build is starting. In Claude
   Code that's `/mcp`. `qtmcp-docker-bridge` waits for the new container and
   `--wait` for the application, so you can reconnect straight away.
+- `qtmcp-bridge --reconnect` (see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects))
+  doesn't help when the *container* restarts: the bridge runs inside it, and
+  stops with it. It does help when the application restarts inside a
+  container that keeps running, for example one started with a shell as its
+  main process. In that case, run
+  `docker exec -i <container> qtmcp-bridge --reconnect myapp-mcp` directly.
 - Ask the agent to repeat its reproduction steps against the new build to
   confirm the fix.
 

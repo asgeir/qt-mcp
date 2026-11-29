@@ -127,6 +127,8 @@ def main():
     finally:
         demo.terminate()
         demo.wait(5)
+    run_reconnect(env)
+    run_launcher()
     print(f"\n{'PASSED' if failures == 0 else f'{failures} FAILURE(S)'}")
     return 1 if failures else 0
 
@@ -153,7 +155,8 @@ def run_http():
     tools = {t["name"] for t in c.request("tools/list")["result"]["tools"]}
     expected = {"app_info", "list_windows", "screenshot", "object_at", "object_tree", "object_inspect",
                 "object_set_property", "object_invoke", "mouse_click", "mouse_move", "mouse_drag",
-                "mouse_scroll", "key_press", "type_text", "events_read", "events_wait"}
+                "mouse_scroll", "key_press", "type_text", "events_read", "events_wait", "signal_watch",
+                "signal_unwatch"}
     check(expected <= tools, f"all tools registered ({len(tools)})")
 
     r, text = c.call("app_info")
@@ -181,11 +184,19 @@ def run_http():
     r, text = c.call("object_inspect", object="nameEdit", methods=False)
     check('text: QString = "Ada"' in text, "line edit received typed text")
 
+    r, text = c.call("signal_watch", object="greetButton", signal="clicked")
+    check(not r.get("isError"), f"signal_watch: {text}")
+    watch = r["structuredContent"]["watch"]
     r, text = c.call("events_read")
     last = r["structuredContent"]["lastSequence"]
 
     r, text = c.call("mouse_click", object="QPushButton[text=Greet]")
     check("QPushButton#greetButton" in text, f"mouse_click hits button: {text}")
+    check("press: " in text and "Note:" not in text, "mouse_click reports the press reached the button")
+    r, text = c.call("events_wait", sinceSequence=last, sources=["signals"], timeoutMs=2000)
+    check(r["structuredContent"]["matched"] and "clicked(false)" in text, f"signal_watch saw clicked(): {text}")
+    r, text = c.call("signal_unwatch", watch=watch)
+    check(not r.get("isError"), f"signal_unwatch: {text}")
     r, text = c.call("object_inspect", object="greetingLabel", methods=False)
     check("Hello, Ada!" in text, "click triggered the slot")
 
@@ -308,6 +319,155 @@ def run_bridge():
     answered = {json.loads(l).get("id") for l in piped.stdout.decode().splitlines() if l.strip()}
     check(piped.returncode == 0 and answered == {1, 2, 3},
           f"bridge answers every piped request after stdin closes (got ids {sorted(answered)})")
+
+
+def run_reconnect(env):
+    """qtmcp-bridge --reconnect: one client connection across application restarts."""
+    print("qtmcp-bridge --reconnect")
+    import queue
+    local = LOCAL + "-reconnect"
+    program = [os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"), "--local", local]
+
+    def start_demo():
+        return subprocess.Popen(program, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    demo = start_demo()
+    bridge = subprocess.Popen([os.path.join(BUILD, "tools/bridge/qtmcp-bridge"), "--reconnect", "--hold", "2", local],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    lines = queue.Queue()
+    threading.Thread(target=lambda: [lines.put(json.loads(l)) for l in bridge.stdout], daemon=True).start()
+
+    def send(msg):
+        bridge.stdin.write((json.dumps(msg) + "\n").encode())
+        bridge.stdin.flush()
+
+    def receive(predicate, timeout=20):
+        seen = []
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                m = lines.get(timeout=max(0.1, deadline - time.time()))
+            except queue.Empty:
+                break
+            seen.append(m)
+            if predicate(m):
+                return m, seen
+        return None, seen
+
+    try:
+        send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+              "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "1"}}})
+        r, _ = receive(lambda m: m.get("id") == 1)
+        check(r is not None and "result" in r, "initialize through a --reconnect bridge")
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        send({"jsonrpc": "2.0", "id": 2, "method": "logging/setLevel", "params": {"level": "debug"}})
+        receive(lambda m: m.get("id") == 2)
+
+        # A request in flight when the application exits gets an error, not silence.
+        send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+              "params": {"name": "events_wait", "arguments": {"contains": "never", "timeoutMs": 20000}}})
+        time.sleep(0.5)
+        demo.kill()
+        demo.wait(5)
+        r, _ = receive(lambda m: m.get("id") == 3)
+        check(r is not None and r.get("error", {}).get("code") == -32000,
+              f"a request left unanswered by the exit gets an error ({r})")
+        check(bridge.poll() is None, "the bridge keeps running while the application is away")
+
+        # A request sent while the application is away is held until it is back.
+        send({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "app_info", "arguments": {}}})
+        time.sleep(1)
+        demo = start_demo()
+        r, seen = receive(lambda m: m.get("id") == 4)
+        check(r is not None and "qtmcp-widgets-demo" in json.dumps(r), "a held request is answered after the restart")
+        methods = {m.get("method") for m in seen}
+        check("notifications/tools/list_changed" in methods, "the client is told the tool list may have changed")
+        check(not any(str(m.get("id", "")).startswith("qtmcp-bridge:") for m in seen),
+              "answers to the replayed handshake are not passed to the client")
+
+        # The replayed handshake set the session up: the new copy accepts calls as normal.
+        send({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "list_windows", "arguments": {}}})
+        r, _ = receive(lambda m: m.get("id") == 5)
+        check(r is not None and "QtMcp Widgets Demo" in json.dumps(r), "tools work on the restarted application")
+
+        # Held too long (--hold 2): an error after the hold time.
+        demo.kill()
+        demo.wait(5)
+        time.sleep(0.5)
+        send({"jsonrpc": "2.0", "id": 6, "method": "ping"})
+        r, _ = receive(lambda m: m.get("id") == 6, timeout=10)
+        check(r is not None and "waited 2 s" in r.get("error", {}).get("message", ""),
+              f"a request held past --hold gets an error ({r})")
+
+        # The client leaves while the application is away: held requests are answered, then it exits.
+        send({"jsonrpc": "2.0", "id": 7, "method": "ping"})
+        time.sleep(0.2)
+    finally:
+        bridge.stdin.close()
+        status = bridge.wait(10)
+        demo.terminate()
+        demo.wait(5)
+    r, _ = receive(lambda m: m.get("id") == 7, timeout=2)
+    check(r is not None and "error" in r, "closing stdin while reconnecting answers held requests")
+    check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
+
+
+def run_launcher():
+    """tools/qtmcp-run: start, survive a restart (with mcpcall.py), refuse a taken name, stop."""
+    print("qtmcp-run")
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    launcher = [sys.executable, os.path.join(root, "tools/qtmcp-run")]
+    port = PORT + 1
+    local = LOCAL + "-run"
+    with tempfile.TemporaryDirectory() as work:
+        config = {"run": [os.path.abspath(os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"))],
+                  "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": local, "http": port}
+        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
+            json.dump(config, f)
+        env = dict(os.environ, QTMCP_URL=f"http://127.0.0.1:{port}/mcp")
+        env.pop("QTMCP_HTTP", None)
+        env.pop("QTMCP_LOCAL", None)
+
+        def run(*args, tool=None):
+            command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
+            p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
+            return p.returncode, p.stdout + p.stderr
+
+        try:
+            status, out = run("start")
+            check(status == 0 and "ready:" in out, f"start waits until ready: {out.strip().splitlines()[-1:]}")
+            status, out = run("app_info", tool=True)
+            check(status == 0 and "qtmcp-widgets-demo" in out, "mcpcall.py talks to it")
+            status, out = run("restart")
+            check(status == 0 and "ready:" in out, "restart")
+            status, out = run("app_info", tool=True)
+            check(status == 0 and "qtmcp-widgets-demo" in out, "mcpcall.py carries on after the restart")
+            status, out = run("status")
+            check(status == 0 and "running, pid" in out, "status")
+
+            # Another copy holding the name (as one started from an IDE would).
+            run("stop")
+            other = subprocess.Popen(config["run"] + ["--local", local],
+                                     env=dict(env, QT_QPA_PLATFORM="offscreen"),
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                import socket
+                path = os.path.join(tempfile.gettempdir(), local)
+                deadline = time.time() + 15
+                while time.time() < deadline:
+                    with socket.socket(socket.AF_UNIX) as probe:
+                        if probe.connect_ex(path) == 0:
+                            break
+                    time.sleep(0.1)
+                status, out = run("start", "--no-build")
+                check(status == 1 and "already listening" in out, "refuses to start when the name is taken")
+            finally:
+                other.terminate()
+                other.wait(5)
+        finally:
+            status, out = run("stop")
+        check("stopped" in out or "not running" in out, "stop")
 
 
 if __name__ == "__main__":

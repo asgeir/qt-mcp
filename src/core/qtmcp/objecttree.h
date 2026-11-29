@@ -63,6 +63,9 @@ QTMCP_CORE_EXPORT bool contains(const QObject *object);
 /// @brief One-line summary: `@id Class#name text="..." (hidden) (disabled)`.
 QTMCP_CORE_EXPORT QString describe(const QObject *object);
 
+/// @brief Short summary that doesn't change with the object's state: `@id Class#name`.
+QTMCP_CORE_EXPORT QString describeBrief(const QObject *object);
+
 /// @brief Converts a QVariant to JSON.
 ///
 /// Handles geometry types ({x, y, width, height}), URLs, byte arrays, enums and

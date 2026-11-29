@@ -221,6 +221,13 @@ claude mcp add myapp -- /path/to/build/tools/bridge/qtmcp-bridge --wait myapp-mc
 Without it, the bridge exits with status 1 straight away if it cannot connect.
 `--wait-timeout 30` retries for at most 30 seconds.
 
+By default the bridge exits when the application does, which ends the
+client's connection. With `--reconnect`, it keeps running instead, and
+reconnects when the application is back, so restarting the application
+doesn't break the client. Requests sent meanwhile wait up to 15 seconds
+(`--hold`). See [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects)
+for the details.
+
 For a JSON configuration file (Claude Desktop and similar clients), the
 equivalent entry is:
 
@@ -231,6 +238,12 @@ equivalent entry is:
   }
 }
 ```
+
+### Letting a coding agent run the application itself
+
+To have your coding agent build, restart and check the application on its
+own, see [agent-loop.md](agent-loop.md). It covers `tools/qtmcp-run` and has
+templates for VS Code, CLion and your `CLAUDE.md` / `AGENTS.md`.
 
 ### Trying it by hand
 
@@ -283,18 +296,77 @@ argument schema are sent to the client, so an AI agent can read how to use them.
 | `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods |
 | `object_set_property` | Change a property |
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
-| `mouse_click` | Click, double-click or triple-click, with any button and modifiers |
+| `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |
+| `signal_unwatch` | Stop a watch, or all of them |
+| `mouse_click` | Click, double-click or triple-click, with any button and modifiers. Reports which objects received the press |
 | `mouse_move` | Move the pointer (hover) |
 | `mouse_drag` | Press, move and release, e.g. for sliders and splitters |
 | `mouse_scroll` | Turn the mouse wheel |
 | `key_press` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C` |
 | `type_text` | Type a string |
-| `events_read` | Read the buffered event log (the Qt log, plus your own events) |
+| `events_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
 | `events_wait` | Wait until a matching event happens |
 
 You can also install subsets: `installWindowTools()`, `installInputTools()`
 (both in `<qtmcp/guitools.h>`) and `installIntrospectionTools()`
-(`<qtmcp/introspectiontools.h>`).
+(`<qtmcp/introspectiontools.h>`, which includes `installSignalTools()`).
+
+### Where did the input go?
+
+The input tools report which objects actually *received* each press, wheel
+turn or key, in the order Qt offered the event to them:
+
+```
+Clicked at (180, 249) in @0xbc8d44060 QMainWindow "Acme Orders" on @0xbc9131cb0 QLabel#toast
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0xbc9131cb0 QLabel#toast -> @0xbc90cd140 QWidget -> @0x16b9e9cd8 QMainWindow#orderWindow
+Note: the press did not reach @0xbc9131a40 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+```
+
+How to read it:
+
+- Qt offers an event to one object, and only passes it on to the next if the
+  first **ignores** it. Qt Widgets passes it to the parent widget; Qt Quick
+  passes it to the next item under the point. So in each chain, every object
+  but the last ignored the event. The last one either accepted it or was the
+  last candidate.
+- The **Note** appears when you targeted an object (`"object": "placeOrder"`)
+  and the press never reached it or anything inside it. That almost always
+  means something is in the way: an overlay, a transparent widget, a popup
+  or a parent that filters events.
+- For keys, `key x6: ...QLineEdit#couponEdit` means six key presses all went
+  to that line edit. A key that triggered a shortcut shows as
+  `(shortcut) ... QShortcut` (or the `QAction`). Modifier keys on their own
+  are left out.
+- The report lists receivers, not event filters. If an object's own event
+  filter swallowed an event, the chain just ends at that object.
+
+### Did the signal fire?
+
+`signal_watch` turns every emission of a signal into an event from the
+`signals` source, with the arguments converted to JSON. Use it to check that
+an action did what it should at the Qt level, not just on screen:
+
+```bash
+mcp signal_watch '{"object": "placeOrder", "signal": "clicked"}'
+# Watch 1: @0x... QPushButton#placeOrder clicked(bool). ... sinceSequence=12 ...
+mcp mouse_click '{"object": "placeOrder"}'
+mcp events_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000}'
+# #13 ... info signals[clicked]: @0x... QPushButton#placeOrder clicked(false) {"arguments":[false],...}
+```
+
+- Give `signal` as a name to watch every overload, or as a signature such as
+  `valueChanged(int)` to watch one. By name, the copies moc adds for default
+  arguments are skipped: `clicked` watches `clicked(bool)` but not the
+  `clicked()` that fires with it. `object_inspect` lists an object's
+  signals.
+- A watch lasts until `signal_unwatch` (with its `watch` id, or `all: true`),
+  or until the object is destroyed, which is reported as an event too.
+  Watches are not tied to a session. At most 64 are active at once.
+- Only objects in the main thread can be watched.
+- A signal that fires very often (a timer, a mouse-move handler) fills the
+  event buffer quickly and pushes older events out. Unwatch it when you are
+  done.
 
 ### Object specs
 
@@ -341,7 +413,8 @@ rather than a crash.
 2. `object_tree` (perhaps with `root` set to a window) to learn the object names.
 3. `events_read` to note the current `lastSequence`.
 4. `mouse_click` with `object: "QPushButton[text=Save]"`. The reply says what
-   was under the pointer.
+   was under the pointer and which objects received the press. (Use
+   `signal_watch` before this step to also check that `clicked()` fired.)
 5. `events_wait` with `sinceSequence` from step 3 and `contains: "saved"` to
    wait for the application to log the result.
 6. `screenshot` or `object_inspect` to confirm the new state.

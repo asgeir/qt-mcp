@@ -1,0 +1,35 @@
+// Copy into your project's .vscode/ folder (merge with an existing tasks.json).
+// Adjust the path to qtmcp-run if QtMcp is not in third_party/qt-mcp.
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "QtMcp: restart app for agent",
+      "detail": "Build, stop the agent's copy, start a new one and wait until QtMcp listens",
+      "type": "process",
+      "command": "python3",
+      "windows": { "command": "python" },
+      "args": ["${workspaceFolder}/third_party/qt-mcp/tools/qtmcp-run", "restart"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "QtMcp: stop app for agent",
+      "type": "process",
+      "command": "python3",
+      "windows": { "command": "python" },
+      "args": ["${workspaceFolder}/third_party/qt-mcp/tools/qtmcp-run", "stop"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "QtMcp: show app log",
+      "type": "process",
+      "command": "python3",
+      "windows": { "command": "python" },
+      "args": ["${workspaceFolder}/third_party/qt-mcp/tools/qtmcp-run", "log", "-n", "200"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ]
+}

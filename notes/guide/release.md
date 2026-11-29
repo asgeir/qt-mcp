@@ -41,6 +41,7 @@ you want to reach everything:
 | `object_set_property` | Change any property, including ones your UI never lets the user change |
 | `mouse_*`, `key_press`, `type_text` | Anything the user can do, without the user seeing it coming |
 | `screenshot`, `object_inspect`, `object_tree` | Read everything on screen and in memory: documents, passwords being typed, tokens held in properties |
+| `signal_watch` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
 | `events_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |
 
 A debugger has no access control either, and you would not ship one attached
@@ -315,8 +316,8 @@ example, allow one export at a time.
 ## Step 6: test it
 
 - **The tool list:** connect and call `tools/list`. Check the list contains
-  exactly your tools, and none of `object_*`, `mouse_*`, `screenshot` or
-  `events_*` unless you added events on purpose. Do this in the release-build
+  exactly your tools, and none of `object_*`, `signal_*`, `mouse_*`,
+  `screenshot` or `events_*` unless you added events on purpose. Do this in the release-build
   CI job.
 - **Each tool**, from a script, with good and bad arguments. Try
   out-of-range numbers, empty and very long strings, and wrong types.

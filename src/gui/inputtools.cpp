@@ -13,6 +13,7 @@
 #include <qtmcp/objecttree.h>
 #include <qtmcp/schema.h>
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
@@ -174,6 +175,7 @@ struct Target
     QPointer<QWindow> window; ///< Window that receives the events.
     QPointF pos;              ///< Position in window coordinates.
     QString description;      ///< Targeted object, if one was given.
+    QPointer<QObject> object; ///< Targeted object, if one was given.
 };
 
 /// @brief Keys naming a target in a tool's arguments: {object, x, y} or {toObject, toX, toY}.
@@ -186,7 +188,7 @@ struct TargetKeys
 
 /// @brief Resolves the object named by @p spec to its window and on-screen rectangle.
 /// @return The window, or nullptr with @p error set.
-QWindow *objectWindow(const QString &spec, QRectF *rect, QString *description, QString *error)
+QWindow *objectWindow(const QString &spec, QRectF *rect, Target *target, QString *error)
 {
     QObject *o = find(spec, error);
     if (!o)
@@ -196,7 +198,8 @@ QWindow *objectWindow(const QString &spec, QRectF *rect, QString *description, Q
         *error = QStringLiteral("%1 is not shown in a window").arg(describe(o));
         return nullptr;
     }
-    *description = describe(o);
+    target->description = describe(o);
+    target->object = o;
     return w;
 }
 
@@ -234,7 +237,7 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error, con
     Target t;
     if (args.contains(keys.object)) {
         QRectF rect;
-        t.window = objectWindow(args.value(keys.object).toString(), &rect, &t.description, error);
+        t.window = objectWindow(args.value(keys.object).toString(), &rect, &t, error);
         if (!t.window)
             return std::nullopt;
         t.pos = hasX ? rect.topLeft() + xy : rect.center();
@@ -253,6 +256,179 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error, con
     return t;
 }
 
+// --- delivery report -------------------------------------------------------
+
+/// @brief Most deliveries one recorder keeps (type_text of a long string stops here).
+constexpr qsizetype kMaxDeliveries = 256;
+
+/// @brief Whether @p o is @p ancestor or below it, following Qt Quick's visual
+///        parent ("parent" property) where there is one, else the QObject parent.
+bool isWithin(const QObject *o, const QObject *ancestor)
+{
+    for (int depth = 0; o && depth < 1000; ++depth) {
+        if (o == ancestor)
+            return true;
+        const QObject *visual = o->property("parent").value<QObject *>();
+        o = visual ? visual : o->parent();
+    }
+    return false;
+}
+
+/// @brief Records which objects receive the events the input tools inject.
+///
+/// While it exists it is an application event filter. Those see every event
+/// QCoreApplication delivers in the main thread, including each step when Qt
+/// Widgets passes an ignored event on to the parent widget, and when Qt Quick
+/// offers an event to one item after another. Qt only offers an event to the
+/// next object when the previous one ignored it, so in each chain every object
+/// but the last ignored the event. (The last one accepted it, or was the last
+/// candidate.) Windows are left out: every event reaches its window first.
+///
+/// The tools call mark() before injecting each event, which starts a new chain.
+/// Only the "primary" event types are recorded (presses, wheel, key presses and
+/// shortcuts), and only main-thread objects, which is all an application filter
+/// sees. Receivers are described when the event arrives, so a receiver that is
+/// deleted by its own handler is still reported correctly.
+class DeliveryRecorder : public QObject
+{
+public:
+    /// @brief Starts recording; @p target (optional) is the object the tool aimed at.
+    explicit DeliveryRecorder(const QObject *target = nullptr) : m_previous(s_current), m_target(target)
+    {
+        s_current = this;
+        QCoreApplication::instance()->installEventFilter(this);
+    }
+    /// @brief Stops recording.
+    ~DeliveryRecorder() override
+    {
+        s_current = m_previous;
+        if (QCoreApplication *app = QCoreApplication::instance())
+            app->removeEventFilter(this);
+    }
+    Q_DISABLE_COPY_MOVE(DeliveryRecorder)
+
+    /// @brief Starts a new chain for an injected event of @p type (no-op without a recorder).
+    static void mark(QEvent::Type type)
+    {
+        if (s_current)
+            s_current->m_chains.append({labelFor(type), {}, false});
+    }
+
+    /// @brief Whether the first chain (the first press) reached the target or something inside it.
+    bool firstChainReachedTarget() const
+    {
+        for (const Chain &c : m_chains) {
+            if (!c.receivers.isEmpty() || c.label == QLatin1StringView("press"))
+                return c.reachedTarget;
+        }
+        return true;
+    }
+
+    /// @brief The report: one line per run of identical chains, e.g.
+    ///        "press, release: @0x1 QLabel#toast -> @0x2 QWidget#central".
+    QString report() const
+    {
+        QStringList lines;
+        QStringList labels;
+        const QStringList *previous = nullptr;
+        const auto flush = [&] {
+            if (!previous)
+                return;
+            const QString who = previous->isEmpty() ? QStringLiteral("no object (only the window)")
+                                                    : previous->join(QStringLiteral(" -> "));
+            lines << QStringLiteral("  %1: %2").arg(compactLabels(labels), who);
+            labels.clear();
+        };
+        for (const Chain &c : m_chains) {
+            if (c.label.isEmpty())
+                continue;
+            if (previous && *previous != c.receivers)
+                flush();
+            previous = &c.receivers;
+            labels << c.label;
+        }
+        flush();
+        if (lines.isEmpty())
+            return {};
+        QString text = QStringLiteral("\nDelivered to (in order; each object before the last ignored the event "
+                                      "and Qt passed it on):\n") + lines.join(QLatin1Char('\n'));
+        if (m_count >= kMaxDeliveries)
+            text += QStringLiteral("\n  (later deliveries not recorded)");
+        return text;
+    }
+
+    /// @brief Records @p receiver if @p event is one of the recorded types.
+    bool eventFilter(QObject *receiver, QEvent *event) override
+    {
+        const QString label = labelFor(event->type());
+        if (label.isEmpty() || m_chains.isEmpty() || m_count >= kMaxDeliveries || receiver->isWindowType())
+            return false;
+        Chain &chain = m_chains.last();
+        if (chain.label.isEmpty())
+            return false; // an event this recorder doesn't follow (a release, say)
+        QString who = describeBrief(receiver);
+        if (label != chain.label)
+            who = QStringLiteral("(%1) ").arg(label) + who; // e.g. a key press that became a shortcut
+        chain.receivers << who;
+        if (m_target && isWithin(receiver, m_target))
+            chain.reachedTarget = true;
+        ++m_count;
+        return false;
+    }
+
+private:
+    /// @brief One injected event and the objects it reached.
+    struct Chain
+    {
+        QString label;         ///< "press", "key", ...; empty for events that aren't recorded.
+        QStringList receivers; ///< describeBrief() of each receiver, in order.
+        bool reachedTarget = false; ///< Whether a receiver was the target or inside it.
+    };
+
+    /// @brief The report label of a recorded event type, or an empty string.
+    static QString labelFor(QEvent::Type type)
+    {
+        switch (type) {
+        case QEvent::MouseButtonPress: return QStringLiteral("press");
+        case QEvent::MouseButtonDblClick: return QStringLiteral("double-click");
+        case QEvent::Wheel: return QStringLiteral("wheel");
+        case QEvent::KeyPress: return QStringLiteral("key");
+        case QEvent::Shortcut: return QStringLiteral("shortcut");
+        default: return {};
+        }
+    }
+
+    /// @brief "press x2, double-click" from a list of labels.
+    static QString compactLabels(const QStringList &labels)
+    {
+        QStringList out;
+        qsizetype i = 0;
+        while (i < labels.size()) {
+            qsizetype n = 1;
+            while (i + n < labels.size() && labels.at(i + n) == labels.at(i))
+                ++n;
+            out << (n > 1 ? QStringLiteral("%1 x%2").arg(labels.at(i)).arg(n) : labels.at(i));
+            i += n;
+        }
+        return out.join(QStringLiteral(", "));
+    }
+
+    static inline DeliveryRecorder *s_current = nullptr; ///< The innermost live recorder.
+    DeliveryRecorder *m_previous = nullptr;              ///< The recorder this one hides, if nested.
+    const QObject *m_target = nullptr;                   ///< Compared by address only, never dereferenced.
+    QList<Chain> m_chains;                               ///< One per injected event.
+    qsizetype m_count = 0;                               ///< Deliveries recorded so far.
+};
+
+/// @brief A note when the tool aimed at an object that the press never reached.
+QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
+{
+    if (target.description.isEmpty() || recorder.firstChainReachedTarget())
+        return {};
+    return QStringLiteral("\nNote: the press did not reach %1 or anything inside it; "
+                          "something else is receiving input at that point.").arg(target.description);
+}
+
 // --- event delivery and replies --------------------------------------------
 
 /// @brief Delivers one mouse event and tracks the pressed buttons.
@@ -266,6 +442,7 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
     } else if (type == QEvent::MouseButtonRelease) {
         pointer().buttons &= ~button;
     }
+    DeliveryRecorder::mark(type);
     qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), pointer().buttons,
                         type == QEvent::MouseMove ? Qt::NoButton : button, type, mods, nextTimestamp(delta));
 }
@@ -334,16 +511,21 @@ void mouseClick(const ToolCall &call)
 
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods, dblInterval + 1);
-    for (int i = 0; i < count; ++i) {
-        mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
-        mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
+    QString delivery;
+    {
+        const DeliveryRecorder recorder(target->object);
+        for (int i = 0; i < count; ++i) {
+            mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
+            mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
+        }
+        delivery = recorder.report() + missedTargetNote(recorder, *target);
     }
     nextTimestamp(dblInterval + 1); // never merge with the next click
 
     static const std::array<QString, 3> verbs{QStringLiteral("Clicked"), QStringLiteral("Double-clicked"),
                                               QStringLiteral("Triple-clicked")};
-    finishAfterSettle(call, [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit] {
-        return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit);
+    finishAfterSettle(call, [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit, delivery] {
+        return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery;
     });
 }
 
@@ -408,7 +590,12 @@ void mouseDrag(const ToolCall &call)
     const QPointer<QWindow> w = from.window;
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     mouse(w, QEvent::MouseMove, from.pos, Qt::NoButton, mods, dblInterval + 1);
-    mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
+    QString delivery;
+    {
+        const DeliveryRecorder recorder(from.object);
+        mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
+        delivery = recorder.report() + missedTargetNote(recorder, from);
+    }
     for (int i = 1; i <= steps; ++i) {
         const QPointF p = from.pos + (to.pos - from.pos) * (static_cast<double>(i) / steps);
         mouse(w, QEvent::MouseMove, p, Qt::NoButton, mods, 16);
@@ -416,10 +603,10 @@ void mouseDrag(const ToolCall &call)
     mouse(w, QEvent::MouseButtonRelease, to.pos, *button, mods);
     nextTimestamp(dblInterval + 1);
 
-    finishAfterSettle(call, [a = from, b = to] {
+    finishAfterSettle(call, [a = from, b = to, delivery] {
         return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
             .arg(a.pos.x()).arg(a.pos.y()).arg(b.pos.x()).arg(b.pos.y())
-            .arg(windowText(b.window), hitDescription(b.window, b.pos));
+            .arg(windowText(b.window), hitDescription(b.window, b.pos)) + delivery;
     });
 }
 
@@ -458,12 +645,18 @@ void mouseScroll(const ToolCall &call)
     QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle, pointer().buttons, mods,
                    Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedByApplication);
     ev.setTimestamp(static_cast<ulong>(nextTimestamp()));
-    QCoreApplication::sendEvent(w, &ev);
-    finishAfterSettle(call, [t = *target, angle] {
+    QString delivery;
+    {
+        const DeliveryRecorder recorder(target->object);
+        DeliveryRecorder::mark(QEvent::Wheel);
+        QCoreApplication::sendEvent(w, &ev);
+        delivery = recorder.report() + missedTargetNote(recorder, *target);
+    }
+    finishAfterSettle(call, [t = *target, angle, delivery] {
         return QStringLiteral("Scrolled (%1, %2) notches at %3 over %4")
             .arg(-angle.x() / static_cast<double>(kAnglePerNotch))
             .arg(-angle.y() / static_cast<double>(kAnglePerNotch))
-            .arg(pointText(t), hitDescription(t.window, t.pos));
+            .arg(pointText(t), hitDescription(t.window, t.pos)) + delivery;
     });
 }
 
@@ -493,8 +686,13 @@ QString textForKey(int key, Qt::KeyboardModifiers mods)
 /// @brief Delivers one key event to @p w (if it still exists).
 void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods, const QString &text)
 {
-    if (w)
-        qt_handleKeyEvent(w, type, key, mods, text, false, 1);
+    if (!w)
+        return;
+    // Modifier keys on their own are left out of the delivery report: they rarely matter, and the
+    // chain they produce (ignored by every widget) would distract from the key that does.
+    const bool modifierOnly = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta;
+    DeliveryRecorder::mark(modifierOnly ? QEvent::None : type);
+    qt_handleKeyEvent(w, type, key, mods, text, false, 1);
 }
 
 /// @brief Presses the modifiers, presses and releases the key, then releases the modifiers (as QTest does).
@@ -617,10 +815,16 @@ void keyPress(const ToolCall &call)
     }
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
     whenActive(call, w, [call, w, seq = *seq, repeat] {
-        pressSequence(w, seq, repeat);
-        finishAfterSettle(call, [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat] {
+        QString delivery;
+        {
+            const DeliveryRecorder recorder;
+            pressSequence(w, seq, repeat);
+            delivery = recorder.report();
+        }
+        finishAfterSettle(call, [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
+                                 delivery] {
             const QString times = repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-            return QStringLiteral("Pressed %1%2 in %3. %4").arg(pressed, times, where, focusSummary());
+            return QStringLiteral("Pressed %1%2 in %3. %4").arg(pressed, times, where, focusSummary()) + delivery;
         });
     });
 }
@@ -659,17 +863,22 @@ TypedKey keyForCharacter(const QString &chunk)
 void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text)
 {
     int typed = 0;
-    for (qsizetype i = 0; i < text.size() && w; ++i) {
-        QString chunk(text.at(i));
-        if (text.at(i).isHighSurrogate() && i + 1 < text.size())
-            chunk += text.at(++i);
-        const TypedKey k = keyForCharacter(chunk);
-        sendKey(w, QEvent::KeyPress, k.key, k.mods, k.text);
-        sendKey(w, QEvent::KeyRelease, k.key, k.mods, k.text);
-        ++typed;
+    QString delivery;
+    {
+        const DeliveryRecorder recorder;
+        for (qsizetype i = 0; i < text.size() && w; ++i) {
+            QString chunk(text.at(i));
+            if (text.at(i).isHighSurrogate() && i + 1 < text.size())
+                chunk += text.at(++i);
+            const TypedKey k = keyForCharacter(chunk);
+            sendKey(w, QEvent::KeyPress, k.key, k.mods, k.text);
+            sendKey(w, QEvent::KeyRelease, k.key, k.mods, k.text);
+            ++typed;
+        }
+        delivery = recorder.report();
     }
-    finishAfterSettle(call, [typed, where = windowText(w)] {
-        return QStringLiteral("Typed %1 character(s) in %2. %3").arg(typed).arg(where, focusSummary());
+    finishAfterSettle(call, [typed, where = windowText(w), delivery] {
+        return QStringLiteral("Typed %1 character(s) in %2. %3").arg(typed).arg(where, focusSummary()) + delivery;
     });
 }
 
@@ -704,7 +913,9 @@ void addTool(Server &server, const char *name, const char *title, const QString 
 void installMouseTools(Server &server)
 {
     addTool(server, "mouse_click", "Click",
-            QStringLiteral("Click (or double-click) at a window coordinate or on an object. Reports what was under the pointer."),
+            QStringLiteral("Click (or double-click) at a window coordinate or on an object. Reports what was under the "
+                           "pointer, and which objects actually received the press, in delivery order: when a press "
+                           "goes to an unexpected object (an overlay, a disabled widget's parent), this shows it."),
             pointerSchema({
                 {QStringLiteral("button"), Schema::enumProperty({QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("middle"),
                                                                  QStringLiteral("back"), QStringLiteral("forward")},
@@ -730,7 +941,8 @@ void installMouseTools(Server &server)
             }),
             mouseDrag);
     addTool(server, "mouse_scroll", "Scroll",
-            QStringLiteral("Turn the mouse wheel over a window coordinate or object."),
+            QStringLiteral("Turn the mouse wheel over a window coordinate or object. Reports which objects "
+                           "received the wheel event."),
             pointerSchema({
                 {QStringLiteral("deltaY"), Schema::property("number", QStringLiteral("Wheel notches; positive scrolls down (default 0, at most 1000)."))},
                 {QStringLiteral("deltaX"), Schema::property("number", QStringLiteral("Wheel notches; positive scrolls right (default 0, at most 1000)."))},
@@ -746,7 +958,8 @@ void installKeyboardTools(Server &server)
                            "'Backspace', 'Delete', 'Up', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', 'Ctrl+Shift+Z', or a "
                            "comma-separated sequence like 'Ctrl+K, Ctrl+C'. 'Ctrl' means Qt's ControlModifier, which is "
                            "Command on macOS, so it matches the application's shortcuts. Shortcuts are honored. "
-                           "Keys go to the focused object of the target window."),
+                           "Keys go to the focused object of the target window; the result reports which objects "
+                           "received them (or which shortcut took them)."),
             keyboardSchema(QStringLiteral("keys"), Schema::property("string", QStringLiteral("Key sequence.")),
                            {{QStringLiteral("repeat"), Schema::property("integer", QStringLiteral("Press the sequence this many times (default 1)."))}}),
             keyPress);

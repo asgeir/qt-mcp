@@ -208,3 +208,59 @@ TEST_F(GuiTest, WindowClosedWhileSettling)
                                                           {QStringLiteral("settleMs"), 200}});
     EXPECT_TRUE(t.contains(QStringLiteral("window closed"))) << t.toStdString();
 }
+
+TEST_F(GuiTest, ClickReportsDelivery)
+{
+    const QString t = text(QStringLiteral("mouse_click"), {{QStringLiteral("object"), QStringLiteral("button")},
+                                                           {QStringLiteral("settleMs"), 0}});
+    EXPECT_TRUE(t.contains(QStringLiteral("Delivered to"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("press: ") + ObjectTree::idFor(button))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+}
+
+TEST_F(GuiTest, ClickThroughAnOverlayIsExplained)
+{
+    // A plain QWidget over the button: it ignores the press, which goes to the
+    // form instead. The button never sees it.
+    auto *overlay = new QWidget(form.get());
+    overlay->setObjectName(QStringLiteral("overlay"));
+    overlay->setGeometry(button->geometry());
+    overlay->show();
+    overlay->raise();
+    const QString t = text(QStringLiteral("mouse_click"), {{QStringLiteral("object"), QStringLiteral("button")},
+                                                           {QStringLiteral("settleMs"), 0}});
+    EXPECT_EQ(buttonClicks, 0);
+    const QString chain = ObjectTree::idFor(overlay) + QStringLiteral(" QWidget#overlay -> ") + ObjectTree::idFor(form.get());
+    EXPECT_TRUE(t.contains(chain)) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Note: the press did not reach"))) << t.toStdString();
+}
+
+TEST_F(GuiTest, DoubleClickAndDragReportDelivery)
+{
+    QJsonObject args = centerOf(edit);
+    args.insert(QStringLiteral("count"), 2);
+    const QString dbl = text(QStringLiteral("mouse_click"), args);
+    EXPECT_TRUE(dbl.contains(QStringLiteral("(double-click) ") + ObjectTree::idFor(edit))) << dbl.toStdString();
+
+    const QString drag = text(QStringLiteral("mouse_drag"), {{QStringLiteral("object"), QStringLiteral("slider")},
+                                                             {QStringLiteral("toX"), 5}, {QStringLiteral("toY"), 5}});
+    EXPECT_TRUE(drag.contains(QStringLiteral("press: ") + ObjectTree::idFor(slider))) << drag.toStdString();
+}
+
+TEST_F(GuiTest, ScrollAndKeysReportDelivery)
+{
+    const QString wheel = text(QStringLiteral("mouse_scroll"), {{QStringLiteral("object"), QStringLiteral("list")},
+                                                                {QStringLiteral("deltaY"), 1}});
+    EXPECT_TRUE(wheel.contains(QStringLiteral("wheel: "))) << wheel.toStdString();
+    EXPECT_FALSE(wheel.contains(QStringLiteral("Note:"))) << wheel.toStdString();
+
+    const QString typed = text(QStringLiteral("type_text"), {{QStringLiteral("object"), QStringLiteral("edit")},
+                                                             {QStringLiteral("text"), QStringLiteral("abc")}});
+    EXPECT_TRUE(typed.contains(QStringLiteral("key x3: ") + ObjectTree::idFor(edit))) << typed.toStdString();
+
+    const QString shortcut = text(QStringLiteral("key_press"), {{QStringLiteral("keys"), QStringLiteral("Ctrl+K")}});
+    EXPECT_EQ(shortcutHits, 1);
+    EXPECT_TRUE(shortcut.contains(QStringLiteral("(shortcut) "))) << shortcut.toStdString();
+    EXPECT_TRUE(shortcut.contains(QStringLiteral("QShortcut"))) << shortcut.toStdString();
+    EXPECT_FALSE(shortcut.contains(QStringLiteral("key: ") + ObjectTree::idFor(edit))) << shortcut.toStdString(); // the Ctrl press
+}

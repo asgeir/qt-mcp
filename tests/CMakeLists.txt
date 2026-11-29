@@ -44,6 +44,7 @@ qtmcp_add_test(qtmcp_core_tests
     core/test_introspection.cpp
     core/test_httpparser.cpp
     core/test_limits.cpp
+    core/test_signals.cpp
 )
 target_include_directories(qtmcp_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 

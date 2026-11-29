@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""qtmcp-run: build, (re)start and stop a Qt application for an AI agent.
+
+    qtmcp-run start      build, stop any copy started earlier, start, wait until QtMcp listens
+    qtmcp-run restart    the same as start
+    qtmcp-run stop       stop the copy started by qtmcp-run
+    qtmcp-run status     whether it is running, its pid and endpoints
+    qtmcp-run log [-n N] the last N lines (default 50) of the application's output
+
+Options:
+    --config PATH   configuration file (default: .qtmcp-run.json in this directory or a parent)
+    --no-build      start without building first
+
+The configuration is JSON. Paths and commands are relative to the file's directory:
+
+    {
+      "build": ["cmake", "--build", "build", "--target", "myapp"],
+      "run": ["build/myapp", "--some-option"],
+      "env": {"QT_LOGGING_RULES": "myapp.*=true"},
+      "local": "myapp-mcp",
+      "http": 8765,
+      "readyTimeout": 30
+    }
+
+"local" and "http" set QTMCP_LOCAL and QTMCP_HTTP, so the application must call
+Server::listenFromEnvironment(). At least one of them is needed. qtmcp-run waits
+until each one accepts connections. "build" and "env" are optional.
+
+Output is kept short, for agents: one line per step, and the end of the build
+or application output only when something failed. Full output is kept in
+.qtmcp-run/ next to the configuration (add it to .gitignore).
+
+Exit status: 0 on success, 1 if the application failed to start or become
+ready, 2 if the build failed, 3 for a configuration error.
+"""
+
+import argparse
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+CONFIG_NAME = ".qtmcp-run.json"
+STATE_DIR = ".qtmcp-run"
+
+
+def fail(message, status=3):
+    print(f"qtmcp-run: {message}", file=sys.stderr)
+    sys.exit(status)
+
+
+def find_config(explicit):
+    if explicit:
+        if not os.path.isfile(explicit):
+            fail(f"no configuration file {explicit}")
+        return os.path.abspath(explicit)
+    here = os.getcwd()
+    while True:
+        candidate = os.path.join(here, CONFIG_NAME)
+        if os.path.isfile(candidate):
+            return candidate
+        parent = os.path.dirname(here)
+        if parent == here:
+            fail(f"no {CONFIG_NAME} here or in a parent directory (see qtmcp-run --help)")
+        here = parent
+
+
+def load_config(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            config = json.load(f)
+    except (OSError, ValueError) as e:
+        fail(f"cannot read {path}: {e}")
+    run = config.get("run")
+    if not isinstance(run, list) or not run or not all(isinstance(a, str) for a in run):
+        fail(f'{path}: "run" must be a non-empty list of strings')
+    build = config.get("build")
+    if build is not None and (not isinstance(build, list) or not all(isinstance(a, str) for a in build)):
+        fail(f'{path}: "build" must be a list of strings')
+    if "local" not in config and "http" not in config:
+        fail(f'{path}: set "local" (a socket name) and/or "http" (a port)')
+    return config
+
+
+class Paths:
+    def __init__(self, config_path):
+        self.root = os.path.dirname(config_path)
+        self.state = os.path.join(self.root, STATE_DIR)
+        self.pid = os.path.join(self.state, "pid")
+        self.log = os.path.join(self.state, "app.log")
+        self.build_log = os.path.join(self.state, "build.log")
+
+
+def tail(path, lines):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return "".join(f.readlines()[-lines:])
+    except OSError:
+        return ""
+
+
+def read_pid(paths):
+    try:
+        with open(paths.pid, encoding="utf-8") as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def alive(pid):
+    if pid is None:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    if os.name == "posix":
+        # A zombie (exited, not yet reaped) counts as gone.
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        return bool(state) and not state.startswith("Z")
+    return True
+
+
+def stop(paths, quiet=False):
+    pid = read_pid(paths)
+    if not alive(pid):
+        if not quiet:
+            print("not running")
+        try:
+            os.remove(paths.pid)
+        except OSError:
+            pass
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(pid, signal.SIGTERM)  # the whole group: the app and anything it started
+        else:
+            os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    for _ in range(50):
+        if not alive(pid):
+            break
+        time.sleep(0.1)
+    else:
+        if os.name == "posix":
+            os.killpg(pid, signal.SIGKILL)
+        print(f"stopped pid {pid} (killed after 5 s)")
+    if not quiet and not alive(pid):
+        print(f"stopped pid {pid}")
+    try:
+        os.remove(paths.pid)
+    except OSError:
+        pass
+
+
+def local_socket_ready(name):
+    if os.name == "nt":
+        return os.path.exists(r"\\.\pipe" + "\\" + name)
+    path = name if os.path.isabs(name) else os.path.join(tempfile.gettempdir(), name)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(path)
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def http_ready(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def endpoints(config):
+    out = []
+    if "local" in config:
+        out.append(f"local socket {config['local']}")
+    if "http" in config:
+        out.append(f"http://127.0.0.1:{config['http']}/mcp")
+    return out
+
+
+def already_answering(config):
+    """Endpoints that answer although our copy is stopped: another process holds them."""
+    taken = []
+    if "local" in config and local_socket_ready(str(config["local"])):
+        taken.append(f"local socket {config['local']}")
+    if "http" in config and http_ready(int(config["http"])):
+        taken.append(f"port {config['http']}")
+    return taken
+
+
+def listen_errors(paths):
+    """QtMcp's warnings about listeners that failed to start, from the application's output."""
+    markers = ("QtMcp: cannot listen", "QtMcp: local server name", "QtMcp: invalid")
+    return [line.rstrip() for line in tail(paths.log, 200).splitlines() if line.startswith(markers)]
+
+
+def build(config, paths):
+    command = config.get("build")
+    if not command:
+        return
+    started = time.monotonic()
+    with open(paths.build_log, "w", encoding="utf-8") as log:
+        result = subprocess.run(command, cwd=paths.root, stdout=log, stderr=subprocess.STDOUT)
+    if result.returncode != 0:
+        print(f"build failed (exit {result.returncode}); last lines of {os.path.relpath(paths.build_log)}:")
+        print(tail(paths.build_log, 60), end="")
+        sys.exit(2)
+    print(f"built in {time.monotonic() - started:.1f} s")
+
+
+def start(config, paths, do_build):
+    os.makedirs(paths.state, exist_ok=True)
+    if do_build:
+        build(config, paths)
+    stop(paths, quiet=True)
+    taken = already_answering(config)
+    if taken:
+        print(f"something else is already listening on {' and '.join(taken)}, perhaps a copy started from "
+              "your IDE. Stop it first, or use another name or port.")
+        sys.exit(1)
+
+    env = dict(os.environ)
+    env.update({k: str(v) for k, v in config.get("env", {}).items()})
+    if "local" in config:
+        env["QTMCP_LOCAL"] = str(config["local"])
+    if "http" in config:
+        env["QTMCP_HTTP"] = str(config["http"])
+    with open(paths.log, "w", encoding="utf-8") as log:
+        try:
+            process = subprocess.Popen(config["run"], cwd=paths.root, env=env, stdin=subprocess.DEVNULL,
+                                       stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=(os.name == "posix"))
+        except OSError as e:
+            fail(f"cannot start {config['run'][0]}: {e}", 1)
+    with open(paths.pid, "w", encoding="utf-8") as f:
+        f.write(str(process.pid))
+    print(f"started pid {process.pid}")
+
+    deadline = time.monotonic() + float(config.get("readyTimeout", 30))
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            print(f"the application exited with status {process.returncode}; last lines of {os.path.relpath(paths.log)}:")
+            print(tail(paths.log, 30), end="")
+            sys.exit(1)
+        ready = ("local" not in config or local_socket_ready(str(config["local"]))) and \
+                ("http" not in config or http_ready(int(config["http"])))
+        if ready:
+            errors = listen_errors(paths)
+            if errors:
+                print("the application is running, but QtMcp could not listen:\n" + "\n".join(errors))
+                sys.exit(1)
+            print("ready: " + ", ".join(endpoints(config)))
+            return
+        time.sleep(0.1)
+    print(f"not listening after {config.get('readyTimeout', 30)} s (does it call listenFromEnvironment()?); "
+          f"last lines of {os.path.relpath(paths.log)}:")
+    print(tail(paths.log, 30), end="")
+    sys.exit(1)
+
+
+def status(config, paths):
+    pid = read_pid(paths)
+    if alive(pid):
+        print(f"running, pid {pid}: " + ", ".join(endpoints(config)))
+    else:
+        print("not running (as far as qtmcp-run knows; a copy started elsewhere, e.g. by your IDE, isn't tracked)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=["start", "restart", "stop", "status", "log"])
+    parser.add_argument("--config")
+    parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("-n", type=int, default=50, help="lines for 'log'")
+    args = parser.parse_args()
+
+    config_path = find_config(args.config)
+    config = load_config(config_path)
+    paths = Paths(config_path)
+    if args.command in ("start", "restart"):
+        start(config, paths, not args.no_build)
+    elif args.command == "stop":
+        stop(paths)
+    elif args.command == "status":
+        status(config, paths)
+    else:
+        print(tail(paths.log, args.n), end="")
+
+
+if __name__ == "__main__":
+    main()

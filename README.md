@@ -23,6 +23,8 @@ The core depends only on QtCore and QtNetwork. It speaks JSON-RPC through
 [how it works](notes/guide/architecture.md),
 [developing and testing](notes/guide/developing.md), and
 [reviewing changes](notes/guide/reviewing.md), plus
+[letting an agent build, restart and check your app](notes/guide/agent-loop.md)
+(with VS Code and CLion templates),
 [applications in Docker containers](notes/guide/containers.md) and
 [an MCP interface in release builds](notes/guide/release.md). To see what it can do, follow
 [the walkthrough](notes/examples/invisible-overlay.md), which diagnoses a real
@@ -66,11 +68,12 @@ claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ```
 
 Any stdio client, over the local socket (`--wait` lets the client start before the app;
-`--wait-timeout <seconds>` gives up after a while):
+`--wait-timeout <seconds>` gives up after a while; `--reconnect` also keeps the
+connection working when the app restarts):
 
 ```bash
 QTMCP_LOCAL=myapp-mcp ./myapp &
-claude mcp add myapp -- /path/to/qtmcp-bridge --wait myapp-mcp
+claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 ```
 
 ## Built-in tools
@@ -85,8 +88,9 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --wait myapp-mcp
 | `object_inspect` | properties with values, signals, slots, invokables |
 | `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
-| `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object |
-| `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire |
+| `signal_watch` / `signal_unwatch` | record each emission of a signal (with its arguments) as an event |
+| `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
+| `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |
 | `type_text` | type a string into the focused (or given) object |
 | `events_read` / `events_wait` | read the event buffer, or wait for a matching event |
 

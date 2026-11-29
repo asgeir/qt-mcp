@@ -106,7 +106,7 @@ There are two kinds:
 | Kind | Where | What it covers | How to run |
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
-| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application and `qtmcp-bridge` as separate processes | `python3 tests/smoke_test.py build` |
+| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application, `qtmcp-bridge` and `tools/qtmcp-run` as separate processes | `python3 tests/smoke_test.py build` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
 
 The unit tests are built into two programs:

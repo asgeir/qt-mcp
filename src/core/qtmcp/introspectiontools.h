@@ -13,8 +13,19 @@ namespace QtMcp {
 /// - object_inspect: list an object's properties, signals, slots and invokables
 /// - object_set_property: set a property
 /// - object_invoke: invoke a slot, signal or Q_INVOKABLE with JSON arguments
+/// - signal_watch / signal_unwatch: see installSignalTools()
 ///
 /// Objects are addressed with ObjectTree specs.
 QTMCP_CORE_EXPORT void installIntrospectionTools(Server &server);
+
+/// @brief Registers signal_watch and signal_unwatch on @p server, and adds the
+///        "signals" event source they report to. Called by installIntrospectionTools().
+///
+/// signal_watch connects to a signal of an object and turns every emission
+/// into an event, with the arguments converted to JSON, so a client can check
+/// that an action emitted the signals it should (with events_wait). Watches
+/// last until signal_unwatch or until the object is destroyed; at most 64 are
+/// active at once. Only objects in the server's thread can be watched.
+QTMCP_CORE_EXPORT void installSignalTools(Server &server);
 
 } // namespace QtMcp

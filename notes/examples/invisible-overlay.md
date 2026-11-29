@@ -179,6 +179,23 @@ Timed out after 3000 ms; no matching events. lastSequence=4
 answer away. We asked for `placeOrder`, the click landed at the centre of
 the button, and what was under the pointer there was **`QLabel#toast`**.
 
+> **Newer versions say it outright.** This walkthrough was recorded before
+> `mouse_click` reported where the press actually went. It does now. Here is
+> the same click from a later run (so the ids differ from the rest of this
+> page):
+>
+> ```
+> Clicked at (180, 249) in @0xbc8d44060 QMainWindow "Acme Orders" on @0xbc9131cb0 QLabel#toast
+> Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+>   press: @0xbc9131cb0 QLabel#toast -> @0xbc90cd140 QWidget -> @0x16b9e9cd8 QMainWindow#orderWindow
+> Note: the press did not reach @0xbc9131a40 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+> ```
+>
+> The toast received the press, ignored it, and Qt passed it up through the
+> central widget to the main window. The button never saw it. Steps 5 and 6
+> below work this out from first principles, which is still worth reading:
+> that is how you check a report like this one.
+
 ## Step 4: notice why nobody could see it
 
 Here is the screenshot taken just before that failed click:

@@ -18,6 +18,7 @@ qt_add_library(QtMcpCore ${QTMCP_LIBRARY_TYPE}
     localtransport.cpp
     objecttree.cpp
     introspectiontools.cpp
+    signaltools.cpp
 )
 add_library(QtMcp::Core ALIAS QtMcpCore)
 

@@ -68,13 +68,16 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/qtmcp/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
 | `src/core/qtmcp/schema.h` | `QtMcp::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
 | `src/core/qtmcp/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
+| `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`) |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `screenshot`, `object_at`, `installStandardTools()` |
-| `src/gui/inputtools.cpp` | Mouse and keyboard tools |
+| `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
 | `tools/bridge/main.cpp` | `qtmcp-bridge` |
 | `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `qtmcp-bridge` in it with `docker exec` |
 | `tools/mcpcall.py` | A command-line MCP client for calling tools by hand (Python, standard library only) |
+| `tools/qtmcp-run` | Builds, (re)starts and stops an application for an agent, and waits until QtMcp listens (see [agent-loop.md](agent-loop.md)) |
+| `templates/` | Files for users to copy: `.qtmcp-run.json`, VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests QtMcp, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` contains a deliberate bug and is used by [the walkthrough](../examples/invisible-overlay.md); don't "fix" it. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
@@ -191,7 +194,22 @@ socket go to stdout. Diagnostics go to stderr, because stdout is reserved for
 protocol messages. The bridge remembers the ids of the requests it forwards.
 When stdin closes it still delivers everything it has read, waits for the
 answers to those requests (at most 30 seconds), then exits. It also exits when
-the server disconnects.
+the server disconnects, unless it was started with `--reconnect`:
+
+- `Handshake` watches what the client sends and keeps what set the session
+  up: `initialize`'s params, whether `notifications/initialized` was sent,
+  the last `logging/setLevel` and the resource subscriptions.
+- On disconnection, every forwarded request still unanswered gets a
+  JSON-RPC error (code `-32000`). Lines from stdin are then held, each with
+  a deadline (`--hold`, 15 s by default). A timer answers the expired ones
+  with an error.
+- On reconnection, the handshake is written first, with ids of the bridge's
+  own (`"qtmcp-bridge:N"`). The answers to those ids are dropped instead of
+  being copied to stdout. Then the held lines are written, and the client
+  gets `tools/list_changed` and `resources/list_changed`. QtMcp declares
+  `listChanged` for both, so it is allowed to send those.
+- Retrying after a disconnection ignores `--wait-timeout`: the bridge waits
+  for as long as the client is connected.
 
 ## Dispatch, sessions and tool calls
 
@@ -309,6 +327,33 @@ singleton. Its state lives in `state()` in `logeventsource.cpp`.
   working, and it is reinstalled when the source is destroyed.
 - A second instance is inactive (`isActive()` is false) and does nothing.
 
+### Signal watches (`signaltools.cpp`)
+
+`signal_watch` connects to a signal of any QObject without knowing its type
+at compile time. This is the technique `QSignalSpy` uses (QtTest can't be a
+dependency of Core). `SignalWatcher` is a QObject subclass *without*
+`Q_OBJECT`. It connects the signal, with `QMetaObject::connect()`, to the
+first method index after `QObject`'s own, and handles calls to that index in
+its `qt_metacall()` override, where `argv[1..n]` point at the signal's
+arguments. The connection is direct, so the arguments are converted to JSON
+(`variantToJson`) while they are still valid.
+
+- One watch id can hold several watchers, one per overload, when `signal` is
+  a name rather than a signature. By name, moc's *clones* are skipped
+  (`QMetaMethod::Cloned`). For a signal with a default argument, like
+  `clicked(bool checked = false)`, moc adds `clicked()`, which is emitted
+  together with it, so watching both would report every click twice.
+- Watchers are children of the `signals` `EventSource`, which the server
+  owns. The registry (`Watches`) is shared by the two tools'
+  lambdas. The `destroyed` handler holds a `weak_ptr` to it, so a watch ends
+  cleanly with its object, and no handler touches a deleted registry.
+- Only objects in the server's thread are accepted, so emissions never
+  arrive on another thread while a watcher is being deleted.
+- A static flag stops recursion if someone watches a signal that the event
+  machinery itself emits.
+- `installSignalTools()` returns early if the tools exist already, because
+  `installStandardTools()` may be called more than once.
+
 ## The object tree
 
 `ObjectTree` (`objecttree.cpp`) gives tools one view of "all the objects in
@@ -388,6 +433,23 @@ mapping whenever it is not 1:1.
   (100 ms by default) so the application can react, then builds its reply,
   e.g. what is now under the pointer or what has focus. Windows can close
   during that wait, so the reply code uses `QPointer` and checks it.
+- **The delivery report.** While a tool injects events, a `DeliveryRecorder`
+  on the stack is installed as an *application event filter*. Those see
+  every event `QCoreApplication::notify()` delivers in the main thread,
+  including each step when Qt Widgets passes an ignored event to the parent
+  widget, and each item Qt Quick offers an event to. The tools call
+  `DeliveryRecorder::mark()` before each injected event, which starts a new
+  chain, so the report can say which receivers belong to which press. Only
+  presses, double-clicks, wheel events, key presses and `QEvent::Shortcut`
+  are recorded; windows (every event reaches its `QWindow` first) and
+  modifier-only keys are left out. Receivers are described with
+  `ObjectTree::describeBrief()` *when the event arrives*, so a receiver that
+  deletes itself is still reported correctly, and nothing is dereferenced
+  later. Whether a receiver is inside the targeted object is checked at the
+  same moment, following Qt Quick's visual parent where there is one.
+  Recording stops after 256 deliveries. A recorder only lives for the
+  synchronous injection, but a handler can run a nested event loop (a modal
+  `exec()`), so recorders nest: `s_current` points at the innermost one.
 
 ### Widgets and Quick integrations
 
