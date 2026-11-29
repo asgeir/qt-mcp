@@ -4,6 +4,7 @@
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/objecttree.h>
 
+#include <QtCore/QAbstractItemModel>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPixmap>
 #include <QtGui/QScreen>
@@ -234,6 +235,37 @@ QWindow *findWindow(const QString &spec, QString *errorMessage)
                             .arg(s, error, names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral("; ")));
     }
     return nullptr;
+}
+
+QAbstractItemModel *modelFor(QObject *object)
+{
+    if (!object)
+        return nullptr;
+    if (auto *m = qobject_cast<QAbstractItemModel *>(object))
+        return m;
+    for (const auto &i : integrations()) {
+        if (QAbstractItemModel *m = i->model(object))
+            return m;
+    }
+    return qobject_cast<QAbstractItemModel *>(object->property("model").value<QObject *>());
+}
+
+bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window, QRectF *rect)
+{
+    for (const auto &i : integrations()) {
+        if (i->cellGeometry(view, index, scroll, window, rect))
+            return true;
+    }
+    return false;
+}
+
+std::optional<QJsonObject> layoutInfo(QObject *object)
+{
+    for (const auto &i : integrations()) {
+        if (auto info = i->layoutInfo(object))
+            return info;
+    }
+    return std::nullopt;
 }
 
 } // namespace Gui

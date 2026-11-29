@@ -149,6 +149,9 @@ These are the most common source of crashes in asynchronous Qt code.
       `ServerLimits` field, and the limit has a test in `test_limits.cpp`.
 - [ ] Secrets are compared with `Http::bearerTokenMatches` (constant time),
       not `==`.
+- [ ] A change to a `GuiIntegration` hook (`model`, `cellGeometry`,
+      `layoutInfo`, ...) covers both Qt Widgets and Qt Quick, or says why
+      not, and is tested with both.
 - [ ] New tools that **change** application state, or touch the file system or
       network, say so in their description and annotations
       (`readOnlyHint: true` only for tools that really change nothing;

@@ -156,7 +156,8 @@ def run_http():
     expected = {"app_info", "list_windows", "screenshot", "object_at", "object_tree", "object_inspect",
                 "object_set_property", "object_invoke", "mouse_click", "mouse_move", "mouse_drag",
                 "mouse_scroll", "key_press", "type_text", "events_read", "events_wait", "signal_watch",
-                "signal_unwatch", "list_actions"}
+                "signal_unwatch", "list_actions", "model_read", "model_locate", "wait_until", "state_snapshot",
+                "state_diff", "object_layout"}
     check(expected <= tools, f"all tools registered ({len(tools)})")
 
     r, text = c.call("list_actions")
@@ -200,6 +201,8 @@ def run_http():
     check(r["structuredContent"]["matched"] and "clicked(false)" in text, f"signal_watch saw clicked(): {text}")
     r, text = c.call("signal_unwatch", watch=watch)
     check(not r.get("isError"), f"signal_unwatch: {text}")
+    r, text = c.call("wait_until", object="greetingLabel", property="text", contains="Ada", timeoutMs=2000)
+    check(r["structuredContent"]["met"], f"wait_until sees the greeting: {text}")
     r, text = c.call("object_inspect", object="greetingLabel", methods=False)
     check("Hello, Ada!" in text, "click triggered the slot")
 

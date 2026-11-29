@@ -5,7 +5,7 @@
 ///        integration installed, a Qt Widgets window and a Qt Quick window.
 
 #include <qtmcp/guitools.h>
-#include <qtmcp/qmlwindowtools.h>
+#include <qtmcp/qmltools.h>
 #include <qtmcp/quickintegration.h>
 #include <qtmcp/server.h>
 #include <qtmcp/widgetsintegration.h>
@@ -42,7 +42,7 @@ protected:
         QtMcp::installWidgetsIntegration();
         QtMcp::installQuickIntegration();
         QtMcp::installStandardTools(server);
-        QtMcp::installQmlWindowTools(server);
+        QtMcp::installQmlTools(server);   // qml_eval, ui_open_qml, ui_close
         name = uniqueName(QStringLiteral("gui"));
         ASSERT_TRUE(server.listenLocal(name));
 

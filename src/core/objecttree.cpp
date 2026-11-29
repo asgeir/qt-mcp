@@ -31,6 +31,7 @@ struct Registry
 {
     QList<std::pair<QString, RootsProvider>> roots; ///< Roots providers by key.
     QList<std::pair<QString, ChildrenProvider>> children; ///< Children providers by key.
+    QList<std::pair<QString, InspectProvider>> inspect; ///< Inspect providers by key.
 };
 
 /// @brief The process-wide provider registry.
@@ -66,6 +67,21 @@ void addRootsProvider(const QString &key, RootsProvider provider)
 void addChildrenProvider(const QString &key, ChildrenProvider provider)
 {
     upsert(registry().children, key, std::move(provider));
+}
+
+void addInspectProvider(const QString &key, InspectProvider provider)
+{
+    upsert(registry().inspect, key, std::move(provider));
+}
+
+QStringList inspectLines(const QObject *object)
+{
+    QStringList lines;
+    for (const auto &[key, provider] : std::as_const(registry().inspect)) {
+        Q_UNUSED(key);
+        lines << provider(object);
+    }
+    return lines;
 }
 
 QObjectList roots()

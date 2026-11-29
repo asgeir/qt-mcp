@@ -4,8 +4,15 @@
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/widgetsintegration.h>
 
+#include <qtmcp/objecttree.h>
+
+#include <QtCore/QJsonArray>
+#include <QtCore/QMetaEnum>
 #include <QtGui/QWindow>
+#include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QComboBox>
+#include <QtWidgets/QLayout>
 #include <QtWidgets/QWidget>
 
 namespace QtMcp {
@@ -23,6 +30,84 @@ QWidget *widgetForWindow(const QWindow *window)
             return w;
     }
     return nullptr;
+}
+
+/// @brief {"width": w, "height": h}.
+QJsonObject sizeJson(const QSize &s)
+{
+    return {{QStringLiteral("width"), s.width()}, {QStringLiteral("height"), s.height()}};
+}
+
+/// @brief {"x", "y", "width", "height"}.
+QJsonObject rectJson(const QRect &r)
+{
+    return {{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
+            {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+}
+
+/// @brief A QSizePolicy::Policy by name, e.g. "Expanding".
+QString policyName(QSizePolicy::Policy p)
+{
+    return QString::fromLatin1(QMetaEnum::fromType<QSizePolicy::Policy>().valueToKey(p));
+}
+
+/// @brief The layout facts of @p layout: class, margins, spacing, item count.
+QJsonObject layoutJson(const QLayout *layout)
+{
+    const QMargins m = layout->contentsMargins();
+    return {{QStringLiteral("object"), ObjectTree::describeBrief(layout)},
+            {QStringLiteral("margins"), QJsonArray{m.left(), m.top(), m.right(), m.bottom()}},
+            {QStringLiteral("spacing"), layout->spacing()},
+            {QStringLiteral("items"), layout->count()},
+            {QStringLiteral("sizeConstraint"),
+             QString::fromLatin1(QMetaEnum::fromType<QLayout::SizeConstraint>().valueToKey(layout->sizeConstraint()))}};
+}
+
+/// @brief Visible siblings stacked above @p w that overlap it (they get its clicks there).
+QJsonArray siblingsAbove(const QWidget *w)
+{
+    QJsonArray above;
+    const QWidget *parent = w->parentWidget();
+    if (!parent)
+        return above;
+    bool after = false;
+    for (const QObject *o : parent->children()) { // children are in stacking order, bottom first
+        if (o == w) {
+            after = true;
+            continue;
+        }
+        const auto *sibling = qobject_cast<const QWidget *>(o);
+        if (after && sibling && !sibling->isWindow() && sibling->isVisible()
+            && sibling->geometry().intersects(w->geometry())) {
+            above.append(ObjectTree::describe(sibling));
+        }
+    }
+    return above;
+}
+
+/// @brief Notes that explain a widget's size: limits it is held at, a size below its minimum hint.
+QJsonArray sizeNotes(const QWidget *w)
+{
+    QJsonArray notes;
+    const QSize size = w->size();
+    const QSize minHint = w->minimumSizeHint();
+    if (minHint.isValid() && (size.width() < minHint.width() || size.height() < minHint.height()))
+        notes.append(QStringLiteral("smaller than its minimumSizeHint: its contents may be cut off"));
+    if (w->maximumSize() != QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
+        && (size.width() >= w->maximumWidth() || size.height() >= w->maximumHeight())) {
+        notes.append(QStringLiteral("held at its maximumSize"));
+    }
+    if (!w->minimumSize().isNull() && (size.width() <= w->minimumWidth() || size.height() <= w->minimumHeight())) {
+        notes.append(QStringLiteral("held at its minimumSize"));
+    }
+    if (!w->isVisible()) {
+        notes.append(w->isHidden() ? QStringLiteral("hidden") : QStringLiteral("not visible: a parent is hidden"));
+    } else if (w->visibleRegion().isEmpty()) {
+        notes.append(QStringLiteral("visible, but entirely clipped or covered (no visible region)"));
+    }
+    if (!siblingsAbove(w).isEmpty())
+        notes.append(QStringLiteral("overlapped by siblings stacked above it (see siblingsAbove)"));
+    return notes;
 }
 
 /// @brief GuiIntegration for QWidget-based windows.
@@ -62,6 +147,64 @@ public:
             return nullptr;
         QWidget *child = top->childAt(pos.toPoint());
         return child ? child : top;
+    }
+
+    QAbstractItemModel *model(QObject *object) override
+    {
+        if (const auto *view = qobject_cast<QAbstractItemView *>(object))
+            return view->model();
+        if (const auto *combo = qobject_cast<QComboBox *>(object))
+            return combo->model();
+        return nullptr;
+    }
+
+    bool cellGeometry(QObject *object, const QModelIndex &index, bool scroll, QWindow **window, QRectF *rect) override
+    {
+        auto *view = qobject_cast<QAbstractItemView *>(object);
+        if (!view || !index.isValid() || index.model() != view->model() || !view->isVisible())
+            return false;
+        if (scroll)
+            view->scrollTo(index);
+        const QRect cell = view->visualRect(index).intersected(view->viewport()->rect());
+        const QWidget *top = view->window();
+        if (cell.isEmpty() || !top->windowHandle())
+            return false;
+        *window = top->windowHandle();
+        *rect = QRectF(QRect(view->viewport()->mapTo(top, cell.topLeft()), cell.size()));
+        return true;
+    }
+
+    std::optional<QJsonObject> layoutInfo(QObject *object) override
+    {
+        const auto *w = qobject_cast<QWidget *>(object);
+        if (!w)
+            return std::nullopt;
+        const QSizePolicy p = w->sizePolicy();
+        QJsonObject info{
+            {QStringLiteral("geometry"), rectJson(w->geometry())},
+            {QStringLiteral("sizeHint"), sizeJson(w->sizeHint())},
+            {QStringLiteral("minimumSizeHint"), sizeJson(w->minimumSizeHint())},
+            {QStringLiteral("minimumSize"), sizeJson(w->minimumSize())},
+            {QStringLiteral("maximumSize"), sizeJson(w->maximumSize())},
+            {QStringLiteral("sizePolicy"), QJsonObject{{QStringLiteral("horizontal"), policyName(p.horizontalPolicy())},
+                                                       {QStringLiteral("vertical"), policyName(p.verticalPolicy())},
+                                                       {QStringLiteral("horizontalStretch"), p.horizontalStretch()},
+                                                       {QStringLiteral("verticalStretch"), p.verticalStretch()}}},
+            {QStringLiteral("visibleRegion"), rectJson(w->visibleRegion().boundingRect())},
+            {QStringLiteral("siblingsAbove"), siblingsAbove(w)},
+            {QStringLiteral("notes"), sizeNotes(w)},
+        };
+        if (const QWidget *parent = w->parentWidget(); parent && parent->layout()) {
+            QJsonObject in = layoutJson(parent->layout());
+            const int at = parent->layout()->indexOf(w);
+            in.insert(QStringLiteral("index"), at);
+            if (at < 0)
+                in.insert(QStringLiteral("note"), QStringLiteral("this widget is not managed by its parent's layout"));
+            info.insert(QStringLiteral("inLayout"), in);
+        }
+        if (const QLayout *own = w->layout())
+            info.insert(QStringLiteral("layout"), layoutJson(own));
+        return info;
     }
 };
 

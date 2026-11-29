@@ -247,3 +247,19 @@ TEST(GuiStandalone, OnlyPopupWindowVisible)
         GTEST_SKIP() << "a focus or modal window exists";
     EXPECT_EQ(Gui::findWindow(QString()), popup.windowHandle());
 }
+
+TEST(GuiStandalone, NonNativeDialogsOnRequest)
+{
+    const bool before = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    qputenv("QTMCP_NON_NATIVE_DIALOGS", "1");
+    {
+        Server s;
+        installStandardTools(s);
+        EXPECT_TRUE(QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
+        const auto sources = s.eventSources();
+        EXPECT_EQ(std::count_if(sources.cbegin(), sources.cend(),
+                                [](const EventSource *e) { return e->name() == QLatin1StringView("stalls"); }), 1);
+    }
+    qunsetenv("QTMCP_NON_NATIVE_DIALOGS");
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, before);
+}

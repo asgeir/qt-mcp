@@ -6,6 +6,7 @@ qt_add_library(QtMcpCore ${QTMCP_LIBRARY_TYPE}
     qtmcp/objecttree.h
     qtmcp/introspectiontools.h
     qtmcp/schema.h
+    qtmcp/stalleventsource.h
     server_p.h
     httpparser_p.h
     httpparser.cpp
@@ -19,6 +20,8 @@ qt_add_library(QtMcpCore ${QTMCP_LIBRARY_TYPE}
     objecttree.cpp
     introspectiontools.cpp
     signaltools.cpp
+    statetools.cpp
+    stalleventsource.cpp
 )
 add_library(QtMcp::Core ALIAS QtMcpCore)
 

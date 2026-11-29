@@ -11,7 +11,7 @@
 
 #include <qtmcp/guitools.h>
 #ifdef QTMCP_DEMO_QML_WINDOWS
-#include <qtmcp/qmlwindowtools.h>
+#include <qtmcp/qmltools.h>
 #endif
 #include <qtmcp/server.h>
 #include <qtmcp/widgetsintegration.h>
@@ -139,7 +139,7 @@ int main(int argc, char **argv)
     QtMcp::installWidgetsIntegration();
     QtMcp::installStandardTools(mcp);
 #ifdef QTMCP_DEMO_QML_WINDOWS
-    QtMcp::installQmlWindowTools(mcp);   // ui_open_qml / ui_close
+    QtMcp::installQmlTools(mcp);   // qml_eval, ui_open_qml, ui_close
 #endif
     if (!mcp.listenFromEnvironment()) {
         if (const quint16 port = parser.value(portOption).toUShort())

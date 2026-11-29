@@ -5,6 +5,8 @@
 
 #include <qtmcp/qtmcp_gui_export.h>
 
+#include <QtCore/QJsonObject>
+#include <QtCore/QModelIndex>
 #include <QtCore/QObject>
 #include <QtCore/QRectF>
 #include <QtGui/QImage>
@@ -13,6 +15,7 @@
 #include <optional>
 
 QT_BEGIN_NAMESPACE
+class QAbstractItemModel;
 class QWindow;
 QT_END_NAMESPACE
 
@@ -56,6 +59,20 @@ public:
 
     /// @brief The deepest object at @p pos (window coordinates), or nullptr if not handled.
     virtual QObject *objectAt(QWindow *window, const QPointF &pos) { Q_UNUSED(window); Q_UNUSED(pos); return nullptr; }
+    /// @brief The item model @p object shows (it is a view, combo box, ...), or nullptr if not handled.
+    virtual QAbstractItemModel *model(QObject *object) { Q_UNUSED(object); return nullptr; }
+    /// @brief Where cell @p index of view @p view is on screen.
+    /// @param view The view showing the cell's model.
+    /// @param index The cell.
+    /// @param scroll Whether to scroll the view so the cell is visible first.
+    /// @param window Receives the window that shows it.
+    /// @param rect Receives the cell's rectangle in window (logical) coordinates.
+    /// @return Whether this integration handled the view and the cell is shown.
+    virtual bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window, QRectF *rect)
+    { Q_UNUSED(view); Q_UNUSED(index); Q_UNUSED(scroll); Q_UNUSED(window); Q_UNUSED(rect); return false; }
+    /// @brief Layout facts about @p object for object_layout (size hints, policies,
+    ///        margins, clipping, ...), or std::nullopt if not handled.
+    virtual std::optional<QJsonObject> layoutInfo(QObject *object) { Q_UNUSED(object); return std::nullopt; }
 };
 
 /// @brief Window lookup, grabbing and geometry, dispatched to the registered
@@ -90,6 +107,13 @@ QTMCP_GUI_EXPORT QObject *objectAt(QWindow *window, const QPointF &pos);
 QTMCP_GUI_EXPORT QImage grabWindow(QWindow *window, QString *errorMessage = nullptr);
 /// @brief One-line summary: `@id Class "Title"`.
 QTMCP_GUI_EXPORT QString describeWindow(QWindow *window);
+/// @brief The item model @p object is or shows: the object itself if it is a model,
+///        else what an integration reports, else its "model" property; nullptr if none.
+QTMCP_GUI_EXPORT QAbstractItemModel *modelFor(QObject *object);
+/// @brief Where cell @p index of @p view is (see GuiIntegration::cellGeometry()).
+QTMCP_GUI_EXPORT bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window, QRectF *rect);
+/// @brief Layout facts about @p object (see GuiIntegration::layoutInfo()), or std::nullopt.
+QTMCP_GUI_EXPORT std::optional<QJsonObject> layoutInfo(QObject *object);
 
 } // namespace Gui
 } // namespace QtMcp

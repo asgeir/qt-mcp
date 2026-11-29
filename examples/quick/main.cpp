@@ -6,7 +6,7 @@
 // HTTP on 127.0.0.1:8766 and the local socket "qtmcp-quick-demo".
 
 #include <qtmcp/guitools.h>
-#include <qtmcp/qmlwindowtools.h>
+#include <qtmcp/qmltools.h>
 #include <qtmcp/quickintegration.h>
 #include <qtmcp/server.h>
 
@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     QtMcp::Server mcp;
     QtMcp::installQuickIntegration();
     QtMcp::installStandardTools(mcp);
-    QtMcp::installQmlWindowTools(mcp);
+    QtMcp::installQmlTools(mcp);   // qml_eval, ui_open_qml, ui_close
     if (!mcp.listenFromEnvironment()) {
         mcp.listenHttp(QHostAddress::LocalHost, 8766);
         mcp.listenLocal(QStringLiteral("qtmcp-quick-demo"));

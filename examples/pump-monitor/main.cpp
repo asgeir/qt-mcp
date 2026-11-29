@@ -11,7 +11,7 @@
 //   QTMCP_HTTP=8799 build/examples/pump-monitor/pump-monitor
 
 #include <qtmcp/guitools.h>
-#include <qtmcp/qmlwindowtools.h>
+#include <qtmcp/qmltools.h>
 #include <qtmcp/server.h>
 #include <qtmcp/widgetsintegration.h>
 
@@ -168,7 +168,7 @@ int main(int argc, char **argv)
     QtMcp::Server mcp;
     QtMcp::installWidgetsIntegration();
     QtMcp::installStandardTools(mcp);
-    QtMcp::installQmlWindowTools(mcp);
+    QtMcp::installQmlTools(mcp);   // qml_eval, ui_open_qml, ui_close
     mcp.listenFromEnvironment();
 
     const int port = qEnvironmentVariableIntValue("PUMP_HUB_PORT");

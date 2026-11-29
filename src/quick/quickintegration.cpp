@@ -4,6 +4,13 @@
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/quickintegration.h>
 
+#include <qtmcp/objecttree.h>
+
+#include <QtCore/QAbstractItemModel>
+#include <QtCore/QJsonArray>
+#include <QtCore/QMetaMethod>
+#include <QtQml/QQmlContext>
+#include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 
@@ -25,6 +32,136 @@ QQuickItem *deepestItemAt(QQuickItem *item, const QPointF &scenePos)
     if (item->contains(local) && item->width() > 0 && item->height() > 0)
         return item;
     return nullptr;
+}
+
+/// @brief Calls @p view's invokable @p name(@p arg) returning a QQuickItem*, converting @p arg
+///        to the parameter type (an int for ListView, a QModelIndex for TableView).
+QQuickItem *itemFrom(QObject *view, const char *name, const QVariant &arg)
+{
+    const QMetaObject *mo = view->metaObject();
+    for (int i = 0; i < mo->methodCount(); ++i) {
+        const QMetaMethod m = mo->method(i);
+        if (m.name() != name || m.parameterCount() != 1)
+            continue;
+        QVariant converted = arg;
+        if (!converted.convert(m.parameterMetaType(0)))
+            continue;
+        QQuickItem *item = nullptr;
+        if (m.invoke(view, Qt::DirectConnection, QGenericReturnArgument("QQuickItem*", static_cast<void *>(&item)),
+                     QGenericArgument(m.parameterTypeName(0).constData(), converted.constData())))
+            return item;
+    }
+    return nullptr;
+}
+
+/// @brief Calls @p view's positionViewAtIndex(index, Contain) so the cell is visible.
+void positionAt(QObject *view, const QVariant &index)
+{
+    const QMetaObject *mo = view->metaObject();
+    for (int i = 0; i < mo->methodCount(); ++i) {
+        const QMetaMethod m = mo->method(i);
+        if (m.name() != "positionViewAtIndex" || m.parameterCount() != 2)
+            continue;
+        QVariant first = index;
+        QVariant mode(4); // PositionMode Contain (ItemView) / Contain (TableView's PositionModeFlag)
+        if (!first.convert(m.parameterMetaType(0)) || !mode.convert(m.parameterMetaType(1)))
+            continue;
+        if (m.invoke(view, Qt::DirectConnection, QGenericArgument(m.parameterTypeName(0).constData(), first.constData()),
+                     QGenericArgument(m.parameterTypeName(1).constData(), mode.constData())))
+            return;
+    }
+}
+
+/// @brief {"x", "y", "width", "height"}.
+QJsonObject rectJson(const QRectF &r)
+{
+    return {{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
+            {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+}
+
+/// @brief The anchors set on @p item, by name (QQuickAnchors is private API, read as properties).
+QJsonObject anchorsJson(const QQuickItem *item)
+{
+    QJsonObject out;
+    const auto *anchors = item->property("anchors").value<QObject *>();
+    if (!anchors)
+        return out;
+    for (const char *name : {"fill", "centerIn"}) {
+        if (const auto *target = anchors->property(name).value<QObject *>())
+            out.insert(QString::fromLatin1(name), ObjectTree::describeBrief(target));
+    }
+    for (const char *name : {"margins", "leftMargin", "rightMargin", "topMargin", "bottomMargin"}) {
+        const double v = anchors->property(name).toDouble();
+        if (v != 0)
+            out.insert(QString::fromLatin1(name), v);
+    }
+    return out;
+}
+
+/// @brief Visible items stacked above @p item (later siblings, or higher z) that overlap it.
+QJsonArray itemsAbove(const QQuickItem *item)
+{
+    QJsonArray above;
+    const QQuickItem *parent = item->parentItem();
+    if (!parent)
+        return above;
+    const QRectF mine = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    const auto siblings = parent->childItems(); // paint order: z, then declaration order
+    bool after = false;
+    for (const QQuickItem *s : siblings) {
+        if (s == item) {
+            after = true;
+            continue;
+        }
+        if ((after || s->z() > item->z()) && s->isVisible() && s->opacity() > 0
+            && s->mapRectToScene(QRectF(0, 0, s->width(), s->height())).intersects(mine)) {
+            above.append(ObjectTree::describe(s));
+        }
+    }
+    return above;
+}
+
+/// @brief The nearest ancestor with clip set, and how much of @p item it cuts off.
+QJsonObject clipJson(const QQuickItem *item)
+{
+    const QRectF mine = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    for (const QQuickItem *p = item->parentItem(); p; p = p->parentItem()) {
+        if (!p->clip())
+            continue;
+        const QRectF bounds = p->mapRectToScene(QRectF(0, 0, p->width(), p->height()));
+        const QRectF shown = mine.intersected(bounds);
+        const double area = mine.width() * mine.height();
+        const double visible = area > 0 ? shown.width() * shown.height() / area : 1.0;
+        return {{QStringLiteral("clippedBy"), ObjectTree::describeBrief(p)},
+                {QStringLiteral("visibleFraction"), qRound(visible * 100) / 100.0}};
+    }
+    return {};
+}
+
+/// @brief Notes that explain an item's size and visibility.
+QJsonArray itemNotes(const QQuickItem *item, const QJsonObject &clip, const QJsonArray &above)
+{
+    QJsonArray notes;
+    if (item->width() <= 0 || item->height() <= 0)
+        notes.append(QStringLiteral("has no size: nothing is drawn and it can't be hit"));
+    if (item->implicitWidth() > item->width() || item->implicitHeight() > item->height())
+        notes.append(QStringLiteral("smaller than its implicit size: its contents may be cut off"));
+    if (!item->isVisible()) {
+        notes.append(item->property("visible").toBool() ? QStringLiteral("not visible: a parent is hidden")
+                                                         : QStringLiteral("hidden"));
+    }
+    if (item->opacity() <= 0)
+        notes.append(QStringLiteral("fully transparent (opacity 0), but it still takes input"));
+    if (clip.value(QStringLiteral("visibleFraction")).toDouble(1) < 1)
+        notes.append(QStringLiteral("partly cut off by an ancestor with clip: true"));
+    if (const QQuickItem *parent = item->parentItem()) {
+        const QRectF inParent(item->position(), item->size());
+        if (!QRectF(0, 0, parent->width(), parent->height()).contains(inParent))
+            notes.append(QStringLiteral("extends outside its parent"));
+    }
+    if (!above.isEmpty())
+        notes.append(QStringLiteral("overlapped by items stacked above it (see itemsAbove)"));
+    return notes;
 }
 
 /// @brief GuiIntegration for QQuickWindow and QQuickItem.
@@ -75,13 +212,72 @@ public:
         QQuickItem *hit = deepestItemAt(qw->contentItem(), pos);
         return hit ? static_cast<QObject *>(hit) : qw;
     }
+
+    QAbstractItemModel *model(QObject *object) override
+    {
+        if (!qobject_cast<QQuickItem *>(object))
+            return nullptr;
+        return qobject_cast<QAbstractItemModel *>(object->property("model").value<QObject *>());
+    }
+
+    bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window, QRectF *rect) override
+    {
+        if (!qobject_cast<QQuickItem *>(view) || model(view) != index.model())
+            return false;
+        // TableView takes a QModelIndex; ListView and GridView take a row.
+        const bool table = view->inherits("QQuickTableView");
+        const QVariant arg = table ? QVariant::fromValue(index) : QVariant(index.row());
+        if (scroll)
+            positionAt(view, arg);
+        QQuickItem *item = itemFrom(view, "itemAtIndex", arg);
+        return item && objectGeometry(item, window, rect);
+    }
+
+    std::optional<QJsonObject> layoutInfo(QObject *object) override
+    {
+        const auto *item = qobject_cast<QQuickItem *>(object);
+        if (!item)
+            return std::nullopt;
+        const QJsonObject clip = clipJson(item);
+        const QJsonArray above = itemsAbove(item);
+        QJsonObject info{
+            {QStringLiteral("geometry"), rectJson(QRectF(item->position(), item->size()))},
+            {QStringLiteral("sceneGeometry"), rectJson(item->mapRectToScene(QRectF(0, 0, item->width(), item->height())))},
+            {QStringLiteral("implicitSize"), QJsonObject{{QStringLiteral("width"), item->implicitWidth()},
+                                                         {QStringLiteral("height"), item->implicitHeight()}}},
+            {QStringLiteral("z"), item->z()},
+            {QStringLiteral("opacity"), item->opacity()},
+            {QStringLiteral("clip"), item->clip()},
+            {QStringLiteral("itemsAbove"), above},
+            {QStringLiteral("notes"), itemNotes(item, clip, above)},
+        };
+        if (const QJsonObject anchors = anchorsJson(item); !anchors.isEmpty())
+            info.insert(QStringLiteral("anchors"), anchors);
+        if (!clip.isEmpty())
+            info.insert(QStringLiteral("clipping"), clip);
+        return info;
+    }
 };
+
+/// @brief object_inspect's extra line for objects declared in QML: their file and id.
+QStringList qmlSourceLines(const QObject *object)
+{
+    const QQmlContext *context = qmlContext(object);
+    if (!context)
+        return {};
+    QString line = QStringLiteral("qml: ") + context->baseUrl().toString();
+    const QString id = context->nameForObject(object);
+    if (!id.isEmpty())
+        line += QStringLiteral(", id: ") + id;
+    return {line};
+}
 
 } // namespace
 
 void installQuickIntegration()
 {
     Gui::registerIntegration(std::make_unique<QuickIntegration>());
+    ObjectTree::addInspectProvider(QStringLiteral("quick"), qmlSourceLines);
 }
 
 } // namespace QtMcp

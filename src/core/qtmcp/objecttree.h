@@ -42,6 +42,14 @@ QTMCP_CORE_EXPORT void addRootsProvider(const QString &key, RootsProvider provid
 /// @brief Registers (or, for an existing @p key, replaces) a children provider.
 QTMCP_CORE_EXPORT void addChildrenProvider(const QString &key, ChildrenProvider provider);
 
+/// @brief Returns extra "name: value" lines object_inspect shows for an object
+///        (e.g. the QML file it was declared in), or none.
+using InspectProvider = std::function<QStringList(const QObject *)>;
+/// @brief Registers (or, for an existing @p key, replaces) an inspect provider.
+QTMCP_CORE_EXPORT void addInspectProvider(const QString &key, InspectProvider provider);
+/// @brief The extra lines every inspect provider gives for @p object.
+QTMCP_CORE_EXPORT QStringList inspectLines(const QObject *object);
+
 /// @brief All roots, without duplicates; always includes the application object.
 QTMCP_CORE_EXPORT QObjectList roots();
 /// @brief The children of @p object according to the providers.

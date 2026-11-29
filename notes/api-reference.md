@@ -24,14 +24,16 @@ else, such as `server_p.h`, is internal and may change without notice.
 | `qtmcp/types.h` | QtMcp::Core | QtMcp::ToolDefinition, QtMcp::ToolResult, QtMcp::ToolCall, QtMcp::ResourceDefinition, QtMcp::ResourceContents, QtMcp::Event, QtMcp::LogLevel |
 | `qtmcp/eventsource.h` | QtMcp::Core | QtMcp::EventSource |
 | `qtmcp/logeventsource.h` | QtMcp::Core | QtMcp::LogEventSource |
+| `qtmcp/stalleventsource.h` | QtMcp::Core | QtMcp::StallEventSource: events when the main thread was blocked |
 | `qtmcp/objecttree.h` | QtMcp::Core | QtMcp::ObjectTree: object specs, tree providers, QVariant/JSON conversion |
 | `qtmcp/schema.h` | QtMcp::Core | QtMcp::Schema: helpers for tool argument schemas |
-| `qtmcp/introspectiontools.h` | QtMcp::Core | QtMcp::installIntrospectionTools(), QtMcp::installSignalTools() |
-| `qtmcp/guitools.h` | QtMcp::Gui | QtMcp::installStandardTools(), QtMcp::installWindowTools(), QtMcp::installInputTools(), QtMcp::installActionTools() |
+| `qtmcp/introspectiontools.h` | QtMcp::Core | QtMcp::installIntrospectionTools(), QtMcp::installSignalTools(), QtMcp::installStateTools() |
+| `qtmcp/guitools.h` | QtMcp::Gui | QtMcp::installStandardTools(), QtMcp::installWindowTools(), QtMcp::installInputTools(), QtMcp::installActionTools(), QtMcp::installModelTools() |
 | `qtmcp/guiintegration.h` | QtMcp::Gui | QtMcp::GuiIntegration, QtMcp::Gui |
 | `qtmcp/widgetsintegration.h` | QtMcp::Widgets | QtMcp::installWidgetsIntegration() |
 | `qtmcp/quickintegration.h` | QtMcp::Quick | QtMcp::installQuickIntegration() |
 | `qtmcp/qmlwindowtools.h` | QtMcp::Quick | QtMcp::installQmlWindowTools(): ui_open_qml, ui_close |
+| `qtmcp/qmltools.h` | QtMcp::Quick | QtMcp::installQmlTools() (qml_eval and the window tools), QtMcp::installQmlEvalTool() |
 
 ## The shortest working example
 

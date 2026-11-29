@@ -41,6 +41,8 @@ you want to reach everything:
 | `object_set_property` | Change any property, including ones your UI never lets the user change |
 | `mouse_*`, `key_press`, `type_text` | Anything the user can do, without the user seeing it coming |
 | `screenshot`, `object_inspect`, `object_tree` | Read everything on screen and in memory: documents, passwords being typed, tokens held in properties |
+| `qml_eval` | Run any JavaScript in a QML object's context, with assignments |
+| `model_read`, `state_snapshot` | Read every row of every model, and every property of every object: documents, customer data, credentials held in properties |
 | `ui_open_qml` | Run any QML the client writes, with access to any object it names: the same power as `object_invoke` |
 | `signal_watch` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
 | `events_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |

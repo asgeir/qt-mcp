@@ -45,6 +45,8 @@ qtmcp_add_test(qtmcp_core_tests
     core/test_httpparser.cpp
     core/test_limits.cpp
     core/test_signals.cpp
+    core/test_state.cpp
+    core/test_stalls.cpp
 )
 target_include_directories(qtmcp_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 
@@ -59,6 +61,8 @@ if(TARGET QtMcpWidgets AND TARGET QtMcpQuick)
         gui/test_quick.cpp
         gui/test_qmlwindows.cpp
         gui/test_actions.cpp
+        gui/test_models.cpp
+        gui/test_layout.cpp
     )
     target_link_libraries(qtmcp_gui_tests PRIVATE QtMcp::Widgets QtMcp::Quick Qt6::Qml)
 endif()

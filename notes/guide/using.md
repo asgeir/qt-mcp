@@ -295,8 +295,15 @@ argument schema are sent to the client, so an AI agent can read how to use them.
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end |
 | `list_actions` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
 | `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods |
+| `object_layout` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
 | `object_set_property` | Change a property |
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
+| `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
+| `model_locate` | Where a cell is on screen, scrolling it into view, for the mouse tools |
+| `wait_until` | Wait until a property has a value, or an object appears or goes |
+| `state_snapshot` | Record every object's properties |
+| `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
+| `qml_eval` | Evaluate a JavaScript expression in a QML object's context (QtMcp::Quick) |
 | `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |
 | `signal_unwatch` | Stop a watch, or all of them |
 | `mouse_click` | Click, double-click or triple-click, with any button and modifiers. Reports which objects received the press |
@@ -314,10 +321,125 @@ You can also install subsets: `installWindowTools()`, `installInputTools()`
 (both in `<qtmcp/guitools.h>`) and `installIntrospectionTools()`
 (`<qtmcp/introspectiontools.h>`, which includes `installSignalTools()`).
 
-`ui_open_qml` and `ui_close` are not part of `installStandardTools()`, because
-they need Qt Quick. Install them with `installQmlWindowTools(server)` from
-`<qtmcp/qmlwindowtools.h>` (link `QtMcp::Quick`). That works in Qt Widgets
-applications too.
+`qml_eval`, `ui_open_qml` and `ui_close` are not part of
+`installStandardTools()`, because they need Qt Quick. Install them with
+`installQmlTools(server)` from `<qtmcp/qmltools.h>` (link `QtMcp::Quick`).
+That works in Qt Widgets applications too.
+
+### Tables, lists and trees
+
+The data in a `QTableView`, `QListWidget`, `QTreeView`, `QComboBox` or a Qt
+Quick `ListView` / `TableView` lives in an item model. That is not in
+`object_inspect`, and its items are not QObjects, so read it with
+`model_read`, giving the view:
+
+```
+@0x795106980 QTableModel: 2 row(s) x 3 column(s), shown by @0x794c2ca50 QTableWidget#sensorTable
+columns: Sensor | Value (bar) | Updated
+0: pump-1 | 5.2 | 10:16:27
+1: pump-2 | 4.1 | 10:16:28
+```
+
+- Each cell gives its display text, plus the model's own roles (those at
+  `Qt::UserRole` and above, as models written for QML have). Ask for others
+  with `roles`: `display`, `edit`, `toolTip`, `statusTip`, `whatsThis`,
+  `checkState`, `decoration`, `textAlignment`, or any of the model's role
+  names.
+- 50 rows by default. Page with `row` and `rows` (at most 500), or use
+  `find: "text"` to get only the rows that contain it in some column.
+- For trees, `parent: [2, 0]` reads the children of the first child of row 2.
+  Rows with children say `[+N child rows]`.
+- In Qt Quick only C++ models (derived from `QAbstractItemModel`) can be
+  read; a JavaScript array or a number as `model` can't.
+
+To click a cell, ask where it is first. `model_locate` scrolls it into view
+(unless `scroll: false`) and returns its rectangle and centre in window
+coordinates:
+
+```
+Cell (1, 1) "4.1" is at (110, 113) 99x29 in @0x794eca760 QMainWindow "Pump Monitor". Click it with mouse_click {"window": "@0x794eca760", "x": 159.5, "y": 127.5}.
+```
+
+A Qt Quick view only creates delegates for the rows on screen, so there
+`model_locate` scrolls (`positionViewAtIndex`) and then asks the view for
+the delegate.
+
+### Waiting for the application
+
+Rather than sleeping, wait for what you need:
+
+- `wait_until {"object": "saveButton", "property": "enabled"}`: until the
+  property is true (true, non-zero, or non-empty).
+- `wait_until {"object": "status", "property": "text", "contains": "Saved"}`,
+  or `equals` / `notEquals` with any JSON value.
+- `wait_until {"exists": "[windowTitle=Export]"}`: until a matching object
+  exists, e.g. a dialog opening. `gone` waits until there is none.
+
+The object is looked up again every 50 ms, so it may appear later. The
+default timeout is 5 seconds (`timeoutMs`, at most 60). A timeout is not an
+error: the result says `met: false` and what it saw last. For log lines and
+signals, use `events_wait`.
+
+### What did that change?
+
+`state_snapshot` records the readable properties of every object (or of
+those under `root`), hidden ones included. After acting, `state_diff`
+lists the differences:
+
+```
+3 change(s) from s1 to now:
+~ @0x... QPushButton#save: enabled false -> true
+~ @0x... QLabel#status: text "Saving..." -> "Saved"
++ @0x... QMessageBox (new)
+```
+
+`+` is an object that is new, `-` one that is gone, and `~` a changed value.
+Pass `ignore: ["geometry"]` to leave out noisy properties, or `to` to
+compare two snapshots. The server keeps the five most recent.
+
+### Why is it that size?
+
+`object_layout` explains a widget's or item's size and place. Lines starting
+with `!` are findings:
+
+- smaller than its `minimumSizeHint`, or held at its minimum or maximum
+  size;
+- clipped by an ancestor, or extends outside its parent;
+- overlapped by siblings stacked above it, which get the clicks there;
+- fully transparent, but still taking input.
+
+The rest is the data:
+- For a widget: size hints, minimum and maximum sizes, size policy, the
+  layout it is in (or that its parent's layout doesn't manage it), and its
+  own layout.
+- For a Qt Quick item: its implicit size, anchors, `z` and the clipping
+  ancestor.
+
+### QML state: `qml_eval`
+
+In a Qt Quick application, much of the state lives in QML: ids, JavaScript
+properties, models. `qml_eval` evaluates an expression in an object's own
+QML context, as a binding on it would:
+
+```json
+{"object": "innerRect", "expression": "root.answer + inner.width"}
+```
+
+```
+= 72
+```
+
+Assignments work too, and change the application. An expression that runs
+longer than `timeoutMs` (2 s by default) is interrupted, so a runaway loop
+can't freeze the application. For objects declared in QML, `object_inspect`
+shows where: `qml: qrc:/qt/qml/MyApp/Main.qml, id: inner`.
+
+### Native dialogs
+
+File and colour dialogs normally come from the platform. They are outside
+Qt, so the tools can't see or drive them, and an agent that opens one is
+stuck. Set `QTMCP_NON_NATIVE_DIALOGS=1` in the environment (debug builds),
+and `installStandardTools()` makes them Qt's own widget dialogs instead.
 
 ### Where did the input go?
 
@@ -515,6 +637,15 @@ Input tools wait 100 ms by default (`settleMs`) before replying, so the
 application has time to react and repaint.
 
 ## The application log and other events
+
+`installStandardTools()` also adds a `stalls` source. It reports each time
+the main thread was blocked for more than 250 ms, once it is running again,
+for example "The main thread was blocked for about 1840 ms". While it is
+blocked, QtMcp can't answer either, so these events are the record that the
+UI froze, and for how long. A process paused in a debugger shows up as a
+stall too. Use `StallEventSource` from `<qtmcp/stalleventsource.h>` on its
+own for another threshold.
+
 
 `installStandardTools()` adds a `LogEventSource`, which captures everything
 written with `qDebug()`, `qInfo()`, `qWarning()`, `qCritical()` and the

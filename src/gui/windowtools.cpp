@@ -7,6 +7,7 @@
 #include <qtmcp/logeventsource.h>
 #include <qtmcp/objecttree.h>
 #include <qtmcp/schema.h>
+#include <qtmcp/stalleventsource.h>
 
 #include <QtCore/QBuffer>
 #include <QtCore/QJsonArray>
@@ -319,6 +320,55 @@ void installObjectAt(Server &server)
     server.addTool(def, objectAt);
 }
 
+// --- object_layout ---------------------------------------------------------
+
+/// @brief The object_layout tool: the integration's layout facts, notes first.
+ToolResult objectLayout(const QJsonObject &args)
+{
+    QString error;
+    QObject *o = find(args.value(QStringLiteral("object")).toString(), &error);
+    if (!o)
+        return ToolResult::error(error);
+    const auto info = Gui::layoutInfo(o);
+    if (!info)
+        return ToolResult::error(QStringLiteral("%1 is not a widget or Qt Quick item").arg(describe(o)));
+    QStringList lines{describe(o)};
+    const QJsonArray notes = info->value(QStringLiteral("notes")).toArray();
+    for (const auto &n : notes)
+        lines << QStringLiteral("! ") + n.toString();
+    for (auto it = info->begin(); it != info->end(); ++it) {
+        if (it.key() == QLatin1StringView("notes"))
+            continue;
+        if (it.value().isArray() && it.value().toArray().isEmpty())
+            continue;
+        const QString value = it.value().isString()
+            ? it.value().toString()
+            : QString::fromUtf8(QJsonDocument(QJsonArray{it.value()}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
+        lines << QStringLiteral("%1: %2").arg(it.key(), value);
+    }
+    return ToolResult::text(lines.join(QLatin1Char('\n'))).setStructuredContent(*info);
+}
+
+/// @brief Registers object_layout.
+void installObjectLayout(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("object_layout");
+    def.title = QStringLiteral("Layout of an object");
+    def.description = QStringLiteral(
+        "Explain the size and placement of a widget or Qt Quick item: why it is too small, cut off, hidden or "
+        "overlapped. Lines starting with '!' are findings (smaller than its size hint, held at its maximum size, "
+        "clipped, overlapped by siblings stacked above it, ...). Widgets: geometry, sizeHint, minimumSizeHint, "
+        "minimum/maximum size, sizePolicy, the layout it is in and its own layout, visibleRegion, siblingsAbove. "
+        "Qt Quick items: geometry, scene geometry, implicit size, anchors, z, opacity, clipping by an ancestor, "
+        "itemsAbove.");
+    def.inputSchema = Schema::object({
+        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec of a widget or item."))},
+    }, {QStringLiteral("object")});
+    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    server.addTool(def, objectLayout);
+}
+
 /// @brief Whether @p server already has a LogEventSource.
 bool hasLogSource(const Server &server)
 {
@@ -340,10 +390,20 @@ void installWindowTools(Server &server)
     installListWindows(server);
     installScreenshot(server);
     installObjectAt(server);
+    installObjectLayout(server);
 }
 
 void installStandardTools(Server &server)
 {
+    // Native file and colour dialogs are outside Qt, where no tool can reach them.
+    if (qEnvironmentVariableIntValue("QTMCP_NON_NATIVE_DIALOGS") != 0) {
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        qInfo("QtMcp: QTMCP_NON_NATIVE_DIALOGS is set; using Qt's own dialogs instead of the platform's");
+    }
+    const auto sources = server.eventSources();
+    if (std::none_of(sources.cbegin(), sources.cend(),
+                     [](const EventSource *s) { return qobject_cast<const StallEventSource *>(s) != nullptr; }))
+        server.addEventSource(new StallEventSource(250, &server));
     if (!hasLogSource(server)) {
         auto *log = new LogEventSource(&server);
         if (log->isActive()) {
@@ -356,6 +416,7 @@ void installStandardTools(Server &server)
     installWindowTools(server);
     installInputTools(server);
     installActionTools(server);
+    installModelTools(server);
 }
 
 } // namespace QtMcp

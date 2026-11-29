@@ -282,6 +282,7 @@ ToolResult objectInspect(const QJsonObject &args)
     if (const QObject *p = o->parent())
         out << QStringLiteral("parent: ") + describe(p);
     out << QStringLiteral("children: %1").arg(children(o).size());
+    out << inspectLines(o);
     out << QString() << QStringLiteral("properties:") << propertyLines(o);
     if (args.value(QStringLiteral("methods")).toBool(true))
         out << methodLines(o->metaObject());
@@ -457,6 +458,7 @@ void installIntrospectionTools(Server &server)
     installObjectSetProperty(server);
     installObjectInvoke(server);
     installSignalTools(server);
+    installStateTools(server);
 }
 
 } // namespace QtMcp

@@ -29,9 +29,11 @@ How to check a change:
 1. Reproduce the problem first, with the tools, and note exactly what you saw.
 2. Make the change, `qtmcp-run restart`, and repeat the same steps.
 3. Check the result at the Qt level, not only on screen: `object_inspect`
-   for state, `events_wait` for log lines, `signal_watch` before acting to
-   confirm a signal fired. `mouse_click` reports which objects received the
-   press; read it.
+   for state, `model_read` for tables and lists, `events_wait` for log
+   lines, `signal_watch` before acting to confirm a signal fired, and
+   `state_snapshot` / `state_diff` to see everything an action changed.
+   `mouse_click` reports which objects received the press; read it. Wait
+   with `wait_until` or `events_wait`, never with `sleep`.
 4. Say what you verified and how. If something could not be checked, say so.
 
 If `qtmcp-run` reports that something else is already listening, I am

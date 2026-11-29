@@ -1,0 +1,35 @@
+// StallEventSource.
+
+#include <qtmcp/stalleventsource.h>
+
+#include "testsupport.h"
+
+#include <QtCore/QThread>
+
+#include <algorithm>
+
+#include <gtest/gtest.h>
+
+using namespace QtMcp;
+using namespace QtMcpTest;
+
+TEST(StallEventSource, ReportsABlockedThreadOnceItIsBack)
+{
+    StallEventSource source(150);
+    EXPECT_EQ(source.name(), QStringLiteral("stalls"));
+    EXPECT_EQ(source.threshold(), 150);
+    QList<Event> events;
+    QObject::connect(&source, &EventSource::eventOccurred, &source, [&events](const Event &e) { events << e; });
+
+    spin(150);
+    // (An idle loop normally reports nothing, but a busy test machine can delay a tick
+    // past the threshold too, so only the deliberate block is checked.)
+    QThread::msleep(500); // block the thread the source watches
+    spin(250);
+    const auto blocked = std::find_if(events.cbegin(), events.cend(), [](const Event &e) {
+        return e.data.value(QStringLiteral("blockedMs")).toInt() >= 300;
+    });
+    ASSERT_NE(blocked, events.cend());
+    EXPECT_EQ(blocked->level, LogLevel::Warning);
+    EXPECT_TRUE(blocked->message.startsWith(QStringLiteral("The main thread was blocked for about")));
+}

@@ -68,12 +68,16 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/qtmcp/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
 | `src/core/qtmcp/schema.h` | `QtMcp::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
 | `src/core/qtmcp/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
+| `src/core/statetools.cpp` | `wait_until`, `state_snapshot`, `state_diff` (`installStateTools()`) |
+| `src/core/qtmcp/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`) |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `screenshot`, `object_at`, `installStandardTools()` |
 | `src/gui/actiontools.cpp` | `list_actions`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
+| `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
+| `src/quick/qtmcp/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
 | `src/quick/qtmcp/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML |
 | `tools/bridge/main.cpp` | `qtmcp-bridge` |
 | `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `qtmcp-bridge` in it with `docker exec` |
@@ -491,6 +495,26 @@ the windows made with it.
   forgotten and deleted later. `replace` creates the new window first, and
   only then destroys the old one.
 
+
+Besides grabbing, geometry, children and hit-testing, an integration can
+answer three more questions. Each one has a "not handled" default:
+- **`model(view)`:** the item model a view shows.
+  - Widgets: `QAbstractItemView::model()` and `QComboBox::model()`.
+  - Quick: the view's `model` property, if it holds a C++ model.
+- **`cellGeometry(view, index, scroll)`:** where a cell is.
+  - Widgets: `scrollTo()` and `visualRect()`, mapped from the viewport to the
+    window.
+  - Quick: `positionViewAtIndex()` and `itemAtIndex()`, called by name. A
+    `TableView` takes a `QModelIndex`; `ListView` and `GridView` take a row.
+- **`layoutInfo(object)`:** the facts behind `object_layout`, as JSON with a
+  `notes` array.
+
+A new toolkit integration should implement them where it can.
+
+`object_inspect` also has an extension point,
+`ObjectTree::addInspectProvider()`: providers add lines to its output. The
+Quick integration uses it to say which QML file, and which id, an object
+comes from.
 ## Rules the code relies on
 
 Keep these true when you change the code. Reviewers check them

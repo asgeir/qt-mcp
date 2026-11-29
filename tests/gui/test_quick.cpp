@@ -66,3 +66,47 @@ TEST_F(GuiTest, QuickClickReportsDelivery)
         << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
 }
+
+TEST_F(GuiTest, QmlEvalAndSourceLines)
+{
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nItem { id: root; property int answer: 42\n"
+                      "  Rectangle { id: inner; objectName: 'innerRect'; width: 30 } }",
+                      QUrl(QStringLiteral("qrc:/test/EvalTest.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    qobject_cast<QQuickItem *>(root.get())->setParentItem(quick->contentItem());
+    const QJsonObject target{{QStringLiteral("object"), QStringLiteral("innerRect")}};
+    const auto eval = [&](const QString &expression, int timeoutMs = 2000) {
+        QJsonObject args = target;
+        args.insert(QStringLiteral("expression"), expression);
+        args.insert(QStringLiteral("timeoutMs"), timeoutMs);
+        return call(QStringLiteral("qml_eval"), args);
+    };
+
+    EXPECT_EQ(resultText(eval(QStringLiteral("root.answer + inner.width"))), QStringLiteral("= 72"));
+    EXPECT_EQ(resultText(eval(QStringLiteral("({a: 1, b: [true]})"))), QStringLiteral("= {\"a\":1,\"b\":[true]}"));
+    EXPECT_EQ(resultText(eval(QStringLiteral("undefined"))), QStringLiteral("= \"undefined\""));
+    const QJsonObject bad = eval(QStringLiteral("nosuch.x"));
+    EXPECT_TRUE(bad.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(bad).contains(QStringLiteral("nosuch"))) << resultText(bad).toStdString();
+
+    // Assignments change the application.
+    eval(QStringLiteral("root.answer = 7"));
+    EXPECT_EQ(root->property("answer").toInt(), 7);
+
+    // A runaway loop is interrupted, and the engine works afterwards.
+    const QJsonObject loop = eval(QStringLiteral("(function() { while (true) {} })()"), 200);
+    EXPECT_TRUE(resultText(loop).contains(QStringLiteral("Interrupted after"))) << resultText(loop).toStdString();
+    EXPECT_EQ(resultText(eval(QStringLiteral("1 + 1"))), QStringLiteral("= 2"));
+
+    // Not a QML object.
+    EXPECT_TRUE(text(QStringLiteral("qml_eval"), {{QStringLiteral("object"), QStringLiteral("form")},
+                                                  {QStringLiteral("expression"), QStringLiteral("1")}})
+                    .contains(QStringLiteral("not created by QML")));
+
+    // object_inspect says where it was declared.
+    const QString inspected = text(QStringLiteral("object_inspect"), {{QStringLiteral("object"), QStringLiteral("innerRect")},
+                                                                      {QStringLiteral("methods"), false}});
+    EXPECT_TRUE(inspected.contains(QStringLiteral("qml: qrc:/test/EvalTest.qml, id: inner"))) << inspected.toStdString();
+}

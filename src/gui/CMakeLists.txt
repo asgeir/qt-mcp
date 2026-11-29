@@ -5,6 +5,7 @@ qt_add_library(QtMcpGui ${QTMCP_LIBRARY_TYPE}
     windowtools.cpp
     inputtools.cpp
     actiontools.cpp
+    modeltools.cpp
 )
 add_library(QtMcp::Gui ALIAS QtMcpGui)
 

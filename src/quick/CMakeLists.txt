@@ -1,8 +1,10 @@
 qt_add_library(QtMcpQuick ${QTMCP_LIBRARY_TYPE}
     qtmcp/quickintegration.h
     qtmcp/qmlwindowtools.h
+    qtmcp/qmltools.h
     quickintegration.cpp
     qmlwindowtools.cpp
+    qmltools.cpp
 )
 add_library(QtMcp::Quick ALIAS QtMcpQuick)
 
