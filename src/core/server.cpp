@@ -18,6 +18,8 @@ constexpr qint64 kHeartbeatMs = 100;
 /// @brief app_status calls the main thread responding while its heartbeat is at most this late
 ///        (the default threshold of the stalls source too).
 constexpr qint64 kRespondingMs = 250;
+/// @brief How many recent stall events app_status shows.
+constexpr int kRecentStalls = 3;
 
 /// @brief Protocol versions this server speaks, newest first.
 static const QStringList &supportedProtocolVersions()
@@ -352,14 +354,8 @@ ServerPrivate::ServerPrivate(Server *q)
     if (version.isEmpty())
         version = QStringLiteral("0.0.0");
     publishCatalog();
-
-    eventResourceTimer.setSingleShot(true);
-    eventResourceTimer.setInterval(250);
-    QObject::connect(&eventResourceTimer, &QTimer::timeout, q, [this] {
-        const auto uris = std::exchange(dirtyEventResources, { });
-        for (const QString &uri : uris)
-            this->q->notifyResourceUpdated(uri);
-    });
+    // Until the worker starts, the sessions' thread is this one.
+    eventBuffer->setFlush(ioLink, [this] { flushEvents(); });
 }
 
 ServerPrivate::~ServerPrivate() = default;
@@ -373,6 +369,7 @@ void ServerPrivate::ensureIoThread()
     ioContext = new QObject;
     ioContext->moveToThread(ioThread.get());
     ioLink = std::make_shared<HomeLink>(ioContext, ioThread.get());
+    eventBuffer->setFlush(ioLink, [this] { flushEvents(); });
     // The heartbeat: how the worker knows how long this thread hasn't run its event loop.
     lastGuiTickMs = nowMs();
     auto *heartbeat = new QTimer(q);
@@ -419,6 +416,15 @@ ToolResult ServerPrivate::appStatus() const
                         .arg(waiting)
                         .arg(static_cast<double>(oldest) / 1000.0, 0, 'f', 1);
     }
+    // The last blocks that ended, if a stalls source is installed (the buffer is thread-safe).
+    EventFilter stallFilter;
+    stallFilter.sources << QStringLiteral("stalls");
+    const QList<Event> stalls = queryEvents(stallFilter, kRecentStalls, true);
+    QJsonArray recentStalls;
+    for (const Event &e : stalls)
+        recentStalls.append(e.toJson());
+    if (!stalls.isEmpty())
+        text += QStringLiteral("\nRecent stalls:\n") + formatEvents(stalls);
     return ToolResult::text(text).setStructuredContent(
             { { QStringLiteral("threading"),
                 worker ? QStringLiteral("WorkerThread") : QStringLiteral("GuiThread") },
@@ -427,7 +433,8 @@ ToolResult ServerPrivate::appStatus() const
               { QStringLiteral("callsWaitingToStart"), waiting },
               { QStringLiteral("oldestWaitingMs"), oldest },
               { QStringLiteral("sessions"), static_cast<int>(sessions.size()) },
-              { QStringLiteral("guiResponseTimeoutMs"), limits.guiResponseTimeoutMs } });
+              { QStringLiteral("guiResponseTimeoutMs"), limits.guiResponseTimeoutMs },
+              { QStringLiteral("recentStalls"), recentStalls } });
 }
 
 qint64 ServerPrivate::nowMs()
@@ -473,6 +480,15 @@ void ServerPrivate::addThreadSafeTool(const ToolDefinition &definition, AsyncToo
     tools.insert(definition.name, { definition, std::move(handler), true });
     publishCatalog();
     scheduleListChanged(QStringLiteral("notifications/tools/list_changed"));
+}
+
+void ServerPrivate::addThreadSafeResource(const ResourceDefinition &definition,
+                                          ResourceReader reader)
+{
+    Q_ASSERT(!definition.uri.isEmpty());
+    resources.insert(definition.uri, { definition, std::move(reader), true });
+    publishCatalog();
+    scheduleListChanged(QStringLiteral("notifications/resources/list_changed"));
 }
 
 void ServerPrivate::runOnIo(const std::function<void()> &fn) const
@@ -615,33 +631,45 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
         return;
     }
     if (method == QLatin1StringView("resources/read")) {
-        // Readers belong to the server's thread, like tool handlers: read there,
-        // answer here (both inline in GuiThread mode, so it is answered at once).
-        // 0: waiting; 1: started on the server's thread; 2: timed out. Exactly one of
-        // the reader and the timeout gets to answer.
-        const auto state = std::make_shared<std::atomic<int>>(0);
-        homeLink->run([this, id, params, reply, state, io = ioLink] {
-            int waiting = 0;
-            if (!state->compare_exchange_strong(waiting, 1))
-                return;
-            const QJsonObject response = handleResourcesRead(id, params);
-            io->run([reply, response] { reply(response); });
-        });
-        if (ioThread && limits.guiResponseTimeoutMs > 0) {
-            const QString uri = params.value(QStringLiteral("uri")).toString();
-            QTimer::singleShot(
-                    limits.guiResponseTimeoutMs, ioObject(), [this, id, uri, reply, state] {
-                        int waiting = 0;
-                        if (state->compare_exchange_strong(waiting, 2)) {
-                            reply(JsonRpc::error(
-                                    id, JsonRpc::InternalError,
-                                    notRespondingMessage(QStringLiteral("reading %1").arg(uri))));
-                        }
-                    });
-        }
+        startResourceRead(id, params, reply); // may answer later
         return;
     }
     reply(handleRequest(*session, method, id, params));
+}
+
+void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &params,
+                                      const ReplyFunction &reply)
+{
+    const auto catalog = currentCatalog();
+    if (const auto r = catalog->threadSafeResources.constFind(
+                params.value(QStringLiteral("uri")).toString());
+        r != catalog->threadSafeResources.cend()) {
+        // Read right here, on the sessions' thread, whatever the server's thread is doing.
+        reply(resourceResponse(id, r->first, r->second(r->first.uri)));
+        return;
+    }
+    // Other readers belong to the server's thread, like tool handlers: read there,
+    // answer here (both inline in GuiThread mode, so it is answered at once).
+    // 0: waiting; 1: started on the server's thread; 2: timed out. Exactly one of
+    // the reader and the timeout gets to answer.
+    const auto state = std::make_shared<std::atomic<int>>(0);
+    homeLink->run([this, id, params, reply, state, io = ioLink] {
+        int waiting = 0;
+        if (!state->compare_exchange_strong(waiting, 1))
+            return;
+        const QJsonObject response = handleResourcesRead(id, params);
+        io->run([reply, response] { reply(response); });
+    });
+    if (ioThread && limits.guiResponseTimeoutMs > 0) {
+        const QString uri = params.value(QStringLiteral("uri")).toString();
+        QTimer::singleShot(limits.guiResponseTimeoutMs, ioObject(), [this, id, uri, reply, state] {
+            int waiting = 0;
+            if (state->compare_exchange_strong(waiting, 2)) {
+                reply(JsonRpc::error(id, JsonRpc::InternalError,
+                                     notRespondingMessage(QStringLiteral("reading %1").arg(uri))));
+            }
+        });
+    }
 }
 
 void ServerPrivate::handleNotification(Session &session, const QString &method,
@@ -855,8 +883,11 @@ void ServerPrivate::publishCatalog()
         if (t.threadSafe)
             c->threadSafeHandlers.insert(t.definition.name, t.handler);
     }
-    for (const auto &r : std::as_const(resources))
+    for (const auto &r : std::as_const(resources)) {
         c->resourcesList.append(r.definition.toJson());
+        if (r.threadSafe)
+            c->threadSafeResources.insert(r.definition.uri, { r.definition, r.reader });
+    }
     const std::scoped_lock lock(catalogMutex);
     catalog = std::move(c);
 }
@@ -877,9 +908,15 @@ QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id,
                               QJsonObject{ { QStringLiteral("uri"), uri } });
     }
 
-    const ResourceContents c = it->reader(uri);
-    QJsonObject content{ { QStringLiteral("uri"), uri } };
-    const QString mime = c.mimeType.isEmpty() ? it->definition.mimeType : c.mimeType;
+    return resourceResponse(id, it->definition, it->reader(uri));
+}
+
+QJsonObject ServerPrivate::resourceResponse(const QJsonValue &id,
+                                            const ResourceDefinition &definition,
+                                            const ResourceContents &c)
+{
+    QJsonObject content{ { QStringLiteral("uri"), definition.uri } };
+    const QString mime = c.mimeType.isEmpty() ? definition.mimeType : c.mimeType;
     if (!mime.isEmpty())
         content.insert(QStringLiteral("mimeType"), mime);
     if (c.isBinary) {
@@ -915,6 +952,7 @@ Server::~Server()
     // Code on this thread still runs inline.
     d->homeLink->clear();
     d->ioLink->clear();
+    d->eventBuffer->setFlush(nullptr, { }); // sources on other threads may still record
 }
 
 bool Server::setThreading(ServerThreading threading)

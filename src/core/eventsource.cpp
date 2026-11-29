@@ -3,7 +3,6 @@
 
 #include <qtmcp/eventsource.h>
 
-#include <QtCore/QThread>
 #include <utility>
 
 namespace QtMcp {
@@ -26,13 +25,10 @@ void EventSource::emitEvent(LogLevel level, const QString &message, const QStrin
     e.category = category;
     e.message = message;
     e.data = data;
-
-    if (QThread::currentThread() == thread()) {
-        Q_EMIT eventOccurred(e);
-    } else {
-        QMetaObject::invokeMethod(
-                this, [this, e] { Q_EMIT eventOccurred(e); }, Qt::QueuedConnection);
-    }
+    // On the calling thread: a Server records the event right away, so events from
+    // other threads arrive even while the source's thread is blocked. Receivers
+    // that connect with a context object get it on their own thread, as usual.
+    Q_EMIT eventOccurred(e);
 }
 
 } // namespace QtMcp

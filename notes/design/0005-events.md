@@ -6,7 +6,7 @@
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
 | **Implemented in** | 3b78a01; fixes in fbe8968, 9a15645 |
-| **Updated by** | [0009](0009-signal-watches.md) (the `signals` source), [0013](0013-models-state-and-layout.md) (the `stalls` source) |
+| **Updated by** | [0009](0009-signal-watches.md) (the `signals` source), [0013](0013-models-state-and-layout.md) (the `stalls` source), [0015](0015-threaded-transport.md) (events are recorded on the emitting thread, and read on the worker) |
 | **Related** | [0011](0011-qml-windows.md) (events in QML) |
 
 ## Summary

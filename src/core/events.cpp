@@ -74,22 +74,146 @@ std::optional<EventFilter> EventFilter::fromArguments(const QJsonObject &args, Q
     return f;
 }
 
-QList<Event> ServerPrivate::queryEvents(const EventFilter &filter, int limit, bool newest) const
+// --- EventBuffer -------------------------------------------------------------
+
+namespace {
+
+/// @brief Set while this thread is inside EventBuffer::record(): an event emitted
+///        from there (a warning from Qt, say) would deadlock on the buffer's mutex.
+bool &inRecord()
+{
+    thread_local bool flag = false;
+    return flag;
+}
+
+} // namespace
+
+QList<Event> EventBuffer::queryLocked(const EventFilter &filter, int limit, bool newest) const
 {
     QList<Event> out;
     if (newest) {
-        for (auto it = events.crbegin(); it != events.crend() && out.size() < limit; ++it) {
+        for (auto it = m_events.crbegin(); it != m_events.crend() && out.size() < limit; ++it) {
             if (filter.matches(*it))
                 out.prepend(*it);
         }
     } else {
-        for (auto it = events.cbegin(); it != events.cend() && out.size() < limit; ++it) {
+        for (auto it = m_events.cbegin(); it != m_events.cend() && out.size() < limit; ++it) {
             if (filter.matches(*it))
                 out.append(*it);
         }
     }
     return out;
 }
+
+QList<Event> EventBuffer::query(const EventFilter &filter, int limit, bool newest) const
+{
+    const std::scoped_lock lock(m_mutex);
+    return queryLocked(filter, limit, newest);
+}
+
+void EventBuffer::trimLocked()
+{
+    while (m_events.size() > static_cast<size_t>(m_capacity)) {
+        m_events.pop_front();
+        ++m_dropped;
+    }
+    // Notifications not sent yet are bounded the same way, should the
+    // sessions' thread fall behind.
+    while (m_pending.events.size() > m_capacity)
+        m_pending.events.removeFirst();
+}
+
+void EventBuffer::record(const Event &incoming)
+{
+    if (inRecord())
+        return; // emitted from inside record() itself; see inRecord()
+    inRecord() = true;
+    std::shared_ptr<HomeLink> link;
+    std::function<void()> flush;
+    {
+        const std::scoped_lock lock(m_mutex);
+        Event e = incoming;
+        e.sequence = m_nextSequence++;
+        m_events.push_back(e);
+        m_pending.events.append(e);
+        trimLocked();
+        for (auto it = m_waiters.begin(); it != m_waiters.end();) {
+            if ((*it)->filter.matches(e)) {
+                m_pending.matches.append(
+                        { (*it)->call, queryLocked((*it)->filter, (*it)->limit, false) });
+                it = m_waiters.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (!m_flushPosted && m_flushLink) {
+            m_flushPosted = true;
+            link = m_flushLink;
+            flush = m_flush;
+        }
+    }
+    // Posted, never run inline: this may be deep inside a transport.
+    if (link)
+        link->post(std::move(flush));
+    inRecord() = false;
+}
+
+QList<Event> EventBuffer::queryOrWait(const std::shared_ptr<Waiter> &waiter)
+{
+    const std::scoped_lock lock(m_mutex);
+    QList<Event> existing = queryLocked(waiter->filter, waiter->limit, false);
+    if (existing.isEmpty())
+        m_waiters.append(waiter);
+    return existing;
+}
+
+bool EventBuffer::removeWaiter(const std::shared_ptr<Waiter> &waiter)
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_waiters.removeOne(waiter);
+}
+
+EventBuffer::Pending EventBuffer::takePending()
+{
+    const std::scoped_lock lock(m_mutex);
+    m_flushPosted = false;
+    return std::exchange(m_pending, { });
+}
+
+void EventBuffer::setFlush(std::shared_ptr<HomeLink> link, std::function<void()> flush)
+{
+    const std::scoped_lock lock(m_mutex);
+    m_flushLink = std::move(link);
+    m_flush = std::move(flush);
+    m_flushPosted = false; // a flush posted to the old link may never run
+}
+
+quint64 EventBuffer::lastSequence() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_nextSequence - 1;
+}
+
+quint64 EventBuffer::firstSequence() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_events.empty() ? 0 : m_events.front().sequence;
+}
+
+int EventBuffer::capacity() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_capacity;
+}
+
+void EventBuffer::setCapacity(int capacity)
+{
+    const std::scoped_lock lock(m_mutex);
+    m_capacity = qMax(1, capacity);
+    trimLocked();
+}
+
+// --- ServerPrivate ---------------------------------------------------------------
 
 QString ServerPrivate::formatEvents(const QList<Event> &list)
 {
@@ -100,41 +224,37 @@ QString ServerPrivate::formatEvents(const QList<Event> &list)
     return lines.join(QLatin1Char('\n'));
 }
 
-void ServerPrivate::recordEvent(const Event &incoming)
+void ServerPrivate::flushEvents()
 {
-    Event e = incoming;
-    e.sequence = nextSequence++;
-    events.push_back(e);
-    while (events.size() > static_cast<size_t>(qMax(1, eventCapacity))) {
-        events.pop_front();
-        ++droppedEvents;
-    }
-
-    q->sendLogMessage(e.level, e.source, e.toJson());
-
-    if (!waiters.isEmpty()) {
-        const auto current = waiters;
-        for (const auto &w : current) {
-            if (w->call.isFinished()) {
-                waiters.removeOne(w);
-                continue;
-            }
-            if (!w->filter.matches(e))
-                continue;
-            const QList<Event> matched = queryEvents(w->filter, w->limit, false);
-            waiters.removeOne(w);
-            w->call.finish(
-                    ToolResult::text(formatEvents(matched))
+    // Through ioLink: a flush posted before the worker started runs on this
+    // thread, but the sessions may be the worker's by now (design 0015, phase 3).
+    ioLink->run([this] {
+        const EventBuffer::Pending pending = eventBuffer->takePending();
+        for (const Event &e : pending.events) {
+            q->sendLogMessage(e.level, e.source, e.toJson());
+            dirtyEventResources.insert(resourceUriFor(e.source));
+        }
+        for (const EventBuffer::Match &m : pending.matches) {
+            m.call.finish(
+                    ToolResult::text(formatEvents(m.events))
                             .setStructuredContent(QJsonObject{
                                     { QStringLiteral("matched"), true },
                                     { QStringLiteral("lastSequence"),
-                                      static_cast<qint64>(matched.constLast().sequence) } }));
+                                      static_cast<qint64>(m.events.constLast().sequence) } }));
         }
-    }
-
-    dirtyEventResources.insert(resourceUriFor(e.source));
-    if (!eventResourceTimer.isActive())
-        eventResourceTimer.start();
+        if (dirtyEventResources.isEmpty() || eventResourcesScheduled)
+            return;
+        // Resource updates are throttled to one per resource every 250 ms.
+        eventResourcesScheduled = true;
+        QTimer::singleShot(250, ioObject(), [this] {
+            ioLink->run([this] {
+                eventResourcesScheduled = false;
+                const auto uris = std::exchange(dirtyEventResources, { });
+                for (const QString &uri : uris)
+                    q->notifyResourceUpdated(uri);
+            });
+        });
+    });
 }
 
 namespace {
@@ -216,7 +336,7 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
     QString text = QStringLiteral("%1 event(s); lastSequence=%2; buffer holds #%3..#%4")
                            .arg(shown.size())
                            .arg(last)
-                           .arg(events.empty() ? 0 : events.front().sequence)
+                           .arg(eventBuffer->firstSequence())
                            .arg(lastSequence());
     if (more && tail) {
         text += QStringLiteral("; more available (call again with sinceSequence=%1)").arg(last);
@@ -231,7 +351,7 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
                          { QStringLiteral("more"), more } });
 }
 
-void ServerPrivate::eventsWait(const ToolCall &call)
+void ServerPrivate::eventsWait(const ToolCall &call) const
 {
     const QJsonObject args = call.arguments();
     QString error;
@@ -246,28 +366,26 @@ void ServerPrivate::eventsWait(const ToolCall &call)
     const int timeout =
             qBound(0, args.value(QStringLiteral("timeoutMs")).toInt(kDefaultWaitMs), kMaxWaitMs);
 
-    if (const QList<Event> existing = queryEvents(*filter, limit, false); !existing.isEmpty()) {
+    const auto waiter = std::make_shared<EventBuffer::Waiter>();
+    waiter->filter = *filter;
+    waiter->call = call;
+    waiter->limit = limit;
+    if (const QList<Event> existing = eventBuffer->queryOrWait(waiter); !existing.isEmpty()) {
         call.finish(waitResult(existing, lastSequence(), timeout));
         return;
     }
 
-    const auto waiter = std::make_shared<Waiter>();
-    waiter->filter = *filter;
-    waiter->call = call;
-    waiter->limit = limit;
-    waiters.append(waiter);
-
-    // The timer is parented to the call's context, so it goes away when the call ends.
-    const std::weak_ptr<Waiter> weak = waiter;
-    QTimer::singleShot(timeout, call.context(), [this, weak, timeout] {
-        if (const auto w = weak.lock()) {
-            waiters.removeOne(w);
-            w->call.finish(waitResult({ }, lastSequence(), timeout));
-        }
+    // Runs on the sessions' thread in WorkerThread mode, so this may be any thread:
+    // whoever removes the waiter answers it. The timer is parented to the call's
+    // context, so it goes away when the call ends.
+    const std::weak_ptr<EventBuffer::Waiter> weak = waiter;
+    QTimer::singleShot(timeout, call.context(), [buffer = eventBuffer, weak, timeout] {
+        if (const auto w = weak.lock(); w && buffer->removeWaiter(w))
+            w->call.finish(waitResult({ }, buffer->lastSequence(), timeout));
     });
-    call.onCancelled([this, weak] {
+    call.onCancelled([buffer = eventBuffer, weak] {
         if (const auto w = weak.lock())
-            waiters.removeOne(w);
+            buffer->removeWaiter(w);
     });
 }
 
@@ -304,7 +422,9 @@ void ServerPrivate::registerEventTools()
                     .arg(sourceList);
     read.inputSchema = Schema::object(readProps);
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    q->addTool(read, [this](const QJsonObject &args) { return eventsRead(args); });
+    // Both read only the buffer, so they answer while the server's thread is blocked.
+    addThreadSafeTool(read,
+                      [this](const ToolCall &call) { call.finish(eventsRead(call.arguments())); });
 
     QJsonObject waitProps = filterProps;
     waitProps.insert(
@@ -330,7 +450,7 @@ void ServerPrivate::registerEventTools()
                                .arg(sourceList);
     wait.inputSchema = Schema::object(waitProps);
     wait.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    q->addAsyncTool(wait, [this](const ToolCall &call) { eventsWait(call); });
+    addThreadSafeTool(wait, [this](const ToolCall &call) { eventsWait(call); });
 }
 
 // ---------------------------------------------------------------------------
@@ -344,8 +464,13 @@ void Server::addEventSource(EventSource *source)
         source->setParent(this);
     d->sources.append(source);
 
-    connect(source, &EventSource::eventOccurred, this,
-            [this](const QtMcp::Event &e) { d->recordEvent(e); });
+    // Direct: recorded on the emitting thread, so events from other threads reach
+    // the buffer while this one is blocked. The lambda holds only the buffer, which
+    // stays valid however long an emission on another thread takes.
+    connect(
+            source, &EventSource::eventOccurred, this,
+            [buffer = d->eventBuffer](const QtMcp::Event &e) { buffer->record(e); },
+            Qt::DirectConnection);
     const QString name = source->name();
     connect(source, &QObject::destroyed, this, [this, name] {
         d->sources.removeAll(nullptr);
@@ -361,11 +486,10 @@ void Server::addEventSource(EventSource *source)
             ? QStringLiteral("Most recent events from '%1'").arg(name)
             : QStringLiteral("Most recent events: %1").arg(source->description());
     res.mimeType = QStringLiteral("text/plain");
-    addResource(res, [this, name](const QString &) {
+    d->addThreadSafeResource(res, [buffer = d->eventBuffer, name](const QString &) {
         EventFilter f;
         f.sources << name;
-        return ResourceContents::fromText(
-                ServerPrivate::formatEvents(d->queryEvents(f, 500, true)));
+        return ResourceContents::fromText(ServerPrivate::formatEvents(buffer->query(f, 500, true)));
     });
 
     d->registerEventTools();
@@ -383,16 +507,12 @@ QList<EventSource *> Server::eventSources() const
 
 void Server::setEventBufferCapacity(int capacity)
 {
-    d->eventCapacity = qMax(1, capacity);
-    while (d->events.size() > static_cast<size_t>(d->eventCapacity)) {
-        d->events.pop_front();
-        ++d->droppedEvents;
-    }
+    d->eventBuffer->setCapacity(capacity);
 }
 
 int Server::eventBufferCapacity() const
 {
-    return d->eventCapacity;
+    return d->eventBuffer->capacity();
 }
 
 } // namespace QtMcp

@@ -450,8 +450,9 @@ void installAppStatus(Server &server)
     def.title = QStringLiteral("Is the application responding?");
     def.description = QStringLiteral(
             "Whether the application's main thread is responding, and if not, for how long it has "
-            "been blocked, how many tool calls are waiting for it, and how long the oldest has "
-            "waited. In WorkerThread mode (QTMCP_THREADED=1) this answers even while the main "
+            "been blocked, how many tool calls are waiting for it, how long the oldest has "
+            "waited, and the last few blocks that ended (the stalls events). In WorkerThread mode "
+            "(QTMCP_THREADED=1) this answers even while the main "
             "thread is blocked: use it when other tools time out with \"has not responded\". "
             "The stalls events say afterwards how long each block lasted.");
     def.inputSchema = Schema::object({ });

@@ -124,6 +124,13 @@ public:
             fn();
             return;
         }
+        post(std::move(fn));
+    }
+
+    /// @brief Queues @p fn to the link's thread, even when called there, so it runs
+    ///        from the event loop and never inside the caller. Dropped once cleared.
+    void post(std::function<void()> fn)
+    {
         const std::scoped_lock lock(m_mutex);
         if (!m_target)
             return;
@@ -234,6 +241,81 @@ struct EventFilter
     static std::optional<EventFilter> fromArguments(const QJsonObject &args, QString *error);
 };
 
+/// @brief The event buffer and the events_wait waiters. Thread-safe.
+///
+/// Events are recorded on the thread that emits them, so they reach the buffer,
+/// and the events_* tools that read it on the worker, even while the server's
+/// thread is blocked (design 0015, phase 5). record() may run deep inside
+/// arbitrary code, a message handler say, so it only does bookkeeping under its
+/// mutex. What touches sessions, the log notifications and the answers to
+/// matched waiters, is queued as pending work, and a flush that drains it is
+/// posted (never run inline) to the sessions' thread.
+class EventBuffer
+{
+public:
+    /// @brief A pending events_wait call.
+    struct Waiter
+    {
+        EventFilter filter; ///< What to wait for.
+        ToolCall call; ///< The call to answer.
+        int limit = 50; ///< Maximum events to return.
+    };
+    /// @brief A waiter that matched, with the events to answer it with.
+    struct Match
+    {
+        ToolCall call; ///< The call to answer.
+        QList<Event> events; ///< The matching events, oldest first.
+    };
+    /// @brief Work for the sessions' thread, taken by takePending().
+    struct Pending
+    {
+        QList<Event> events; ///< Events to send as log notifications, in order.
+        QList<Match> matches; ///< Waiters to answer.
+    };
+
+    /// @brief Buffers @p incoming with the next sequence number, matches waiters,
+    ///        and posts the flush if none is pending. Safe from any thread.
+    void record(const Event &incoming);
+    /// @brief Matching events (see ServerPrivate::queryEvents()).
+    QList<Event> query(const EventFilter &filter, int limit, bool newest) const;
+    /// @brief The matching events after @p waiter's filter, or, if there are none,
+    ///        registers the waiter, in one step, so no event is missed in between.
+    QList<Event> queryOrWait(const std::shared_ptr<Waiter> &waiter);
+    /// @brief Removes @p waiter. @return Whether it was still waiting: only the
+    ///        one who removes it (a match, the timeout, a cancel) may answer it.
+    bool removeWaiter(const std::shared_ptr<Waiter> &waiter);
+    /// @brief Takes the pending work, and allows the next flush to be posted.
+    Pending takePending();
+    /// @brief Where and what the flush is: @p link is the sessions' thread (nullptr: none).
+    void setFlush(std::shared_ptr<HomeLink> link, std::function<void()> flush);
+
+    /// @brief Sequence number of the newest event so far (0 if none).
+    quint64 lastSequence() const;
+    /// @brief Sequence number of the oldest buffered event (0 if none).
+    quint64 firstSequence() const;
+    /// @brief Maximum buffered events.
+    int capacity() const;
+    /// @brief Sets the capacity (at least 1), dropping the oldest events if needed.
+    void setCapacity(int capacity);
+
+private:
+    /// @brief query() without the lock.
+    QList<Event> queryLocked(const EventFilter &filter, int limit, bool newest) const;
+    /// @brief Drops the oldest events beyond the capacity (lock held).
+    void trimLocked();
+
+    mutable std::mutex m_mutex; ///< Guards everything below.
+    std::deque<Event> m_events; ///< Ring buffer, oldest first.
+    int m_capacity = 5000; ///< Maximum buffered events.
+    quint64 m_nextSequence = 1; ///< Sequence number of the next event.
+    quint64 m_dropped = 0; ///< Events evicted from the buffer.
+    QList<std::shared_ptr<Waiter>> m_waiters; ///< Pending events_wait calls.
+    Pending m_pending; ///< Not yet flushed.
+    bool m_flushPosted = false; ///< Whether a flush is on its way.
+    std::shared_ptr<HomeLink> m_flushLink; ///< Where the flush is posted.
+    std::function<void()> m_flush; ///< The flush.
+};
+
 class HttpTransport;
 class LocalTransport;
 
@@ -255,6 +337,8 @@ struct Catalog
     /// @brief Handlers of the tools that run on the sessions' thread (see ServerPrivate::addThreadSafeTool()).
     QHash<QString, AsyncToolHandler> threadSafeHandlers;
     QJsonArray resourcesList; ///< resources/list entries, by URI.
+    /// @brief The resources read on the sessions' thread (see ServerPrivate::addThreadSafeResource()).
+    QHash<QString, std::pair<ResourceDefinition, ResourceReader>> threadSafeResources;
 };
 
 /// @brief Implementation of Server: registries, sessions, dispatch and events.
@@ -306,6 +390,9 @@ public:
     /// @brief Registers a tool whose handler runs on the sessions' thread, so it answers
     ///        while the server's thread is blocked. It must not touch GUI objects.
     void addThreadSafeTool(const ToolDefinition &definition, AsyncToolHandler handler);
+    /// @brief Registers a resource whose reader runs on the sessions' thread, like
+    ///        addThreadSafeTool(). It must not touch GUI objects.
+    void addThreadSafeResource(const ResourceDefinition &definition, ResourceReader reader);
     /// @brief The app_status result. Call on the sessions' thread.
     ToolResult appStatus() const;
     /// @brief Server::httpUrl(), on the sessions' thread.
@@ -326,6 +413,7 @@ public:
     {
         ResourceDefinition definition; ///< Advertised definition.
         ResourceReader reader; ///< Produces the contents.
+        bool threadSafe = false; ///< Read on the sessions' thread (internal; design 0015).
     };
     QMap<QString, ToolEntry> tools; ///< Tools by name.
     QMap<QString, ResourceEntry> resources; ///< Resources by URI.
@@ -381,45 +469,47 @@ public:
     ///        registry (the tool may have gone since the catalog was read) and creates
     ///        the call's context. Does nothing for a call cancelled meanwhile.
     void startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const;
+    /// @brief Answers resources/read: on this thread for a thread-safe resource,
+    ///        otherwise from the server's thread, with the start timeout.
+    void startResourceRead(const QJsonValue &id, const QJsonObject &params,
+                           const ReplyFunction &reply);
     /// @brief Handles resources/read and returns the full response.
     QJsonObject handleResourcesRead(const QJsonValue &id, const QJsonObject &params) const;
+    /// @brief The resources/read response for @p contents of the resource @p definition.
+    static QJsonObject resourceResponse(const QJsonValue &id, const ResourceDefinition &definition,
+                                        const ResourceContents &contents);
 
     // --- events (events.cpp)
 
-    /// @brief A pending events_wait call.
-    struct Waiter
-    {
-        EventFilter filter; ///< What to wait for.
-        ToolCall call; ///< The call to answer.
-        int limit = 50; ///< Maximum events to return.
-    };
-    QList<QPointer<EventSource>> sources; ///< Added event sources.
-    std::deque<Event> events; ///< Ring buffer, oldest first.
-    int eventCapacity = 5000; ///< Maximum buffered events.
-    quint64 nextSequence = 1; ///< Sequence number of the next event.
-    quint64 droppedEvents = 0; ///< Events evicted from the buffer.
-    QList<std::shared_ptr<Waiter>> waiters; ///< Pending events_wait calls.
-    QSet<QString> dirtyEventResources; ///< events:// URIs with unsent updates.
-    QTimer eventResourceTimer; ///< Throttles resource-updated notifications.
+    QList<QPointer<EventSource>> sources; ///< Added event sources (server's thread).
+    /// @brief The buffer; shared with the sources' connections, which may outlive us
+    ///        briefly on other threads.
+    std::shared_ptr<EventBuffer> eventBuffer = std::make_shared<EventBuffer>();
+    /// @brief events:// URIs with unsent updates (sessions' thread).
+    QSet<QString> dirtyEventResources;
+    bool eventResourcesScheduled = false; ///< Whether their throttle timer runs (sessions' thread).
 
-    /// @brief Buffers an event, notifies clients and resolves matching waiters.
-    void recordEvent(const Event &incoming);
+    /// @brief The flush: sends what the buffer has pending, on the sessions' thread.
+    void flushEvents();
     /// @brief (Re)registers events_read/events_wait with the current source list.
     void registerEventTools();
     /// @brief The events_read tool.
     ToolResult eventsRead(const QJsonObject &args) const;
     /// @brief The events_wait tool: answers from the buffer, or registers a Waiter with a timeout.
-    void eventsWait(const ToolCall &call);
-    /// @brief Matching events from the buffer.
+    void eventsWait(const ToolCall &call) const;
+    /// @brief Matching events from the buffer. Thread-safe.
     /// @param filter The filter.
     /// @param limit Maximum number of events.
     /// @param newest Take the newest matches (otherwise the oldest after filter.since).
     /// @return The events, oldest first.
-    QList<Event> queryEvents(const EventFilter &filter, int limit, bool newest) const;
+    QList<Event> queryEvents(const EventFilter &filter, int limit, bool newest) const
+    {
+        return eventBuffer->query(filter, limit, newest);
+    }
     /// @brief One Event::toLine() per line.
     static QString formatEvents(const QList<Event> &list);
     /// @brief Sequence number of the newest event so far (0 if none).
-    quint64 lastSequence() const { return nextSequence - 1; }
+    quint64 lastSequence() const { return eventBuffer->lastSequence(); }
 };
 
 /// @brief MCP Streamable HTTP transport on a QTcpServer (httptransport.cpp).

@@ -191,8 +191,12 @@ worker thread called "qtmcp-io":
   A call that started in time may take as long as it needs. Resource reads
   work the same way.
 - The `app_status` tool answers on the worker thread, even during a block:
-  whether the main thread is responding, how long it has been blocked, and
-  how many calls are waiting for it.
+  whether the main thread is responding, how long it has been blocked, how
+  many calls are waiting for it, and the last few stalls.
+- `events_read`, `events_wait` and the `events://` resources also answer
+  during a block. Events from other threads, such as log messages from a
+  network thread, arrive in the meantime, so an agent can watch what the
+  rest of the application does while the main thread is stuck.
 
 [Design 0015](../design/0015-threaded-transport.md) describes it.
 
@@ -344,7 +348,7 @@ read how to use them.
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
 | `model_locate` | Where a cell is on screen, scrolling it into view, for the mouse tools |
-| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked and which calls wait for it |
+| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked and which calls wait for it; the last few stalls |
 | `wait_until` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
@@ -853,6 +857,12 @@ mcp.addEventSource(net);   // the server takes ownership
 net->emitEvent(QtMcp::LogLevel::Warning, QStringLiteral("Request timed out"),
                QStringLiteral("api"), {{"url", url.toString()}, {"ms", 30000}});
 ```
+
+`emitEvent()` records the event on the calling thread, so it is buffered at
+once, even while the main thread is blocked. If you connect to
+`eventOccurred` yourself, connect with a context object to receive it on that
+object's thread: it is emitted on the thread that called `emitEvent()`. Don't
+destroy a source while another thread may still emit on it.
 
 The agent can then call `events_wait` with `sources: ["network"]` and
 `minLevel: "warning"`. Set the description before calling `addEventSource`,

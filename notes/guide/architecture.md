@@ -353,8 +353,9 @@ modes.
   does the same with an atomic state (waiting, started, timed out).
 - **Thread-safe tools:** `addThreadSafeTool()` (internal) registers a tool
   whose handler runs on the sessions' thread, directly from dispatch. It must
-  only read thread-safe state. `app_status` is the only one; it reads the
-  heartbeat and the sessions' waiting calls.
+  only read thread-safe state: `app_status` (the heartbeat, the waiting
+  calls, the last stalls) and `events_read` and `events_wait` (the event
+  buffer). `addThreadSafeResource()` does the same for `events://`.
 - **`~Server`:**
   1. `close()` on the worker, which cancels the sessions' calls and posts
      their cancel callbacks;
@@ -380,14 +381,35 @@ checks.
 ## Events
 
 ```
-EventSource::emitEvent()          (any thread; queued to the source's thread)
-        │ signal eventOccurred
+EventSource::emitEvent()          (any thread)
+        │ signal eventOccurred, emitted and received on that thread (DirectConnection)
         ▼
-ServerPrivate::recordEvent()      assigns a sequence number, appends to the ring buffer
+EventBuffer::record()             under its mutex: assigns a sequence number, appends to
+        │                         the ring buffer, takes the events_wait waiters that match
+        │ posts one flush (queued, never inline) to the sessions' thread
+        ▼
+ServerPrivate::flushEvents()      on the sessions' thread
         ├── sendLogMessage()      notifications/message to sessions whose level allows it
-        ├── waiters               resolves pending events_wait calls whose filter matches
+        ├── waiters               answers the matched events_wait calls
         └── dirtyEventResources   notifications/resources/updated, at most every 250 ms
 ```
+
+- **`EventBuffer`** is thread-safe, and shared (`std::shared_ptr`) with
+  the sources' connections, so an emission on another thread never touches a
+  half-destroyed server. `record()` may run deep inside arbitrary code (the
+  message handler, a transport), so under its mutex it only does
+  bookkeeping, and it never logs there. A thread-local flag drops an event
+  emitted from inside `record()` itself, which would otherwise deadlock.
+  Everything that touches sessions is pending work for the flush.
+- So events from other threads reach the buffer **while the server's thread
+  is blocked**. In WorkerThread mode `events_read`, `events_wait` and the
+  `events://` resources are thread-safe tools and resources
+  (`addThreadSafeTool()`, `addThreadSafeResource()`), so an agent can read
+  and wait for them during the block. In GuiThread mode they are still
+  buffered at once, and answered when the thread is back.
+- **Waiters:** whoever removes a waiter from the buffer answers it: a
+  matching event, the timeout or a cancel. `queryOrWait()` checks the buffer
+  and registers the waiter in one step, so no event is missed in between.
 
 - The **buffer** is a `std::deque<Event>`, capped at `eventCapacity` (5000 by
   default). Sequence numbers keep increasing even when old events are dropped,
@@ -405,11 +427,15 @@ ServerPrivate::recordEvent()      assigns a sequence number, appends to the ring
 Qt allows exactly one message handler per process, so this is a process-wide
 singleton. Its state lives in `state()` in `logeventsource.cpp`.
 
-- `messageHandler` builds an `Event` and always **queues** it to the
-  source's thread with `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`.
-  It never calls into the server directly. The handler can run from anywhere,
-  including inside the transports while they write to a socket, and calling
-  back into the server from there could recurse or deadlock.
+- `messageHandler` builds an `Event`. On the source's thread it **queues**
+  it with `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`. From any
+  other thread it emits `eventOccurred` there, under its mutex (which keeps
+  the source alive), so the message reaches the buffer while the source's
+  thread is blocked. Either way it never calls into the server beyond
+  `EventBuffer::record()`, which only does bookkeeping. The handler can run
+  from anywhere, including inside the transports while they write to a
+  socket, and calling back into the server from there could recurse or
+  deadlock.
 - A thread-local `inHandler()` flag stops recursion if something logs while
   an event is being built.
 - The previous handler is always called afterwards, so console output keeps
@@ -621,8 +647,9 @@ Keep these true when you change the code. Reviewers check them
      thread needs an answer.
    - **The worker never waits for the server's thread.**
    - **The thread-safe entry points:** `EventSource::emitEvent()`,
-     `ToolCall`'s functions, `currentCatalog()`, `sessionCount()` and
-     `guiUnresponsiveMs()`. Thread-safe tools may use only these.
+     `ToolCall`'s functions, `currentCatalog()`, `sessionCount()`,
+     `guiUnresponsiveMs()` and `EventBuffer`. Thread-safe tools and
+     resources may use only these.
    - **Anything scheduled before the worker starts** (a timer, say) must go
      through `ioLink` when it fires, not when it was scheduled.
 
@@ -630,6 +657,8 @@ Keep these true when you change the code. Reviewers check them
    thread.
 2. **Every request gets exactly one response**, and cancelled requests get none.
 3. **Never call into the server from the message handler**: queue instead.
+   `EventBuffer::record()` is the one exception, because it only does
+   bookkeeping and queues the rest.
 4. **Never turn a client-supplied id into a pointer.** Look it up in the tree.
 5. **Core depends only on QtCore and QtNetwork.** No QtGui types in `src/core`.
 6. **Qt 6.8 API only.** Don't use functions added in later Qt versions.

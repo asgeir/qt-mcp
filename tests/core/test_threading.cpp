@@ -1,7 +1,10 @@
 // WorkerThread mode: the transports and sessions on a worker thread (design 0015, phase 3).
 
+#include <qtmcp/eventsource.h>
 #include <qtmcp/introspectiontools.h>
+#include <qtmcp/logeventsource.h>
 #include <qtmcp/server.h>
+#include <qtmcp/stalleventsource.h>
 
 #include "testsupport.h"
 
@@ -12,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <thread>
 
@@ -399,4 +403,207 @@ TEST(Threading, AppStatusInGuiThreadModeSaysSo)
     EXPECT_TRUE(status.value(QStringLiteral("mainThreadResponding")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("QTMCP_THREADED=1")))
             << resultText(r).toStdString();
+}
+
+// --- Phase 5: the event buffer on the worker -----------------------------------
+
+namespace {
+
+/// @brief A WorkerThread server with an event source "net", the log and the stalls.
+struct EventServer
+{
+    /// @brief Sets it up and listens on a unique name.
+    EventServer()
+    {
+        s.setThreading(ServerThreading::WorkerThread);
+        installStateTools(s); // app_status
+        s.addEventSource(net);
+        s.addEventSource(log);
+        s.addEventSource(new StallEventSource(150));
+        name = uniqueName(QStringLiteral("events"));
+        // Listen only after the sources above exist, so not in an initializer.
+        // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer)
+        listening = s.listenLocal(name);
+    }
+
+    Server s; ///< The server.
+    EventSource *net = new EventSource(QStringLiteral("net")); ///< Emitted from other threads.
+    LogEventSource *log = new LogEventSource; ///< The Qt log.
+    QString name; ///< Its socket name.
+    bool listening = false; ///< Whether listenLocal() worked.
+};
+
+/// @brief The text of a tools/call response.
+QString responseText(const QJsonObject &response)
+{
+    return resultText(response.value(QStringLiteral("result")).toObject());
+}
+
+/// @brief A tools/call request's params.
+QJsonObject callParams(const QString &tool, const QJsonObject &arguments = { })
+{
+    return { { QStringLiteral("name"), tool }, { QStringLiteral("arguments"), arguments } };
+}
+
+} // namespace
+
+TEST(Threading, EventsFromOtherThreadsCanBeReadWhileTheMainThreadIsBlocked)
+{
+    const EventServer t;
+    ASSERT_TRUE(t.listening);
+    QJsonObject read;
+    qint64 answeredAfter = -1;
+    whileBlocked(t.name, 1200, 200, [&](ThreadClient &c) {
+        t.net->emitEvent(LogLevel::Warning, QStringLiteral("reply 42 arrived late"));
+        qWarning("network thread: socket error 7");
+        QElapsedTimer e;
+        e.start();
+        read = c.request(2, QStringLiteral("tools/call"),
+                         callParams(QStringLiteral("events_read")));
+        answeredAfter = e.elapsed();
+    });
+    const QString text = responseText(read);
+    EXPECT_TRUE(text.contains(QStringLiteral("reply 42 arrived late"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("socket error 7"))) << text.toStdString();
+    EXPECT_LT(answeredAfter, 800); // during the block
+}
+
+TEST(Threading, EventsWaitIsAnsweredWhileTheMainThreadIsBlocked)
+{
+    const EventServer t;
+    ASSERT_TRUE(t.listening);
+    QJsonObject waited;
+    qint64 answeredAfter = -1;
+    whileBlocked(t.name, 1500, 200, [&](ThreadClient &c) {
+        std::thread emitter([&] {
+            QThread::msleep(200);
+            t.net->emitEvent(LogLevel::Info, QStringLiteral("upload done"));
+        });
+        QElapsedTimer e;
+        e.start();
+        waited = c.request(
+                2, QStringLiteral("tools/call"),
+                callParams(QStringLiteral("events_wait"),
+                           { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("net") } },
+                             { QStringLiteral("timeoutMs"), 3000 } }),
+                4000);
+        answeredAfter = e.elapsed();
+        emitter.join();
+    });
+    const QJsonObject result = waited.value(QStringLiteral("result")).toObject();
+    EXPECT_TRUE(result.value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .value(QStringLiteral("matched"))
+                        .toBool())
+            << QJsonDocument(waited).toJson().toStdString();
+    EXPECT_TRUE(resultText(result).contains(QStringLiteral("upload done")));
+    EXPECT_GE(answeredAfter, 150);
+    EXPECT_LT(answeredAfter, 1000); // during the block
+}
+
+TEST(Threading, EventResourcesCanBeReadWhileTheMainThreadIsBlocked)
+{
+    const EventServer t;
+    ASSERT_TRUE(t.listening);
+    QJsonObject read;
+    qint64 answeredAfter = -1;
+    whileBlocked(t.name, 1200, 200, [&](ThreadClient &c) {
+        t.net->emitEvent(LogLevel::Info, QStringLiteral("connected"));
+        QElapsedTimer e;
+        e.start();
+        read = c.request(2, QStringLiteral("resources/read"),
+                         { { QStringLiteral("uri"), QStringLiteral("events://net") } });
+        answeredAfter = e.elapsed();
+    });
+    const QString text = read.value(QStringLiteral("result"))
+                                 .toObject()
+                                 .value(QStringLiteral("contents"))
+                                 .toArray()
+                                 .at(0)
+                                 .toObject()
+                                 .value(QStringLiteral("text"))
+                                 .toString();
+    EXPECT_TRUE(text.contains(QStringLiteral("connected")))
+            << QJsonDocument(read).toJson().toStdString();
+    EXPECT_LT(answeredAfter, 800);
+}
+
+TEST(Threading, AppStatusListsTheLastStalls)
+{
+    Server s; // either mode
+    installStateTools(s);
+    s.addEventSource(new StallEventSource(150));
+    const QString name = uniqueName(QStringLiteral("stallstatus"));
+    ASSERT_TRUE(s.listenLocal(name));
+    spin(150);
+    QThread::msleep(400); // a stall, reported once the event loop runs again
+    LocalClient c(name);
+    c.initialize();
+    ASSERT_TRUE(waitUntil([&] {
+        return !c.callTool(QStringLiteral("app_status"))
+                        .value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .value(QStringLiteral("recentStalls"))
+                        .toArray()
+                        .isEmpty();
+    }));
+    const QJsonObject r = c.callTool(QStringLiteral("app_status"));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Recent stalls:")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("The main thread was blocked")));
+}
+
+TEST(Threading, ManyThreadsRecordingWhileClientsReadKeepsEveryEvent)
+{
+    Server s; // either mode; for ThreadSanitizer above all
+    auto *net = new EventSource(QStringLiteral("net"));
+    s.addEventSource(net);
+    const QString name = uniqueName(QStringLiteral("stress"));
+    ASSERT_TRUE(s.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+
+    constexpr int kThreads = 4;
+    constexpr int kEach = 300;
+    constexpr qsizetype kTotal = static_cast<qsizetype>(kThreads) * kEach;
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) {
+        threads.emplace_back([net, i] {
+            for (int n = 0; n < kEach; ++n)
+                net->emitEvent(LogLevel::Info, QStringLiteral("t%1 n%2").arg(i).arg(n));
+        });
+    }
+    // Meanwhile: waits that some event answers, and reads.
+    for (int round = 0; round < 5; ++round) {
+        c.callTool(QStringLiteral("events_wait"), { { QStringLiteral("timeoutMs"), 200 } });
+        c.callTool(QStringLiteral("events_read"), { { QStringLiteral("limit"), 50 } });
+    }
+    for (auto &th : threads)
+        th.join();
+
+    const QJsonObject r =
+            c.callTool(QStringLiteral("events_read"), { { QStringLiteral("limit"), 2000 } });
+    const QJsonObject sc = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(sc.value(QStringLiteral("count")).toInt(), kTotal);
+    EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), kTotal);
+    // Every event also went out as a log notification, in sequence order.
+    const auto sequences = [&] {
+        QList<qint64> out;
+        for (const QJsonObject &n : c.notifications()) {
+            if (n.value(QStringLiteral("method")).toString() == u"notifications/message") {
+                out << n.value(QStringLiteral("params"))
+                                .toObject()
+                                .value(QStringLiteral("data"))
+                                .toObject()
+                                .value(QStringLiteral("sequence"))
+                                .toInteger();
+            }
+        }
+        return out;
+    };
+    ASSERT_TRUE(waitUntil([&] { return sequences().size() >= kTotal; }));
+    const QList<qint64> seen = sequences();
+    EXPECT_EQ(seen.size(), kTotal);
+    EXPECT_TRUE(std::is_sorted(seen.cbegin(), seen.cend()));
 }

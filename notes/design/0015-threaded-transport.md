@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phases 1 to 4 implemented, 5 not yet (6 moved to 0016) |
+| **Status** | Implemented (phase 6 moved to 0016) |
 | **Created** | 2026-11-29 |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | Phases 1 and 2: 08420b7. Phase 3: 9bb76ac. Phase 4: "Answer when the main thread is blocked: a start timeout and app_status" (the commit that changed this row) |
-| **Updates** | [0002](0002-core-server.md) (one thread; ToolCall; dispatch) |
+| **Implemented in** | Phases 1 and 2: 08420b7. Phase 3: 9bb76ac. Phase 4: 7b38e12. Phase 5: "Record events on the emitting thread and read them on the worker" (the commit that changed this row) |
+| **Updates** | [0002](0002-core-server.md) (one thread; ToolCall; dispatch), [0005](0005-events.md) (events are recorded on the emitting thread) |
 | **Updated by** | [0016](0016-main-thread-stack-samples.md) (takes over phase 6) |
 | **Related** | [0005](0005-events.md) and [0013](0013-models-state-and-layout.md) (the stall source, which stays independent), [0007](0007-limits-hardening-fuzzing.md) (limits) |
 
@@ -535,3 +535,55 @@ Phase 6 moved to [0016](0016-main-thread-stack-samples.md).
   which in worker mode is posted to the worker, so the new call could come
   first. The server behaves correctly: a client that waits for the reply
   always finds the slot free. The test now waits for it.
+
+**Phase 5** (the event buffer on the worker):
+- **A thread-safe buffer was not enough.** Before this phase,
+  `EventSource::emitEvent()` and the log handler queued an event from another
+  thread to the source's thread, the main thread, before it reached the
+  buffer. So during a block nothing new arrived, however thread-safe the
+  buffer was. The design's "Log messages from other threads ... still
+  arrive" assumed otherwise. Now an event is recorded on the thread that
+  emits it:
+  - `emitEvent()` emits `eventOccurred` on the calling thread, and the
+    server receives it with a direct connection. This is a change to the
+    public API's behaviour, documented on the signal: receivers that connect
+    with a context object still get it on their own thread.
+  - The log handler does the same for messages from other threads. Messages
+    on the source's own thread are still queued, as before.
+- **`EventBuffer`** replaces the buffer fields of `ServerPrivate`. It has a
+  mutex, and is shared with the sources' connections, so an emission on
+  another thread can't touch a half-destroyed server.
+- **Recording only does bookkeeping.** `record()` can run inside the
+  message handler, or inside a transport (a warning on the worker), so it
+  must not send anything there. Under its mutex it numbers the event,
+  appends it, and takes the waiters that match. It then posts one flush,
+  always queued, even on its own thread (the new `HomeLink::post()`). The
+  flush sends the log notifications in sequence order, answers the matched
+  waiters, and throttles the `events://` updates. It goes through `ioLink`
+  again, for the reason phase 3 found.
+- **The resource-update throttle moved** from a `QTimer` on the server's
+  thread to a single-shot timer on the sessions' thread, next to the
+  sessions it notifies.
+- **Whoever removes a waiter answers it.** A match, the timeout and a cancel
+  can now happen on different threads, so each removes the waiter under the
+  mutex, and only the one that removed it answers. `queryOrWait()` looks at
+  the buffer and registers the waiter in one step.
+- **`addThreadSafeResource()`**, beside `addThreadSafeTool()`, so the
+  `events://` resources are read on the worker too. The catalog carries their
+  readers.
+- **`app_status` lists the last three stalls,** as the design planned once
+  the buffer was readable from the worker.
+- **Tests** (`test_threading.cpp`):
+  - while the main thread is blocked, `events_read` returns an event and a
+    log message emitted on another thread;
+  - `events_wait` is answered by an event from another thread;
+  - `events://` is readable;
+  - `app_status` lists stalls;
+  - a stress test has four threads emit 1200 events while a client reads and
+    waits, and checks that every event is buffered and notified once, in
+    order. It is meant for ThreadSanitizer, which reports nothing.
+
+  The first three fail against the code before this phase.
+- **Not done: the second fuzz target** from "Testing" (messages through the
+  worker while the main thread is busy). The tests above, and the whole suite
+  in both modes under TSan, cover the same ground for now.

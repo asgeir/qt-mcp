@@ -86,18 +86,26 @@ QString currentThreadName()
                           : name;
 }
 
-/// @brief Queues @p e to the active source, if there is one.
+/// @brief Hands @p e to the active source, if there is one.
 ///
-/// Always queued: the handler can run deep inside arbitrary code (including
-/// our own transports), so it never re-enters the server.
+/// The handler can run deep inside arbitrary code (including our own
+/// transports), so it never re-enters the server: on the source's thread the
+/// event is queued; from other threads it is emitted, and the server's
+/// receiver only records it and queues the rest (see EventBuffer).
 void post(Event e)
 {
     const QMutexLocker lock(&state().mutex);
     LogEventSource *source = state().instance;
     if (!source)
         return;
-    if (QThread::currentThread() != source->thread())
+    if (QThread::currentThread() != source->thread()) {
+        // Another thread: emitted here (under the lock, which keeps the source
+        // alive), so the server buffers it even while the source's thread is
+        // blocked. The server's receiver only does bookkeeping and queues the rest.
         e.data.insert(QStringLiteral("thread"), currentThreadName());
+        Q_EMIT source->eventOccurred(e);
+        return;
+    }
     const QPointer<LogEventSource> target(source);
     QMetaObject::invokeMethod(
             source,
