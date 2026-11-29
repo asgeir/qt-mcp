@@ -353,10 +353,15 @@ arguments. The connection is direct, so the arguments are converted to JSON
   owns. The registry (`Watches`) is shared by the two tools'
   lambdas. The `destroyed` handler holds a `weak_ptr` to it, so a watch ends
   cleanly with its object, and no handler touches a deleted registry.
-- Only objects in the server's thread are accepted, so emissions never
-  arrive on another thread while a watcher is being deleted.
-- A static flag stops recursion if someone watches a signal that the event
-  machinery itself emits.
+- Only objects in the server's thread are accepted. A worker thread can still
+  emit such an object's signal (Qt allows that), and the direct connection
+  then calls the watcher on the worker. So `record()` only copies the
+  arguments into QVariants there. QObject arguments are held as
+  `QPointer`s, because the object may be gone by the time it is described.
+  The conversion and the event are posted to the watcher's thread
+  (`emitRecorded()`).
+- A `thread_local` flag stops recursion if someone watches a signal that the
+  event machinery itself emits.
 - `installSignalTools()` returns early if the tools exist already, because
   `installStandardTools()` may be called more than once.
 

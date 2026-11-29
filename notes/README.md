@@ -16,6 +16,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | I want to...                                               | Read |
 |------------------------------------------------------------|------|
 | Add QtMcp to my application and connect a client to it     | [guide/using.md](guide/using.md) |
+| Find the right tool for a question ("what is in this table?", "did it finish?") | [guide/using.md, "Which tool answers my question?"](guide/using.md#which-tool-answers-my-question) |
 | Let an agent build, restart and check my application itself (VS Code, CLion templates) | [guide/agent-loop.md](guide/agent-loop.md) |
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
 | Offer an MCP interface in a release build, safely           | [guide/release.md](guide/release.md) |

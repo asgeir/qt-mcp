@@ -192,9 +192,23 @@ the button, and what was under the pointer there was **`QLabel#toast`**.
 > ```
 >
 > The toast received the press, ignored it, and Qt passed it up through the
-> central widget to the main window. The button never saw it. Steps 5 and 6
-> below work this out from first principles, which is still worth reading:
-> that is how you check a report like this one.
+> central widget to the main window. The button never saw it.
+>
+> `object_layout` on the button says the same thing from the layout side
+> (also from a later run):
+>
+> ```
+> @0x8fac2aa30 QPushButton#placeOrder text="Place order"
+> ! held at its minimumSize
+> ! overlapped by siblings stacked above it (see siblingsAbove)
+> siblingsAbove: ["@0x8fae187e0 QLabel#toast"]
+> ```
+>
+> and on the toast, that no layout manages it:
+> `"note":"this widget is not managed by its parent's layout"`.
+>
+> Steps 5 and 6 below work all this out from first principles, which is still
+> worth reading: that is how you check a report like this one.
 
 ## Step 4: notice why nobody could see it
 

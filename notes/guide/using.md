@@ -283,8 +283,30 @@ be used (not yet tested with QtMcp): choose the "Streamable HTTP" transport and 
 
 ## The built-in tools
 
-`installStandardTools()` registers all of these. Each tool's description and
-argument schema are sent to the client, so an AI agent can read how to use them.
+`installStandardTools()` registers all of these except `qml_eval`,
+`ui_open_qml` and `ui_close`, which need Qt Quick (see below). Each tool's
+description and argument schema are sent to the client, so an AI agent can
+read how to use them.
+
+### Which tool answers my question?
+
+| Question | Tool |
+|----------|------|
+| What is on screen? | `list_windows`, `screenshot` |
+| What objects are there, and what are they called? | `object_tree` (closed menus and dialogs are listed at the end) |
+| What is this object's state? | `object_inspect` |
+| What commands does the application have? | `list_actions` |
+| What is in this table, list, tree or combo box? | `model_read` |
+| Where is that row on screen? | `model_locate`, then `mouse_click` |
+| What is at this point? | `object_at` |
+| Why is it that size, cut off, or covered? | `object_layout` |
+| Where did my click or key press go? | The reply of `mouse_click`, `key_press`, ... (its "Delivered to" lines) |
+| Did the signal fire, and with what? | `signal_watch` before acting, then `events_wait` |
+| Has the application finished doing it? | `wait_until` (state), `events_wait` (log lines, signals) |
+| What did that action change? | `state_snapshot` before, `state_diff` after |
+| What is the state in QML? | `qml_eval` |
+| Did the UI freeze? | `events_read {"sources": ["stalls"]}` |
+| How can I watch something live? | `ui_open_qml`: a window of your own, bound to the objects |
 
 | Tool | Purpose |
 |------|---------|
@@ -493,7 +515,9 @@ mcp events_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000
 - A watch lasts until `signal_unwatch` (with its `watch` id, or `all: true`),
   or until the object is destroyed, which is reported as an event too.
   Watches are not tied to a session. At most 64 are active at once.
-- Only objects in the main thread can be watched.
+- Only objects in the main thread can be watched. Their signals may still be
+  emitted from a worker thread; such emissions are recorded too, and the event
+  is made on the main thread.
 - A signal that fires very often (a timer, a mouse-move handler) fills the
   event buffer quickly and pushes older events out. Unwatch it when you are
   done.
@@ -561,6 +585,7 @@ the QML and passes in your objects by spec:
 - `qtmcp` is always there: `Connections { target: qtmcp; function onEvent(e) {...} }`
   receives every QtMcp event as it happens, as `{source, level, category,
   message, data}`. That includes the Qt log and [signal watches](#did-the-signal-fire).
+  Event sources added after the window opened are picked up within a second.
 - The window is an ordinary top-level window: `screenshot`, `object_tree`
   and the input tools work on it, and `list_windows` marks it with
   `"createdBy": "ui_open_qml"`. It is never the default target of the other
@@ -568,6 +593,8 @@ the QML and passes in your objects by spec:
 - It doesn't take focus (pass `acceptFocus: true` for interactive controls),
   and it has your application's window as its transient parent, so it stays
   above it and never keeps the application running on its own.
+- When the user closes it, QtMcp forgets it, unless its QML refused the close
+  (`onClosing: (close) => close.accepted = false`).
 - QML errors come back with line and column, and warnings while creating it
   are reported too. `replace` with a window id swaps in new QML, keeping the
   old window if the new QML doesn't compile.
@@ -625,13 +652,15 @@ rather than a crash.
 1. `list_windows` and `screenshot` to see what is on screen.
 2. `object_tree` (perhaps with `root` set to a window) to learn the object
    names, and `list_actions` to learn the application's commands.
-3. `events_read` to note the current `lastSequence`.
+3. `state_snapshot`, and `events_read` to note the current `lastSequence`.
 4. `mouse_click` with `object: "QPushButton[text=Save]"`. The reply says what
    was under the pointer and which objects received the press. (Use
    `signal_watch` before this step to also check that `clicked()` fired.)
-5. `events_wait` with `sinceSequence` from step 3 and `contains: "saved"` to
-   wait for the application to log the result.
-6. `screenshot` or `object_inspect` to confirm the new state.
+5. `wait_until` for the state the action should produce (`{"object":
+   "status", "property": "text", "contains": "Saved"}`), or `events_wait`
+   with `sinceSequence` from step 3 for the log line.
+6. `state_diff` to see everything that changed, and `model_read`,
+   `object_inspect` or `screenshot` for the details.
 
 Input tools wait 100 ms by default (`settleMs`) before replying, so the
 application has time to react and repaint.
@@ -642,9 +671,13 @@ application has time to react and repaint.
 the main thread was blocked for more than 250 ms, once it is running again,
 for example "The main thread was blocked for about 1840 ms". While it is
 blocked, QtMcp can't answer either, so these events are the record that the
-UI froze, and for how long. A process paused in a debugger shows up as a
-stall too. Use `StallEventSource` from `<qtmcp/stalleventsource.h>` on its
-own for another threshold.
+UI froze, and for how long. A process paused in a debugger, or a laptop that
+went to sleep, shows up as a stall too. While the application is in the
+background, the system may delay its timers on purpose (App Nap on macOS,
+timer coalescing), so stalls seen then are reported at `info` level, not
+`warning`, with `"background": true` and a note saying so. Use
+`StallEventSource` from `<qtmcp/stalleventsource.h>` on its own for another
+threshold, and `setBackgroundCheck()` to decide what "background" means.
 
 
 `installStandardTools()` adds a `LogEventSource`, which captures everything
@@ -886,6 +919,32 @@ Only one `LogEventSource` can be active per process. If something else (a
 second server, or your own code) installed one first, the second is inactive
 and the call to install it prints a warning. Also check your Qt logging rules.
 
+**`model_read` says "is not an item model and shows none".**
+Give the view (`QTableView`, `QListWidget`, `QComboBox`, a Qt Quick
+`ListView`...), or the model itself. A QML `ListModel` is fine: it is a
+`QAbstractItemModel`. But a Qt Quick view whose `model` is a JavaScript
+array, a number, or a list of QObjects has no model to read; use `qml_eval`
+on the view instead, for example `"model.length"` or `"model[3].name"`.
+
+**`model_locate` says a cell "is not shown".**
+The row is in a collapsed tree item, filtered out by a proxy model, or the
+view is hidden. In Qt Quick, the view must be visible for its delegates to
+exist.
+
+**`wait_until` timed out.**
+That is a normal result, not an error: read its `state`, which says what it
+saw last. A property without a NOTIFY signal is still checked every 50 ms.
+If the object itself was never found, check the spec with `object_tree`.
+
+**`qml_eval` says "Interrupted after ... ms".**
+The expression ran longer than `timeoutMs` (2 s by default), usually a loop
+that never ends. The engine works normally afterwards.
+
+**`state_diff` lists far too much.**
+Pass `ignore` for properties that change on their own (`geometry`,
+`cursorPosition`), or take the snapshot with `root` set to the part you
+care about.
+
 **Piping a script into `qtmcp-bridge`.**
 This works: `qtmcp-bridge myapp-mcp < requests.jsonl`. When stdin closes, the
 bridge delivers every request, waits for their responses (at most 30
@@ -905,3 +964,14 @@ seconds), then exits.
   "Streamable HTTP" rules; clients of the older `2024-11-05` HTTP+SSE
   transport must use the local socket through the bridge instead.
 - Prompts and completions (other parts of MCP) are not implemented.
+- `list_actions`, `object_tree` and the other tools see only objects
+  reachable from the windows and the application object. An action or model
+  owned by nothing (created with no parent, held only by a pointer in your
+  code) can't be found. Give such objects a parent.
+- `model_read` reads models derived from `QAbstractItemModel`, which
+  includes QML's `ListModel`. JavaScript arrays, numbers and QObject lists
+  given straight to a view's `model` can't be read; use `qml_eval`.
+- Snapshots stop at 2000 objects by default (10 000 at most); use `root` in
+  big applications.
+- Without `QTMCP_NON_NATIVE_DIALOGS=1`, native file and colour dialogs can't
+  be seen or driven.

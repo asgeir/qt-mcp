@@ -28,7 +28,9 @@ How to check a change:
 
 1. Reproduce the problem first, with the tools, and note exactly what you saw.
 2. Make the change, `qtmcp-run restart`, and repeat the same steps.
-3. Check the result at the Qt level, not only on screen: `object_inspect`
+3. Check the result at the Qt level, not only on screen (`object_layout`
+   explains a widget that is cut off or covered, `list_actions` lists the
+   menu commands): `object_inspect`
    for state, `model_read` for tables and lists, `events_wait` for log
    lines, `signal_watch` before acting to confirm a signal fired, and
    `state_snapshot` / `state_diff` to see everything an action changed.

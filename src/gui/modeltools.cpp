@@ -126,8 +126,9 @@ QAbstractItemModel *resolveModel(const QString &spec, QObject **view, QString *e
         return nullptr;
     QAbstractItemModel *model = Gui::modelFor(o);
     if (!model) {
-        *error = QStringLiteral("%1 is not an item model and shows none (for a Qt Quick view, only C++ models "
-                                "derived from QAbstractItemModel can be read; not JavaScript arrays or numbers)")
+        *error = QStringLiteral("%1 is not an item model and shows none (for a Qt Quick view, the model must be a "
+                                "QAbstractItemModel, such as a C++ model or a QML ListModel, not a JavaScript array, "
+                                "a number or a list of objects; use qml_eval for those)")
                      .arg(describe(o));
         return nullptr;
     }

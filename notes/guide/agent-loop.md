@@ -106,7 +106,10 @@ started pid 63104
 ready: local socket myapp-mcp, http://127.0.0.1:8765/mcp
 ```
 
-The other commands are `stop`, `status` and `log -n 100`. Output is kept
+The other commands are `stop`, `status` and `log -n 100`. `qtmcp-run` only
+ever stops the process it started itself. It records the process's start
+time next to its id, so an id that the system later gives to another process
+(after a crash or a reboot) is never mistaken for the application. Output is kept
 short for agents. The end of the build or application output is printed only
 when something fails, and the exit status says what happened:
 - 0: success;
@@ -235,8 +238,9 @@ the setup above, it can work through it like this, without you:
 1. `qtmcp-run restart`, which prints `ready`.
 2. Reproduce with `mcpcall.py`: import a file, then call `signal_watch` on
    `saveButton`'s `clicked`, then `mouse_click` on `saveButton`. The click
-   reply's delivery report shows the press went to an overlay; the
-   `signals` events show `clicked()` never fired.
+   reply's delivery report shows the press went to an overlay, and the
+   `signals` events show `clicked()` never fired. `object_layout` on the
+   button names the overlay in its `siblingsAbove`.
 3. `object_tree` and `object_inspect` on the overlay: a progress widget from
    the import, left visible but fully transparent.
 4. Fix the code that should hide it, then `qtmcp-run restart` again. The
