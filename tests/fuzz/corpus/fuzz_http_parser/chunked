@@ -1,0 +1,10 @@
+POST /mcp HTTP/1.1
+Transfer-Encoding: chunked
+
+4;x=1
+abcd
+2
+ef
+0
+X-Trailer: 1
+

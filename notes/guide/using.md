@@ -56,7 +56,7 @@ Or fetch it at configure time:
 ```cmake
 include(FetchContent)
 FetchContent_Declare(qtmcp
-    GIT_REPOSITORY <URL of the qt-mcp repository>
+    GIT_REPOSITORY https://github.com/asgeir/qt-mcp.git
     GIT_TAG        main)
 FetchContent_MakeAvailable(qtmcp)
 ```
@@ -97,6 +97,11 @@ endif()
 ```
 
 and wrap the code from step 2 in `#ifdef MYAPP_ENABLE_MCP`.
+
+If you want an MCP interface in the version you ship, so that users can drive
+your application from their own agent, don't ship the debug tools. Read
+[release.md](release.md) for how to build a small, safe API of your own
+instead.
 
 ## Step 2: create the server in your code
 
@@ -515,10 +520,24 @@ What QtMcp does to protect you:
 - `QTMCP_TOKEN` or `setHttpAuthToken()` adds a bearer token to HTTP.
 - Object ids are checked against the live object tree before use, so a client
   cannot make QtMcp dereference an arbitrary address.
+- `ServerLimits` caps sessions, connections, request size, request time and
+  concurrent tool calls, so a misbehaving client gets an error instead of
+  exhausting the application. Change them with `setLimits()`:
+
+  | Field | Default |
+  |-------|---------|
+  | `maxSessions` | 32 |
+  | `maxHttpConnections` | 32 |
+  | `maxRequestBytes` | 4 MiB |
+  | `requestTimeoutMs` | 30 000 (30 s to send a whole HTTP request) |
+  | `maxConcurrentToolCalls` | 16 per session |
+  | `sessionIdleTimeoutMs` | 1 800 000 (30 min) |
 
 What you should do:
 
-- Do not enable it in release builds (see [Only in debug builds](#only-in-debug-builds)).
+- Do not ship the standard tools in release builds (see [Only in debug
+  builds](#only-in-debug-builds)). For a release API, follow
+  [release.md](release.md).
 - Do not bind HTTP to a public address (`QHostAddress::Any`) unless you have to.
   If you do, set a token, and remember that the traffic is not encrypted.
 - Remember that screenshots and `object_inspect` can expose whatever data is in
@@ -541,7 +560,14 @@ replaced automatically.
 The client must call `initialize` first and send the `Mcp-Session-Id` it gets
 back on every later request. Sessions end on `DELETE /mcp`, when the server
 closes, or after 30 minutes without activity (unless the client has a
-notification stream open).
+notification stream open; change the time with
+`ServerLimits::sessionIdleTimeoutMs`).
+
+**Requests fail with 503 "Too many sessions" or "Too many connections", or a
+tool says "Too many tool calls in progress".**
+A `ServerLimits` limit was reached. Clients that never send `DELETE` leave
+their sessions open until they time out. Raise the limit with `setLimits()`
+if you really need more.
 
 **Clicks or keys seem to do nothing.**
 Take a `screenshot` to check the target is visible and not covered by a dialog.

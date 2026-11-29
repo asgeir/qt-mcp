@@ -1,0 +1,8 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"object_inspect","arguments":{"object":"QObject"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"object_set_property","arguments":{"object":"#x","property":"objectName","value":"y"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"object_invoke","arguments":{"object":"QObject","method":"objectName","args":[]}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"events_wait","arguments":{"timeoutMs":0,"contains":"x"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{"a":[1,{"b":null}]}}}
+[{"jsonrpc":"2.0","id":6,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":4}}]
+{"jsonrpc":"2.0","id":7,"method":"resources/read","params":{"uri":"events://fuzz"}}
+{"jsonrpc":"2.0","id":8,"result":{}}

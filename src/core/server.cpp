@@ -289,6 +289,8 @@ ServerPrivate::~ServerPrivate() = default;
 
 SessionPtr ServerPrivate::createSession(const QString &transport)
 {
+    if (sessions.size() >= limits.maxSessions)
+        return nullptr;
     auto s = std::make_shared<Session>();
     s->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     s->transport = transport;
@@ -343,17 +345,21 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
     const QJsonValue id = message.value(QStringLiteral("id"));
     const QJsonObject params = message.value(QStringLiteral("params")).toObject();
 
+    // Classify exactly as the transports do (JsonRpc::expectsResponse), since they
+    // decide whether a reply function is passed at all.
+    if (!JsonRpc::expectsResponse(message)) {
+        // A notification, or a response to a server->client request (we never
+        // send any; ignored, even if it also carries a "method").
+        if (!message.contains(QStringLiteral("id")) && !method.isEmpty())
+            handleNotification(*session, method, params);
+        return;
+    }
+    if (!reply)
+        return; // defensive: a request with nowhere to send the answer
     if (method.isEmpty()) {
-        // A response to a server->client request (we never send any) is ignored; anything else is invalid.
-        if (reply && JsonRpc::expectsResponse(message))
-            reply(JsonRpc::error(id, JsonRpc::InvalidRequest, QStringLiteral("Invalid JSON-RPC message")));
+        reply(JsonRpc::error(id, JsonRpc::InvalidRequest, QStringLiteral("Invalid JSON-RPC message")));
         return;
     }
-    if (!message.contains(QStringLiteral("id"))) {
-        handleNotification(*session, method, params);
-        return;
-    }
-    Q_ASSERT(reply);
     if (method == QLatin1StringView("tools/call")) {
         handleToolsCall(session, id, params, reply); // may answer later
         return;
@@ -461,6 +467,12 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     const auto it = tools.constFind(toolName);
     if (it == tools.cend()) {
         reply(JsonRpc::error(id, JsonRpc::InvalidParams, QStringLiteral("Unknown tool: %1").arg(toolName)));
+        return;
+    }
+
+    if (session->activeCalls.size() >= limits.maxConcurrentToolCalls) {
+        reply(JsonRpc::result(id, ToolResult::error(QStringLiteral(
+            "Too many tool calls in progress (limit %1); wait for some to finish").arg(limits.maxConcurrentToolCalls)).toJson()));
         return;
     }
 
@@ -735,5 +747,8 @@ void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonVa
 }
 
 int Server::sessionCount() const { return static_cast<int>(d->sessions.size()); }
+
+void Server::setLimits(const ServerLimits &limits) { d->limits = limits; }
+ServerLimits Server::limits() const { return d->limits; }
 
 } // namespace QtMcp

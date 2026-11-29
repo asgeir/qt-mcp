@@ -10,6 +10,7 @@
 
 #include "server_p.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QUrl>
 #include <QtNetwork/QTcpServer>
@@ -18,95 +19,17 @@
 
 namespace QtMcp {
 
-/// @brief Largest accepted request head (431 beyond).
-static constexpr qsizetype kMaxHeaderSize = qsizetype{64} * 1024;
-/// @brief Largest accepted request body (413 beyond).
-static constexpr qsizetype kMaxBodySize = qsizetype{32} * 1024 * 1024;
-/// @brief Idle time after which an HTTP session without a stream expires.
-static constexpr int kSessionIdleTimeoutMs = 30 * 60 * 1000;
-
-/// @brief A parsed HTTP request.
-struct HttpTransport::Request
-{
-    QByteArray method; ///< Upper-cased method, e.g. "POST".
-    QByteArray target; ///< Request target including any query string.
-    QByteArray path; ///< Target without the query string.
-    QByteArray version; ///< HTTP version, e.g. "HTTP/1.1".
-    QHash<QByteArray, QByteArray> headers; ///< Header fields; names lower-cased.
-    QByteArray body; ///< Decoded body.
-    bool keepAlive = true; ///< Whether the connection stays open after the response.
-
-    /// @brief A header value by lower-case name (empty if absent).
-    QByteArray header(const char *name) const { return headers.value(QByteArray(name)); }
-};
+/// @brief How long a refused connection stays open after its 503, so the client can read it.
+static constexpr int kRefusedLingerMs = 200;
 
 /// @brief Per-connection parser state.
 struct HttpTransport::Connection
 {
     QByteArray buffer; ///< Received bytes not yet parsed.
+    QElapsedTimer since; ///< Since the current request started arriving, or since the last activity when idle.
     bool busy = false; ///< Waiting for an asynchronous reply; further requests wait.
     bool streaming = false; ///< Turned into an SSE stream; input is ignored.
 };
-
-/// @brief The reason phrase of an HTTP status code.
-static QByteArray reasonPhrase(int status)
-{
-    switch (status) {
-    case 200: return "OK";
-    case 202: return "Accepted";
-    case 204: return "No Content";
-    case 400: return "Bad Request";
-    case 401: return "Unauthorized";
-    case 403: return "Forbidden";
-    case 404: return "Not Found";
-    case 405: return "Method Not Allowed";
-    case 413: return "Payload Too Large";
-    case 431: return "Request Header Fields Too Large";
-    case 500: return "Internal Server Error";
-    default: return "Unknown";
-    }
-}
-
-/// @brief Decodes a chunked request body.
-///
-/// Decodes a chunked body starting at `from`. Returns the number of bytes
-/// consumed (from `from`), 0 if more data is needed, -1 on a malformed body.
-static qsizetype decodeChunked(const QByteArray &buf, qsizetype from, QByteArray *out)
-{
-    qsizetype pos = from;
-    out->clear();
-    for (;;) {
-        const qsizetype lineEnd = buf.indexOf("\r\n", pos);
-        if (lineEnd < 0)
-            return 0;
-        QByteArray sizeLine = buf.mid(pos, lineEnd - pos);
-        const qsizetype semi = sizeLine.indexOf(';');
-        if (semi >= 0)
-            sizeLine.truncate(semi);
-        bool ok = false;
-        const qint64 size = sizeLine.trimmed().toLongLong(&ok, 16);
-        // Compare without adding: size can be up to LLONG_MAX, and out->size() + size could overflow.
-        if (!ok || size < 0 || size > kMaxBodySize - out->size())
-            return -1;
-        pos = lineEnd + 2;
-        if (size == 0) {
-            // Skip optional trailers up to the terminating blank line.
-            const qsizetype end = buf.indexOf("\r\n", pos);
-            if (end < 0)
-                return 0;
-            if (end == pos)
-                return end + 2 - from;
-            const qsizetype trailersEnd = buf.indexOf("\r\n\r\n", pos);
-            if (trailersEnd < 0)
-                return 0;
-            return trailersEnd + 4 - from;
-        }
-        if (buf.size() < pos + size + 2)
-            return 0;
-        out->append(buf.constData() + pos, size);
-        pos += size + 2;
-    }
-}
 
 HttpTransport::HttpTransport(ServerPrivate *server)
     : d(server), m_server(new QTcpServer(this))
@@ -123,9 +46,14 @@ HttpTransport::HttpTransport(ServerPrivate *server)
     });
     m_pingTimer.start();
 
-    m_expiryTimer.setInterval(60000);
+    // Check a few times per timeout period, at most once a minute.
+    m_expiryTimer.setInterval(qBound(50, d->limits.sessionIdleTimeoutMs / 4, 60000));
     connect(&m_expiryTimer, &QTimer::timeout, this, &HttpTransport::expireSessions);
     m_expiryTimer.start();
+
+    m_connectionTimer.setInterval(250);
+    connect(&m_connectionTimer, &QTimer::timeout, this, &HttpTransport::expireConnections);
+    m_connectionTimer.start();
 }
 
 HttpTransport::~HttpTransport()
@@ -168,7 +96,21 @@ void HttpTransport::sessionEnded(const QString &id)
 void HttpTransport::onNewConnection()
 {
     while (QTcpSocket *socket = m_server->nextPendingConnection()) {
-        m_connections.insert(socket, std::make_shared<Connection>());
+        if (m_connections.size() >= d->limits.maxHttpConnections) {
+            // Read and drop the client's request, and close a moment after answering: closing
+            // while its data is still arriving would reset the connection, and the client
+            // could lose the 503 before reading it.
+            connect(socket, &QTcpSocket::readyRead, socket, [socket] { socket->readAll(); });
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            const QByteArray body = "Too many connections";
+            socket->write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: "
+                          + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+            QTimer::singleShot(kRefusedLingerMs, socket, [socket] { socket->disconnectFromHost(); });
+            continue;
+        }
+        const auto conn = std::make_shared<Connection>();
+        conn->since.start();
+        m_connections.insert(socket, conn);
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] { onReadyRead(socket); });
         connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
             const auto conn = m_connections.take(socket);
@@ -188,77 +130,13 @@ void HttpTransport::onNewConnection()
     }
 }
 
-bool HttpTransport::parseHead(const QByteArray &head, Request *req)
-{
-    const QList<QByteArray> lines = head.split('\n');
-    const QList<QByteArray> requestLine = lines.value(0).trimmed().split(' ');
-    if (requestLine.size() != 3)
-        return false;
-    req->method = requestLine.at(0).toUpper();
-    req->target = requestLine.at(1);
-    req->version = requestLine.at(2);
-    const qsizetype q = req->target.indexOf('?');
-    req->path = q >= 0 ? req->target.left(q) : req->target;
-    for (qsizetype i = 1; i < lines.size(); ++i) {
-        const QByteArray &line = lines.at(i);
-        const qsizetype colon = line.indexOf(':');
-        if (colon > 0)
-            req->headers.insert(line.left(colon).trimmed().toLower(), line.mid(colon + 1).trimmed());
-    }
-    const QByteArray connection = req->header("connection").toLower();
-    req->keepAlive = req->version == "HTTP/1.0" ? connection.contains("keep-alive") : !connection.contains("close");
-    return true;
-}
-
-HttpTransport::ParseStatus HttpTransport::readBody(const QByteArray &buffer, qsizetype bodyStart, Request *req,
-                                                   qsizetype *consumed, int *errorStatus)
-{
-    if (req->header("transfer-encoding").toLower().contains("chunked")) {
-        const qsizetype n = decodeChunked(buffer, bodyStart, &req->body);
-        if (n < 0) {
-            *errorStatus = 400;
-            return ParseStatus::Error;
-        }
-        *consumed = bodyStart + n;
-        return n == 0 ? ParseStatus::Incomplete : ParseStatus::Complete;
-    }
-    bool ok = true;
-    const QByteArray cl = req->header("content-length");
-    const qint64 length = cl.isEmpty() ? 0 : cl.toLongLong(&ok);
-    if (!ok || length < 0 || length > kMaxBodySize) {
-        *errorStatus = 413;
-        return ParseStatus::Error;
-    }
-    if (buffer.size() < bodyStart + length)
-        return ParseStatus::Incomplete;
-    req->body = buffer.mid(bodyStart, length);
-    *consumed = bodyStart + length;
-    return ParseStatus::Complete;
-}
-
-HttpTransport::ParseStatus HttpTransport::parseRequest(QByteArray *buffer, Request *req, int *errorStatus)
-{
-    const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
-    if (headerEnd < 0) {
-        *errorStatus = 431;
-        return buffer->size() > kMaxHeaderSize ? ParseStatus::Error : ParseStatus::Incomplete;
-    }
-    if (!parseHead(buffer->left(headerEnd), req)) {
-        *errorStatus = 400;
-        return ParseStatus::Error;
-    }
-    qsizetype consumed = 0;
-    const ParseStatus status = readBody(*buffer, headerEnd + 4, req, &consumed, errorStatus);
-    if (status == ParseStatus::Complete)
-        buffer->remove(0, consumed);
-    return status;
-}
-
 void HttpTransport::onReadyRead(QTcpSocket *socket)
 {
     const auto conn = m_connections.value(socket);
     if (!conn)
         return;
+    if (conn->buffer.isEmpty())
+        conn->since.restart(); // a new request starts arriving
     conn->buffer += socket->readAll();
 
     // One request at a time: a busy connection waits for its asynchronous reply,
@@ -266,15 +144,18 @@ void HttpTransport::onReadyRead(QTcpSocket *socket)
     while (!conn->busy && !conn->streaming && m_connections.contains(socket)) {
         Request req;
         int errorStatus = 0;
-        const ParseStatus status = parseRequest(&conn->buffer, &req, &errorStatus);
-        if (status == ParseStatus::Incomplete)
+        Http::ParseLimits limits;
+        limits.maxBodyBytes = d->limits.maxRequestBytes;
+        const Http::ParseStatus status = Http::parseRequest(&conn->buffer, limits, &req, &errorStatus);
+        if (status == Http::ParseStatus::Incomplete)
             return;
-        if (status == ParseStatus::Error) {
+        if (status == Http::ParseStatus::Error) {
             req.keepAlive = false;
             writeResponse(socket, errorStatus, {}, {}, {}, req);
             conn->buffer.clear();
             return;
         }
+        conn->since.restart();
         handleRequest(socket, req);
     }
 }
@@ -307,7 +188,7 @@ void HttpTransport::handleRequest(QTcpSocket *socket, const Request &req)
         return;
     }
 
-    if (!m_token.isEmpty() && req.header("authorization") != "Bearer " + m_token.toUtf8()) {
+    if (!m_token.isEmpty() && !Http::bearerTokenMatches(req.header("authorization"), m_token.toUtf8())) {
         writeResponse(socket, 401, "Unauthorized", "text/plain",
                       {{"WWW-Authenticate", "Bearer"}}, req);
         return;
@@ -376,9 +257,13 @@ SessionPtr HttpTransport::sessionFor(QTcpSocket *socket, const Request &req, con
         return m.value(QStringLiteral("method")).toString() == QLatin1StringView("initialize");
     });
     if (*isInitialize) {
-        if (messages.size() == 1)
-            return d->createSession(QStringLiteral("http"));
-        writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("initialize must not be part of a batch"), req);
+        if (messages.size() != 1) {
+            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("initialize must not be part of a batch"), req);
+            return nullptr;
+        }
+        if (SessionPtr session = d->createSession(QStringLiteral("http")))
+            return session;
+        writeJsonRpcError(socket, 503, JsonRpc::InternalError, QStringLiteral("Too many sessions"), req);
         return nullptr;
     }
     const QString id = QString::fromLatin1(req.header("mcp-session-id"));
@@ -515,7 +400,7 @@ void HttpTransport::writeResponse(QTcpSocket *socket, int status, const QByteArr
                                   const QList<QPair<QByteArray, QByteArray>> &headers,
                                   const Request &request)
 {
-    QByteArray out = "HTTP/1.1 " + QByteArray::number(status) + ' ' + reasonPhrase(status) + "\r\n";
+    QByteArray out = "HTTP/1.1 " + QByteArray::number(status) + ' ' + Http::reasonPhrase(status) + "\r\n";
     if (!contentType.isEmpty())
         out += "Content-Type: " + contentType + "\r\n";
     if (status != 204)
@@ -558,8 +443,27 @@ void HttpTransport::expireSessions()
         if (s->transport != QLatin1StringView("http") || m_streams.value(s->id)
             || !s->activeCalls.isEmpty())
             continue;
-        if (s->lastActivity.hasExpired(kSessionIdleTimeoutMs))
+        if (s->lastActivity.hasExpired(d->limits.sessionIdleTimeoutMs))
             d->endSession(s->id);
+    }
+}
+
+void HttpTransport::expireConnections()
+{
+    const int timeout = d->limits.requestTimeoutMs;
+    const auto sockets = m_connections.keys();
+    for (QTcpSocket *socket : sockets) {
+        const auto conn = m_connections.value(socket);
+        if (!conn || conn->busy || conn->streaming || !conn->since.hasExpired(timeout))
+            continue;
+        if (conn->buffer.isEmpty()) {
+            socket->disconnectFromHost(); // idle keep-alive connection
+            continue;
+        }
+        Request partial;
+        partial.keepAlive = false;
+        conn->buffer.clear();
+        writeResponse(socket, 408, "Request timed out", "text/plain", {}, partial);
     }
 }
 

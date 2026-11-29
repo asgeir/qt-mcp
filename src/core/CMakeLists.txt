@@ -7,6 +7,8 @@ qt_add_library(QtMcpCore ${QTMCP_LIBRARY_TYPE}
     qtmcp/introspectiontools.h
     qtmcp/schema.h
     server_p.h
+    httpparser_p.h
+    httpparser.cpp
     server.cpp
     types.cpp
     events.cpp

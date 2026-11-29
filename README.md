@@ -23,7 +23,8 @@ The core depends only on QtCore and QtNetwork. It speaks JSON-RPC through
 [how it works](notes/guide/architecture.md),
 [developing and testing](notes/guide/developing.md), and
 [reviewing changes](notes/guide/reviewing.md), plus
-[applications in Docker containers](notes/guide/containers.md). To see what it can do, follow
+[applications in Docker containers](notes/guide/containers.md) and
+[an MCP interface in release builds](notes/guide/release.md). To see what it can do, follow
 [the walkthrough](notes/examples/invisible-overlay.md), which diagnoses a real
 UI bug step by step.
 
@@ -160,10 +161,16 @@ This is a remote-control port into your process: `object_set_property` and
 - HTTP binds to `127.0.0.1`. Requests whose `Origin` is not localhost are
   rejected, which guards against DNS rebinding from web pages.
 - The local socket only accepts the current user (`QLocalServer::UserAccessOption`).
-- `QTMCP_TOKEN` adds bearer-token auth.
+- `QTMCP_TOKEN` adds bearer-token auth, checked in constant time.
+- `ServerLimits` (`setLimits()`) caps sessions, connections, request size,
+  request time and concurrent tool calls.
+- The HTTP parser and JSON-RPC dispatch are fuzzed (`tests/fuzz/run.py`).
 
-Don't ship it enabled in release builds. Gate it behind an environment
-variable (as `listenFromEnvironment()` does) or a build option.
+Don't ship the built-in tools in release builds: gate them behind a build
+option. If you want an MCP interface in a release, register only your own
+narrow tools on `QtMcp::Core`, off by default. See
+[notes/guide/release.md](notes/guide/release.md) for what to do and what not
+to do.
 
 ## Caveats
 
@@ -188,6 +195,7 @@ ctest --test-dir build                     # GoogleTest unit tests
 python3 tests/smoke_test.py build          # end-to-end, over HTTP and qtmcp-bridge
 cmake --build build --target clang-tidy    # static analysis (warnings are errors)
 cmake --build build --target docs          # Doxygen (any undocumented entity is an error)
+python3 tests/fuzz/run.py                  # libFuzzer + ASan/UBSan, in a container (needs Docker)
 ```
 
 - **Libraries** are static by default so the server drops into an
@@ -207,3 +215,9 @@ cmake --build build --target docs          # Doxygen (any undocumented entity is
   checks that conflict with Qt idioms.
 - **Doxygen** uses `Doxyfile`. Private and internal declarations are checked
   too. GoogleTest case bodies are exempt; test fixtures and helpers are not.
+
+## License
+
+QtMcp is released under the [MIT License](LICENSE). Qt itself is licensed
+separately (LGPL, GPL or commercial); check that your use of Qt fits its
+license.

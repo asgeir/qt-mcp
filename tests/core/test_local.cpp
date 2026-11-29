@@ -60,6 +60,21 @@ TEST(LocalTransport, MessagesSplitAcrossWrites)
     EXPECT_TRUE(c.waitForResponse(2).contains(QStringLiteral("result")));
 }
 
+TEST(LocalTransport, ResponseCarryingAMethodIsIgnored)
+{
+    // Found by fuzz_jsonrpc: a message with "id", "method" and "result" is a
+    // response to the transport (no reply expected) but was dispatched as a
+    // request, which called an empty reply function and terminated the app.
+    const QString n = uniqueName(QStringLiteral("respmethod"));
+    Server s;
+    ASSERT_TRUE(s.listenLocal(n));
+    LocalClient c(n);
+    c.sendRaw(R"({"jsonrpc":"2.0","id":8,"method":"ping","result":{}})" "\n"
+              R"({"jsonrpc":"2.0","id":9,"method":"tools/call","error":{}})" "\n"
+              R"({"jsonrpc":"2.0","id":10,"method":"ping"})" "\n");
+    EXPECT_TRUE(c.waitForResponse(10).contains(QStringLiteral("result")));
+}
+
 TEST(LocalTransport, ServerClosesClientsOnClose)
 {
     const QString n = uniqueName(QStringLiteral("close"));

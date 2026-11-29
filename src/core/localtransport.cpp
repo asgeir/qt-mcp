@@ -15,8 +15,6 @@
 
 namespace QtMcp {
 
-/// @brief Longest accepted message line; the connection is dropped beyond it.
-static constexpr qsizetype kMaxLineSize = qsizetype{32} * 1024 * 1024;
 
 LocalTransport::LocalTransport(ServerPrivate *server)
     : d(server), m_server(new QLocalServer(this))
@@ -88,9 +86,18 @@ struct LocalTransport::Connection
 void LocalTransport::onNewConnection()
 {
     while (QLocalSocket *socket = m_server->nextPendingConnection()) {
+        const SessionPtr session = d->createSession(QStringLiteral("local"));
+        if (!session) {
+            // Over the session limit: say why, then close.
+            socket->write(QJsonDocument(JsonRpc::error(QJsonValue::Null, JsonRpc::InternalError,
+                                                       QStringLiteral("Too many sessions"))).toJson(QJsonDocument::Compact) + '\n');
+            socket->disconnectFromServer();
+            connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+            continue;
+        }
         const auto conn = std::make_shared<Connection>();
         conn->socket = socket;
-        conn->sessionId = d->createSession(QStringLiteral("local"))->id;
+        conn->sessionId = session->id;
         socket->setProperty("qtmcp_session", conn->sessionId);
         d->sessions.value(conn->sessionId)->notify = [conn](const QJsonObject &message) {
             conn->write(QJsonDocument(message));
@@ -117,7 +124,7 @@ void LocalTransport::onReadyRead(const std::shared_ptr<Connection> &conn)
             return; // the session ended while handling the line
     }
     conn->buffer.remove(0, start);
-    if (conn->buffer.size() > kMaxLineSize && conn->socket) {
+    if (conn->buffer.size() > d->limits.maxRequestBytes && conn->socket) {
         qWarning("QtMcp: dropping oversized message on local socket");
         conn->socket->abort();
     }

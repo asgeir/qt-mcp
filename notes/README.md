@@ -7,7 +7,9 @@ QtMcp is a C++ library that you add to a Qt application so that an AI agent
 (or any other [Model Context Protocol](https://modelcontextprotocol.io) client)
 can look inside the running application: take screenshots, click buttons, type
 text, inspect objects and read the application's log. It is meant as a
-**debugging aid**, not something to ship enabled in a release build.
+**debugging aid**: the built-in tools must not ship in a release build. An
+application can still offer its own, deliberately limited MCP API in a
+release; [guide/release.md](guide/release.md) explains how.
 
 ## Which document do I need?
 
@@ -15,6 +17,7 @@ text, inspect objects and read the application's log. It is meant as a
 |------------------------------------------------------------|------|
 | Add QtMcp to my application and connect a client to it     | [guide/using.md](guide/using.md) |
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
+| Offer an MCP interface in a release build, safely           | [guide/release.md](guide/release.md) |
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
@@ -29,7 +32,8 @@ text, inspect objects and read the application's log. It is meant as a
   the tools solving a real bug, with real output.
 - **Library user (application developer):** [using.md](guide/using.md). Read
   the "Security" section before enabling the server anywhere other than your
-  own machine.
+  own machine, and [release.md](guide/release.md) before shipping any MCP
+  interface to users.
 - **Contributor (bug fixes, features):** [architecture.md](guide/architecture.md),
   then [developing.md](guide/developing.md). Skim [reviewing.md](guide/reviewing.md)
   so you know what reviewers will check.
@@ -57,6 +61,7 @@ notes/
 │   ├── developing.md      building, testing, extending
 │   ├── reviewing.md       how to review changes
 │   ├── containers.md      applications in Docker containers, launched from an IDE
+│   ├── release.md         an MCP interface in a release build: what to do and not do
 │   └── images/            screenshots used by the guides
 └── examples/
     ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working

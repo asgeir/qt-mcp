@@ -4,6 +4,8 @@
 /// @brief Internal declarations shared by the core implementation files.
 ///        Not part of the public API.
 
+#include "httpparser_p.h"
+
 #include <qtmcp/eventsource.h>
 #include <qtmcp/server.h>
 
@@ -131,6 +133,9 @@ public:
     /// @brief Destroys the implementation.
     ~ServerPrivate();
 
+    /// @brief The implementation of @p server (for internal code such as the fuzzers).
+    static ServerPrivate *get(Server *server) { return server->d.get(); }
+
     Server *q;             ///< Public object.
     QString name;          ///< serverInfo name.
     QString version;       ///< serverInfo version.
@@ -152,6 +157,7 @@ public:
     QMap<QString, ResourceEntry> resources;  ///< Resources by URI.
 
     QHash<QString, SessionPtr> sessions;     ///< Live sessions by id.
+    ServerLimits limits;                     ///< Resource limits.
     std::unique_ptr<HttpTransport> http;     ///< HTTP transport, if listening.
     QString httpToken;                       ///< Bearer token for HTTP.
     std::unique_ptr<LocalTransport> local;   ///< Local socket transport, if listening.
@@ -159,6 +165,7 @@ public:
     // --- sessions & dispatch
 
     /// @brief Creates and registers a session for @p transport.
+    /// @return The session, or nullptr if limits.maxSessions has been reached.
     SessionPtr createSession(const QString &transport);
     /// @brief Ends a session: cancels its calls, closes its stream, emits sessionEnded.
     void endSession(const QString &id);
@@ -248,25 +255,8 @@ public:
     void sessionEnded(const QString &id);
 
 private:
-    struct Request;
+    using Request = Http::Request; ///< A parsed HTTP request.
     struct Connection;
-    /// @brief Result of trying to parse a request from the front of a buffer.
-    enum class ParseStatus {
-        Incomplete, ///< More data is needed.
-        Complete,   ///< A request was parsed and removed from the buffer.
-        Error,      ///< The data is malformed or too large; respond with the given status and close.
-    };
-    /// @brief Parses one request from the front of @p buffer (and removes it when complete).
-    /// @param buffer Received bytes.
-    /// @param request Receives the request.
-    /// @param errorStatus Receives the HTTP status to respond with on Error.
-    static ParseStatus parseRequest(QByteArray *buffer, Request *request, int *errorStatus);
-    /// @brief Parses the request line and headers. @return False if the request line is malformed.
-    static bool parseHead(const QByteArray &head, Request *request);
-    /// @brief Reads the body that starts at @p bodyStart (Content-Length or chunked).
-    /// @param consumed Receives the number of bytes from the start of @p buffer that the request used.
-    static ParseStatus readBody(const QByteArray &buffer, qsizetype bodyStart, Request *request,
-                                qsizetype *consumed, int *errorStatus);
     /// @brief Accepts pending connections.
     void onNewConnection();
     /// @brief Parses buffered requests on @p socket and dispatches complete ones.
@@ -297,6 +287,8 @@ private:
     bool originAllowed(const QByteArray &origin) const;
     /// @brief Ends HTTP sessions that have been idle too long.
     void expireSessions();
+    /// @brief Closes connections whose request has taken too long, or that sat idle too long.
+    void expireConnections();
 
     ServerPrivate *d;                                                ///< Server implementation.
     QTcpServer *m_server = nullptr;                                  ///< Listening socket.
@@ -306,6 +298,7 @@ private:
     QHash<QString, QPointer<QTcpSocket>> m_streams;                  ///< SSE socket per session id.
     QTimer m_pingTimer;                                              ///< Keeps SSE streams alive.
     QTimer m_expiryTimer;                                            ///< Runs expireSessions().
+    QTimer m_connectionTimer;                                        ///< Runs expireConnections().
 };
 
 /// @brief Newline-delimited JSON-RPC over a QLocalServer (localtransport.cpp).

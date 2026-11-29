@@ -59,7 +59,8 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/qtmcp/server.h` | The public `Server` class |
 | `src/core/server_p.h` | Internal declarations shared by the core `.cpp` files: `ServerPrivate`, `Session`, `ToolCallPrivate`, `EventFilter`, `HttpTransport`, `LocalTransport`, `JsonRpc` helpers |
 | `src/core/server.cpp` | `Server` methods, JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call`, argument validation, `ToolCall` |
-| `src/core/httptransport.cpp` | The HTTP/1.1 parser and the Streamable HTTP rules |
+| `src/core/httpparser_p.h`, `httpparser.cpp` | `QtMcp::Http`: the HTTP/1.1 request parser, chunked decoding and the constant-time token check. Pure functions with no sockets, so they can be unit-tested and fuzzed directly |
+| `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts |
 | `src/core/localtransport.cpp` | The local socket transport |
 | `src/core/qtmcp/eventsource.h`, `eventsource.cpp` | `EventSource` |
 | `src/core/qtmcp/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler |
@@ -77,6 +78,7 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests QtMcp, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` contains a deliberate bug and is used by [the walkthrough](../examples/invisible-overlay.md); don't "fix" it. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
+| `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |
 
 ## The life of a request
@@ -123,14 +125,21 @@ The MCP "Streamable HTTP" transport, on a hand-written HTTP/1.1 server
 
 - **Parsing.** Each connection has a `Connection` with a byte buffer.
   `onReadyRead` appends data and hands complete requests to `handleRequest`
-  one at a time. `parseRequest` does the parsing: `parseHead` handles the
-  request line and headers up to `\r\n\r\n`, and `readBody` handles a body
-  by `Content-Length` or `Transfer-Encoding: chunked`. Limits: 64 KiB of
-  headers (431 if exceeded) and 32 MiB of body (413). Sizes from the client
-  are compared without adding them to anything, so a huge value can't
-  overflow the check.
+  one at a time. The parsing itself is in `httpparser.cpp`:
+  `Http::parseRequest` returns `Incomplete` (wait for more data), `Complete`
+  (one request removed from the front of the buffer) or `Error` (with an HTTP
+  status). `parseHead` handles the request line and headers up to
+  `\r\n\r\n`. The body is read by `Content-Length` or, through
+  `decodeChunked`, by `Transfer-Encoding: chunked`. Limits: 64 KiB of headers
+  (431 if exceeded) and `ServerLimits::maxRequestBytes` of body (413). The
+  buffer as a whole is capped too, so a client can't fill memory by sending a
+  never-ending chunked body. Sizes from the client are compared without
+  adding them to anything, so a huge value can't overflow the check.
 - **Checks, in order:** Origin (only localhost pages, or no Origin header), then
-  `OPTIONS` (the CORS preflight), then the path, then the bearer token.
+  `OPTIONS` (the CORS preflight), then the path, then the bearer token. The
+  token is compared with `Http::bearerTokenMatches`, which takes the same time
+  however many characters match, so the token can't be guessed one character
+  at a time by measuring response times.
 - **POST** carries one JSON-RPC message or a batch (an array). An `initialize`
   creates a new session, whose id goes back in the `Mcp-Session-Id` header.
   Every other message must carry a known session id (400 without one, 404 if
@@ -147,15 +156,25 @@ The MCP "Streamable HTTP" transport, on a hand-written HTTP/1.1 server
   replaces the old stream. A `: ping` comment is sent every 15 seconds to keep
   proxies from closing it.
 - **DELETE** ends the session.
-- **Expiry.** Every 60 seconds, sessions that have no stream and no active
-  calls, and have been idle for 30 minutes, are ended.
+- **Expiry.** Sessions that have no stream and no active calls, and have
+  been idle for `ServerLimits::sessionIdleTimeoutMs` (30 minutes by default),
+  are ended. The check runs every quarter of that time, at most once a minute.
+- **Connection limits.** Every 250 ms, `expireConnections()` closes idle
+  keep-alive connections, and answers `408` to connections that started a
+  request but haven't finished it within `requestTimeoutMs`. This stops a
+  client from holding connections open by sending one byte at a time.
+  A connection over `maxHttpConnections` gets a raw `503` written straight
+  away. Its input is read and thrown away for a moment before the socket
+  closes, because closing a socket with unread input sends a TCP reset, and
+  the client would lose the 503.
 
 ### Local socket (`localtransport.cpp`)
 
 One JSON-RPC message per line (the framing MCP uses for stdio), over a
 `QLocalServer` restricted to the current user. **Each connection is one
 session**, so no session ids are needed; closing the connection ends the
-session. Arrays (batches, from older protocol versions) are answered with one
+session. A connection over `maxSessions` gets one JSON-RPC error line and is
+closed. A line longer than `maxRequestBytes` closes the connection. Arrays (batches, from older protocol versions) are answered with one
 array line.
 
 `listen()` first checks whether a live server is already answering on that
@@ -188,8 +207,13 @@ that outlives its session can detect that.
 
 ### `handleMessage` (`server.cpp`)
 
-Messages without an `id` go to `handleNotification` (`notifications/initialized`,
-`notifications/cancelled`). `tools/call` goes to `handleToolsCall`, because it can
+The first question is `JsonRpc::expectsResponse`, the same test the
+transports use to decide whether to pass a reply function at all. Messages
+that don't expect a response are either notifications (no `id`), which go to
+`handleNotification` (`notifications/initialized`, `notifications/cancelled`),
+or responses, which are ignored. A message with an `id` and a `result` is a
+response even if it also has a `method`. Classifying it as a request here
+once made the server call an empty reply function; the fuzzer found it. `tools/call` goes to `handleToolsCall`, because it can
 answer later. Every other request goes to `handleRequest`, which looks the method
 up in a table (`initialize`, `ping`, `tools/list`, `resources/*`, `logging/setLevel`)
 and answers `-32601 Method not found` for anything else. To add a method, add
@@ -201,6 +225,13 @@ an entry to that table. Rules:
 - Responses from the client (to requests the server never sends) are ignored.
 - Requests before `initialize` are allowed. The server is deliberately
   lenient.
+- `createSession` returns null when `maxSessions` sessions exist, and
+  `handleToolsCall` answers with a tool error when the session already has
+  `maxConcurrentToolCalls` calls in progress. The transports turn a null
+  session into a 503 or a JSON-RPC error.
+- `ServerPrivate::get(server)` gives tests and fuzzers the private object, so
+  they can drive `handleMessage` without a socket. Application code must not
+  use it.
 
 ### Tools
 
@@ -387,6 +418,10 @@ Keep these true when you change the code. Reviewers check them
    wrong.
 9. **Safe defaults:** listen on localhost, reject foreign origins, restrict the
    local socket to the current user.
+10. **Everything a client controls is bounded** by a `ServerLimits` field or a
+    fixed limit: the number of sessions, connections and calls, the size of
+    requests, and how long a request may take to arrive. New buffers, queues or
+    per-client state need a limit too.
 
 ## Why it is built this way
 

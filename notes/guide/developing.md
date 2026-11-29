@@ -12,6 +12,8 @@ checks every change must pass, and two worked examples. Read
 - [Writing tests](#writing-tests)
 - [Coverage](#coverage)
 - [Static analysis with clang-tidy](#static-analysis-with-clang-tidy)
+- [Sanitizers](#sanitizers)
+- [Fuzzing](#fuzzing)
 - [Documentation comments](#documentation-comments)
 - [Worked example: adding a tool](#worked-example-adding-a-tool)
 - [Worked example: fixing a bug](#worked-example-fixing-a-bug)
@@ -319,6 +321,68 @@ behaviour often "works" on one machine: an out-of-range `double` to
 `quint64` cast happens to saturate on Apple silicon, for example. That is why a
 passing test is not proof that none is there.
 
+## Fuzzing
+
+A *fuzzer* calls the code with millions of generated inputs. It keeps the
+inputs that reach new code, mutates them, and stops when one makes the program
+crash or trips a sanitizer. It finds the inputs nobody thinks of writing a
+test for. QtMcp uses [libFuzzer](https://llvm.org/docs/LibFuzzer.html) for
+the code that reads what clients send:
+
+| Target | What it feeds | What it checks |
+|--------|---------------|----------------|
+| `fuzz_http_parser` | Raw bytes to `Http::parseRequest` (as a stream of pipelined requests), `decodeChunked` and `bearerTokenMatches` | No crash or UB. Nothing is consumed unless a request completes, every complete request consumes input, bodies stay within the limit, and errors are 4xx |
+| `fuzz_jsonrpc` | Lines of JSON to `ServerPrivate::handleMessage`, with the introspection tools, an event source and an echo tool installed | No crash or UB. Every request gets at most one reply, and every request other than `tools/call` is answered before `handleMessage` returns |
+| `fuzz_json_variant` | JSON to `ObjectTree::jsonToVariant` for 20 property types, then back with `variantToJson`; the same text as an object spec to `ObjectTree::find` | No crash or UB |
+
+Apple's clang doesn't include libFuzzer, so the fuzzers are built and run in
+a Debian container. You need Docker:
+
+```bash
+python3 tests/fuzz/run.py                 # all targets, 60 s each
+python3 tests/fuzz/run.py --seconds 600 fuzz_jsonrpc
+```
+
+The script builds the `qtmcp-fuzz` image from
+[tests/fuzz/Dockerfile](../../tests/fuzz/Dockerfile), then runs each target
+with AddressSanitizer and UndefinedBehaviorSanitizer. The inputs a run finds
+interesting are kept in `build-fuzz/corpus/<target>/` and reused next time,
+so later runs start where earlier ones stopped. The hand-written starting
+inputs ("seeds") are in `tests/fuzz/corpus/<target>/` and are always included.
+
+When a target crashes, the script prints the report and the input is saved in
+`build-fuzz/crashes/`. To reproduce it:
+
+```bash
+docker run --rm -v "$PWD/build-fuzz:/out" qtmcp-fuzz build/tests/fuzz/fuzz_jsonrpc /out/crashes/<file>
+```
+
+Then fix it like any other bug:
+
+1. Write a unit test that fails with the crashing input (shortened by hand to
+   what matters).
+2. Fix the bug.
+3. Copy the crashing input into `tests/fuzz/corpus/<target>/` with a name
+   that says what it was, so every later run tries it first.
+
+On Linux with clang you can also build the fuzzers directly:
+`CC=clang CXX=clang++ cmake -S . -B build-fuzz-native -DQTMCP_BUILD_FUZZERS=ON`.
+The option compiles the whole library with `-fsanitize=fuzzer-no-link,address,undefined`,
+so use a separate build directory.
+
+**Adding a target:** add `fuzz_<name>.cpp` to `tests/fuzz/`, with an
+`extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)`
+function. Add `qtmcp_add_fuzzer(fuzz_<name>)` to
+[tests/fuzz/CMakeLists.txt](../../tests/fuzz/CMakeLists.txt), put a few
+seeds in `tests/fuzz/corpus/fuzz_<name>/`, and add the name to `TARGETS` in
+`run.py`. Check invariants with `std::abort()`, not `assert`, so they also
+work in a release build. Keep per-input work small: a slow target explores
+less. Shared state such as a `QCoreApplication` goes in a static fixture,
+created once.
+
+Run the fuzzers for a few minutes after any change to `httpparser.cpp`,
+JSON-RPC dispatch, argument validation, or the JSON conversion code.
+
 ## Documentation comments
 
 ```bash
@@ -457,7 +521,8 @@ cmake --build build-cov --target coverage    # coverage still at or above the ba
 ```
 
 If you touched parsing, number conversion or object lifetimes, also run the
-[sanitizers](#sanitizers).
+[sanitizers](#sanitizers). If you touched the HTTP parser, dispatch or JSON
+conversion, run the [fuzzers](#fuzzing) for a few minutes too.
 
 Then check your change against [reviewing.md](reviewing.md). The reviewer
 will.

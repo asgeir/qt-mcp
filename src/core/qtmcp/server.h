@@ -16,6 +16,29 @@ namespace QtMcp {
 class EventSource;
 class ServerPrivate;
 
+/// @brief Limits that protect the server against clients that misbehave or
+///        try to exhaust its resources. The defaults suit interactive use by
+///        one or a few agents; see Server::setLimits().
+struct QTMCP_CORE_EXPORT ServerLimits
+{
+    /// @brief Most sessions at once, over all transports. Further HTTP
+    ///        initialize requests get 503; further local connections are closed.
+    int maxSessions = 32;
+    /// @brief Most open HTTP connections (notification streams included);
+    ///        further connections get 503 and are closed.
+    int maxHttpConnections = 32;
+    /// @brief Largest HTTP request body, and longest local-socket message line, in bytes.
+    qsizetype maxRequestBytes = qsizetype{4} * 1024 * 1024;
+    /// @brief An HTTP request must arrive completely within this time, and an idle
+    ///        keep-alive connection is closed after it (408 for a partial request).
+    int requestTimeoutMs = 30000;
+    /// @brief Most tool calls in flight per session; further calls get a tool error.
+    int maxConcurrentToolCalls = 16;
+    /// @brief An HTTP session with no notification stream and nothing in flight
+    ///        ends after this much inactivity.
+    int sessionIdleTimeoutMs = 30 * 60 * 1000;
+};
+
 /// @brief An embeddable Model Context Protocol server.
 ///
 /// Transports:
@@ -153,6 +176,11 @@ public:
 
     /// @brief Number of connected sessions (initialized or not).
     int sessionCount() const;
+
+    /// @brief Sets the resource limits. Applies to new connections, sessions and calls.
+    void setLimits(const ServerLimits &limits);
+    /// @brief The current resource limits.
+    ServerLimits limits() const;
 
 Q_SIGNALS:
     /// @brief A client completed initialize.

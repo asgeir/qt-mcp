@@ -1,0 +1,375 @@
+# Using QtMcp in a release build
+
+QtMcp is mainly a debugging aid, and [using.md](using.md) assumes that is how
+you use it: the built-in tools in a development build. Some applications
+want an MCP interface in the version they ship, so that users can drive the
+application from their own AI agent. For example, a report generator could
+let an agent fill in and export a report.
+
+That is possible, but it is a different job from debugging. This guide explains
+what changes, what to do, and what not to do.
+
+**Audience:** application developers deciding whether, and how, to ship an MCP
+interface. Read [using.md](using.md) first; this guide builds on it.
+
+## The short version
+
+- **Link `QtMcp::Core` only.** Register your own tools. Do not call
+  `installStandardTools()`, `installIntrospectionTools()` or any
+  `install...Integration()` function.
+- **Off by default.** The user switches it on explicitly, for example with
+  a setting or a command-line option. It is never on just because the
+  application was started.
+- **Prefer the local socket.** Use HTTP only on `127.0.0.1`, and only with a
+  random token.
+- **Set `ServerLimits`** to suit your tools.
+- **Design narrow tools**, for example "export the report as PDF". Avoid
+  general ones like "set any property", and check every argument yourself.
+- **Treat the tool list as a public API.** Name, version and document it, and
+  keep it stable.
+
+The rest of this guide explains each point.
+
+## Why the built-in tools must not ship
+
+The debug tools are built to be all-powerful, because when you are debugging
+you want to reach everything:
+
+| Tool | What a client can do with it |
+|------|------------------------------|
+| `object_invoke` | Call any slot or invokable method on any object, for example `QFile::remove` or `deleteLater` |
+| `object_set_property` | Change any property, including ones your UI never lets the user change |
+| `mouse_*`, `key_press`, `type_text` | Anything the user can do, without the user seeing it coming |
+| `screenshot`, `object_inspect`, `object_tree` | Read everything on screen and in memory: documents, passwords being typed, tokens held in properties |
+| `events_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |
+
+A debugger has no access control either, and you would not ship one attached
+to your application. The standard tools are the same. Release builds get a
+small, deliberate API instead.
+
+## Step 1: keep the debug parts out of the build
+
+Use two build switches: one for the debug tools and one for the release API.
+That way a release build cannot contain the debug tools by accident.
+
+```cmake
+option(MYAPP_MCP_DEBUG "Embed the QtMcp debug tools (development only)" OFF)
+option(MYAPP_MCP_API   "Embed the MyApp automation API"                  ON)
+
+if(MYAPP_MCP_DEBUG)
+    target_link_libraries(myapp PRIVATE QtMcp::Widgets)
+    target_compile_definitions(myapp PRIVATE MYAPP_MCP_DEBUG)
+elseif(MYAPP_MCP_API)
+    target_link_libraries(myapp PRIVATE QtMcp::Core)   # no Gui, no Widgets
+    target_compile_definitions(myapp PRIVATE MYAPP_MCP_API)
+endif()
+```
+
+`QtMcp::Core` still contains the introspection tools, which are only
+registered if you call `installIntrospectionTools()`. With the static
+libraries (the default) the linker leaves unused code out. Linking only
+`Core` makes sure the GUI tools (input, screenshots) are not in the binary at
+all.
+
+A release-build CI job can check this. For example, it can check that
+`tools/list` returns only your tool names (see [Step 6](#step-6-test-it)).
+
+## Step 2: make it an explicit opt-in
+
+The person running the application should decide to turn the interface on,
+and should be able to see that it is on.
+
+```cpp
+#include <qtmcp/server.h>
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    QtMcp::Server mcp;   // must outlive the event loop
+
+    if (Settings::automationEnabled() || app.arguments().contains("--enable-automation")) {
+        installAutomationApi(mcp, document);   // your tools, see step 4
+        mcp.setLimits(automationLimits());     // see step 5
+        if (!mcp.listenLocal(QStringLiteral("myapp-automation")))
+            qWarning() << "Automation interface could not start";
+        statusBar()->showMessage(QObject::tr("Automation interface is on"));
+    }
+    ...
+}
+```
+
+Do:
+
+- Leave it **off by default**. Turn it on from a setting the user changes, or
+  from a command-line option.
+- **Show that it is on**, for example with a status-bar note or an icon.
+- **Log sessions.** Connect to `Server::sessionStarted` and `sessionEnded`,
+  and show or log which client connected (`clientInfo` holds its name and
+  version).
+
+Don't:
+
+- **Don't call `listenFromEnvironment()` in a release build.** Environment
+  variables are inherited by every child process, can be set by launchers and
+  scripts the user never looks at, and leave no trace in the UI. Call
+  `listenLocal()` or `listenHttp()` yourself when the user's setting says so.
+- **Don't start the interface on a different code path from the one users
+  get.** For example, don't turn it on automatically because a debugger or
+  CI variable is present.
+
+## Step 3: choose the transport
+
+**The local socket** (`listenLocal`) is the safer choice:
+
+- It is not a network port, so other machines cannot reach it.
+- On Linux and macOS, only the user who started the application can connect.
+  The administrator (root) can still connect.
+- MCP clients connect through `qtmcp-bridge`, which you can ship next to your
+  application. A user then adds something like this to their agent's
+  configuration:
+
+  ```json
+  { "command": "/Applications/MyApp.app/Contents/MacOS/qtmcp-bridge",
+    "args": ["--wait", "myapp-automation"] }
+  ```
+
+**HTTP** (`listenHttp`) works with clients that only speak HTTP, but any
+program on the machine can connect to a TCP port, whichever user runs it. If you use it:
+
+- Bind to `QHostAddress::LocalHost` (the default). **Never bind to
+  `QHostAddress::Any`** or a public address in a release build. The traffic
+  is not encrypted, and the server is not designed to face a network.
+- **Always set a token**, and generate it randomly each time the interface
+  starts. Never ship a fixed token in the binary or the documentation:
+
+  ```cpp
+  const QByteArray token = QByteArray::number(QRandomGenerator::system()->generate64(), 16)
+                         + QByteArray::number(QRandomGenerator::system()->generate64(), 16);
+  mcp.setHttpAuthToken(QString::fromLatin1(token));
+  ```
+
+  Give the token to the user in a way only they can see. Show it in the
+  settings dialog, or write it to a file in their own config directory with
+  permissions `0600`. Don't log it: log files are often attached to bug
+  reports.
+- QtMcp compares tokens in constant time and refuses cross-origin browser
+  requests (status 403), so a web page the user visits cannot drive the
+  application through DNS rebinding.
+
+## Step 4: design the tools
+
+This is where most of the work is, and where most mistakes happen.
+
+### Make tools narrow and task-shaped
+
+Write one tool per thing a user would want done, using your application's own
+terms:
+
+| Instead of | Write |
+|------------|-------|
+| `set_property(object, name, value)` | `set_report_title(title)` |
+| `invoke(object, method, args)` | `export_report(format)` with `format` one of `pdf`, `csv` |
+| `click(x, y)` | `add_chart(kind, column)` |
+| `read_file(path)` | `list_recent_reports()` |
+
+Narrow tools are safer, because the client can only do what you planned for.
+They are also more reliable, because the agent cannot drive the UI into states
+your code never expects. And they survive UI redesigns, because they don't
+depend on where a button is.
+
+### Check the arguments yourself
+
+Before your handler runs, the server checks the arguments against your schema:
+
+- arguments the schema doesn't list are refused;
+- `required` arguments must be present;
+- each argument must have the right JSON `type`;
+- an `enum` argument must be one of the listed values.
+
+It does **not** check `minimum`, `maximum`, `maxLength`, `pattern`, `format`
+or nested objects. Your handler must check anything else that matters:
+
+```cpp
+QtMcp::ToolDefinition def;
+def.name = QStringLiteral("set_report_title");
+def.description = QStringLiteral("Sets the title of the open report (1 to 200 characters).");
+def.inputSchema = QtMcp::Schema::object(
+    {{"title", QtMcp::Schema::property("string", "The new title.")}}, {"title"});
+def.annotations = {{"destructiveHint", false}, {"idempotentHint", true}};
+
+mcp.addTool(def, [&report](const QJsonObject &args) {
+    const QString title = args.value(QStringLiteral("title")).toString().trimmed();
+    if (title.isEmpty() || title.size() > 200)
+        return QtMcp::ToolResult::error(QStringLiteral("title must be 1 to 200 characters"));
+    report.setTitle(title);   // goes through the same code as the UI, including undo
+    return QtMcp::ToolResult::structured({{"title", title}});
+});
+```
+
+Rules of thumb:
+
+- **Numbers:** check the range before you use them. JSON numbers are doubles,
+  so `1e300` arrives as a perfectly valid double. Cast to `int` only after
+  the range check; an out-of-range cast is undefined behaviour.
+- **Strings:** check the length, and reject characters you don't expect.
+- **File paths, URLs, shell commands, SQL, QML or script text:** don't
+  accept them. If a tool really must take a path, resolve it, then check it
+  is inside a directory the user chose (for example their documents folder),
+  and refuse anything else, including `..` tricks and symbolic links that
+  lead outside.
+- **Anything the model writes** may be wrong or hostile. A prompt injection
+  in a document the agent read can tell it to call your tools. Treat
+  arguments like form input from the internet.
+
+### Go through the same code as the UI
+
+Call the same functions your menus and buttons call, so the same validation,
+undo stack, permission checks and "unsaved changes" handling apply. If an
+action needs confirmation in the UI, for example deleting or overwriting,
+then either the tool asks the user (with an asynchronous tool that resolves
+when they answer), or the action is not exposed.
+
+### Return useful results and errors
+
+- Return `ToolResult::structured(...)` with the state after the change, so
+  the agent can check what happened without a second call.
+- Return `ToolResult::error("...")` with a message that says what was wrong
+  and what is allowed. The agent reads the message and tries again.
+- Don't put secrets in results: passwords, tokens, other people's data.
+
+### Keep the main thread responsive
+
+Handlers run on the main (GUI) thread. A slow handler freezes the
+application for the user. For anything that takes more than a few
+milliseconds, use `addAsyncTool`. Do the work in a worker thread or with
+asynchronous I/O, and finish the `ToolCall` when it is done. See [using.md,
+"An asynchronous tool"](using.md#an-asynchronous-tool).
+
+### Events and resources
+
+- **Don't add `LogEventSource`** unless you have checked what your log
+  contains, and are content for any connected client to read all of it.
+- If clients need to follow what happens, create your own `EventSource` and
+  emit only the events you choose, for example `report exported`.
+- Resources (`addResource`) follow the same rules as tools: expose what you
+  chose to expose, not whole files or databases.
+
+### Describe the API
+
+- `setServerInfo("myapp", "3.2.0")` so clients know what they are talking to.
+- `setInstructions(...)` with a short overview: what the tools are for, the
+  usual order to call them in, and what they cannot do. The agent reads it
+  once when it connects.
+- A good `description` on every tool and every argument. The agent decides
+  which tool to call from these descriptions alone.
+- `annotations`: set `readOnlyHint: true` on tools that change nothing, and
+  `destructiveHint: true` on ones that delete or overwrite. Clients use these
+  hints to decide when to ask the user first.
+
+### Keep it stable
+
+Once users have scripts and agent setups that call your tools, renaming a tool
+or an argument breaks them. Treat the tool list like any other public API:
+add new tools and optional arguments freely, deprecate before you remove
+anything, and mention changes in your release notes.
+
+## Step 5: set the limits
+
+`Server::setLimits()` caps the resources clients can use. The defaults suit
+debugging. For a release build, set them deliberately:
+
+| Field | Default | What it limits | Release suggestion |
+|-------|---------|----------------|--------------------|
+| `maxSessions` | 32 | Connected clients at once | 2 to 4: one user rarely runs more agents than that |
+| `maxHttpConnections` | 32 | Open TCP connections | A few more than `maxSessions` |
+| `maxRequestBytes` | 4 MiB | One HTTP body or local-socket line | Just above your largest legitimate request; 64 KiB is plenty for most APIs |
+| `requestTimeoutMs` | 30 s | Time to send a whole HTTP request | Keep, or lower to 10 s |
+| `maxConcurrentToolCalls` | 16 | Tool calls in progress per session | 2 to 4 |
+| `sessionIdleTimeoutMs` | 30 min | Sessions with no activity | Keep, or lower |
+
+```cpp
+QtMcp::ServerLimits automationLimits()
+{
+    QtMcp::ServerLimits l;
+    l.maxSessions = 4;
+    l.maxHttpConnections = 8;
+    l.maxRequestBytes = 64 * 1024;
+    l.maxConcurrentToolCalls = 4;
+    return l;
+}
+```
+
+When a limit is reached, the client gets an error and the application carries
+on:
+
+- A new session over the limit gets HTTP `503 Too many sessions`, or a
+  JSON-RPC error on the local socket.
+- An oversized HTTP request gets `413`, and a slow one gets `408`. On the
+  local socket, a line over `maxRequestBytes` closes the connection.
+- An extra tool call gets a tool error saying the limit was reached.
+
+Limits only protect QtMcp's own resources. If a tool starts expensive work
+(rendering, exporting, network requests), limit that in the tool too. For
+example, allow one export at a time.
+
+## Step 6: test it
+
+- **The tool list:** connect and call `tools/list`. Check the list contains
+  exactly your tools, and none of `object_*`, `mouse_*`, `screenshot` or
+  `events_*` unless you added events on purpose. Do this in the release-build
+  CI job.
+- **Each tool**, from a script, with good and bad arguments. Try
+  out-of-range numbers, empty and very long strings, and wrong types.
+  [`tools/mcpcall.py`](../../tools/mcpcall.py) calls tools over HTTP from the
+  command line. For the local socket, pipe a file of JSON-RPC lines into
+  `qtmcp-bridge myapp-automation` (see [using.md,
+  "Troubleshooting"](using.md#troubleshooting)).
+- **With an agent**, the way your users will use it. Read what it does with
+  your descriptions; unclear descriptions show up quickly as wrong calls.
+- **Off by default:** start the release build without the setting, and check
+  nothing is listening. On Linux, `ss -lx | grep myapp` lists local sockets,
+  and `ss -lt` lists TCP ports.
+
+## Checklist
+
+Before you ship:
+
+- [ ] The release build links `QtMcp::Core` only.
+- [ ] No call to `installStandardTools`, `installIntrospectionTools`,
+      `install...Integration` or `listenFromEnvironment` in release code.
+- [ ] No `LogEventSource`, unless reviewed and intended.
+- [ ] Off by default, and visible when on.
+- [ ] Local socket, or HTTP on `127.0.0.1` with a random per-run token that is never logged.
+- [ ] `setLimits()` called with values chosen for your API.
+- [ ] Every tool is narrow, goes through the UI's own code paths, and checks
+      ranges, lengths and paths itself.
+- [ ] No tool takes a file path, URL or code without an allowlist.
+- [ ] Destructive tools are marked with `destructiveHint`, and confirm with the
+      user if the UI would.
+- [ ] Slow tools are asynchronous.
+- [ ] `setServerInfo`, `setInstructions` and the descriptions are written for
+      an agent that has never seen your application.
+- [ ] A CI test checks `tools/list` in the release build.
+- [ ] The tools are documented for your users, and changes go in the release notes.
+
+## What QtMcp does and does not protect
+
+QtMcp handles the protocol safely:
+
+- It parses requests defensively. The HTTP parser and JSON-RPC dispatch are
+  covered by unit tests and fuzzed (see [developing.md](developing.md#fuzzing)).
+- It enforces the limits above.
+- It checks the bearer token in constant time, and checks the Origin header.
+- It restricts the local socket to the current user.
+- It checks arguments against your schema as described in
+  [Check the arguments yourself](#check-the-arguments-yourself).
+
+It does not:
+
+- encrypt anything (there is no TLS);
+- authenticate users beyond the token and the socket's user check;
+- check argument ranges, lengths or meaning;
+- stop a connected client from calling your tools as often as the limits allow.
+
+What a connected client can do is exactly what your tools allow. Design them
+with that in mind.

@@ -1,0 +1,7 @@
+GET /mcp HTTP/1.1
+Accept: text/event-stream
+Mcp-Session-Id: abc
+
+DELETE /mcp HTTP/1.0
+Connection: keep-alive
+

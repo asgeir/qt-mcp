@@ -16,6 +16,7 @@ option(QTMCP_BUILD_BRIDGE   "Build qtmcp-bridge (stdio <-> QLocalSocket)" ON)
 option(QTMCP_BUILD_EXAMPLES "Build the example applications" ${PROJECT_IS_TOP_LEVEL})
 option(QTMCP_BUILD_TESTS    "Build the GoogleTest unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(QTMCP_COVERAGE       "Instrument for source-based code coverage (Clang) and add a 'coverage' target" OFF)
+option(QTMCP_BUILD_FUZZERS  "Build libFuzzer targets (Clang with libFuzzer; see tests/fuzz)" OFF)
 
 # Static by default so the server can be dropped into an application without
 # shipping extra libraries; set BUILD_SHARED_LIBS=ON for shared libraries.
@@ -64,6 +65,10 @@ endif()
 if(QTMCP_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(QTMCP_BUILD_FUZZERS)
+    add_subdirectory(tests/fuzz)
 endif()
 
 qtmcp_add_tooling_targets()

@@ -47,6 +47,13 @@ cmake -S . -B build-cov -G Ninja -DQTMCP_COVERAGE=ON -DQTMCP_BUILD_EXAMPLES=OFF
 cmake --build build-cov --target coverage    # line coverage must stay at least 80%
 ```
 
+If the change touches the HTTP parser (`httpparser.cpp`), JSON-RPC dispatch,
+argument validation or JSON conversion, also run the fuzzers (needs Docker):
+
+```bash
+python3 tests/fuzz/run.py --seconds 300
+```
+
 Open `build-cov/coverage/html/index.html` and look at the files the change
 touched. New lines shown in red are untested.
 
@@ -137,7 +144,11 @@ These are the most common source of crashes in asynchronous Qt code.
       pointers.
 - [ ] Input sizes are bounded: request bodies, line lengths, counts (`limit`,
       `maxNodes`, `repeat`), timeouts. A client must not be able to make the
-      server allocate without limit or wait forever.
+      server allocate without limit or wait forever. New per-client state
+      (sessions, connections, queued calls, buffers) is covered by a
+      `ServerLimits` field, and the limit has a test in `test_limits.cpp`.
+- [ ] Secrets are compared with `Http::bearerTokenMatches` (constant time),
+      not `==`.
 - [ ] New tools that **change** application state, or touch the file system or
       network, say so in their description and annotations
       (`readOnlyHint: true` only for tools that really change nothing;
@@ -146,6 +157,10 @@ These are the most common source of crashes in asynchronous Qt code.
       reason and a discussion.
 - [ ] No secrets (tokens, user data) written to the log, because the log is
       readable through `events_read`.
+- [ ] Nothing makes the debug tools easier to enable by accident in a release
+      build, and [release.md](release.md) still matches the code. For
+      example, a new default must not start a listener, and a new built-in
+      tool must not be registered by `Core` on its own.
 
 ### Qt and build compatibility
 
@@ -222,6 +237,7 @@ Real bugs found in this codebase. Each is the kind of thing to look for.
 | Numbers from clients (`1e20`, `1e300`) were cast to `int`, `qint64` or `quint64` unchecked, which is undefined behaviour. In different places it silently saturated, hit a Qt debug assertion, or produced garbage. | On Apple silicon the cast happens to saturate, so the tests passed. | Range-check every conversion of a client-supplied `double`. Run the [UB sanitizer](developing.md#sanitizers). |
 | `~Server` emitted `sessionEnded` while being destroyed: the `QSignalBlocker` was created one line after the transport teardown that ends sessions. A slot on a half-destroyed parent window would have run. | The comment said "no signals", and the code was nearly right. | In destructors, check the *order* of every statement against what it promises. |
 | `listenHttp()` on a busy port destroyed the working listener before finding out that the new one couldn't start. | The success path was the only one tested. | Build the replacement first and swap it in only when it works. |
+| A message with an `id`, a `method` *and* a `result` killed the application: the transports treated it as a response and passed no reply function, but `handleMessage` treated it as a request and called the empty `std::function`. | Two places classified messages with two different rules, and nobody writes that message by hand. The [fuzzer](developing.md#fuzzing) found it within a minute. | When two pieces of code must agree on a decision, make them call the same function. Fuzz the code that reads client input. |
 | A test helper wrote to a local after its scope ended: a `QTcpSocket` was declared before the variable its `disconnected` lambda set, so the socket's destructor (which emits `disconnected`) ran after that variable was gone. | Only the address sanitizer can see it. | Declare objects whose destructors emit signals *after* everything their connections touch. Run the [address sanitizer](developing.md#sanitizers). |
 
 ## Writing review comments

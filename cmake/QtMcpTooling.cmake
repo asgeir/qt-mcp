@@ -1,5 +1,15 @@
 # Developer tooling: coverage instrumentation, clang-tidy and doxygen targets.
 
+# Fuzzing needs Clang's libFuzzer. Everything is built with coverage feedback and the
+# address and undefined-behaviour sanitizers; only the fuzz targets link libFuzzer.
+if(QTMCP_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        message(FATAL_ERROR "QTMCP_BUILD_FUZZERS requires Clang with libFuzzer (not Apple clang)")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 if(QTMCP_COVERAGE)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "QTMCP_COVERAGE requires Clang (source-based coverage)")
