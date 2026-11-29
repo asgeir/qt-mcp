@@ -47,6 +47,11 @@ struct QTMCP_CORE_EXPORT ServerLimits
     /// @brief An HTTP session with no notification stream and nothing in flight
     ///        ends after this much inactivity.
     int sessionIdleTimeoutMs = 30 * 60 * 1000;
+    /// @brief WorkerThread mode only: a tool call or resource read that the
+    ///        server's thread hasn't started within this time fails, with an
+    ///        explanation that the thread seems blocked. 0 waits forever. Raise it
+    ///        for applications that do long work on their GUI thread on purpose.
+    int guiResponseTimeoutMs = 5000;
 };
 
 /// @brief An embeddable Model Context Protocol server.

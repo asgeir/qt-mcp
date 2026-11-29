@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phases 1 to 3 implemented, 4 and 5 not yet (6 moved to 0016) |
+| **Status** | Accepted; phases 1 to 4 implemented, 5 not yet (6 moved to 0016) |
 | **Created** | 2026-11-29 |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | Phases 1 and 2: 08420b7. Phase 3: "Move the transports and sessions to an optional worker thread" (the commit that changed this row) |
+| **Implemented in** | Phases 1 and 2: 08420b7. Phase 3: 9bb76ac. Phase 4: "Answer when the main thread is blocked: a start timeout and app_status" (the commit that changed this row) |
 | **Updates** | [0002](0002-core-server.md) (one thread; ToolCall; dispatch) |
 | **Updated by** | [0016](0016-main-thread-stack-samples.md) (takes over phase 6) |
 | **Related** | [0005](0005-events.md) and [0013](0013-models-state-and-layout.md) (the stall source, which stays independent), [0007](0007-limits-hardening-fuzzing.md) (limits) |
@@ -491,3 +491,47 @@ Phase 6 moved to [0016](0016-main-thread-stack-samples.md).
   doesn't have.
 - **The pre-push hook** runs the smoke test a second time with
   `QTMCP_THREADED=1`.
+
+**Phase 4** (the heartbeat, the start timeout and `app_status`):
+- **Expiring is one step, not "mark cancelled, then answer".** The design
+  had the worker mark a late call cancelled. But between the worker's check
+  and its answer, the GUI thread could start the call, so it could both run
+  and fail. `ToolCallPrivate::expire()` instead checks `started` and sets
+  `finished` under the call's mutex, in the same step `finish()` uses
+  (`complete(result, onlyIfNotStarted)`). `startToolCall()` sets `started`
+  under the same mutex, and does nothing if the call has finished. So each
+  call either runs or expires.
+- **Resource reads** have no `ToolCallPrivate`, so a shared atomic state
+  (waiting, started, timed out) does the same job, with a compare-exchange
+  on each side. A late read answers with a JSON-RPC error, since a resource
+  has no `isError` result.
+- **The `threadSafe` flag came forward from phase 5,** because `app_status`
+  needs it. It is not a field on the tool entry, as sketched: an internal
+  `ServerPrivate::addThreadSafeTool()` registers the tool, and the catalog
+  carries its handler, so dispatch on the worker can call it without the
+  registry. Such a handler gets a `ToolCall` with its own context on the
+  worker, and must use only the thread-safe entry points (architecture.md
+  lists them).
+- **`app_status` doesn't report stall events yet.** It needs the
+  thread-safe event buffer of phase 5. It does report the threading mode,
+  whether the main thread is responding (blocked for at most 250 ms counts
+  as responding, so a busy frame doesn't), the time since its last
+  heartbeat, the waiting calls, the sessions and the timeout. In GuiThread
+  mode it says that it can only answer when the main thread does.
+- **The timeout's clock is `std::chrono::steady_clock`,** not
+  `QDateTime`, so a change of the system time can't expire calls.
+- **The tests** block the main thread from inside a tool call, and make
+  requests from a `std::thread` with the blocking client of phase 3:
+  - a call that can't start in time fails during the block, and its handler
+    never runs, not even after the block;
+  - a resource read does the same;
+  - a call that started in time may run longer than the timeout;
+  - a timeout of 0 waits forever;
+  - `app_status` reports a block while it lasts, and in GuiThread mode says
+    which mode it is in.
+- **One older test had a race in worker mode,** seen once under UBSan:
+  `LimitsTest.ConcurrentToolCallLimit` finished a call and at once sent
+  another, expecting a free slot. The slot is freed when the reply is sent,
+  which in worker mode is posted to the worker, so the new call could come
+  first. The server behaves correctly: a client that waits for the reply
+  always finds the slot free. The test now waits for it.

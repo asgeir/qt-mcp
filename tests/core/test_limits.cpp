@@ -136,8 +136,8 @@ TEST_F(LimitsTest, ConcurrentToolCallLimit)
 {
     LocalClient c(name);
     c.initialize();
-    c.sendRequest(QStringLiteral("tools/call"),
-                  { { QStringLiteral("name"), QStringLiteral("hold") } });
+    const int first = c.sendRequest(QStringLiteral("tools/call"),
+                                    { { QStringLiteral("name"), QStringLiteral("hold") } });
     c.sendRequest(QStringLiteral("tools/call"),
                   { { QStringLiteral("name"), QStringLiteral("hold") } });
     ASSERT_TRUE(waitUntil([&] { return held.size() == 2; }));
@@ -146,6 +146,9 @@ TEST_F(LimitsTest, ConcurrentToolCallLimit)
     EXPECT_TRUE(resultText(third).contains(QStringLiteral("Too many tool calls")));
 
     held.first().finish(ToolResult::text(QStringLiteral("done")));
+    // The slot is freed when the reply is sent; in WorkerThread mode that is
+    // posted to the worker, so wait for the reply before the next call.
+    ASSERT_FALSE(c.waitForResponse(first).isEmpty());
     c.sendRequest(QStringLiteral("tools/call"),
                   { { QStringLiteral("name"), QStringLiteral("hold") } });
     EXPECT_TRUE(waitUntil([&] { return held.size() == 3; })); // a slot was free again

@@ -27,7 +27,7 @@ supersedes it.
 | [0012](0012-discoverable-actions.md) | Discoverable actions | Implemented | 1422a9e |
 | [0013](0013-models-state-and-layout.md) | Models, waiting, state diffs, QML evaluation and layout | Implemented | 43c076a |
 | [0014](0014-code-style-and-hooks.md) | Code style, git hooks and the development environment | Implemented | 27305c9, 652c24d |
-| [0015](0015-threaded-transport.md) | Answering while the main thread is blocked | Accepted (phases 1 to 3 implemented) | |
+| [0015](0015-threaded-transport.md) | Answering while the main thread is blocked | Accepted (phases 1 to 4 implemented) | |
 | [0016](0016-main-thread-stack-samples.md) | Main-thread stack samples | Draft | |
 
 "Implemented in" gives the main commit; each document lists its later

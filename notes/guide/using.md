@@ -185,10 +185,16 @@ worker thread called "qtmcp-io":
   blocked.
 - Tool handlers, resource readers and cancel callbacks still run on the
   `Server`'s thread, so your tools need no changes.
-- A tool call made during a block waits, and runs when your thread is back.
+- A tool call made during a block waits. If your thread doesn't start it
+  within 5 s (`ServerLimits::guiResponseTimeoutMs`), the call fails with an
+  error that says the main thread seems blocked, and the handler never runs.
+  A call that started in time may take as long as it needs. Resource reads
+  work the same way.
+- The `app_status` tool answers on the worker thread, even during a block:
+  whether the main thread is responding, how long it has been blocked, and
+  how many calls are waiting for it.
 
-([Design 0015](../design/0015-threaded-transport.md) describes it, and what
-comes next: an error after a timeout, and an `app_status` tool.)
+[Design 0015](../design/0015-threaded-transport.md) describes it.
 
 ```bash
 QTMCP_HTTP=8765 ./myapp
@@ -317,6 +323,7 @@ read how to use them.
 | Why is it that size, cut off, or covered? | `object_layout` |
 | Where did my click or key press go? | The reply of `mouse_click`, `key_press`, ... (its "Delivered to" lines) |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `events_wait` |
+| Is the application frozen, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `events_read` on `stalls` afterwards |
 | Has the application finished doing it? | `wait_until` (state), `events_wait` (log lines, signals) |
 | What did that action change? | `state_snapshot` before, `state_diff` after |
 | What is the state in QML? | `qml_eval` |
@@ -337,6 +344,7 @@ read how to use them.
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
 | `model_locate` | Where a cell is on screen, scrolling it into view, for the mouse tools |
+| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked and which calls wait for it |
 | `wait_until` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
@@ -878,6 +886,7 @@ What QtMcp does to protect you:
   | `requestTimeoutMs` | 30 000 (30 s to send a whole HTTP request) |
   | `maxConcurrentToolCalls` | 16 per session |
   | `sessionIdleTimeoutMs` | 1 800 000 (30 min) |
+  | `guiResponseTimeoutMs` | 5 000 (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
 
 What you should do:
 
@@ -914,6 +923,14 @@ tool says "Too many tool calls in progress".**
 A `ServerLimits` limit was reached. Clients that never send `DELETE` leave
 their sessions open until they time out. Raise the limit with `setLimits()`
 if you really need more.
+
+**A tool says "The application's main thread has not responded for 5.0 s".**
+The server runs in WorkerThread mode and your GUI thread didn't start the
+call in time: it is busy or blocked. Call `app_status` to see how long it has
+been blocked, and read the `stalls` events once it recovers to see how long
+the block lasted. If the application does long work on its GUI thread on
+purpose, raise `ServerLimits::guiResponseTimeoutMs`, or set it to 0 to wait
+forever.
 
 **Clicks or keys seem to do nothing.**
 Take a `screenshot` to check the target is visible and not covered by a dialog.

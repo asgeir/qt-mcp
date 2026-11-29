@@ -1,11 +1,13 @@
 // WorkerThread mode: the transports and sessions on a worker thread (design 0015, phase 3).
 
+#include <qtmcp/introspectiontools.h>
 #include <qtmcp/server.h>
 
 #include "testsupport.h"
 
 #include <QtCore/QJsonDocument>
 #include <QtCore/QThread>
+#include <QtCore/QTimer>
 #include <QtNetwork/QLocalSocket>
 
 #include <gtest/gtest.h>
@@ -211,4 +213,190 @@ TEST(Threading, DestroyingTheServerRunsTheCancelCallbacksOfCallsInFlight)
     } // ~Server ends the session on the worker, then runs the callback here
     EXPECT_EQ(cancelled, 1);
     EXPECT_EQ(cancelThread, QThread::currentThread());
+}
+
+// --- phase 4: the start timeout and app_status -------------------------------
+
+namespace {
+
+/// @brief A WorkerThread server with a short start timeout and a few tools.
+struct TimeoutServer
+{
+    /// @brief Sets it up and listens on a unique name.
+    explicit TimeoutServer(int timeoutMs = 300)
+    {
+        s.setThreading(ServerThreading::WorkerThread);
+        ServerLimits l;
+        l.guiResponseTimeoutMs = timeoutMs;
+        s.setLimits(l);
+        installStateTools(s); // app_status
+        ToolDefinition def;
+        def.name = QStringLiteral("echo");
+        s.addTool(def, [this](const QJsonObject &) {
+            ++ran;
+            return ToolResult::text(QStringLiteral("ran"));
+        });
+        ToolDefinition slow;
+        slow.name = QStringLiteral("slow");
+        s.addAsyncTool(slow, [](const ToolCall &call) {
+            // Started at once, but takes longer than the timeout to finish.
+            QTimer::singleShot(600, call.context(), [call] {
+                call.finish(ToolResult::text(QStringLiteral("slow but fine")));
+            });
+        });
+        ResourceDefinition res;
+        res.uri = QStringLiteral("test://r");
+        res.name = QStringLiteral("r");
+        s.addResource(res, [this](const QString &) {
+            ++read;
+            return ResourceContents::fromText(QStringLiteral("contents"));
+        });
+        name = uniqueName(QStringLiteral("timeout"));
+        // Listen only after the tools above exist, so not in an initializer.
+        // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer)
+        listening = s.listenLocal(name);
+    }
+
+    Server s; ///< The server.
+    QString name; ///< Its socket name.
+    bool listening = false; ///< Whether listenLocal() worked.
+    std::atomic<int> ran = 0; ///< Runs of "echo".
+    std::atomic<int> read = 0; ///< Reads of test://r.
+};
+
+/// @brief Runs @p body on a thread with a ThreadClient while the main thread sleeps @p blockMs,
+///        then lets the main thread's event loop run for @p afterMs.
+void whileBlocked(const QString &name, int blockMs, int afterMs,
+                  const std::function<void(ThreadClient &)> &body)
+{
+    std::atomic<bool> ready = false;
+    std::thread client([&] {
+        ThreadClient c(name);
+        c.request(1, QStringLiteral("initialize"), initializeParams());
+        ready = true;
+        body(c);
+    });
+    while (!ready)
+        QThread::msleep(5);
+    QThread::msleep(blockMs);
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < afterMs)
+        spin(20);
+    client.join();
+}
+
+} // namespace
+
+TEST(Threading, ACallTheMainThreadCannotStartInTimeFailsClearly)
+{
+    const TimeoutServer t;
+    ASSERT_TRUE(t.listening);
+    QJsonObject result;
+    qint64 answeredAfter = -1;
+    whileBlocked(t.name, 1200, 300, [&](ThreadClient &c) {
+        QElapsedTimer e;
+        e.start();
+        result = c.request(2, QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("echo") } }, 3000);
+        answeredAfter = e.elapsed();
+    });
+    const QJsonObject r = result.value(QStringLiteral("result")).toObject();
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(result).toJson().toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("main thread has not responded")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("`echo` could not run")));
+    EXPECT_GE(answeredAfter, 250);
+    EXPECT_LT(answeredAfter, 1000); // answered during the block, not after it
+    EXPECT_EQ(t.ran, 0); // and the handler didn't run late
+}
+
+TEST(Threading, AResourceReadTheMainThreadCannotStartInTimeFails)
+{
+    const TimeoutServer t;
+    ASSERT_TRUE(t.listening);
+    QJsonObject result;
+    whileBlocked(t.name, 1000, 300, [&](ThreadClient &c) {
+        result = c.request(2, QStringLiteral("resources/read"),
+                           { { QStringLiteral("uri"), QStringLiteral("test://r") } }, 3000);
+    });
+    EXPECT_TRUE(result.value(QStringLiteral("error"))
+                        .toObject()
+                        .value(QStringLiteral("message"))
+                        .toString()
+                        .contains(QStringLiteral("reading test://r could not run")))
+            << QJsonDocument(result).toJson().toStdString();
+    EXPECT_EQ(t.read, 0);
+}
+
+TEST(Threading, ACallThatStartedInTimeMayRunLonger)
+{
+    const TimeoutServer t;
+    ASSERT_TRUE(t.listening);
+    LocalClient c(t.name);
+    c.initialize();
+    EXPECT_EQ(c.callToolText(QStringLiteral("slow")), QStringLiteral("slow but fine"));
+}
+
+TEST(Threading, ATimeoutOfZeroWaits)
+{
+    const TimeoutServer t(0);
+    ASSERT_TRUE(t.listening);
+    QJsonObject result;
+    whileBlocked(t.name, 700, 500, [&](ThreadClient &c) {
+        result = c.request(2, QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("echo") } }, 3000);
+    });
+    EXPECT_EQ(resultText(result.value(QStringLiteral("result")).toObject()), QStringLiteral("ran"));
+}
+
+TEST(Threading, AppStatusReportsABlockWhileItLasts)
+{
+    const TimeoutServer t(2000); // long enough that the waiting call is still waiting
+    ASSERT_TRUE(t.listening);
+    QJsonObject during;
+    whileBlocked(t.name, 1200, 200, [&](ThreadClient &c) {
+        // A call that waits for the main thread, then the status while it waits.
+        c.request(2, QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("echo") } }, 50);
+        QThread::msleep(600);
+        during = c.request(3, QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("app_status") } }, 1000);
+    });
+    const QJsonObject status = during.value(QStringLiteral("result"))
+                                       .toObject()
+                                       .value(QStringLiteral("structuredContent"))
+                                       .toObject();
+    EXPECT_EQ(status.value(QStringLiteral("threading")).toString(), QStringLiteral("WorkerThread"));
+    EXPECT_FALSE(status.value(QStringLiteral("mainThreadResponding")).toBool())
+            << QJsonDocument(during).toJson().toStdString();
+    EXPECT_GE(status.value(QStringLiteral("mainThreadUnresponsiveMs")).toInt(), 300);
+    EXPECT_EQ(status.value(QStringLiteral("callsWaitingToStart")).toInt(), 1);
+
+    // Afterwards it is responding again.
+    LocalClient c(t.name);
+    c.initialize();
+    const QJsonObject after = c.callTool(QStringLiteral("app_status"));
+    EXPECT_TRUE(after.value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .value(QStringLiteral("mainThreadResponding"))
+                        .toBool());
+}
+
+TEST(Threading, AppStatusInGuiThreadModeSaysSo)
+{
+    Server s;
+    s.setThreading(ServerThreading::GuiThread);
+    installStateTools(s);
+    const QString name = uniqueName(QStringLiteral("guistatus"));
+    ASSERT_TRUE(s.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+    const QJsonObject r = c.callTool(QStringLiteral("app_status"));
+    const QJsonObject status = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(status.value(QStringLiteral("threading")).toString(), QStringLiteral("GuiThread"));
+    EXPECT_TRUE(status.value(QStringLiteral("mainThreadResponding")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("QTMCP_THREADED=1")))
+            << resultText(r).toStdString();
 }

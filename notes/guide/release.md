@@ -290,6 +290,7 @@ debugging. For a release build, set them deliberately:
 | `requestTimeoutMs` | 30 s | Time to send a whole HTTP request | Keep, or lower to 10 s |
 | `maxConcurrentToolCalls` | 16 | Tool calls in progress per session | 2 to 4 |
 | `sessionIdleTimeoutMs` | 30 min | Sessions with no activity | Keep, or lower |
+| `guiResponseTimeoutMs` | 5 s | WorkerThread mode only: time for the main thread to start a call before it fails | Keep |
 
 ```cpp
 QtMcp::ServerLimits automationLimits()

@@ -185,9 +185,18 @@ public:
 
     /// @brief Sends the result (unless cancelled) and releases the call's resources.
     void finish(const ToolResult &result);
+    /// @brief Finishes the call with @p result only if its handler hasn't started,
+    ///        in one step with the check. @return Whether it did.
+    bool expire(const ToolResult &result);
     /// @brief Marks the call cancelled, runs cancel handlers, and finishes it silently.
     void cancel();
 
+private:
+    /// @brief finish() and expire(): finishes unless finished already (or, with
+    ///        @p onlyIfNotStarted, unless started). @return Whether it finished.
+    bool complete(const ToolResult &result, bool onlyIfNotStarted);
+
+public:
     QPointer<Server> server; ///< Owning server (may be gone; dereference on link's thread only).
     std::shared_ptr<HomeLink> link; ///< To the sessions' thread: replies, progress, bookkeeping.
     std::shared_ptr<HomeLink>
@@ -203,6 +212,8 @@ public:
     ReplyFunction reply; ///< Delivers the response (call it on the server's thread).
     std::atomic<bool> finished = false; ///< Whether the call was answered or cancelled.
     std::atomic<bool> cancelled = false; ///< Whether the call was cancelled.
+    std::atomic<bool> started = false; ///< Whether its handler started (set under mutex).
+    qint64 postedAtMs = 0; ///< When it was posted to the server's thread (ServerPrivate::nowMs()).
     QObject *context = nullptr; ///< Lifetime object for handlers; see ToolCall::context().
     QList<std::function<void()>> cancelHandlers; ///< Callbacks registered with onCancelled().
 };
@@ -241,6 +252,8 @@ struct Catalog
     QString instructions; ///< initialize instructions.
     QJsonArray toolsList; ///< tools/list entries, by name.
     QHash<QString, ToolDefinition> tools; ///< Definitions by name, for argument validation.
+    /// @brief Handlers of the tools that run on the sessions' thread (see ServerPrivate::addThreadSafeTool()).
+    QHash<QString, AsyncToolHandler> threadSafeHandlers;
     QJsonArray resourcesList; ///< resources/list entries, by URI.
 };
 
@@ -277,6 +290,24 @@ public:
     QObject *ioObject() const { return ioContext ? ioContext : q; }
     /// @brief Stops the worker, after the transports and sessions on it are gone.
     void stopIoThread();
+
+    // --- responsiveness (design 0015, phase 4)
+    /// @brief Milliseconds on a monotonic clock, comparable between threads.
+    static qint64 nowMs();
+    std::atomic<qint64> lastGuiTickMs = 0; ///< When the heartbeat last ran on the server's thread.
+    /// @brief How long the server's thread hasn't run its heartbeat (0 in GuiThread mode,
+    ///        where anyone asking is on that thread). Safe from any thread.
+    qint64 guiUnresponsiveMs() const;
+    /// @brief The error for something the server's thread didn't start in time.
+    QString notRespondingMessage(const QString &what) const;
+    /// @brief In WorkerThread mode, finishes @p call with notRespondingMessage() if its
+    ///        handler hasn't started within limits.guiResponseTimeoutMs.
+    void armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const;
+    /// @brief Registers a tool whose handler runs on the sessions' thread, so it answers
+    ///        while the server's thread is blocked. It must not touch GUI objects.
+    void addThreadSafeTool(const ToolDefinition &definition, AsyncToolHandler handler);
+    /// @brief The app_status result. Call on the sessions' thread.
+    ToolResult appStatus() const;
     /// @brief Server::httpUrl(), on the sessions' thread.
     QUrl httpUrlOnIo() const;
     QString name; ///< serverInfo name.
@@ -288,6 +319,7 @@ public:
     {
         ToolDefinition definition; ///< Advertised definition.
         AsyncToolHandler handler; ///< Handler (synchronous tools are wrapped).
+        bool threadSafe = false; ///< Runs on the sessions' thread (internal; design 0015).
     };
     /// @brief A registered resource.
     struct ResourceEntry

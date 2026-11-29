@@ -442,6 +442,24 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
     return ToolResult::text(text).setStructuredContent({ { QStringLiteral("changes"), changes } });
 }
 
+/// @brief Registers app_status, which runs on the sessions' thread.
+void installAppStatus(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("app_status");
+    def.title = QStringLiteral("Is the application responding?");
+    def.description = QStringLiteral(
+            "Whether the application's main thread is responding, and if not, for how long it has "
+            "been blocked, how many tool calls are waiting for it, and how long the oldest has "
+            "waited. In WorkerThread mode (QTMCP_THREADED=1) this answers even while the main "
+            "thread is blocked: use it when other tools time out with \"has not responded\". "
+            "The stalls events say afterwards how long each block lasted.");
+    def.inputSchema = Schema::object({ });
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
+    ServerPrivate *d = ServerPrivate::get(&server);
+    d->addThreadSafeTool(def, [d](const ToolCall &call) { call.finish(d->appStatus()); });
+}
+
 /// @brief Registers wait_until.
 void installWaitUntil(Server &server)
 {
@@ -567,6 +585,7 @@ void installStateTools(Server &server)
                            "state_snapshot before it and call state_diff after it."));
     installWaitUntil(server);
     installSnapshots(server);
+    installAppStatus(server);
 }
 
 } // namespace QtMcp

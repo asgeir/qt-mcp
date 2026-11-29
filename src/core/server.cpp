@@ -8,9 +8,16 @@
 #include <QtCore/QUuid>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace QtMcp {
+
+/// @brief Interval of the heartbeat on the server's thread (WorkerThread mode).
+constexpr qint64 kHeartbeatMs = 100;
+/// @brief app_status calls the main thread responding while its heartbeat is at most this late
+///        (the default threshold of the stalls source too).
+constexpr qint64 kRespondingMs = 250;
 
 /// @brief Protocol versions this server speaks, newest first.
 static const QStringList &supportedProtocolVersions()
@@ -200,13 +207,23 @@ ToolCallPrivate::~ToolCallPrivate()
 
 void ToolCallPrivate::finish(const ToolResult &result)
 {
+    complete(result, false);
+}
+
+bool ToolCallPrivate::expire(const ToolResult &result)
+{
+    return complete(result, true);
+}
+
+bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
+{
     ReplyFunction deliver;
     QObject *ctx = nullptr;
     bool send = false;
     {
         const std::scoped_lock lock(mutex);
-        if (finished)
-            return;
+        if (finished || (onlyIfNotStarted && started))
+            return false;
         finished = true;
         send = !cancelled;
         deliver = std::exchange(reply, nullptr);
@@ -227,6 +244,7 @@ void ToolCallPrivate::finish(const ToolResult &result)
     }
     if (ctx)
         ctx->deleteLater(); // safe from any thread; deleted on its own thread
+    return true;
 }
 
 void ToolCallPrivate::cancel()
@@ -355,7 +373,106 @@ void ServerPrivate::ensureIoThread()
     ioContext = new QObject;
     ioContext->moveToThread(ioThread.get());
     ioLink = std::make_shared<HomeLink>(ioContext, ioThread.get());
+    // The heartbeat: how the worker knows how long this thread hasn't run its event loop.
+    lastGuiTickMs = nowMs();
+    auto *heartbeat = new QTimer(q);
+    heartbeat->setTimerType(Qt::PreciseTimer);
+    QObject::connect(heartbeat, &QTimer::timeout, q, [this] { lastGuiTickMs = nowMs(); });
+    heartbeat->start(kHeartbeatMs);
     ioThread->start();
+}
+
+ToolResult ServerPrivate::appStatus() const
+{
+    const bool worker = ioThread != nullptr;
+    const qint64 now = nowMs();
+    const qint64 unresponsive = guiUnresponsiveMs();
+    // Calls posted to the server's thread that it hasn't started yet.
+    int waiting = 0;
+    qint64 oldest = 0;
+    for (const SessionPtr &s : sessions) {
+        for (const auto &weak : s->activeCalls) {
+            const auto c = weak.lock();
+            if (!c || c->started || c->finished || c->postedAtMs == 0)
+                continue;
+            ++waiting;
+            oldest = qMax(oldest, now - c->postedAtMs);
+        }
+    }
+    const bool responding = unresponsive <= kRespondingMs;
+    QString text;
+    if (!worker) {
+        text = QStringLiteral("GuiThread mode: this answer comes from the main thread, so it is "
+                              "responding. (With QTMCP_THREADED=1, or Server::setThreading(), "
+                              "app_status can also answer while the main thread is blocked.)");
+    } else if (responding) {
+        text = QStringLiteral("WorkerThread mode: the main thread is responding.");
+    } else {
+        text = QStringLiteral(
+                       "WorkerThread mode: the main thread has not responded for %1 s. It is "
+                       "probably blocked; calls that need it wait, and fail after %2 s.")
+                       .arg(static_cast<double>(unresponsive) / 1000.0, 0, 'f', 1)
+                       .arg(static_cast<double>(limits.guiResponseTimeoutMs) / 1000.0, 0, 'f', 1);
+    }
+    if (waiting > 0) {
+        text += QStringLiteral(" %1 call(s) are waiting for it, the oldest for %2 s.")
+                        .arg(waiting)
+                        .arg(static_cast<double>(oldest) / 1000.0, 0, 'f', 1);
+    }
+    return ToolResult::text(text).setStructuredContent(
+            { { QStringLiteral("threading"),
+                worker ? QStringLiteral("WorkerThread") : QStringLiteral("GuiThread") },
+              { QStringLiteral("mainThreadResponding"), responding },
+              { QStringLiteral("mainThreadUnresponsiveMs"), unresponsive },
+              { QStringLiteral("callsWaitingToStart"), waiting },
+              { QStringLiteral("oldestWaitingMs"), oldest },
+              { QStringLiteral("sessions"), static_cast<int>(sessions.size()) },
+              { QStringLiteral("guiResponseTimeoutMs"), limits.guiResponseTimeoutMs } });
+}
+
+qint64 ServerPrivate::nowMs()
+{
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+qint64 ServerPrivate::guiUnresponsiveMs() const
+{
+    if (!ioThread)
+        return 0;
+    return qMax<qint64>(0, nowMs() - lastGuiTickMs - kHeartbeatMs);
+}
+
+QString ServerPrivate::notRespondingMessage(const QString &what) const
+{
+    const qint64 ms = qMax<qint64>(guiUnresponsiveMs(), limits.guiResponseTimeoutMs);
+    return QStringLiteral(
+                   "The application's main thread has not responded for %1 s, so %2 could not "
+                   "run. It is probably blocked (a long computation, a synchronous call or a "
+                   "deadlock). app_status reports how long; the stalls events say when it "
+                   "recovers.")
+            .arg(static_cast<double>(ms) / 1000.0, 0, 'f', 1)
+            .arg(what);
+}
+
+void ServerPrivate::armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const
+{
+    if (!ioThread || limits.guiResponseTimeoutMs <= 0)
+        return;
+    QTimer::singleShot(limits.guiResponseTimeoutMs, ioObject(),
+                       [this, weak = std::weak_ptr<ToolCallPrivate>(call)] {
+                           if (const auto c = weak.lock()) {
+                               c->expire(ToolResult::error(notRespondingMessage(
+                                       QLatin1Char('`') + c->toolName + QLatin1Char('`'))));
+                           }
+                       });
+}
+
+void ServerPrivate::addThreadSafeTool(const ToolDefinition &definition, AsyncToolHandler handler)
+{
+    tools.insert(definition.name, { definition, std::move(handler), true });
+    publishCatalog();
+    scheduleListChanged(QStringLiteral("notifications/tools/list_changed"));
 }
 
 void ServerPrivate::runOnIo(const std::function<void()> &fn) const
@@ -500,10 +617,28 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
     if (method == QLatin1StringView("resources/read")) {
         // Readers belong to the server's thread, like tool handlers: read there,
         // answer here (both inline in GuiThread mode, so it is answered at once).
-        homeLink->run([this, id, params, reply, io = ioLink] {
+        // 0: waiting; 1: started on the server's thread; 2: timed out. Exactly one of
+        // the reader and the timeout gets to answer.
+        const auto state = std::make_shared<std::atomic<int>>(0);
+        homeLink->run([this, id, params, reply, state, io = ioLink] {
+            int waiting = 0;
+            if (!state->compare_exchange_strong(waiting, 1))
+                return;
             const QJsonObject response = handleResourcesRead(id, params);
             io->run([reply, response] { reply(response); });
         });
+        if (ioThread && limits.guiResponseTimeoutMs > 0) {
+            const QString uri = params.value(QStringLiteral("uri")).toString();
+            QTimer::singleShot(
+                    limits.guiResponseTimeoutMs, ioObject(), [this, id, uri, reply, state] {
+                        int waiting = 0;
+                        if (state->compare_exchange_strong(waiting, 2)) {
+                            reply(JsonRpc::error(
+                                    id, JsonRpc::InternalError,
+                                    notRespondingMessage(QStringLiteral("reading %1").arg(uri))));
+                        }
+                    });
+        }
         return;
     }
     reply(handleRequest(*session, method, id, params));
@@ -672,8 +807,21 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
             params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
     call->reply = reply;
     session->activeCalls.insert(call->requestKey, call);
+    if (const auto h = c->threadSafeHandlers.constFind(toolName);
+        h != c->threadSafeHandlers.cend()) {
+        // Runs right here, on the sessions' thread, whatever the server's thread is doing.
+        {
+            const std::scoped_lock lock(call->mutex);
+            call->started = true;
+            call->context = new QObject;
+        }
+        (*h)(ToolCall(call));
+        return;
+    }
+    call->postedAtMs = nowMs();
     // The handler runs on the server's thread: inline in GuiThread mode, posted from the worker.
     homeLink->run([this, call] { startToolCall(call); });
+    armStartTimeout(call);
 }
 
 void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const
@@ -687,7 +835,8 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
     {
         const std::scoped_lock lock(call->mutex);
         if (call->finished || call->cancelled)
-            return;
+            return; // cancelled, or timed out (expire()), while it waited
+        call->started = true;
         call->context = new QObject; // on the server's thread, where handlers use it
     }
     const AsyncToolHandler handler = it->handler; // copy: the tool may be removed by the call
@@ -703,6 +852,8 @@ void ServerPrivate::publishCatalog()
     for (const auto &t : std::as_const(tools)) {
         c->toolsList.append(t.definition.toJson());
         c->tools.insert(t.definition.name, t.definition);
+        if (t.threadSafe)
+            c->threadSafeHandlers.insert(t.definition.name, t.handler);
     }
     for (const auto &r : std::as_const(resources))
         c->resourcesList.append(r.definition.toJson());

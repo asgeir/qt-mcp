@@ -93,6 +93,7 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
 | `object_layout` | why a widget or item has its size and place: hints, policies, layouts, anchors, clipping, what covers it |
 | `model_read` / `model_locate` | the data in tables, lists, trees and combo boxes (item models), and where a cell is on screen |
+| `app_status` | is the main thread responding, and if not, for how long (answers during a freeze in WorkerThread mode) |
 | `wait_until` | wait for a property value, or for an object to appear or go |
 | `state_snapshot` / `state_diff` | what an action changed: new and destroyed objects, changed property values |
 | `qml_eval` | evaluate JavaScript in a QML object's context (QtMcp::Quick) |

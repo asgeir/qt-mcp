@@ -20,7 +20,7 @@ else, such as `server_p.h`, is internal and may change without notice.
 
 | Header | Library | Main entry points |
 |--------|---------|-------------------|
-| `qtmcp/server.h` | QtMcp::Core | QtMcp::Server: listen, register tools and resources, add event sources; QtMcp::ServerLimits: caps on sessions, connections, request size and time, concurrent calls; QtMcp::ServerThreading: transports on a worker thread |
+| `qtmcp/server.h` | QtMcp::Core | QtMcp::Server: listen, register tools and resources, add event sources; QtMcp::ServerLimits: caps on sessions, connections, request size and time, concurrent calls, and in WorkerThread mode the time the main thread has to start one; QtMcp::ServerThreading: transports on a worker thread |
 | `qtmcp/types.h` | QtMcp::Core | QtMcp::ToolDefinition, QtMcp::ToolResult, QtMcp::ToolCall, QtMcp::ResourceDefinition, QtMcp::ResourceContents, QtMcp::Event, QtMcp::LogLevel |
 | `qtmcp/eventsource.h` | QtMcp::Core | QtMcp::EventSource |
 | `qtmcp/logeventsource.h` | QtMcp::Core | QtMcp::LogEventSource |

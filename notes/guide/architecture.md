@@ -340,6 +340,21 @@ modes.
   `homeLink`. `resources/read` takes the same path.
 - **`sessionStarted` and `sessionEnded`** are emitted through `homeLink`, so
   they always arrive on the server's thread.
+- **The heartbeat:** a `QTimer` on the server's thread stores the time in
+  `lastGuiTickMs` (an atomic) every `kHeartbeatMs` (100 ms).
+  `guiUnresponsiveMs()` is how far it is behind, so the worker can tell that
+  the server's thread is blocked without waiting for it.
+- **The start timeout:** `handleToolsCall()` records `postedAtMs`, posts
+  `startToolCall()` through `homeLink`, then `armStartTimeout()` starts a
+  timer on the worker. When it fires after `guiResponseTimeoutMs`,
+  `ToolCallPrivate::expire()` answers with an error, but only if the call
+  hasn't started: it checks `started` and sets `finished` under the call's
+  mutex, so the call either runs or expires, never both. `resources/read`
+  does the same with an atomic state (waiting, started, timed out).
+- **Thread-safe tools:** `addThreadSafeTool()` (internal) registers a tool
+  whose handler runs on the sessions' thread, directly from dispatch. It must
+  only read thread-safe state. `app_status` is the only one; it reads the
+  heartbeat and the sessions' waiting calls.
 - **`~Server`:**
   1. `close()` on the worker, which cancels the sessions' calls and posts
      their cancel callbacks;
@@ -606,7 +621,8 @@ Keep these true when you change the code. Reviewers check them
      thread needs an answer.
    - **The worker never waits for the server's thread.**
    - **The thread-safe entry points:** `EventSource::emitEvent()`,
-     `ToolCall`'s functions, `currentCatalog()` and `sessionCount()`.
+     `ToolCall`'s functions, `currentCatalog()`, `sessionCount()` and
+     `guiUnresponsiveMs()`. Thread-safe tools may use only these.
    - **Anything scheduled before the worker starts** (a timer, say) must go
      through `ioLink` when it fires, not when it was scheduled.
 
