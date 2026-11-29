@@ -105,7 +105,7 @@ public:
         QTimer::singleShot(kDrainTimeoutMs, this, [this] {
             (void)std::fprintf(stderr, "qtmcp-bridge: gave up waiting for %lld response(s)\n",
                                static_cast<long long>(m_outstanding.size()));
-            QCoreApplication::exit(0);
+            QCoreApplication::exit(1);
         });
         finishIfDone();
     }
@@ -124,13 +124,27 @@ private:
     }
 
     /// @brief Retries (if the policy allows) or exits with status 1.
-    void onError(QLocalSocket::LocalSocketError /*error*/)
+    void onError(QLocalSocket::LocalSocketError error)
     {
         if (m_socket.state() == QLocalSocket::ConnectedState)
             return;
+        // Only "not there (yet)" is worth waiting for; a permission error won't go away.
+        const bool transient = error == QLocalSocket::ServerNotFoundError
+            || error == QLocalSocket::ConnectionRefusedError || error == QLocalSocket::SocketTimeoutError;
         const bool timedOut = m_policy.seconds > 0 && m_waited.elapsed() >= qint64{m_policy.seconds} * 1000;
-        if (m_policy.retry && !timedOut) {
+        if (m_policy.retry && transient && !timedOut) {
+            if (!m_announcedWait) {
+                (void)std::fprintf(stderr, "qtmcp-bridge: waiting for '%s' (%s)\n", qPrintable(m_name),
+                                   qPrintable(m_socket.errorString()));
+                m_announcedWait = true;
+            }
             m_retry.start();
+            return;
+        }
+        if (error == QLocalSocket::SocketAccessError) {
+            (void)std::fprintf(stderr, "qtmcp-bridge: permission denied for '%s': the bridge must run as the "
+                                       "same user as the application (or as root)\n", qPrintable(m_name));
+            QCoreApplication::exit(1);
             return;
         }
         (void)std::fprintf(stderr, "qtmcp-bridge: cannot connect to '%s': %s\n", qPrintable(m_name),
@@ -172,6 +186,7 @@ private:
     QByteArray m_buffer;          ///< Socket data not yet ending in a newline.
     QSet<QString> m_outstanding;  ///< Ids of forwarded requests not yet answered.
     bool m_stdinClosed = false;   ///< Whether stdin reached end of file.
+    bool m_announcedWait = false; ///< Whether "waiting for ..." was printed.
     QTimer m_retry;               ///< Delays connection retries.
     QElapsedTimer m_waited;       ///< Time spent trying to connect.
 };

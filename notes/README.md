@@ -14,6 +14,7 @@ text, inspect objects and read the application's log. It is meant as a
 | I want to...                                               | Read |
 |------------------------------------------------------------|------|
 | Add QtMcp to my application and connect a client to it     | [guide/using.md](guide/using.md) |
+| Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
@@ -54,7 +55,9 @@ notes/
 │   ├── using.md           using the library in an application
 │   ├── architecture.md    how the library is put together
 │   ├── developing.md      building, testing, extending
-│   └── reviewing.md       how to review changes
+│   ├── reviewing.md       how to review changes
+│   ├── containers.md      applications in Docker containers, launched from an IDE
+│   └── images/            screenshots used by the guides
 └── examples/
     ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working
     └── images/                screenshots used by the walkthroughs

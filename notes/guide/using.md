@@ -38,8 +38,9 @@ It assumes you know basic Qt and CMake. It does not assume you know MCP.
   QtWidgets or QtQuick if your application uses them.
 - CMake 3.24 or newer and a C++17 compiler.
 
-> **Note:** QtMcp has so far only been built and tested against Qt 6.12.
-> It is written to the Qt 6.8 API, but treat 6.8 to 6.11 as untested.
+> **Tested with:** Qt 6.12 (macOS, Apple clang) and Qt 6.8.2 (Debian 13,
+> GCC, in the container built by `tests/docker_test.py`). The full test suite
+> passes on both. Versions in between should work but haven't been tested.
 
 ## Step 1: add QtMcp to your build
 
@@ -193,6 +194,12 @@ the local socket name.
 QTMCP_HTTP=8765 ./myapp &
 claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ```
+
+### An application in a Docker container
+
+See [containers.md](containers.md). In short: run the bridge inside the
+container with `docker exec`, so the agent gets a stdio connection, with no
+ports or HTTP.
 
 ### Any client over the local socket
 

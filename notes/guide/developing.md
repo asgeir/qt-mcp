@@ -105,6 +105,7 @@ There are two kinds:
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
 | End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application and `qtmcp-bridge` as separate processes | `python3 tests/smoke_test.py build` |
+| Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
 
 The unit tests are built into two programs:
 
@@ -449,6 +450,7 @@ Run all of these and make sure they pass:
 cmake --build build                          # no compiler warnings
 ctest --test-dir build                       # all unit tests
 python3 tests/smoke_test.py build            # end to end
+python3 tests/docker_test.py                 # Qt 6.8 build + container workflows (needs Docker)
 cmake --build build --target clang-tidy      # no findings
 cmake --build build --target docs            # no undocumented entities
 cmake --build build-cov --target coverage    # coverage still at or above the bar

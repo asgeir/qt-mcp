@@ -72,7 +72,9 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
 | `tools/bridge/main.cpp` | `qtmcp-bridge` |
+| `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `qtmcp-bridge` in it with `docker exec` |
 | `tools/mcpcall.py` | A command-line MCP client for calling tools by hand (Python, standard library only) |
+| `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests QtMcp, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` contains a deliberate bug and is used by [the walkthrough](../examples/invisible-overlay.md); don't "fix" it. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |

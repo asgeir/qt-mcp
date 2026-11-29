@@ -1,0 +1,76 @@
+#!/bin/sh
+# qtmcp-docker-bridge: connect an MCP client (over stdio) to a QtMcp application
+# running in a Docker container, by running qtmcp-bridge inside that container.
+#
+# Usage:
+#   qtmcp-docker-bridge [options] <container> <socket name>
+#
+#   <container>    a container name or id, or label=KEY=VALUE to pick the running
+#                  container with that label (useful when an IDE generates the name)
+#   <socket name>  the application's QTMCP_LOCAL name
+#
+# Options:
+#   --user USER       run the bridge as USER (must be the user the application runs as)
+#   --timeout SECONDS give up if no matching container is running after this long
+#                     (default: wait forever)
+#
+# Example .mcp.json entry:
+#   "myapp": { "command": "tools/qtmcp-docker-bridge",
+#              "args": ["label=qtmcp.app=myapp", "myapp-mcp"] }
+#
+# The script waits until a matching container is running, then replaces itself
+# with `docker exec -i <container> qtmcp-bridge --wait <socket name>`, so stdin
+# and stdout are passed straight through. Diagnostics go to stderr.
+
+set -eu
+
+user=""
+timeout=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --user) user="$2"; shift 2 ;;
+        --timeout) timeout="$2"; shift 2 ;;
+        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --) shift; break ;;
+        -*) echo "qtmcp-docker-bridge: unknown option $1" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+if [ $# -ne 2 ]; then
+    echo "usage: qtmcp-docker-bridge [--user USER] [--timeout SECONDS] <container|label=KEY=VALUE> <socket name>" >&2
+    exit 2
+fi
+target="$1"
+socket="$2"
+
+# Prints the id of the running container matching $target, or nothing.
+find_container() {
+    case "$target" in
+        label=*) docker ps -q --filter "$target" | head -n 1 ;;
+        *) docker ps -q --filter "name=^/${target}\$" | head -n 1
+           [ -n "$(docker ps -q --filter "id=${target}")" ] && echo "$target" || true ;;
+    esac
+}
+
+waited=0
+announced=""
+while :; do
+    container="$(find_container | head -n 1)"
+    [ -n "$container" ] && break
+    if [ "$timeout" -gt 0 ] && [ "$waited" -ge "$timeout" ]; then
+        echo "qtmcp-docker-bridge: no running container matches '$target'" >&2
+        exit 1
+    fi
+    if [ -z "$announced" ]; then
+        echo "qtmcp-docker-bridge: waiting for a running container matching '$target'" >&2
+        announced=1
+    fi
+    sleep 1
+    waited=$((waited + 1))
+done
+
+echo "qtmcp-docker-bridge: using container $container" >&2
+if [ -n "$user" ]; then
+    exec docker exec -i --user "$user" "$container" qtmcp-bridge --wait "$socket"
+fi
+exec docker exec -i "$container" qtmcp-bridge --wait "$socket"

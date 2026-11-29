@@ -1,0 +1,4 @@
+# Build trees and local state are not part of the image's sources.
+build*/
+.git/
+**/__pycache__/

@@ -9,6 +9,7 @@ Usage:
 Options (before the command):
     --url URL       server endpoint (default: $QTMCP_URL or http://127.0.0.1:8765/mcp)
     --image PATH    where to save images in the result (default: mcpcall-<n>.png)
+    --token TOKEN   bearer token, if the server requires one (default: $QTMCP_TOKEN)
 
 Examples:
     mcpcall.py screenshot
@@ -52,15 +53,24 @@ def write_private(path, text):
         f.write(text)
 
 
+TOKEN = os.environ.get("QTMCP_TOKEN", "")
+
+
 def post(url, message, session=None):
     parts = urllib.parse.urlsplit(url)
     conn = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=330)
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if TOKEN:
+        headers["Authorization"] = f"Bearer {TOKEN}"
     if session:
         headers["Mcp-Session-Id"] = session
     conn.request("POST", parts.path or "/", json.dumps(message), headers)
     response = conn.getresponse()
     body = response.read()
+    if response.status == 401:
+        sys.exit("mcpcall: the server refused the request: it needs the right bearer token (pass --token or set QTMCP_TOKEN)")
+    if "json" not in (response.getheader("Content-Type") or ""):
+        return response.status, response.getheader("Mcp-Session-Id"), (body.decode(errors="replace") or None)
     return response.status, response.getheader("Mcp-Session-Id"), (json.loads(body) if body else None)
 
 
@@ -101,6 +111,9 @@ def main():
         option = args.pop(0)
         if option == "--url" and args:
             url = args.pop(0)
+        elif option == "--token" and args:
+            global TOKEN
+            TOKEN = args.pop(0)
         elif option == "--image" and args:
             image = args.pop(0)
         else:
