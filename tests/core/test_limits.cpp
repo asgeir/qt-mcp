@@ -4,6 +4,8 @@
 
 #include "testsupport.h"
 
+#include <QtCore/QRegularExpression>
+
 #include <gtest/gtest.h>
 
 using namespace QtMcp;
@@ -153,4 +155,34 @@ TEST_F(LimitsTest, IdleHttpSessionsExpire)
     EXPECT_EQ(c.post(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
                                  {QStringLiteral("id"), 2}, {QStringLiteral("method"), QStringLiteral("ping")}}).status,
               404);
+}
+
+TEST_F(LimitsTest, LongCallKeepsItsKeepAliveConnection)
+{
+    // The idle timer counts from the response, not the request (finishPost's queued
+    // onReadyRead restarts it), so a call longer than requestTimeoutMs keeps its connection.
+    const auto socket = openConnection(port);
+    QByteArray got;
+    QObject::connect(socket.get(), &QTcpSocket::readyRead, [&] { got += socket->readAll(); });
+    const auto post = [&](const QByteArray &body, const QByteArray &session) {
+        QByteArray head = "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                          "Accept: application/json, text/event-stream\r\n";
+        if (!session.isEmpty())
+            head += "Mcp-Session-Id: " + session + "\r\n";
+        socket->write(head + "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+    };
+    post(initializeBody(), {});
+    ASSERT_TRUE(waitUntil([&] { return got.contains("\"result\""); }));
+    const QRegularExpression sessionHeader(QStringLiteral("Mcp-Session-Id: (\\S+)"), QRegularExpression::CaseInsensitiveOption);
+    const QByteArray session = sessionHeader.match(QString::fromLatin1(got)).captured(1).toLatin1();
+    ASSERT_FALSE(session.isEmpty()) << got.toStdString();
+
+    got.clear();
+    post(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hold"}})", session);
+    ASSERT_TRUE(waitUntil([&] { return held.size() == 1; }));
+    spin(500); // longer than requestTimeoutMs (300)
+    held.first().finish(ToolResult::text(QStringLiteral("done")));
+    ASSERT_TRUE(waitUntil([&] { return got.contains("done"); }));
+    spin(150); // shorter than the idle timeout, counted from the response
+    EXPECT_EQ(socket->state(), QAbstractSocket::ConnectedState);
 }

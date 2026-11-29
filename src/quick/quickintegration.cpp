@@ -54,8 +54,14 @@ QQuickItem *itemFrom(QObject *view, const char *name, const QVariant &arg)
     return nullptr;
 }
 
+/// @brief QQuickItemView::Contain (ListView, GridView): a PositionMode value.
+constexpr int kItemViewContain = 4;
+/// @brief QQuickTableView::Contain: TableView's PositionModeFlag uses Qt::Alignment values
+///        (4 would be AlignHCenter there, which only moves horizontally).
+constexpr int kTableViewContain = 0x2000;
+
 /// @brief Calls @p view's positionViewAtIndex(index, Contain) so the cell is visible.
-void positionAt(QObject *view, const QVariant &index)
+void positionAt(QObject *view, const QVariant &index, bool table)
 {
     const QMetaObject *mo = view->metaObject();
     for (int i = 0; i < mo->methodCount(); ++i) {
@@ -63,7 +69,7 @@ void positionAt(QObject *view, const QVariant &index)
         if (m.name() != "positionViewAtIndex" || m.parameterCount() != 2)
             continue;
         QVariant first = index;
-        QVariant mode(4); // PositionMode Contain (ItemView) / Contain (TableView's PositionModeFlag)
+        QVariant mode(table ? kTableViewContain : kItemViewContain);
         if (!first.convert(m.parameterMetaType(0)) || !mode.convert(m.parameterMetaType(1)))
             continue;
         if (m.invoke(view, Qt::DirectConnection, QGenericArgument(m.parameterTypeName(0).constData(), first.constData()),
@@ -227,8 +233,12 @@ public:
         // TableView takes a QModelIndex; ListView and GridView take a row.
         const bool table = view->inherits("QQuickTableView");
         const QVariant arg = table ? QVariant::fromValue(index) : QVariant(index.row());
-        if (scroll)
-            positionAt(view, arg);
+        if (scroll) {
+            positionAt(view, arg, table);
+            // TableView applies the new position at its next polish; lay out now so the
+            // delegate exists (ListView, GridView and TableView all have forceLayout()).
+            QMetaObject::invokeMethod(view, "forceLayout");
+        }
         QQuickItem *item = itemFrom(view, "itemAtIndex", arg);
         return item && objectGeometry(item, window, rect);
     }

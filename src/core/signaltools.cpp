@@ -34,8 +34,9 @@ constexpr QLatin1StringView kSourceName("signals");
 /// index after QObject's own, and handles calls to that index in
 /// qt_metacall(), where @c argv holds pointers to the signal's arguments.
 /// The connection is direct, so the arguments are read while they are valid.
-/// Only objects in the server's thread are watched (see signal_watch), so
-/// emissions arrive on this object's thread.
+/// Only objects in the server's thread are watched (see signal_watch), but a
+/// worker thread can still emit such an object's signal: then the arguments
+/// are copied there and the event is made on this object's thread.
 class SignalWatcher : public QObject
 {
 public:
@@ -84,15 +85,43 @@ private:
         if (s_recording)
             return;
         s_recording = true;
-        QJsonArray values;
-        QStringList texts;
+        QVariantList args;
         for (int i = 0; i < m_signal.parameterCount(); ++i) {
             const QMetaType type = m_signal.parameterMetaType(i);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): Qt's argv convention, i + 1 <= parameterCount
             const void *arg = argv[i + 1];
-            const QJsonValue v = type.isValid()
-                ? variantToJson(QVariant(type, arg))
-                : QJsonValue(QStringLiteral("<%1>").arg(QString::fromLatin1(m_signal.parameterTypeName(i))));
+            if (!type.isValid()) {
+                args << QStringLiteral("<%1>").arg(QString::fromLatin1(m_signal.parameterTypeName(i)));
+            } else if (type.flags() & QMetaType::PointerToQObject) {
+                // Kept as a guarded pointer: by the time it is described, the object may be gone.
+                args << QVariant::fromValue(QPointer<QObject>(*static_cast<QObject *const *>(arg)));
+            } else {
+                args << QVariant(type, arg);
+            }
+        }
+        if (QThread::currentThread() == thread()) {
+            emitRecorded(args);
+        } else {
+            // Emitted from another thread (the object lives here, but a worker emitted the signal):
+            // describe it and emit the event on this thread, where the tree may be touched.
+            QMetaObject::invokeMethod(this, [this, args] { emitRecorded(args); }, Qt::QueuedConnection);
+        }
+        s_recording = false;
+    }
+
+    /// @brief Emits the event for one emission whose arguments record() captured.
+    void emitRecorded(const QVariantList &args)
+    {
+        QJsonArray values;
+        QStringList texts;
+        for (const QVariant &arg : args) {
+            QJsonValue v;
+            if (arg.metaType() == QMetaType::fromType<QPointer<QObject>>()) {
+                QObject *o = arg.value<QPointer<QObject>>().data();
+                v = o ? variantToJson(QVariant::fromValue(o)) : QJsonValue::Null;
+            } else {
+                v = variantToJson(arg);
+            }
             values.append(v);
             texts << jsonText(v);
         }
@@ -103,10 +132,9 @@ private:
                              {QStringLiteral("object"), m_senderId},
                              {QStringLiteral("signal"), signature()},
                              {QStringLiteral("arguments"), values}});
-        s_recording = false;
     }
 
-    static inline bool s_recording = false; ///< Set while an emission is being recorded.
+    static inline thread_local bool s_recording = false; ///< Set while this thread records an emission.
     int m_watch;                            ///< Watch id.
     QMetaMethod m_signal;                   ///< The watched signal.
     EventSource *m_events;                  ///< Where emissions go (this object's parent).

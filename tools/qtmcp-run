@@ -103,12 +103,36 @@ def tail(path, lines):
         return ""
 
 
+def start_time(pid):
+    """When process pid started, as `ps` reports it, or "" if unknown (or not on a POSIX system).
+
+    Recorded with the pid, so a pid reused by another process after a crash or a
+    reboot is never taken for the application.
+    """
+    if os.name != "posix":
+        return ""
+    result = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True)
+    return result.stdout.strip()
+
+
+def write_pid(paths, pid):
+    with open(paths.pid, "w", encoding="utf-8") as f:
+        json.dump({"pid": pid, "started": start_time(pid)}, f)
+
+
 def read_pid(paths):
+    """The pid qtmcp-run started, if that process is still the one running under it, else None."""
     try:
         with open(paths.pid, encoding="utf-8") as f:
-            return int(f.read().strip())
-    except (OSError, ValueError):
+            record = json.load(f)
+        pid = int(record["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
         return None
+    if not alive(pid):
+        return None
+    if record.get("started") and start_time(pid) != record["started"]:
+        return None  # the pid now belongs to another process
+    return pid
 
 
 def alive(pid):
@@ -116,10 +140,8 @@ def alive(pid):
         return False
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+    except (ProcessLookupError, PermissionError):
+        return False  # gone, or another user's process: either way not ours
     if os.name == "posix":
         # A zombie (exited, not yet reaped) counts as gone.
         state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
@@ -127,37 +149,37 @@ def alive(pid):
     return True
 
 
-def stop(paths, quiet=False):
-    pid = read_pid(paths)
-    if not alive(pid):
-        if not quiet:
-            print("not running")
-        try:
-            os.remove(paths.pid)
-        except OSError:
-            pass
-        return
+def signal_group(pid, sig):
+    """Sends sig to the application's process group (POSIX) or the process; False if it is gone."""
     try:
         if os.name == "posix":
-            os.killpg(pid, signal.SIGTERM)  # the whole group: the app and anything it started
+            os.killpg(pid, sig)  # the whole group: the app and anything it started
         else:
-            os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    for _ in range(50):
-        if not alive(pid):
-            break
-        time.sleep(0.1)
-    else:
-        if os.name == "posix":
-            os.killpg(pid, signal.SIGKILL)
-        print(f"stopped pid {pid} (killed after 5 s)")
-    if not quiet and not alive(pid):
-        print(f"stopped pid {pid}")
+            os.kill(pid, sig)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+def stop(paths, quiet=False):
+    pid = read_pid(paths)
     try:
         os.remove(paths.pid)
     except OSError:
         pass
+    if pid is None:
+        if not quiet:
+            print("not running")
+        return
+    signal_group(pid, signal.SIGTERM)
+    for _ in range(50):
+        if not alive(pid):
+            if not quiet:
+                print(f"stopped pid {pid}")
+            return
+        time.sleep(0.1)
+    signal_group(pid, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
+    print(f"stopped pid {pid} (killed after 5 s)")
 
 
 def local_socket_ready(name):
@@ -245,8 +267,7 @@ def start(config, paths, do_build):
                                        start_new_session=(os.name == "posix"))
         except OSError as e:
             fail(f"cannot start {config['run'][0]}: {e}", 1)
-    with open(paths.pid, "w", encoding="utf-8") as f:
-        f.write(str(process.pid))
+    write_pid(paths, process.pid)
     print(f"started pid {process.pid}")
 
     deadline = time.monotonic() + float(config.get("readyTimeout", 30))
@@ -273,7 +294,7 @@ def start(config, paths, do_build):
 
 def status(config, paths):
     pid = read_pid(paths)
-    if alive(pid):
+    if pid is not None:
         print(f"running, pid {pid}: " + ", ".join(endpoints(config)))
     else:
         print("not running (as far as qtmcp-run knows; a copy started elsewhere, e.g. by your IDE, isn't tracked)")

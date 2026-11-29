@@ -26,10 +26,16 @@ StallEventSource::StallEventSource(int thresholdMs, QObject *parent)
 void StallEventSource::tick()
 {
     const qint64 late = m_since.restart() - kTickMs;
-    if (late > m_threshold) {
-        emitEvent(LogLevel::Warning, QStringLiteral("The main thread was blocked for about %1 ms").arg(late),
-                  QString(), {{QStringLiteral("blockedMs"), late}});
+    if (late <= m_threshold)
+        return;
+    const bool background = m_inBackground && m_inBackground();
+    QString message = QStringLiteral("The main thread was blocked for about %1 ms").arg(late);
+    if (background) {
+        message += QStringLiteral(" while the application was in the background, where the system may delay its "
+                                  "timers (App Nap, timer coalescing); this may not be a real block");
     }
+    emitEvent(background ? LogLevel::Info : LogLevel::Warning, message, QString(),
+              {{QStringLiteral("blockedMs"), late}, {QStringLiteral("background"), background}});
 }
 
 } // namespace QtMcp

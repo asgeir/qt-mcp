@@ -204,6 +204,7 @@ struct Snapshot
 {
     QString name;                       ///< "s1", "s2", ...
     QString root;                       ///< The "root" spec it started from (empty: the whole tree).
+    int maxObjects = kDefaultSnapshotObjects; ///< The object limit it was taken with.
     QHash<QString, ObjectState> objects; ///< By idFor().
     QStringList order;                   ///< Ids in tree order.
     bool truncated = false;              ///< Whether the object limit was reached.
@@ -299,6 +300,7 @@ ToolResult stateSnapshot(Snapshots *snapshots, const QJsonObject &args)
     const QString name = QStringLiteral("s%1").arg(snapshots->next++);
     s.name = name;
     s.root = root;
+    s.maxObjects = maxObjects;
     qsizetype values = 0;
     for (const ObjectState &o : std::as_const(s.objects))
         values += o.values.size();
@@ -380,7 +382,8 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
         const auto start = snapshotStart(from->root, &error);
         if (!start)
             return ToolResult::error(QStringLiteral("The snapshot's root is gone: %1").arg(error));
-        now = takeSnapshot(*start, kMaxSnapshotObjects);
+        // With the same limit, or every object past the snapshot's limit would look new.
+        now = takeSnapshot(*start, from->maxObjects);
     }
     QSet<QString> ignore;
     for (const auto &v : args.value(QStringLiteral("ignore")).toArray())
@@ -395,6 +398,10 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
                                       + lines.mid(0, maxChanges).join(QLatin1Char('\n'));
     if (lines.size() > maxChanges)
         text += QStringLiteral("\n... %1 more (raise maxChanges, or 'ignore' noisy properties)").arg(lines.size() - maxChanges);
+    if (from->truncated || to->truncated) {
+        text += QStringLiteral("\n(Snapshots stop at %1 objects, so objects near that limit may show as new or gone "
+                               "only because the tree grew or shrank; narrow it with 'root'.)").arg(from->maxObjects);
+    }
     return ToolResult::text(text).setStructuredContent({{QStringLiteral("changes"), changes}});
 }
 

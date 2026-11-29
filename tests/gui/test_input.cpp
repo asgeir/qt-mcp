@@ -264,3 +264,14 @@ TEST_F(GuiTest, ScrollAndKeysReportDelivery)
     EXPECT_TRUE(shortcut.contains(QStringLiteral("QShortcut"))) << shortcut.toStdString();
     EXPECT_FALSE(shortcut.contains(QStringLiteral("key: ") + ObjectTree::idFor(edit))) << shortcut.toStdString(); // the Ctrl press
 }
+
+TEST_F(GuiTest, MissedTargetNoteNamesTheEvent)
+{
+    auto *overlay = new QWidget(form.get());
+    overlay->setGeometry(list->geometry());
+    overlay->show();
+    overlay->raise();
+    const QString t = text(QStringLiteral("mouse_scroll"), {{QStringLiteral("object"), QStringLiteral("list")},
+                                                            {QStringLiteral("deltaY"), 1}});
+    EXPECT_TRUE(t.contains(QStringLiteral("Note: the wheel event did not reach"))) << t.toStdString();
+}

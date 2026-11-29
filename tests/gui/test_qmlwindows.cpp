@@ -205,3 +205,29 @@ TEST_F(QmlWindowTest, InstallingTwiceIsHarmless)
     EXPECT_TRUE(server.hasTool(QStringLiteral("ui_open_qml")));
     EXPECT_FALSE(open(QStringLiteral("import QtQuick\nItem { }")).value(QStringLiteral("isError")).toBool());
 }
+
+TEST_F(QmlWindowTest, ARefusedCloseKeepsTheWindow)
+{
+    // Regression: the window was deleted even when its QML refused to close.
+    const QPointer<QQuickWindow> w = windowOf(open(QStringLiteral(
+        "import QtQuick\nWindow { onClosing: (close) => { close.accepted = false } }")));
+    ASSERT_FALSE(w.isNull());
+    w->close();
+    QTest::qWait(50);
+    EXPECT_FALSE(w.isNull());
+    EXPECT_TRUE(text(QStringLiteral("ui_close"), {{QStringLiteral("window"), ObjectTree::idFor(w)}}).startsWith(QStringLiteral("Closed")));
+}
+
+TEST_F(QmlWindowTest, EventSourcesAddedLaterReachTheQml)
+{
+    // Regression: only the sources present when the window opened were followed.
+    const QPointer<QQuickWindow> w = windowOf(open(QStringLiteral(
+        "import QtQuick\nItem { id: root; objectName: 'lateSink'; property string last\n"
+        "  Connections { target: qtmcp; function onEvent(e) { if (e.source === 'late') root.last = e.message } } }")));
+    ASSERT_FALSE(w.isNull());
+    auto *late = new EventSource(QStringLiteral("late"));
+    server.addEventSource(late);
+    QTest::qWait(1200);
+    late->emitEvent(LogLevel::Info, QStringLiteral("added afterwards"));
+    EXPECT_EQ(child(w, "lateSink")->property("last").toString(), QStringLiteral("added afterwards"));
+}

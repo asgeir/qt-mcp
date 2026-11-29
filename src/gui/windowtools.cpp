@@ -403,7 +403,11 @@ void installStandardTools(Server &server)
     const auto sources = server.eventSources();
     if (std::none_of(sources.cbegin(), sources.cend(),
                      [](const EventSource *s) { return qobject_cast<const StallEventSource *>(s) != nullptr; }))
-        server.addEventSource(new StallEventSource(250, &server));
+    {
+        auto *stalls = new StallEventSource(250, &server);
+        stalls->setBackgroundCheck([] { return QGuiApplication::applicationState() != Qt::ApplicationActive; });
+        server.addEventSource(stalls);
+    }
     if (!hasLogSource(server)) {
         auto *log = new LogEventSource(&server);
         if (log->isActive()) {

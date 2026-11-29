@@ -11,6 +11,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
+#include <QtCore/QTimer>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
@@ -88,7 +89,19 @@ class QmlWindows : public QObject
 {
 public:
     /// @brief State for @p server's tools (a child of the server).
-    explicit QmlWindows(Server *server) : QObject(server), m_server(server), m_bridge(new QmlEventBridge(this)) {}
+    explicit QmlWindows(Server *server) : QObject(server), m_server(server), m_bridge(new QmlEventBridge(this))
+    {
+        // Event sources added after a window opened reach `qtmcp` too: the server has no
+        // signal for new sources, so look for them once a second while windows are open.
+        m_followTimer.setInterval(1000);
+        connect(&m_followTimer, &QTimer::timeout, this, [this] {
+            if (m_windows.isEmpty()) {
+                m_followTimer.stop();
+            } else {
+                m_bridge->follow(m_server->eventSources());
+            }
+        });
+    }
 
     /// @brief Closes every window before the engine (a child) goes.
     ~QmlWindows() override
@@ -116,6 +129,7 @@ public:
             return ToolResult::error(error);
         }
         m_bridge->follow(m_server->eventSources());
+        m_followTimer.start();
         w.context->setContextProperty(QStringLiteral("qtmcp"), m_bridge);
 
         QStringList warnings;
@@ -285,16 +299,13 @@ private:
         // never keeps the application running after its own windows close.
         QWindow *appWindow = applicationWindow();
         w->setTransientParent(appWindow);
+        // QML can refuse a close (onClosing: close.accepted = false), and QQuickCloseEvent is
+        // private API, so look on the next turn of the event loop whether the window really went.
         connect(w, &QQuickWindow::closing, this, [this, window = QPointer<QQuickWindow>(w)] {
-            for (qsizetype i = 0; i < m_windows.size(); ++i) {
-                if (m_windows.at(i).window == window) {
-                    const OpenWindow closed = m_windows.takeAt(i);
-                    closed.window->deleteLater();
-                    if (closed.context)
-                        closed.context->deleteLater();
-                    return;
-                }
-            }
+            QTimer::singleShot(0, this, [this, window] {
+                if (window && !window->isVisible())
+                    forget(window);
+            });
         });
         w->show();
         // Some platforms (offscreen, some window managers) activate a new window
@@ -339,6 +350,20 @@ private:
                                                            {QStringLiteral("warnings"), QJsonArray::fromStringList(warnings)}});
     }
 
+    /// @brief Forgets the window @p window (closed by the user) and deletes it later.
+    void forget(const QQuickWindow *window)
+    {
+        for (qsizetype i = 0; i < m_windows.size(); ++i) {
+            if (m_windows.at(i).window == window) {
+                const OpenWindow closed = m_windows.takeAt(i);
+                closed.window->deleteLater();
+                if (closed.context)
+                    closed.context->deleteLater();
+                return;
+            }
+        }
+    }
+
     /// @brief Destroys @p w's window (and with it the QML objects) and context.
     static void destroy(const OpenWindow &w)
     {
@@ -350,6 +375,7 @@ private:
     QmlEventBridge *m_bridge;     ///< The `qtmcp` context property (a child).
     QQmlEngine *m_engine = nullptr; ///< Engine for the windows (a child), created on first use.
     QList<OpenWindow> m_windows;  ///< Open windows, oldest first.
+    QTimer m_followTimer;         ///< Picks up event sources added later, while windows are open.
     int m_created = 0;            ///< Windows created so far, for names.
 };
 

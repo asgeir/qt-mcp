@@ -314,6 +314,16 @@ public:
             s_current->m_chains.append({labelFor(type), {}, false});
     }
 
+    /// @brief What the first recorded chain was: "press", "wheel event", "key" ("press" if none).
+    QString firstChainEvent() const
+    {
+        for (const Chain &c : m_chains) {
+            if (!c.label.isEmpty())
+                return c.label == QLatin1StringView("wheel") ? QStringLiteral("wheel event") : c.label;
+        }
+        return QStringLiteral("press");
+    }
+
     /// @brief Whether the first chain (the first press) reached the target or something inside it.
     bool firstChainReachedTarget() const
     {
@@ -425,8 +435,8 @@ QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
 {
     if (target.description.isEmpty() || recorder.firstChainReachedTarget())
         return {};
-    return QStringLiteral("\nNote: the press did not reach %1 or anything inside it; "
-                          "something else is receiving input at that point.").arg(target.description);
+    return QStringLiteral("\nNote: the %1 did not reach %2 or anything inside it; "
+                          "something else is receiving input at that point.").arg(recorder.firstChainEvent(), target.description);
 }
 
 // --- event delivery and replies --------------------------------------------

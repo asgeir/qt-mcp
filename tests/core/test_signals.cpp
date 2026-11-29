@@ -10,6 +10,8 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
+#include <thread>
+
 #include <qtmcp/objecttree.h>
 
 #include <gtest/gtest.h>
@@ -199,4 +201,15 @@ TEST_F(SignalTest, DefaultArgumentClonesAreLeftOutByName)
     Q_EMIT object->nudged(5);
     const QString t = eventsSince(byName);
     EXPECT_EQ(t.count(QStringLiteral("nudged(5) {")), 1) << t.toStdString();
+}
+
+TEST_F(SignalTest, EmissionsFromAnotherThreadAreRecordedOnTheMainThread)
+{
+    // Regression: a worker emitting a main-thread object's signal ran the JSON
+    // conversion and the recursion guard on the worker.
+    const QJsonObject w = watch(QStringLiteral("emitter"), QStringLiteral("pinged(int,QString)"));
+    std::thread worker([this] { Q_EMIT object->pinged(5, QStringLiteral("from a worker")); });
+    worker.join();
+    const QString t = eventsSince(w);
+    EXPECT_TRUE(t.contains(QStringLiteral("pinged(5, \"from a worker\")"))) << t.toStdString();
 }

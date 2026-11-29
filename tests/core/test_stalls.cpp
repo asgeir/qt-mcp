@@ -33,3 +33,18 @@ TEST(StallEventSource, ReportsABlockedThreadOnceItIsBack)
     EXPECT_EQ(blocked->level, LogLevel::Warning);
     EXPECT_TRUE(blocked->message.startsWith(QStringLiteral("The main thread was blocked for about")));
 }
+
+TEST(StallEventSource, StallsInTheBackgroundAreMarked)
+{
+    StallEventSource source(150);
+    source.setBackgroundCheck([] { return true; });
+    QList<Event> events;
+    QObject::connect(&source, &EventSource::eventOccurred, &source, [&events](const Event &e) { events << e; });
+    spin(150);
+    QThread::msleep(400);
+    spin(250);
+    ASSERT_FALSE(events.isEmpty());
+    EXPECT_EQ(events.constLast().level, LogLevel::Info);
+    EXPECT_TRUE(events.constLast().data.value(QStringLiteral("background")).toBool());
+    EXPECT_TRUE(events.constLast().message.contains(QStringLiteral("in the background")));
+}

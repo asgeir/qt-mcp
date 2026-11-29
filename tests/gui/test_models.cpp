@@ -223,3 +223,28 @@ TEST_F(GuiTest, QuickViewsWithCppModels)
     EXPECT_EQ(inTable.value(QStringLiteral("x")).toDouble(), 180); // 120 + one 60-pixel column
     EXPECT_EQ(inTable.value(QStringLiteral("y")).toDouble(), 20);
 }
+
+TEST_F(GuiTest, QuickTableViewScrollsRowsIntoView)
+{
+    // Regression: TableView's "Contain" is 0x2000, not ListView's 4 (which is AlignHCenter there).
+    QStandardItemModel rows(100, 2);
+    for (int r = 0; r < 100; ++r) {
+        for (int c = 0; c < 2; ++c)
+            rows.setItem(r, c, new QStandardItem(QStringLiteral("%1,%2").arg(r).arg(c)));
+    }
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nTableView { objectName: 'tall'; width: 120; height: 100; clip: true\n"
+                      "  delegate: Rectangle { implicitWidth: 60; implicitHeight: 20 } }", QUrl());
+    const std::unique_ptr<QObject> view(component.create());
+    ASSERT_TRUE(view) << component.errorString().toStdString();
+    qobject_cast<QQuickItem *>(view.get())->setParentItem(quick->contentItem());
+    view->setProperty("model", QVariant::fromValue<QObject *>(&rows));
+    QTest::qWait(50);
+
+    const QJsonObject r = call(QStringLiteral("model_locate"), {{QStringLiteral("object"), QStringLiteral("tall")},
+                                                                {QStringLiteral("row"), 80}});
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    const double y = r.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("y")).toDouble();
+    EXPECT_GE(y, 0);
+    EXPECT_LE(y, 80); // inside the 100-pixel view, not 1600 pixels down
+}

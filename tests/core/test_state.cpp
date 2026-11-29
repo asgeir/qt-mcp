@@ -199,3 +199,17 @@ TEST_F(StateTest, SnapshotRoots)
     // The whole tree, with a small limit.
     EXPECT_TRUE(text(QStringLiteral("state_snapshot"), {{QStringLiteral("maxObjects"), 1}}).contains(QStringLiteral("Stopped at 1")));
 }
+
+TEST_F(StateTest, DiffAgainstNowUsesTheSnapshotsLimit)
+{
+    // Regression: "now" was taken with a larger limit, so every object past the
+    // snapshot's limit showed as new.
+    for (int i = 0; i < 20; ++i)
+        new TestObject(root, QStringLiteral("filler%1").arg(i));
+    const QString snap = structured(QStringLiteral("state_snapshot"), {{QStringLiteral("root"), QStringLiteral("stateRoot")},
+                                                                       {QStringLiteral("maxObjects"), 5}})
+                             .value(QStringLiteral("snapshot")).toString();
+    const QString t = text(QStringLiteral("state_diff"), {{QStringLiteral("from"), snap}});
+    EXPECT_TRUE(t.startsWith(QStringLiteral("No changes"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Snapshots stop at 5 objects"))) << t.toStdString();
+}
