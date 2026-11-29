@@ -29,7 +29,9 @@ Style preferences matter much less than these. Raise them as nits, if at all.
 
 ## Step 1: run the checks
 
-Check out the change and run:
+Check out the change and run `mise run check` (formatting, build, unit
+tests, smoke test, clang-tidy, Doxygen and links: the same as the pre-push
+hook), or the commands one by one:
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -38,6 +40,8 @@ ctest --test-dir build                       # all unit tests pass
 python3 tests/smoke_test.py build            # end-to-end test passes
 cmake --build build --target clang-tidy      # no findings
 cmake --build build --target docs            # no Doxygen warnings
+python3 tools/check.py format-check          # Qt style (.clang-format)
+python3 tests/check_links.py                 # documentation links
 ```
 
 and, if the change touches library code:

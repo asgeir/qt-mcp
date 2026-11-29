@@ -6,6 +6,7 @@ checks every change must pass, and two worked examples. Read
 [architecture.md](architecture.md) first for how the code fits together.
 
 - [Set up](#set-up)
+- [Code style and git hooks](#code-style-and-git-hooks)
 - [Build](#build)
 - [Run the demos](#run-the-demos)
 - [Tests](#tests)
@@ -22,7 +23,19 @@ checks every change must pass, and two worked examples. Read
 
 ## Set up
 
-You need:
+The quickest way is [mise-en-place](https://mise.jdx.dev). The repository's
+[mise.toml](../../mise.toml) pins CMake, Ninja, Python and the exact
+clang-format version the code is formatted with:
+
+```bash
+mise install        # the pinned tools, into mise's own directory
+mise run setup      # configure build/ (Debug, Ninja) and install the git hooks
+mise tasks          # build, test, format, lint, check, fuzz, docker-test
+```
+
+mise doesn't install Qt or LLVM. Get those as described below.
+
+Without mise, you need:
 
 | Tool | Version | Used for |
 |------|---------|----------|
@@ -33,6 +46,7 @@ You need:
 | Python 3 | 3.8 or newer | the end-to-end smoke test |
 | clang-tidy and run-clang-tidy | from LLVM | the `clang-tidy` target |
 | Doxygen | 1.9.5 or newer | the `docs` target |
+| clang-format | exactly the version in `mise.toml` (23.1.5) | formatting; other versions format some code differently |
 | git | | GoogleTest is fetched with git if it is not installed |
 
 On macOS with Homebrew:
@@ -55,6 +69,57 @@ cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/6.8.3/macos
 GoogleTest does not need to be installed. If CMake can't find an installed
 copy, it downloads v1.17.0 during configuration, so the first configure needs
 network access.
+
+## Code style and git hooks
+
+The code follows the Qt project's style: [.clang-format](../../.clang-format)
+holds the settings of Qt's own `_clang-format` (4-space indents, 100
+columns, the brace and line-break rules Qt's sources use). Don't format by
+hand:
+
+```bash
+mise run format          # or: python3 tools/check.py format
+```
+
+The git hooks in [.githooks/](../../.githooks/) check every commit and push.
+`mise run setup` installs them, or run `python3 tools/check.py hooks`, which
+sets `git config core.hooksPath .githooks`.
+
+| Hook | Checks | Typical time |
+|------|--------|--------------|
+| pre-commit | The staged C++ files are formatted (their *staged* content). Staged Python files compile. If Markdown is staged, the documentation links resolve. If code or build files are staged: build, unit tests and smoke test. | about 20 s; a few seconds for documentation-only commits |
+| pre-push | Every C++ file is formatted, then build, unit tests, smoke test, clang-tidy, Doxygen and the link check. | about 1 minute |
+
+Both hooks run [tools/check.py](../../tools/check.py), which also runs the
+checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,
+`mise run check` (everything the pre-push hook runs).
+
+Things to know:
+
+- **The build and the tests run on your working tree,** including changes
+  you haven't staged; the hook says so when there are any. The format check
+  looks at exactly what you're committing.
+- **The build directory** is `build`, or `QTMCP_BUILD_DIR`. If it doesn't
+  exist, it is configured as a Debug build with Ninja.
+- **Inside a mise environment** the hooks use mise's Python and the pinned
+  clang-format. Outside one, they use `clang-format` from your PATH (or
+  Homebrew's LLVM) and warn if its version isn't the pinned one.
+- **Skip the hooks once** with `git commit --no-verify` or
+  `git push --no-verify`, for example for a work-in-progress commit on a
+  branch. Run the checks before you ask for review anyway.
+- **Doxygen 1.18 on macOS sometimes crashes** with no output. The Doxygen
+  step retries up to twice when that happens, and says so. A failure that
+  prints a warning fails at once.
+- **Long single-statement `if`s need braces.** clang-tidy allows leaving
+  them out only for one-line bodies, as Qt's coding style does. When
+  clang-format wraps a statement onto two lines, add braces.
+- **Put `NOLINT` comments on their own line,** as `// NOLINTNEXTLINE(check): reason`
+  above the statement. clang-format can move a trailing `// NOLINT(...)` onto
+  a continuation line, where it no longer suppresses anything.
+
+The slower checks are not in the hooks, so run them yourself when they
+apply: coverage, the [sanitizers](#sanitizers), the [fuzzers](#fuzzing)
+(`mise run fuzz`) and the Docker test (`mise run docker-test`).
 
 ## Build
 
@@ -511,14 +576,16 @@ Suppose `key_press` with `"é"` types `É`. This really happened. The process:
 Run all of these and make sure they pass:
 
 ```bash
-cmake --build build                          # no compiler warnings
-ctest --test-dir build                       # all unit tests
-python3 tests/smoke_test.py build            # end to end
-python3 tests/docker_test.py                 # Qt 6.8 build + container workflows (needs Docker)
-cmake --build build --target clang-tidy      # no findings
-cmake --build build --target docs            # no undocumented entities
+mise run check                               # formatting, build, tests, smoke test, clang-tidy, Doxygen, links
+mise run docker-test                         # Qt 6.8 build + container workflows (needs Docker)
 cmake --build build-cov --target coverage    # coverage still at or above the bar
 ```
+
+`mise run check` is what the pre-push hook runs. Without mise, run
+`python3 tools/check.py pre-push`. The individual commands are
+`cmake --build build`, `ctest --test-dir build`, `python3 tests/smoke_test.py build`,
+`cmake --build build --target clang-tidy`, `cmake --build build --target docs`
+and `python3 tests/check_links.py`.
 
 If you touched parsing, number conversion or object lifetimes, also run the
 [sanitizers](#sanitizers). If you touched the HTTP parser, dispatch or JSON

@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""QtMcp's code-hygiene checks, shared by the git hooks and the mise tasks.
+
+    python3 tools/check.py <command>
+
+Commands:
+    format        format every tracked C++ file in place (Qt style, .clang-format)
+    format-check  fail if any tracked C++ file isn't formatted
+    test          build, then the unit tests and the end-to-end smoke test
+    lint          clang-tidy, Doxygen and the documentation link check
+    pre-commit    what the pre-commit hook runs (see below)
+    pre-push      what the pre-push hook runs: format-check, test and lint
+    hooks         install the git hooks (git config core.hooksPath .githooks)
+
+pre-commit checks what is being committed:
+    - staged C++ files are formatted (their staged content, not the working copy)
+    - staged Python files compile
+    - if Markdown is staged, the documentation links resolve
+    - if code or build files are staged: build, unit tests, smoke test
+
+Environment:
+    QTMCP_BUILD_DIR   the build directory to use (default: build); configured
+                      as a Debug build with Ninja if it doesn't exist
+    CLANG_FORMAT      the clang-format to use (default: the one on PATH, as
+                      pinned by mise.toml, or Homebrew's LLVM)
+
+The build and tests run on the working tree, so unstaged changes are part of
+what is tested; the hook says so when there are any. Skip the hooks once with
+`git commit --no-verify` (or `git push --no-verify`).
+"""
+
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CPP = (".cpp", ".h")
+# Changes under these paths need a build and the tests; docs-only commits don't.
+CODE_PATHS = ("src/", "tests/", "tools/", "examples/", "cmake/", "CMakeLists.txt", ".clang-tidy", "Doxyfile")
+
+
+def git(*args, input=None):
+    """Output of a git command in the repository (bytes if input is bytes)."""
+    text = not isinstance(input, bytes)
+    return subprocess.run(["git", *args], cwd=ROOT, input=input, capture_output=True, text=text, check=True).stdout
+
+
+def step(name):
+    print(f"--- {name}", flush=True)
+    return time.monotonic()
+
+
+def done(start, ok=True, note=""):
+    print(f"    {'ok' if ok else 'FAILED'} ({time.monotonic() - start:.1f} s){' ' + note if note else ''}", flush=True)
+    return ok
+
+
+def run(command, tail=40):
+    """Runs command in the repository; prints the end of its output if it fails. Returns success."""
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        output = (result.stdout + result.stderr).splitlines()
+        print("\n".join("    " + line for line in output[-tail:]))
+    return result.returncode == 0
+
+
+# --- clang-format ------------------------------------------------------------------
+
+def pinned_clang_format():
+    """The clang-format version mise.toml pins, e.g. "23.1.5", or None."""
+    m = re.search(r'"pipx:clang-format"\s*=\s*"([^"]+)"', (ROOT / "mise.toml").read_text(encoding="utf-8"))
+    return m.group(1) if m else None
+
+
+def clang_format():
+    """Path of the clang-format to use; warns if its version isn't the pinned one."""
+    exe = os.environ.get("CLANG_FORMAT") or shutil.which("clang-format")
+    if not exe and pathlib.Path("/opt/homebrew/opt/llvm/bin/clang-format").exists():
+        exe = "/opt/homebrew/opt/llvm/bin/clang-format"
+    if not exe:
+        sys.exit("check.py: clang-format not found; run `mise install`, or set CLANG_FORMAT")
+    version = subprocess.run([exe, "--version"], capture_output=True, text=True).stdout
+    pinned = pinned_clang_format()
+    if pinned and pinned not in version:
+        print(f"    warning: {exe} is not clang-format {pinned} (mise.toml); other versions format some code "
+              f"differently. Run `mise install` and commit from a mise environment.")
+    return exe
+
+
+def tracked_cpp():
+    return [f for f in git("ls-files").splitlines() if f.endswith(CPP)]
+
+
+def unformatted(exe, files, staged):
+    """The files whose content (staged, or in the working tree) clang-format would change."""
+    bad = []
+    for f in files:
+        content = git("show", f":{f}", input=b"") if staged else (ROOT / f).read_bytes()
+        formatted = subprocess.run([exe, f"--assume-filename={f}"], cwd=ROOT, input=content,
+                                   capture_output=True, check=True).stdout
+        if formatted != content:
+            bad.append(f)
+    return bad
+
+
+def format_all():
+    start = step("clang-format: formatting every C++ file")
+    exe = clang_format()
+    files = tracked_cpp()
+    subprocess.run([exe, "-i", *files], cwd=ROOT, check=True)
+    return done(start, note=f"{len(files)} files")
+
+
+def format_check(files=None, staged=False):
+    start = step("clang-format: checking " + ("staged C++ files" if staged else "every C++ file"))
+    exe = clang_format()
+    bad = unformatted(exe, tracked_cpp() if files is None else files, staged)
+    for f in bad:
+        print(f"    not formatted: {f}")
+    if bad:
+        print("    Fix with `mise run format` (or `python3 tools/check.py format`), then stage the result.")
+    return done(start, not bad)
+
+
+# --- build and tests ------------------------------------------------------------------
+
+def build_dir():
+    return ROOT / os.environ.get("QTMCP_BUILD_DIR", "build")
+
+
+def build():
+    start = step(f"build ({build_dir().relative_to(ROOT)})")
+    if not (build_dir() / "CMakeCache.txt").exists():
+        if not run(["cmake", "-S", str(ROOT), "-B", str(build_dir()), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug"]):
+            return done(start, False)
+    return done(start, run(["cmake", "--build", str(build_dir())]))
+
+
+def unit_tests():
+    start = step("unit tests (ctest)")
+    jobs = str(os.cpu_count() or 4)
+    return done(start, run(["ctest", "--test-dir", str(build_dir()), "-j", jobs, "--output-on-failure"], tail=60))
+
+
+def smoke_test():
+    start = step("smoke test")
+    return done(start, run([sys.executable, "tests/smoke_test.py", str(build_dir())]))
+
+
+def test():
+    return build() and unit_tests() and smoke_test()
+
+
+# --- lint ----------------------------------------------------------------------------
+
+# Doxygen 1.18 on macOS sometimes crashes at random with no output, so the docs
+# target is retried when it fails without a warning or an error.
+
+def cmake_target(name, label, crash_retries=0):
+    """Builds target name. With crash_retries, a failure that printed no warning or error
+    (a crash, not a finding) is retried that many times."""
+    start = step(label)
+    for attempt in range(crash_retries + 1):
+        result = subprocess.run(["cmake", "--build", str(build_dir()), "--target", name], cwd=ROOT,
+                                capture_output=True, text=True)
+        output = result.stdout + result.stderr
+        if result.returncode == 0:
+            return done(start, True, f"(retried {attempt}x after crashes)" if attempt else "")
+        if "unknown target" in output:
+            return done(start, True, f"skipped: no '{name}' target (its tool wasn't found when configuring)")
+        if re.search(r"(warning|error):", output):
+            break  # a real finding: don't retry
+        # Otherwise it crashed without a word: try again, if retries are left.
+    print("\n".join("    " + line for line in output.splitlines()[-40:]))
+    return done(start, False)
+
+
+def links():
+    start = step("documentation links")
+    return done(start, run([sys.executable, "tests/check_links.py"]))
+
+
+def lint():
+    return (cmake_target("clang-tidy", "clang-tidy") and cmake_target("docs", "Doxygen (warnings are errors)", crash_retries=2)
+            and links())
+
+
+# --- hooks ---------------------------------------------------------------------------
+
+def staged_files():
+    return [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines()]
+
+
+def python_compiles(files):
+    start = step("Python files compile")
+    ok = True
+    for f in files:
+        try:
+            compile(git("show", f":{f}"), f, "exec")
+        except SyntaxError as e:
+            print(f"    {f}:{e.lineno}: {e.msg}")
+            ok = False
+    return done(start, ok)
+
+
+def pre_commit():
+    staged = staged_files()
+    if not staged:
+        return True
+    ok = True
+    cpp = [f for f in staged if f.endswith(CPP)]
+    if cpp:
+        ok = format_check(cpp, staged=True) and ok
+    python = [f for f in staged if f.endswith(".py") or f in ("tools/qtmcp-run",)]
+    if python:
+        ok = python_compiles(python) and ok
+    if any(f.endswith(".md") for f in staged):
+        ok = links() and ok
+    if ok and any(f.startswith(CODE_PATHS) for f in staged):
+        if git("diff", "--name-only").strip():
+            print("    note: there are unstaged changes; the build and tests include them")
+        ok = test()
+    if not ok:
+        print("\nCommit stopped. Fix the problems above, or commit with --no-verify to skip the checks.")
+    return ok
+
+
+def pre_push():
+    ok = format_check() and test() and lint()
+    if not ok:
+        print("\nPush stopped. Fix the problems above, or push with --no-verify to skip the checks.")
+    return ok
+
+
+def install_hooks():
+    git("config", "core.hooksPath", ".githooks")
+    print("git hooks installed: .githooks/pre-commit and .githooks/pre-push (core.hooksPath = .githooks)")
+    return True
+
+
+def main():
+    commands = {"format": format_all, "format-check": format_check, "test": test, "lint": lint,
+                "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        print(__doc__)
+        return 2
+    return 0 if commands[sys.argv[1]]() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

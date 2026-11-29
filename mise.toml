@@ -1,0 +1,57 @@
+# Development environment for QtMcp, with mise-en-place (https://mise.jdx.dev).
+#
+#     mise install        the tools below, at these versions
+#     mise run setup      configure build/ and install the git hooks
+#     mise tasks          everything else (build, test, format, check, ...)
+#
+# Qt itself (6.8 or later, with Qt Quick) and LLVM (clang-tidy, coverage,
+# sanitizers) come from your system: Homebrew, the Qt installer or your
+# distribution. See notes/guide/developing.md.
+
+[tools]
+cmake = "4.4"
+ninja = "1.13"
+python = "3.13"
+uv = "0.13"                       # used by mise to install the pipx: tools
+# The exact version matters: clang-format releases format some code differently,
+# and the pre-commit hook rejects code this version would change.
+"pipx:clang-format" = "23.1.5"
+
+[tasks.setup]
+description = "Configure the debug build in build/ and install the git hooks"
+run = [
+    "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug",
+    "python tools/check.py hooks",
+]
+
+[tasks.build]
+description = "Build everything in build/"
+run = "cmake --build build"
+
+[tasks.test]
+description = "Build, then run the unit tests and the end-to-end smoke test"
+run = "python tools/check.py test"
+
+[tasks.format]
+description = "Format every C++ file in the Qt project's style"
+run = "python tools/check.py format"
+
+[tasks.format-check]
+description = "Check that every C++ file is formatted"
+run = "python tools/check.py format-check"
+
+[tasks.lint]
+description = "clang-tidy, Doxygen and the documentation link check"
+run = "python tools/check.py lint"
+
+[tasks.check]
+description = "Everything the pre-push hook runs: formatting, tests, lint"
+run = "python tools/check.py pre-push"
+
+[tasks.fuzz]
+description = "Run the libFuzzer targets in a container (needs Docker)"
+run = "python tests/fuzz/run.py"
+
+[tasks.docker-test]
+description = "Build and test in a Qt 6.8 container, and test the container workflows (needs Docker)"
+run = "python tests/docker_test.py"

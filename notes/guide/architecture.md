@@ -89,6 +89,10 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |
+| `.clang-format` | The Qt project's clang-format settings |
+| `mise.toml` | The development environment (pinned CMake, Ninja, Python, clang-format) and its tasks |
+| `.githooks/`, `tools/check.py` | The pre-commit and pre-push hooks, and the checks they run |
+| `tests/check_links.py` | Checks the relative links in the Markdown documentation |
 
 ## The life of a request
 

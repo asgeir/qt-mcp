@@ -202,14 +202,17 @@ to do.
 ## Development
 
 ```bash
-cmake -S . -B build -G Ninja
-cmake --build build
-ctest --test-dir build                     # GoogleTest unit tests
-python3 tests/smoke_test.py build          # end-to-end, over HTTP and qtmcp-bridge
-cmake --build build --target clang-tidy    # static analysis (warnings are errors)
-cmake --build build --target docs          # Doxygen (any undocumented entity is an error)
-python3 tests/fuzz/run.py                  # libFuzzer + ASan/UBSan, in a container (needs Docker)
+mise install && mise run setup             # pinned tools, configure build/, install the git hooks
+mise run test                              # build, GoogleTest unit tests, end-to-end smoke test
+mise run check                             # + formatting, clang-tidy, Doxygen, link check (= pre-push hook)
+mise run format                            # Qt-style formatting (.clang-format)
 ```
+
+Without mise: `cmake -S . -B build -G Ninja`, `cmake --build build`,
+`ctest --test-dir build`, `python3 tests/smoke_test.py build`, and
+`python3 tools/check.py pre-push`. The git hooks (`.githooks/`, installed by
+`mise run setup` or `python3 tools/check.py hooks`) check formatting and run
+the tests before each commit, and run everything before each push.
 
 - **Libraries** are static by default so the server drops into an
   application without extra files to ship. Set `BUILD_SHARED_LIBS=ON` for

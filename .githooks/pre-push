@@ -1,0 +1,9 @@
+#!/bin/sh
+# QtMcp's pre-push hook: runs `tools/check.py pre-push`. Install with `mise run setup` or
+# `python3 tools/check.py hooks`; skip once with `git push --no-verify`.
+# Inside a mise environment this uses mise's Python and the pinned clang-format.
+root=$(git rev-parse --show-toplevel) || exit 1
+if command -v mise >/dev/null 2>&1 && [ -f "$root/mise.toml" ]; then
+    exec mise exec -C "$root" -- python "$root/tools/check.py" pre-push
+fi
+exec python3 "$root/tools/check.py" pre-push
