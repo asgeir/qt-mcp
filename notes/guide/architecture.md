@@ -297,6 +297,43 @@ to the session, a `QPointer` to the server, the cancel callbacks, and the
   ending (disconnect, DELETE, `close()`). `cancel()` runs the `onCancelled`
   callbacks and finishes the call *without* sending a response, as the MCP
   specification asks.
+- **Threads.** A handler may finish the call, report progress or add cancel
+  callbacks from any thread.
+  - `finished`, `cancelled`, `reply`, `context` and the callbacks are guarded
+    by `ToolCallPrivate::mutex`. The two flags are atomics, written under it.
+  - The reply, the progress notification and removing the call from the
+    session always run on the server's thread, through `HomeLink::run()`.
+    That's immediate when already there, which keeps the single-thread
+    behaviour and order exactly as before; otherwise the work is posted.
+  - `HomeLink` exists so a post never reaches a `Server` being destroyed on
+    another thread. `~Server` clears it, under its mutex, before tearing
+    anything down.
+  - It also takes a small process-wide "hand-over" mutex around each post,
+    and again before the posted function runs. Qt's own event-queue locking
+    is invisible to ThreadSanitizer unless Qt was built with it, so without
+    this, TSan reports every hand-over as a race.
+- **Starting a call** has two halves, the first step toward the
+  [threaded transport](../design/0015-threaded-transport.md):
+  - `handleToolsCall()` checks the tool and its arguments against the
+    *catalog*, and creates the call.
+  - `startToolCall()` runs on the server's thread. It looks the handler up
+    in the registry (the tool may have been removed meanwhile), creates
+    `context`, and skips calls cancelled before they started.
+
+### The catalog
+
+`Catalog` is an immutable snapshot of what dispatch needs from the
+registries: the server info, the instructions, the pre-built `tools/list`
+and `resources/list` entries, and each tool's definition for argument
+checks.
+- `publishCatalog()` builds a new one after every change: `addTool()`,
+  `removeTool()`, `addResource()`, `removeResource()`, `setServerInfo()`,
+  `setInstructions()` and `appendInstructions()`. It swaps it in under
+  `catalogMutex`.
+- Dispatch only reads `currentCatalog()`, so it never needs the registries'
+  thread.
+- Any new code that changes a registry must call `publishCatalog()`, or
+  clients won't see the change.
 
 ## Events
 
@@ -530,9 +567,12 @@ Keep these true when you change the code. Reviewers check them
 (see [reviewing.md](reviewing.md)).
 
 1. **One thread.** All of `Server`, the transports, the registries and the GUI
-   helpers run on the thread that owns the `Server`. The only thread-safe entry
-   point is `EventSource::emitEvent()`. Never add locking elsewhere as a
-   substitute for moving work to the right thread.
+   helpers run on the thread that owns the `Server`. The thread-safe entry
+   points are `EventSource::emitEvent()`, `ToolCall`'s functions, and
+   `ServerPrivate::currentCatalog()`. Work that comes from another thread
+   reaches the server's thread through `HomeLink::run()` (or
+   `QMetaObject::invokeMethod`). Never add locking elsewhere as a substitute
+   for moving work to the right thread.
 2. **Every request gets exactly one response**, and cancelled requests get none.
 3. **Never call into the server from the message handler**: queue instead.
 4. **Never turn a client-supplied id into a pointer.** Look it up in the tree.

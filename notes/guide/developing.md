@@ -379,7 +379,20 @@ cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_BUILD_EXAMPLE
       -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
       -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
 cmake --build build-asan && ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build-asan
+
+# Data races: ThreadSanitizer (works with a normal, uninstrumented Qt; see below)
+cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_BUILD_EXAMPLES=OFF \
+      -DCMAKE_CXX_FLAGS="-fsanitize=thread" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+cmake --build build-tsan && QT_QPA_PLATFORM=offscreen ctest --test-dir build-tsan
 ```
+
+ThreadSanitizer usually needs every library built with it, because it can't
+see the locking inside uninstrumented code, Qt's event queue included. QtMcp
+gets around that: whatever it hands from one thread to another goes through
+`HomeLink`, which takes a mutex TSan can see on both sides. So TSan runs
+against a normal Qt. Hand-overs of your own (a `QMetaObject::invokeMethod`
+carrying data from another thread) should go through `HomeLink` too, or TSan
+will report them.
 
 Any report is a bug, in test code as much as in the library. Undefined
 behaviour often "works" on one machine: an out-of-range `double` to

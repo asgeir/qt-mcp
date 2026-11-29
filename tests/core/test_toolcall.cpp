@@ -2,9 +2,15 @@
 
 #include <qtmcp/server.h>
 
+#include "server_p.h"
+
 #include "testsupport.h"
 
+#include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
+
+#include <atomic>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -184,4 +190,175 @@ TEST_F(ToolCallTest, ServerDestroyedBeforeCallFinishes)
     EXPECT_TRUE(held.isFinished());
     held.finish(ToolResult::text(QStringLiteral("late")));
     held.reportProgress(1);
+}
+
+// --- finishing from other threads (design: notes/design/0015-threaded-transport.md, phase 1) ---
+
+TEST_F(ToolCallTest, ProgressAndFinishFromAnotherThread)
+{
+    LocalClient c(name);
+    c.initialize();
+    const int id = c.sendRequest(QStringLiteral("tools/call"), callParams(QStringLiteral("tok")));
+    ASSERT_TRUE(waitUntil([&] { return pending.isValid(); }));
+    const QPointer<QObject> context = pending.context();
+
+    std::thread worker([call = pending] {
+        call.reportProgress(1, 2, QStringLiteral("from a worker"));
+        call.finish(ToolResult::text(QStringLiteral("finished on a worker")));
+    });
+    worker.join();
+    EXPECT_TRUE(pending.isFinished());
+
+    // The reply and the notification are delivered on the server's thread.
+    const QJsonObject r = c.waitForResponse(id);
+    EXPECT_EQ(resultText(r.value(QStringLiteral("result")).toObject()),
+              QStringLiteral("finished on a worker"));
+    ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/progress")));
+    EXPECT_EQ(c.notifications()
+                      .constLast()
+                      .value(QStringLiteral("params"))
+                      .toObject()
+                      .value(QStringLiteral("message")),
+              QStringLiteral("from a worker"));
+    EXPECT_TRUE(waitUntil([&] { return context.isNull(); }));
+    // The session forgot the call: a ping still works and nothing is left in flight.
+    EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
+}
+
+TEST_F(ToolCallTest, CancelHandlersRegisteredFromAnotherThread)
+{
+    LocalClient c(name);
+    c.initialize();
+    const int id = c.sendRequest(QStringLiteral("tools/call"), callParams());
+    ASSERT_TRUE(waitUntil([&] { return pending.isValid(); }));
+    std::atomic<int> cancelled = 0;
+    std::thread worker(
+            [call = pending, &cancelled] { call.onCancelled([&cancelled] { ++cancelled; }); });
+    worker.join();
+    c.notify(QStringLiteral("notifications/cancelled"), { { QStringLiteral("requestId"), id } });
+    EXPECT_TRUE(waitUntil([&] { return cancelled == 1; }));
+}
+
+TEST_F(ToolCallTest, FinishRacingCancelGivesAtMostOneOutcome)
+{
+    LocalClient c(name);
+    c.initialize();
+    for (int i = 0; i < 40; ++i) {
+        pending = ToolCall();
+        const int id = c.sendRequest(QStringLiteral("tools/call"), callParams());
+        ASSERT_TRUE(waitUntil([&] { return pending.isValid(); }));
+        // The worker finishes while the cancellation is on its way to the server's thread.
+        c.notify(QStringLiteral("notifications/cancelled"),
+                 { { QStringLiteral("requestId"), id } });
+        std::thread worker(
+                [call = pending] { call.finish(ToolResult::text(QStringLiteral("raced"))); });
+        spin(5);
+        worker.join();
+        ASSERT_TRUE(waitUntil([&] { return pending.isFinished(); }));
+    }
+    // Whatever won each race, the server is still healthy.
+    EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
+}
+
+TEST_F(ToolCallTest, FinishFromAnotherThreadAfterTheServerIsGone)
+{
+    auto s = std::make_unique<Server>();
+    const QString n = uniqueName(QStringLiteral("gonethread"));
+    ASSERT_TRUE(s->listenLocal(n));
+    ToolCall held;
+    ToolDefinition def;
+    def.name = QStringLiteral("hold");
+    s->addAsyncTool(def, [&](const ToolCall &call) { held = call; });
+    LocalClient c(n);
+    c.initialize();
+    c.sendRequest(QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("hold") } });
+    ASSERT_TRUE(waitUntil([&] { return held.isValid(); }));
+    s.reset();
+    std::thread worker([call = held] {
+        call.reportProgress(1);
+        call.finish(ToolResult::text(QStringLiteral("too late")));
+    });
+    worker.join();
+    spin(50); // nothing was posted to the destroyed server
+    EXPECT_TRUE(held.isFinished());
+}
+
+TEST_F(ToolCallTest, LastHandleDroppedOnAnotherThreadStillAnswers)
+{
+    LocalClient c(name);
+    c.initialize();
+    const int id = c.sendRequest(QStringLiteral("tools/call"), callParams());
+    ASSERT_TRUE(waitUntil([&] { return pending.isValid(); }));
+    std::thread worker(
+            [call = std::exchange(pending, ToolCall())]() mutable { call = ToolCall(); });
+    worker.join();
+    const QJsonObject r = c.waitForResponse(id);
+    EXPECT_TRUE(
+            r.value(QStringLiteral("result")).toObject().value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+}
+
+// --- the catalog snapshot (design: notes/design/0015-threaded-transport.md, phase 2) ---
+
+TEST(Catalog, IsAnImmutableSnapshotReplacedOnEveryChange)
+{
+    Server s;
+    const ServerPrivate *d = ServerPrivate::get(&s);
+    const auto before = d->currentCatalog();
+    ToolDefinition def;
+    def.name = QStringLiteral("added");
+    s.addTool(def, [](const QJsonObject &) { return ToolResult(); });
+    s.setInstructions(QStringLiteral("read me"));
+    s.setServerInfo(QStringLiteral("catalog-test"), QStringLiteral("9.9"));
+
+    const auto after = d->currentCatalog();
+    EXPECT_NE(before, after);
+    EXPECT_FALSE(before->tools.contains(QStringLiteral("added"))); // the old snapshot is unchanged
+    EXPECT_TRUE(after->tools.contains(QStringLiteral("added")));
+    EXPECT_EQ(after->toolsList.size(), after->tools.size());
+    EXPECT_EQ(after->instructions, QStringLiteral("read me"));
+    EXPECT_EQ(after->name, QStringLiteral("catalog-test"));
+
+    s.removeTool(QStringLiteral("added"));
+    EXPECT_FALSE(d->currentCatalog()->tools.contains(QStringLiteral("added")));
+}
+
+TEST(Catalog, ToolRemovedAfterDispatchIsReportedWhenStarting)
+{
+    Server s;
+    const ServerPrivate *d = ServerPrivate::get(&s);
+    QJsonObject response;
+    const auto call = std::make_shared<ToolCallPrivate>();
+    call->server = &s;
+    call->link = d->homeLink;
+    call->toolName = QStringLiteral("vanished");
+    call->requestId = 7;
+    call->reply = [&response](const QJsonObject &r) { response = r; };
+    d->startToolCall(call);
+    EXPECT_TRUE(call->finished);
+    EXPECT_TRUE(response.value(QStringLiteral("result"))
+                        .toObject()
+                        .value(QStringLiteral("isError"))
+                        .toBool());
+    EXPECT_TRUE(resultText(response.value(QStringLiteral("result")).toObject())
+                        .contains(QStringLiteral("Unknown tool: vanished")));
+}
+
+TEST(Catalog, CallCancelledBeforeItStartsNeverRuns)
+{
+    Server s;
+    const ServerPrivate *d = ServerPrivate::get(&s);
+    bool ran = false;
+    ToolDefinition def;
+    def.name = QStringLiteral("never");
+    s.addAsyncTool(def, [&ran](const ToolCall &) { ran = true; });
+    const auto call = std::make_shared<ToolCallPrivate>();
+    call->server = &s;
+    call->link = d->homeLink;
+    call->toolName = QStringLiteral("never");
+    call->cancel(); // e.g. the client cancelled while the call waited for the server's thread
+    d->startToolCall(call);
+    EXPECT_FALSE(ran);
+    EXPECT_EQ(call->context, nullptr);
 }

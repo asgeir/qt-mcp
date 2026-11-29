@@ -17,10 +17,14 @@
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
+#include <QtCore/QThread>
 #include <QtCore/QTimer>
 
+#include <atomic>
 #include <deque>
+#include <functional>
 #include <memory>
+#include <mutex>
 
 QT_BEGIN_NAMESPACE
 class QLocalServer;
@@ -91,6 +95,78 @@ struct Session
 using SessionPtr = std::shared_ptr<Session>;
 
 /// @brief Shared state behind ToolCall handles.
+/// @brief A thread-safe way to run code on the server's thread, which stays safe
+///        while the server is being destroyed.
+///
+/// Shared by the server and its tool calls. Another thread finishing a call
+/// posts the reply through run(); the server clears target before it is
+/// destroyed, under the same mutex, so nothing is ever posted to a dead
+/// object (QMetaObject::invokeMethod() on an object being destroyed in another
+/// thread is a race).
+class HomeLink
+{
+public:
+    /// @brief Links to @p server.
+    explicit HomeLink(QObject *server) : m_target(server) { }
+
+    /// @brief Runs @p fn on the server's thread: right away if called there, queued otherwise.
+    ///        Dropped if the server is gone.
+    void run(std::function<void()> fn)
+    {
+        std::unique_lock lock(m_mutex);
+        if (!m_target)
+            return;
+        if (QThread::currentThread() == m_target->thread()) {
+            // Only the server's thread destroys the server, so it can't go away meanwhile.
+            lock.unlock();
+            fn();
+            return;
+        }
+        // Posting is quick, and the lock keeps the server alive until it is done.
+        // The hand-over mutex is taken around posting and again, once, before
+        // the posted function touches anything it captured. That costs nothing
+        // measurable, and makes the hand-over visible to ThreadSanitizer, which
+        // can't see the locking inside Qt's event queue unless Qt itself was
+        // built with it.
+        const std::scoped_lock handOver(handOverMutex());
+        QMetaObject::invokeMethod(
+                m_target,
+                [fn = std::move(fn)] {
+                    {
+                        const std::scoped_lock handOver(handOverMutex());
+                    }
+                    fn();
+                },
+                Qt::QueuedConnection);
+    }
+
+    /// @brief Orders posted functions after their posting, for ThreadSanitizer (see run()).
+    static std::mutex &handOverMutex()
+    {
+        static std::mutex m;
+        return m;
+    }
+
+    /// @brief Called by the server when it starts being destroyed: nothing is run after this.
+    void clear()
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_target = nullptr;
+    }
+
+private:
+    std::mutex m_mutex; ///< Guards m_target.
+    QObject *m_target = nullptr; ///< The server, or nullptr once it is going away.
+};
+
+/// @brief The shared state of one tool call.
+///
+/// Thread safety: a handler may finish the call, report progress and register
+/// cancel handlers from any thread. The fields set when the call is created
+/// (server, session, ids, arguments, ...) never change. finished, cancelled,
+/// reply, context and cancelHandlers are guarded by mutex. Replies,
+/// progress notifications and the bookkeeping in the session always happen
+/// on the server's thread, through link.
 class ToolCallPrivate
 {
 public:
@@ -102,7 +178,9 @@ public:
     /// @brief Marks the call cancelled, runs cancel handlers, and finishes it silently.
     void cancel();
 
-    QPointer<Server> server; ///< Owning server (may be gone).
+    QPointer<Server>
+            server; ///< Owning server (may be gone; dereference on the server's thread only).
+    std::shared_ptr<HomeLink> link; ///< Runs code on the server's thread.
     std::weak_ptr<Session> session; ///< Calling session (may be gone).
     QString sessionId; ///< Id of the calling session.
     QString toolName; ///< Called tool.
@@ -110,9 +188,10 @@ public:
     QJsonValue requestId; ///< JSON-RPC request id.
     QString requestKey; ///< requestId serialized, for lookups.
     QJsonValue progressToken; ///< _meta.progressToken, if any.
-    ReplyFunction reply; ///< Delivers the response.
-    bool finished = false; ///< Whether the call was answered or cancelled.
-    bool cancelled = false; ///< Whether the call was cancelled.
+    std::mutex mutex; ///< Guards the fields below (the atomics are written under it too).
+    ReplyFunction reply; ///< Delivers the response (call it on the server's thread).
+    std::atomic<bool> finished = false; ///< Whether the call was answered or cancelled.
+    std::atomic<bool> cancelled = false; ///< Whether the call was cancelled.
     QObject *context = nullptr; ///< Lifetime object for handlers; see ToolCall::context().
     QList<std::function<void()>> cancelHandlers; ///< Callbacks registered with onCancelled().
 };
@@ -136,6 +215,24 @@ struct EventFilter
 class HttpTransport;
 class LocalTransport;
 
+/// @brief What dispatch needs to know about the registries, as an immutable snapshot.
+///
+/// The registries (tools, resources, instructions, server info) belong to the
+/// server's thread. Dispatch reads this snapshot instead, so that it never
+/// needs that thread: today they are the same thread, but with a worker thread
+/// for the transports (notes/design/0015-threaded-transport.md) dispatch must keep
+/// answering tools/list or initialize while the server's thread is busy.
+/// ServerPrivate::publishCatalog() builds a new one after every change.
+struct Catalog
+{
+    QString name; ///< serverInfo name.
+    QString version; ///< serverInfo version.
+    QString instructions; ///< initialize instructions.
+    QJsonArray toolsList; ///< tools/list entries, by name.
+    QHash<QString, ToolDefinition> tools; ///< Definitions by name, for argument validation.
+    QJsonArray resourcesList; ///< resources/list entries, by URI.
+};
+
 /// @brief Implementation of Server: registries, sessions, dispatch and events.
 class ServerPrivate
 {
@@ -149,6 +246,8 @@ public:
     static ServerPrivate *get(Server *server) { return server->d.get(); }
 
     Server *q; ///< Public object.
+    std::shared_ptr<HomeLink>
+            homeLink; ///< Lets tool calls run code on this thread; cleared in ~Server.
     QString name; ///< serverInfo name.
     QString version; ///< serverInfo version.
     QString instructions; ///< initialize instructions.
@@ -170,6 +269,14 @@ public:
 
     QHash<QString, SessionPtr> sessions; ///< Live sessions by id.
     ServerLimits limits; ///< Resource limits.
+
+    /// @brief Builds a new Catalog from the registries and makes it the current one.
+    ///        Call (on the server's thread) after every change to them.
+    void publishCatalog();
+    /// @brief The current Catalog. Safe from any thread.
+    std::shared_ptr<const Catalog> currentCatalog() const;
+    mutable std::mutex catalogMutex; ///< Guards catalog.
+    std::shared_ptr<const Catalog> catalog; ///< The current snapshot (replaced, never changed).
     std::unique_ptr<HttpTransport> http; ///< HTTP transport, if listening.
     QString httpToken; ///< Bearer token for HTTP.
     std::unique_ptr<LocalTransport> local; ///< Local socket transport, if listening.
@@ -202,10 +309,15 @@ public:
     QJsonObject handleRequest(Session &session, const QString &method, const QJsonValue &id,
                               const QJsonObject &params);
     /// @brief Handles initialize: negotiates the version and records the client.
-    QJsonObject handleInitialize(Session &session, const QJsonObject &params);
-    /// @brief Handles tools/call: validates arguments and starts the handler.
+    QJsonObject handleInitialize(Session &session, const QJsonObject &params) const;
+    /// @brief Handles tools/call: checks the tool and the arguments against the catalog,
+    ///        creates the call, and starts it with startToolCall().
     void handleToolsCall(const SessionPtr &session, const QJsonValue &id, const QJsonObject &params,
                          const ReplyFunction &reply) const;
+    /// @brief Runs the handler of @p call on the server's thread: looks it up in the
+    ///        registry (the tool may have gone since the catalog was read) and creates
+    ///        the call's context. Does nothing for a call cancelled meanwhile.
+    void startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const;
     /// @brief Handles resources/read and returns the full response.
     QJsonObject handleResourcesRead(const QJsonValue &id, const QJsonObject &params) const;
 

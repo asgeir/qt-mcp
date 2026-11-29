@@ -200,27 +200,47 @@ ToolCallPrivate::~ToolCallPrivate()
 
 void ToolCallPrivate::finish(const ToolResult &result)
 {
-    if (finished)
-        return;
-    finished = true;
-    if (const auto s = session.lock())
-        s->activeCalls.remove(requestKey);
-    if (!cancelled && reply)
-        reply(JsonRpc::result(requestId, result.toJson()));
-    reply = nullptr;
-    cancelHandlers.clear();
-    if (context) {
-        context->deleteLater();
-        context = nullptr;
+    ReplyFunction deliver;
+    QObject *ctx = nullptr;
+    bool send = false;
+    {
+        const std::scoped_lock lock(mutex);
+        if (finished)
+            return;
+        finished = true;
+        send = !cancelled;
+        deliver = std::exchange(reply, nullptr);
+        cancelHandlers.clear();
+        ctx = std::exchange(context, nullptr);
     }
+    // The bookkeeping and the reply belong to the server's thread: done right
+    // away when finishing there (as always), posted when a handler finishes
+    // from another thread.
+    const QJsonObject response = send ? JsonRpc::result(requestId, result.toJson()) : QJsonObject();
+    if (link) {
+        link->run([weak = session, key = requestKey, deliver = std::move(deliver), send, response] {
+            if (const auto s = weak.lock())
+                s->activeCalls.remove(key);
+            if (send && deliver)
+                deliver(response);
+        });
+    }
+    if (ctx)
+        ctx->deleteLater(); // safe from any thread; deleted on its own thread
 }
 
 void ToolCallPrivate::cancel()
 {
-    if (finished || cancelled)
-        return;
-    cancelled = true;
-    const auto handlers = std::exchange(cancelHandlers, { });
+    QList<std::function<void()>> handlers;
+    {
+        const std::scoped_lock lock(mutex);
+        if (finished || cancelled)
+            return;
+        cancelled = true;
+        handlers = std::exchange(cancelHandlers, { });
+    }
+    // Outside the lock: a handler may call ToolCall functions. A cancelled call
+    // gets no reply, so a finish() from another thread meanwhile sends nothing.
     for (const auto &h : handlers)
         h();
     finish(ToolResult::error(QStringLiteral("Cancelled")));
@@ -248,7 +268,10 @@ bool ToolCall::isCancelled() const
 }
 QObject *ToolCall::context() const
 {
-    return d ? d->context : nullptr;
+    if (!d)
+        return nullptr;
+    const std::scoped_lock lock(d->mutex);
+    return d->context;
 }
 
 void ToolCall::finish(const ToolResult &result) const
@@ -260,10 +283,7 @@ void ToolCall::finish(const ToolResult &result) const
 void ToolCall::reportProgress(double progress, double total, const QString &message) const
 {
     if (!d || d->finished || d->progressToken.isUndefined() || d->progressToken.isNull()
-        || !d->server)
-        return;
-    const auto s = d->session.lock();
-    if (!s)
+        || !d->link)
         return;
     QJsonObject params{ { QStringLiteral("progressToken"), d->progressToken },
                         { QStringLiteral("progress"), progress } };
@@ -271,12 +291,20 @@ void ToolCall::reportProgress(double progress, double total, const QString &mess
         params.insert(QStringLiteral("total"), total);
     if (!message.isEmpty())
         params.insert(QStringLiteral("message"), message);
-    d->server->d->notify(*s, QStringLiteral("notifications/progress"), params);
+    // Sessions belong to the server's thread.
+    d->link->run([server = d->server, weak = d->session, params] {
+        const auto s = weak.lock();
+        if (server && s)
+            server->d->notify(*s, QStringLiteral("notifications/progress"), params);
+    });
 }
 
 void ToolCall::onCancelled(std::function<void()> callback) const
 {
-    if (!d || d->finished)
+    if (!d)
+        return;
+    const std::scoped_lock lock(d->mutex);
+    if (d->finished || d->cancelled)
         return;
     d->cancelHandlers.append(std::move(callback));
 }
@@ -285,7 +313,7 @@ void ToolCall::onCancelled(std::function<void()> callback) const
 // ServerPrivate
 // ---------------------------------------------------------------------------
 
-ServerPrivate::ServerPrivate(Server *q) : q(q)
+ServerPrivate::ServerPrivate(Server *q) : q(q), homeLink(std::make_shared<HomeLink>(q))
 {
     name = QCoreApplication::applicationName();
     if (name.isEmpty())
@@ -293,6 +321,7 @@ ServerPrivate::ServerPrivate(Server *q) : q(q)
     version = QCoreApplication::applicationVersion();
     if (version.isEmpty())
         version = QStringLiteral("0.0.0");
+    publishCatalog();
 
     listChangedTimer.setSingleShot(true);
     listChangedTimer.setInterval(0);
@@ -425,17 +454,12 @@ QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method
         { QStringLiteral("ping"), empty },
         { QStringLiteral("tools/list"),
           [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
-              QJsonArray list;
-              for (const auto &t : std::as_const(d->tools))
-                  list.append(t.definition.toJson());
-              return QJsonObject{ { QStringLiteral("tools"), list } };
+              return QJsonObject{ { QStringLiteral("tools"), d->currentCatalog()->toolsList } };
           } },
         { QStringLiteral("resources/list"),
           [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
-              QJsonArray list;
-              for (const auto &r : std::as_const(d->resources))
-                  list.append(r.definition.toJson());
-              return QJsonObject{ { QStringLiteral("resources"), list } };
+              return QJsonObject{ { QStringLiteral("resources"),
+                                    d->currentCatalog()->resourcesList } };
           } },
         { QStringLiteral("resources/templates/list"),
           [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue {
@@ -476,7 +500,7 @@ QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method
     return JsonRpc::result(id, result);
 }
 
-QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject &params)
+QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject &params) const
 {
     const QString requested = params.value(QStringLiteral("protocolVersion")).toString();
     const QStringList &supported = supportedProtocolVersions();
@@ -491,14 +515,16 @@ QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject 
                        { QStringLiteral("listChanged"), true } } },
         { QStringLiteral("logging"), QJsonObject() },
     };
+    const auto c = currentCatalog();
     QJsonObject result{
         { QStringLiteral("protocolVersion"), session.protocolVersion },
         { QStringLiteral("capabilities"), capabilities },
         { QStringLiteral("serverInfo"),
-          QJsonObject{ { QStringLiteral("name"), name }, { QStringLiteral("version"), version } } },
+          QJsonObject{ { QStringLiteral("name"), c->name },
+                       { QStringLiteral("version"), c->version } } },
     };
-    if (!instructions.isEmpty())
-        result.insert(QStringLiteral("instructions"), instructions);
+    if (!c->instructions.isEmpty())
+        result.insert(QStringLiteral("instructions"), c->instructions);
     return result;
 }
 
@@ -506,8 +532,9 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
                                     const QJsonObject &params, const ReplyFunction &reply) const
 {
     const QString toolName = params.value(QStringLiteral("name")).toString();
-    const auto it = tools.constFind(toolName);
-    if (it == tools.cend()) {
+    const auto c = currentCatalog();
+    const auto it = c->tools.constFind(toolName);
+    if (it == c->tools.cend()) {
         reply(JsonRpc::error(id, JsonRpc::InvalidParams,
                              QStringLiteral("Unknown tool: %1").arg(toolName)));
         return;
@@ -533,7 +560,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
 
     // Input validation failures are reported as tool errors so the model can
     // correct itself.
-    const QString validationError = validateArguments(it->definition.inputSchema, args);
+    const QString validationError = validateArguments(it->inputSchema, args);
     if (!validationError.isEmpty()) {
         reply(JsonRpc::result(
                 id,
@@ -542,8 +569,9 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
         return;
     }
 
-    auto call = std::make_shared<ToolCallPrivate>();
+    const auto call = std::make_shared<ToolCallPrivate>();
     call->server = q;
+    call->link = homeLink;
     call->session = session;
     call->sessionId = session->id;
     call->toolName = toolName;
@@ -553,11 +581,48 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->progressToken =
             params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
     call->reply = reply;
-    call->context = new QObject;
     session->activeCalls.insert(call->requestKey, call);
+    startToolCall(call);
+}
 
+void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const
+{
+    const auto it = tools.constFind(call->toolName);
+    if (it == tools.cend()) {
+        // Removed after dispatch read the catalog.
+        call->finish(ToolResult::error(QStringLiteral("Unknown tool: %1").arg(call->toolName)));
+        return;
+    }
+    {
+        const std::scoped_lock lock(call->mutex);
+        if (call->finished || call->cancelled)
+            return;
+        call->context = new QObject; // on the server's thread, where handlers use it
+    }
     const AsyncToolHandler handler = it->handler; // copy: the tool may be removed by the call
-    handler(ToolCall(std::move(call)));
+    handler(ToolCall(call));
+}
+
+void ServerPrivate::publishCatalog()
+{
+    auto c = std::make_shared<Catalog>();
+    c->name = name;
+    c->version = version;
+    c->instructions = instructions;
+    for (const auto &t : std::as_const(tools)) {
+        c->toolsList.append(t.definition.toJson());
+        c->tools.insert(t.definition.name, t.definition);
+    }
+    for (const auto &r : std::as_const(resources))
+        c->resourcesList.append(r.definition.toJson());
+    const std::scoped_lock lock(catalogMutex);
+    catalog = std::move(c);
+}
+
+std::shared_ptr<const Catalog> ServerPrivate::currentCatalog() const
+{
+    const std::scoped_lock lock(catalogMutex);
+    return catalog;
 }
 
 QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id,
@@ -596,6 +661,10 @@ Server::~Server()
     // the transports, whose destructors end their sessions. A receiver may be
     // our parent, already partly destroyed (QObject deletes children last).
     const QSignalBlocker blocker(this);
+    // From here on, nothing a tool call does reaches this half-destroyed object:
+    // replies and progress from any thread are dropped. (The calls are being
+    // cancelled below anyway, and cancelled calls send no reply.)
+    d->homeLink->clear();
     d->http.reset();
     d->local.reset();
     const auto ids = d->sessions.keys();
@@ -607,6 +676,7 @@ void Server::setServerInfo(const QString &name, const QString &version)
 {
     d->name = name;
     d->version = version;
+    d->publishCatalog();
 }
 
 QString Server::serverName() const
@@ -621,6 +691,7 @@ QString Server::serverVersion() const
 void Server::setInstructions(const QString &instructions)
 {
     d->instructions = instructions;
+    d->publishCatalog();
 }
 
 void Server::appendInstructions(const QString &paragraph)
@@ -630,6 +701,7 @@ void Server::appendInstructions(const QString &paragraph)
     if (!d->instructions.isEmpty())
         d->instructions += QStringLiteral("\n\n");
     d->instructions += paragraph;
+    d->publishCatalog();
 }
 
 QString Server::instructions() const
@@ -770,6 +842,7 @@ void Server::addAsyncTool(const ToolDefinition &definition, AsyncToolHandler han
 {
     Q_ASSERT(!definition.name.isEmpty());
     d->tools.insert(definition.name, { definition, std::move(handler) });
+    d->publishCatalog();
     d->scheduleListChanged(QStringLiteral("notifications/tools/list_changed"));
 }
 
@@ -777,6 +850,7 @@ bool Server::removeTool(const QString &name)
 {
     if (!d->tools.remove(name))
         return false;
+    d->publishCatalog();
     d->scheduleListChanged(QStringLiteral("notifications/tools/list_changed"));
     return true;
 }
@@ -794,6 +868,7 @@ void Server::addResource(const ResourceDefinition &definition, ResourceReader re
 {
     Q_ASSERT(!definition.uri.isEmpty());
     d->resources.insert(definition.uri, { definition, std::move(reader) });
+    d->publishCatalog();
     d->scheduleListChanged(QStringLiteral("notifications/resources/list_changed"));
 }
 
@@ -801,6 +876,7 @@ bool Server::removeResource(const QString &uri)
 {
     if (!d->resources.remove(uri))
         return false;
+    d->publishCatalog();
     d->scheduleListChanged(QStringLiteral("notifications/resources/list_changed"));
     return true;
 }

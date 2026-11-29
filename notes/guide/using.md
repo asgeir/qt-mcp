@@ -784,9 +784,11 @@ Rules for `ToolCall`:
 - Call `finish()` (or `fail()`) exactly once. Later calls are ignored.
 - If every copy of the handle is destroyed without `finish()`, the client gets
   an error result. A forgotten call never leaves the client waiting forever.
-- `ToolCall` is not thread-safe. If the work happens on another thread, send
-  the result back to the server's thread first, for example with
-  `QMetaObject::invokeMethod(call.context(), [call, result] { call.finish(result); })`.
+- `finish()`, `fail()`, `reportProgress()` and `onCancelled()` may be called
+  from any thread, so a worker thread can finish the call itself. The reply
+  is sent from the server's thread, and `onCancelled` callbacks run there.
+  `context()` lives on the server's thread: use it as a parent or a
+  connection context only there.
 - If the client cancels or disconnects, the `onCancelled` callbacks run, and
   any later `finish()` is dropped.
 

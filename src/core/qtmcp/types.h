@@ -121,6 +121,14 @@ class ToolCallPrivate;
 /// is answered once finish() (or fail()) is called on any copy. If every copy
 /// is destroyed without finishing, the client receives an error result, so a
 /// forgotten call never hangs the client.
+///
+/// Thread safety: every function may be called from any thread, and copies
+/// may be used and destroyed on different threads. The reply and progress
+/// notifications are always sent from the server's thread (posted there when
+/// you call from another one), and onCancelled() callbacks run on the
+/// server's thread. context() lives on the server's thread too, so only use it
+/// as a parent or connection context there. If the server is destroyed first,
+/// finish() and reportProgress() do nothing.
 class QTMCP_CORE_EXPORT ToolCall
 {
 public:
