@@ -176,6 +176,10 @@ public:
     QSet<QString> pendingListChanged;  ///< list_changed methods waiting to be sent.
     QTimer listChangedTimer;           ///< Flushes pendingListChanged.
 
+    /// @brief Handles a notification (initialized, cancelled; others are ignored).
+    void handleNotification(Session &session, const QString &method, const QJsonObject &params);
+    /// @brief Handles a request answered at once (everything but tools/call). @return The full response.
+    QJsonObject handleRequest(Session &session, const QString &method, const QJsonValue &id, const QJsonObject &params);
     /// @brief Handles initialize: negotiates the version and records the client.
     QJsonObject handleInitialize(Session &session, const QJsonObject &params);
     /// @brief Handles tools/call: validates arguments and starts the handler.
@@ -205,6 +209,10 @@ public:
     void recordEvent(const Event &incoming);
     /// @brief (Re)registers events_read/events_wait with the current source list.
     void registerEventTools();
+    /// @brief The events_read tool.
+    ToolResult eventsRead(const QJsonObject &args) const;
+    /// @brief The events_wait tool: answers from the buffer, or registers a Waiter with a timeout.
+    void eventsWait(const ToolCall &call);
     /// @brief Matching events from the buffer.
     /// @param filter The filter.
     /// @param limit Maximum number of events.
@@ -242,6 +250,23 @@ public:
 private:
     struct Request;
     struct Connection;
+    /// @brief Result of trying to parse a request from the front of a buffer.
+    enum class ParseStatus {
+        Incomplete, ///< More data is needed.
+        Complete,   ///< A request was parsed and removed from the buffer.
+        Error,      ///< The data is malformed or too large; respond with the given status and close.
+    };
+    /// @brief Parses one request from the front of @p buffer (and removes it when complete).
+    /// @param buffer Received bytes.
+    /// @param request Receives the request.
+    /// @param errorStatus Receives the HTTP status to respond with on Error.
+    static ParseStatus parseRequest(QByteArray *buffer, Request *request, int *errorStatus);
+    /// @brief Parses the request line and headers. @return False if the request line is malformed.
+    static bool parseHead(const QByteArray &head, Request *request);
+    /// @brief Reads the body that starts at @p bodyStart (Content-Length or chunked).
+    /// @param consumed Receives the number of bytes from the start of @p buffer that the request used.
+    static ParseStatus readBody(const QByteArray &buffer, qsizetype bodyStart, Request *request,
+                                qsizetype *consumed, int *errorStatus);
     /// @brief Accepts pending connections.
     void onNewConnection();
     /// @brief Parses buffered requests on @p socket and dispatches complete ones.
@@ -250,6 +275,16 @@ private:
     void handleRequest(QTcpSocket *socket, const Request &request);
     /// @brief Handles POST: JSON-RPC messages, answered when all requests complete.
     void handlePost(QTcpSocket *socket, const Request &request);
+    /// @brief The messages in a POST body (@p batch set if it was an array), or std::nullopt after writing an error.
+    std::optional<QList<QJsonObject>> parseMessages(QTcpSocket *socket, const Request &request, bool *batch);
+    /// @brief The session a POST belongs to (a new one for initialize), or nullptr after writing an error.
+    SessionPtr sessionFor(QTcpSocket *socket, const Request &request, const QList<QJsonObject> &messages, bool *isInitialize);
+    /// @brief Dispatches the messages of a POST and writes the response once every request is answered.
+    void dispatchPost(QTcpSocket *socket, const Request &request, const SessionPtr &session,
+                      const QList<QJsonObject> &messages, bool batch, bool isInitialize);
+    /// @brief Writes the response to a POST whose requests are all answered, then resumes reading.
+    void finishPost(QTcpSocket *socket, const Request &request, const QByteArray &body,
+                    const QList<QPair<QByteArray, QByteArray>> &headers);
     /// @brief Handles GET: opens the session's server-sent-events stream.
     void handleGet(QTcpSocket *socket, const Request &request);
     /// @brief Writes a complete HTTP response (with CORS headers for allowed origins).
@@ -286,10 +321,19 @@ public:
     bool listen(const QString &name);
     /// @brief The full socket path or pipe name.
     QString fullServerName() const;
+    /// @brief The name passed to listen().
+    QString serverName() const;
 
 private:
+    struct Connection;
     /// @brief Accepts connections; each becomes a session.
     void onNewConnection();
+    /// @brief Splits buffered data on @p conn into lines and handles each.
+    void onReadyRead(const std::shared_ptr<Connection> &conn);
+    /// @brief Handles one line: a JSON-RPC message or a legacy batch.
+    void handleLine(const std::shared_ptr<Connection> &conn, const QByteArray &line);
+    /// @brief Handles a legacy (2025-03-26) batch, answering with one array line.
+    void handleBatch(const std::shared_ptr<Connection> &conn, const SessionPtr &session, const QJsonArray &batch);
 
     ServerPrivate *d;                  ///< Server implementation.
     QLocalServer *m_server = nullptr;  ///< Listening socket.

@@ -63,6 +63,10 @@ public:
     // --- transports -----------------------------------------------------
 
     /// @brief Starts (or restarts) the Streamable HTTP transport.
+    ///
+    /// If the server is already listening, the current listener is only
+    /// replaced once the new one is up, so a failed call changes nothing.
+    /// (Restarting on the same port releases it first.)
     /// @param address Address to bind; localhost by default.
     /// @param port Port to bind; 0 picks a free port (see httpPort()).
     /// @param path Endpoint path.
@@ -83,7 +87,8 @@ public:
     /// @brief Starts (or restarts) the local socket transport.
     ///
     /// Socket access is restricted to the current user. A stale socket file
-    /// left by a crashed process is replaced.
+    /// left by a crashed process is replaced. As with listenHttp(), a failed
+    /// call leaves the current listener running (unless it used the same name).
     /// @return False if the name is empty or already used by a live server.
     bool listenLocal(const QString &name);
     /// @brief Whether the local socket transport is listening.

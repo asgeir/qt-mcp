@@ -9,6 +9,7 @@
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
 
+#include <algorithm>
 #include <vector>
 
 namespace QtMcp {
@@ -147,6 +148,61 @@ QString describeWindow(QWindow *w)
     return s;
 }
 
+namespace {
+
+/// @brief The window to use when none is named: focus window, modal window,
+///        first visible normal window, or any visible window.
+QWindow *defaultWindow(const QList<QWindow *> &visible)
+{
+    if (QWindow *w = QGuiApplication::focusWindow())
+        return w;
+    if (QWindow *w = QGuiApplication::modalWindow())
+        return w;
+    const auto normal = std::find_if(visible.cbegin(), visible.cend(), isNormalWindow);
+    if (normal != visible.cend())
+        return *normal;
+    return visible.isEmpty() ? nullptr : visible.constFirst();
+}
+
+/// @brief The first of @p windows for which @p matches is true, or nullptr.
+template <typename Predicate>
+QWindow *firstWindow(const QList<QWindow *> &windows, Predicate matches)
+{
+    const auto it = std::find_if(windows.cbegin(), windows.cend(), matches);
+    return it == windows.cend() ? nullptr : *it;
+}
+
+/// @brief A window named by id, exact title, objectName or partial title (in that order).
+QWindow *windowByName(const QString &s, const QList<QWindow *> &visible)
+{
+    if (s.startsWith(QLatin1Char('@')))
+        return firstWindow(QGuiApplication::allWindows(), [&s](const QWindow *w) { return ObjectTree::idFor(w) == s; });
+    if (QWindow *w = firstWindow(visible, [&s](const QWindow *w) { return w->title().compare(s, Qt::CaseInsensitive) == 0; }))
+        return w;
+    if (QWindow *w = firstWindow(visible, [&s](QWindow *w) {
+            const QObject *o = objectForWindow(w);
+            return w->objectName() == s || (o && o->objectName() == s);
+        }))
+        return w;
+    return firstWindow(visible, [&s](const QWindow *w) { return w->title().contains(s, Qt::CaseInsensitive); });
+}
+
+/// @brief The window that shows the object named by object spec @p s, or nullptr with @p error set.
+QWindow *windowOfObject(const QString &s, QString *error)
+{
+    QObject *o = ObjectTree::find(s, error);
+    if (!o)
+        return nullptr;
+    QWindow *window = nullptr;
+    QRectF rect;
+    if (objectGeometry(o, &window, &rect) && window)
+        return window;
+    *error = QStringLiteral("%1 is not inside a visible window").arg(ObjectTree::describe(o));
+    return nullptr;
+}
+
+} // namespace
+
 QWindow *findWindow(const QString &spec, QString *errorMessage)
 {
     ensureObjectTreeProviders();
@@ -154,51 +210,16 @@ QWindow *findWindow(const QString &spec, QString *errorMessage)
     const QList<QWindow *> visible = visibleWindows();
 
     if (s.isEmpty()) {
-        if (QWindow *w = QGuiApplication::focusWindow())
-            return w;
-        if (QWindow *w = QGuiApplication::modalWindow())
-            return w;
-        for (QWindow *w : visible) {
-            if (isNormalWindow(w))
-                return w;
-}
-        if (!visible.isEmpty())
-            return visible.constFirst();
-        if (errorMessage)
+        QWindow *w = defaultWindow(visible);
+        if (!w && errorMessage)
             *errorMessage = QStringLiteral("The application has no visible windows");
-        return nullptr;
+        return w;
     }
-
-    if (s.startsWith(QLatin1Char('@'))) {
-        for (QWindow *w : QGuiApplication::allWindows()) {
-            if (ObjectTree::idFor(w) == s)
-                return w;
-        }
-    } else {
-        for (QWindow *w : visible) {
-            if (w->title().compare(s, Qt::CaseInsensitive) == 0)
-                return w;
-}
-        for (QWindow *w : visible) {
-            const QObject *o = objectForWindow(w);
-            if (w->objectName() == s || (o && o->objectName() == s))
-                return w;
-        }
-        for (QWindow *w : visible) {
-            if (w->title().contains(s, Qt::CaseInsensitive))
-                return w;
-}
-    }
-
-    // Anything inside a window: use the window that contains it.
+    if (QWindow *w = windowByName(s, visible))
+        return w;
     QString error;
-    if (QObject *o = ObjectTree::find(s, &error)) {
-        QWindow *window = nullptr;
-        QRectF rect;
-        if (objectGeometry(o, &window, &rect) && window)
-            return window;
-        error = QStringLiteral("%1 is not inside a visible window").arg(ObjectTree::describe(o));
-    }
+    if (QWindow *w = windowOfObject(s, &error))
+        return w;
     if (errorMessage) {
         QStringList names;
         for (QWindow *w : visible)

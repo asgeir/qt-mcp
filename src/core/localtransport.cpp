@@ -9,6 +9,8 @@
 #include <QtCore/QJsonDocument>
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
+
+#include <algorithm>
 #include <cstddef>
 
 namespace QtMcp {
@@ -66,78 +68,104 @@ bool LocalTransport::listen(const QString &name)
 }
 
 QString LocalTransport::fullServerName() const { return m_server->fullServerName(); }
+QString LocalTransport::serverName() const { return m_server->serverName(); }
+
+/// @brief Per-connection state: the socket, its session, and data not yet split into lines.
+struct LocalTransport::Connection
+{
+    QPointer<QLocalSocket> socket; ///< The connection (null once it is gone).
+    QString sessionId;             ///< The session this connection carries.
+    QByteArray buffer;             ///< Received bytes after the last complete line.
+
+    /// @brief Writes @p json as one line, if the socket is still connected.
+    void write(const QJsonDocument &json) const
+    {
+        if (socket && socket->state() == QLocalSocket::ConnectedState)
+            socket->write(json.toJson(QJsonDocument::Compact) + '\n');
+    }
+};
 
 void LocalTransport::onNewConnection()
 {
     while (QLocalSocket *socket = m_server->nextPendingConnection()) {
-        const SessionPtr session = d->createSession(QStringLiteral("local"));
-        const QString id = session->id;
-        socket->setProperty("qtmcp_session", id);
-
-        const QPointer<QLocalSocket> sock(socket);
-        const auto send = [sock](const QJsonObject &message) {
-            if (sock && sock->state() == QLocalSocket::ConnectedState)
-                sock->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+        const auto conn = std::make_shared<Connection>();
+        conn->socket = socket;
+        conn->sessionId = d->createSession(QStringLiteral("local"))->id;
+        socket->setProperty("qtmcp_session", conn->sessionId);
+        d->sessions.value(conn->sessionId)->notify = [conn](const QJsonObject &message) {
+            conn->write(QJsonDocument(message));
         };
-        session->notify = send;
-
-        const auto buffer = std::make_shared<QByteArray>();
-        connect(socket, &QLocalSocket::readyRead, this, [this, socket, sock, id, send, buffer] {
-            *buffer += socket->readAll();
-            qsizetype start = 0;
-            for (;;) {
-                const qsizetype nl = buffer->indexOf('\n', start);
-                if (nl < 0)
-                    break;
-                const QByteArray line = buffer->mid(start, nl - start).trimmed();
-                start = nl + 1;
-                if (line.isEmpty())
-                    continue;
-
-                const SessionPtr s = d->sessions.value(id);
-                if (!s)
-                    return;
-                QJsonParseError err;
-                const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
-                if (err.error != QJsonParseError::NoError) {
-                    send(JsonRpc::error(QJsonValue::Null, JsonRpc::ParseError, err.errorString()));
-                    continue;
-                }
-                if (doc.isArray()) {
-                    // Legacy (2025-03-26) batches: answer with one array.
-                    const QJsonArray batch = doc.array();
-                    const auto responses = std::make_shared<QJsonArray>();
-                    const auto remaining = std::make_shared<int>(0);
-                    for (const auto &v : batch) {
-                        if (JsonRpc::expectsResponse(v.toObject()))
-                            ++*remaining;
-}
-                    for (const auto &v : batch) {
-                        const QJsonObject m = v.toObject();
-                        if (!JsonRpc::expectsResponse(m)) {
-                            d->handleMessage(s, m, nullptr);
-                            continue;
-                        }
-                        d->handleMessage(s, m, [sock, responses, remaining](const QJsonObject &r) {
-                            responses->append(r);
-                            if (--*remaining == 0 && sock)
-                                sock->write(QJsonDocument(*responses).toJson(QJsonDocument::Compact) + '\n');
-                        });
-                    }
-                    continue;
-                }
-                const QJsonObject message = doc.object();
-                d->handleMessage(s, message, JsonRpc::expectsResponse(message) ? ReplyFunction(send) : ReplyFunction());
-            }
-            buffer->remove(0, start);
-            if (buffer->size() > kMaxLineSize) {
-                qWarning("QtMcp: dropping oversized message on local socket");
-                socket->abort();
-            }
-        });
-        connect(socket, &QLocalSocket::disconnected, this, [this, socket, id] {
+        connect(socket, &QLocalSocket::readyRead, this, [this, conn] { onReadyRead(conn); });
+        connect(socket, &QLocalSocket::disconnected, this, [this, socket, id = conn->sessionId] {
             d->endSession(id);
             socket->deleteLater();
+        });
+    }
+}
+
+void LocalTransport::onReadyRead(const std::shared_ptr<Connection> &conn)
+{
+    if (!conn->socket)
+        return;
+    conn->buffer += conn->socket->readAll();
+    qsizetype start = 0;
+    for (qsizetype nl = 0; (nl = conn->buffer.indexOf('\n', start)) >= 0; start = nl + 1) {
+        const QByteArray line = conn->buffer.mid(start, nl - start).trimmed();
+        if (!line.isEmpty())
+            handleLine(conn, line);
+        if (!d->sessions.contains(conn->sessionId))
+            return; // the session ended while handling the line
+    }
+    conn->buffer.remove(0, start);
+    if (conn->buffer.size() > kMaxLineSize && conn->socket) {
+        qWarning("QtMcp: dropping oversized message on local socket");
+        conn->socket->abort();
+    }
+}
+
+void LocalTransport::handleLine(const std::shared_ptr<Connection> &conn, const QByteArray &line)
+{
+    const SessionPtr session = d->sessions.value(conn->sessionId);
+    if (!session)
+        return;
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
+    if (err.error != QJsonParseError::NoError) {
+        conn->write(QJsonDocument(JsonRpc::error(QJsonValue::Null, JsonRpc::ParseError, err.errorString())));
+        return;
+    }
+    if (doc.isArray()) {
+        handleBatch(conn, session, doc.array());
+        return;
+    }
+    const QJsonObject message = doc.object();
+    ReplyFunction reply;
+    if (JsonRpc::expectsResponse(message))
+        reply = [conn](const QJsonObject &response) { conn->write(QJsonDocument(response)); };
+    d->handleMessage(session, message, reply);
+}
+
+void LocalTransport::handleBatch(const std::shared_ptr<Connection> &conn, const SessionPtr &session,
+                                 const QJsonArray &batch)
+{
+    struct Pending
+    {
+        QJsonArray responses; ///< Responses so far, in completion order.
+        qsizetype remaining = 0; ///< Requests not yet answered.
+    };
+    const auto pending = std::make_shared<Pending>();
+    pending->remaining = std::count_if(batch.begin(), batch.end(),
+                                       [](const auto &v) { return JsonRpc::expectsResponse(v.toObject()); });
+    for (const auto &v : batch) {
+        const QJsonObject m = v.toObject();
+        if (!JsonRpc::expectsResponse(m)) {
+            d->handleMessage(session, m, nullptr);
+            continue;
+        }
+        d->handleMessage(session, m, [conn, pending](const QJsonObject &r) {
+            pending->responses.append(r);
+            if (--pending->remaining == 0)
+                conn->write(QJsonDocument(pending->responses));
         });
     }
 }

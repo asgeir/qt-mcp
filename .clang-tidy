@@ -46,7 +46,6 @@ Checks: >
   -readability-identifier-length,
   -readability-magic-numbers,
   -readability-implicit-bool-conversion,
-  -readability-function-cognitive-complexity,
   -readability-convert-member-functions-to-static,
   -readability-redundant-access-specifiers,
   -readability-avoid-unconditional-preprocessor-if,
@@ -65,10 +64,14 @@ HeaderFilterRegex: '.*/qt-mcp/(src|tools|examples|tests)/.*'
 ExcludeHeaderFilterRegex: '.*_autogen/.*'
 
 CheckOptions:
+  - key: readability-function-cognitive-complexity.Threshold
+    value: '25'
+  - key: readability-function-cognitive-complexity.IgnoreMacros
+    value: 'true'
   - key: readability-function-size.LineThreshold
-    value: '400'
+    value: '120'
   - key: readability-function-size.StatementThreshold
-    value: '600'
+    value: '200'
   - key: misc-const-correctness.AnalyzeValues
     value: 'true'
   - key: misc-const-correctness.WarnPointersAsValues

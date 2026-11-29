@@ -7,6 +7,9 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QUuid>
 
+#include <algorithm>
+#include <cmath>
+
 namespace QtMcp {
 
 /// @brief Protocol versions this server speaks, newest first.
@@ -74,28 +77,89 @@ static QString requestKey(const QJsonValue &id)
     return QString::fromUtf8(QJsonDocument(QJsonArray{id}).toJson(QJsonDocument::Compact));
 }
 
-/// Minimal JSON Schema check: unknown arguments, required properties and top-level
-/// property types. Enough to give the model a useful error before a handler sees bad input.
+/// @brief Whether @p d is a whole number. Checked without converting to an integer
+///        type, which would be undefined behaviour for values out of its range.
+static bool isWholeNumber(double d)
+{
+    return std::isfinite(d) && std::trunc(d) == d;
+}
+
+/// @brief Whether @p v is a JSON value of JSON Schema type @p type.
+static bool hasSchemaType(const QJsonValue &v, const QString &type)
+{
+    if (type == QLatin1StringView("string"))
+        return v.isString();
+    if (type == QLatin1StringView("number"))
+        return v.isDouble();
+    if (type == QLatin1StringView("integer"))
+        return v.isDouble() && isWholeNumber(v.toDouble());
+    if (type == QLatin1StringView("boolean"))
+        return v.isBool();
+    if (type == QLatin1StringView("array"))
+        return v.isArray();
+    if (type == QLatin1StringView("object"))
+        return v.isObject();
+    return false;
+}
+
+/// @brief The first argument the schema doesn't list, as an error message, or an empty string.
 ///
 /// Unlike JSON Schema, an argument the schema's "properties" doesn't list is an error
 /// unless "additionalProperties" allows it (true or a schema): a misspelt argument would
 /// otherwise be dropped without a word. A schema with no "properties" accepts anything.
-static QString validateArguments(const QJsonObject &schema, const QJsonObject &args)
+static QString unknownArgument(const QJsonObject &schema, const QJsonObject &args)
 {
-    const QJsonObject props = schema.value(QStringLiteral("properties")).toObject();
     const QJsonValue additional = schema.value(QStringLiteral("additionalProperties"));
     const bool closed = schema.contains(QStringLiteral("properties"))
         && !(additional.isBool() && additional.toBool()) && !additional.isObject();
-    if (closed) {
-        for (auto it = args.begin(); it != args.end(); ++it) {
-            if (props.contains(it.key()))
-                continue;
-            if (props.isEmpty())
-                return QStringLiteral("unknown argument '%1': this tool takes no arguments").arg(it.key());
-            return QStringLiteral("unknown argument '%1' (the arguments are: %2)")
-                .arg(it.key(), props.keys().join(QLatin1StringView(", ")));
-        }
+    if (!closed)
+        return {};
+    const QJsonObject props = schema.value(QStringLiteral("properties")).toObject();
+    for (auto it = args.begin(); it != args.end(); ++it) {
+        if (props.contains(it.key()))
+            continue;
+        if (props.isEmpty())
+            return QStringLiteral("unknown argument '%1': this tool takes no arguments").arg(it.key());
+        return QStringLiteral("unknown argument '%1' (the arguments are: %2)")
+            .arg(it.key(), props.keys().join(QLatin1StringView(", ")));
     }
+    return {};
+}
+
+/// @brief Checks one argument against its property schema (type and enum). @return An error message, or empty.
+static QString checkArgument(const QString &name, const QJsonValue &v, const QJsonObject &prop)
+{
+    QStringList types;
+    const QJsonValue t = prop.value(QStringLiteral("type"));
+    if (t.isString()) {
+        types << t.toString();
+    } else {
+        for (const auto &tv : t.toArray())
+            types << tv.toString();
+    }
+    const bool typeOk = types.isEmpty()
+        || std::any_of(types.cbegin(), types.cend(), [&v](const QString &type) { return hasSchemaType(v, type); });
+    if (!typeOk)
+        return QStringLiteral("argument '%1' must be of type %2").arg(name, types.join(QLatin1StringView(" or ")));
+
+    const QJsonArray allowed = prop.value(QStringLiteral("enum")).toArray();
+    if (!allowed.isEmpty() && !allowed.contains(v)) {
+        QStringList names;
+        for (const auto &a : allowed)
+            names << a.toVariant().toString();
+        return QStringLiteral("argument '%1' must be one of: %2").arg(name, names.join(QLatin1StringView(", ")));
+    }
+    return {};
+}
+
+/// @brief Minimal JSON Schema check: unknown arguments, required properties, and
+///        the type and enum of each argument. Enough to give the model a useful
+///        error before a handler sees bad input.
+/// @return An error message, or an empty string if the arguments are acceptable.
+static QString validateArguments(const QJsonObject &schema, const QJsonObject &args)
+{
+    if (QString error = unknownArgument(schema, args); !error.isEmpty())
+        return error;
 
     const QJsonArray required = schema.value(QStringLiteral("required")).toArray();
     for (const auto &r : required) {
@@ -103,51 +167,13 @@ static QString validateArguments(const QJsonObject &schema, const QJsonObject &a
             return QStringLiteral("missing required argument '%1'").arg(r.toString());
     }
 
+    const QJsonObject props = schema.value(QStringLiteral("properties")).toObject();
     for (auto it = args.begin(); it != args.end(); ++it) {
         const QJsonObject prop = props.value(it.key()).toObject();
-        if (prop.isEmpty())
-            continue;
-        const QJsonValue v = it.value();
-        if (v.isNull())
-            continue; // treat explicit null as "not given"
-
-        QStringList types;
-        const QJsonValue t = prop.value(QStringLiteral("type"));
-        if (t.isString()) {
-            types << t.toString();
-        } else {
-            for (const auto &tv : t.toArray())
-                types << tv.toString();
-}
-
-        if (!types.isEmpty()) {
-            bool ok = false;
-            for (const QString &type : std::as_const(types)) {
-                if ((type == QLatin1StringView("string") && v.isString())
-                    || (type == QLatin1StringView("number") && v.isDouble())
-                    || (type == QLatin1StringView("integer") && v.isDouble()
-                        && v.toDouble() == static_cast<double>(static_cast<qint64>(v.toDouble())))
-                    || (type == QLatin1StringView("boolean") && v.isBool())
-                    || (type == QLatin1StringView("array") && v.isArray())
-                    || (type == QLatin1StringView("object") && v.isObject())) {
-                    ok = true;
-                    break;
-                }
-            }
-            if (!ok) {
-                return QStringLiteral("argument '%1' must be of type %2")
-                    .arg(it.key(), types.join(QLatin1StringView(" or ")));
-}
-        }
-
-        const QJsonArray allowed = prop.value(QStringLiteral("enum")).toArray();
-        if (!allowed.isEmpty() && !allowed.contains(v)) {
-            QStringList names;
-            for (const auto &a : allowed)
-                names << a.toVariant().toString();
-            return QStringLiteral("argument '%1' must be one of: %2")
-                .arg(it.key(), names.join(QLatin1StringView(", ")));
-        }
+        if (prop.isEmpty() || it.value().isNull())
+            continue; // undescribed, or explicit null meaning "not given"
+        if (QString error = checkArgument(it.key(), it.value(), prop); !error.isEmpty())
+            return error;
     }
     return {};
 }
@@ -313,76 +339,94 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
                                   const ReplyFunction &reply)
 {
     session->lastActivity.restart();
-
     const QString method = message.value(QStringLiteral("method")).toString();
     const QJsonValue id = message.value(QStringLiteral("id"));
     const QJsonObject params = message.value(QStringLiteral("params")).toObject();
 
     if (method.isEmpty()) {
-        // A response to a server->client request (we never send any), or junk.
-        if (message.contains(QStringLiteral("result")) || message.contains(QStringLiteral("error")))
-            return;
-        if (reply)
+        // A response to a server->client request (we never send any) is ignored; anything else is invalid.
+        if (reply && JsonRpc::expectsResponse(message))
             reply(JsonRpc::error(id, JsonRpc::InvalidRequest, QStringLiteral("Invalid JSON-RPC message")));
         return;
     }
-
     if (!message.contains(QStringLiteral("id"))) {
-        // Notifications.
-        if (method == QLatin1StringView("notifications/initialized")) {
-            session->initialized = true;
-        } else if (method == QLatin1StringView("notifications/cancelled")) {
-            const QString key = requestKey(params.value(QStringLiteral("requestId")));
-            if (const auto call = session->activeCalls.value(key).lock())
-                call->cancel();
-        }
+        handleNotification(*session, method, params);
         return;
     }
-
     Q_ASSERT(reply);
-    const auto ok = [&](const QJsonValue &result) { reply(JsonRpc::result(id, result)); };
-
-    if (method == QLatin1StringView("initialize")) {
-        const bool first = session->protocolVersion.isEmpty();
-        ok(handleInitialize(*session, params));
-        if (first)
-            Q_EMIT q->sessionStarted(session->id, session->clientInfo);
-    } else if (method == QLatin1StringView("ping")) {
-        ok(QJsonObject());
-    } else if (method == QLatin1StringView("tools/list")) {
-        QJsonArray list;
-        for (const auto &t : std::as_const(tools))
-            list.append(t.definition.toJson());
-        ok(QJsonObject{{QStringLiteral("tools"), list}});
-    } else if (method == QLatin1StringView("tools/call")) {
-        handleToolsCall(session, id, params, reply);
-    } else if (method == QLatin1StringView("resources/list")) {
-        QJsonArray list;
-        for (const auto &r : std::as_const(resources))
-            list.append(r.definition.toJson());
-        ok(QJsonObject{{QStringLiteral("resources"), list}});
-    } else if (method == QLatin1StringView("resources/templates/list")) {
-        ok(QJsonObject{{QStringLiteral("resourceTemplates"), QJsonArray()}});
-    } else if (method == QLatin1StringView("resources/read")) {
-        reply(handleResourcesRead(id, params));
-    } else if (method == QLatin1StringView("resources/subscribe")) {
-        session->subscriptions.insert(params.value(QStringLiteral("uri")).toString());
-        ok(QJsonObject());
-    } else if (method == QLatin1StringView("resources/unsubscribe")) {
-        session->subscriptions.remove(params.value(QStringLiteral("uri")).toString());
-        ok(QJsonObject());
-    } else if (method == QLatin1StringView("logging/setLevel")) {
-        const auto level = logLevelFromName(params.value(QStringLiteral("level")).toString());
-        if (!level) {
-            reply(JsonRpc::error(id, JsonRpc::InvalidParams, QStringLiteral("Unknown log level")));
-            return;
-        }
-        session->logLevel = *level;
-        ok(QJsonObject());
-    } else {
-        reply(JsonRpc::error(id, JsonRpc::MethodNotFound,
-                             QStringLiteral("Method not found: %1").arg(method)));
+    if (method == QLatin1StringView("tools/call")) {
+        handleToolsCall(session, id, params, reply); // may answer later
+        return;
     }
+    reply(handleRequest(*session, method, id, params));
+}
+
+void ServerPrivate::handleNotification(Session &session, const QString &method, const QJsonObject &params)
+{
+    if (method == QLatin1StringView("notifications/initialized")) {
+        session.initialized = true;
+    } else if (method == QLatin1StringView("notifications/cancelled")) {
+        const QString key = requestKey(params.value(QStringLiteral("requestId")));
+        if (const auto call = session.activeCalls.value(key).lock())
+            call->cancel();
+    }
+}
+
+QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method, const QJsonValue &id,
+                                         const QJsonObject &params)
+{
+    using Handler = std::function<QJsonValue(ServerPrivate *, Session &, const QJsonObject &)>;
+    const auto empty = [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue { return QJsonObject(); };
+    static const QHash<QString, Handler> handlers{
+        {QStringLiteral("initialize"), [](ServerPrivate *d, Session &s, const QJsonObject &p) -> QJsonValue {
+             const bool first = s.protocolVersion.isEmpty();
+             QJsonObject result = d->handleInitialize(s, p);
+             if (first)
+                 Q_EMIT d->q->sessionStarted(s.id, s.clientInfo);
+             return result;
+         }},
+        {QStringLiteral("ping"), empty},
+        {QStringLiteral("tools/list"), [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
+             QJsonArray list;
+             for (const auto &t : std::as_const(d->tools))
+                 list.append(t.definition.toJson());
+             return QJsonObject{{QStringLiteral("tools"), list}};
+         }},
+        {QStringLiteral("resources/list"), [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
+             QJsonArray list;
+             for (const auto &r : std::as_const(d->resources))
+                 list.append(r.definition.toJson());
+             return QJsonObject{{QStringLiteral("resources"), list}};
+         }},
+        {QStringLiteral("resources/templates/list"), [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue {
+             return QJsonObject{{QStringLiteral("resourceTemplates"), QJsonArray()}};
+         }},
+        {QStringLiteral("resources/subscribe"), [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
+             s.subscriptions.insert(p.value(QStringLiteral("uri")).toString());
+             return QJsonObject();
+         }},
+        {QStringLiteral("resources/unsubscribe"), [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
+             s.subscriptions.remove(p.value(QStringLiteral("uri")).toString());
+             return QJsonObject();
+         }},
+        {QStringLiteral("logging/setLevel"), [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
+             const auto level = logLevelFromName(p.value(QStringLiteral("level")).toString());
+             if (!level)
+                 return QJsonValue::Undefined; // invalid params
+             s.logLevel = *level;
+             return QJsonObject();
+         }},
+    };
+
+    if (method == QLatin1StringView("resources/read"))
+        return handleResourcesRead(id, params); // builds its own error responses
+    const auto it = handlers.constFind(method);
+    if (it == handlers.cend())
+        return JsonRpc::error(id, JsonRpc::MethodNotFound, QStringLiteral("Method not found: %1").arg(method));
+    const QJsonValue result = (*it)(this, session, params);
+    if (result.isUndefined())
+        return JsonRpc::error(id, JsonRpc::InvalidParams, QStringLiteral("Invalid parameters for %1").arg(method));
+    return JsonRpc::result(id, result);
 }
 
 QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject &params)
@@ -486,11 +530,12 @@ Server::Server(QObject *parent)
 
 Server::~Server()
 {
-    // Tear down transports first so no new messages arrive, then drop
-    // sessions silently (no signals from a half-destroyed object).
+    // No signals from a half-destroyed object: block them before tearing down
+    // the transports, whose destructors end their sessions. A receiver may be
+    // our parent, already partly destroyed (QObject deletes children last).
+    const QSignalBlocker blocker(this);
     d->http.reset();
     d->local.reset();
-    const QSignalBlocker blocker(this);
     const auto ids = d->sessions.keys();
     for (const QString &id : ids)
         d->endSession(id);
@@ -520,12 +565,15 @@ QString Server::instructions() const { return d->instructions; }
 
 bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString &path)
 {
-    d->http = std::make_unique<HttpTransport>(d.get());
-    d->http->setAuthToken(d->httpToken);
-    if (!d->http->listen(address, port, path)) {
+    // Keep the current listener until the new one is up, so a failed attempt
+    // changes nothing. Restarting on the same port has to release it first.
+    if (d->http && port != 0 && port == d->http->port())
         d->http.reset();
+    auto transport = std::make_unique<HttpTransport>(d.get());
+    transport->setAuthToken(d->httpToken);
+    if (!transport->listen(address, port, path))
         return false;
-    }
+    d->http = std::move(transport);
     return true;
 }
 
@@ -559,11 +607,14 @@ void Server::setHttpAuthToken(const QString &token)
 
 bool Server::listenLocal(const QString &name)
 {
-    d->local = std::make_unique<LocalTransport>(d.get());
-    if (!d->local->listen(name)) {
+    // As in listenHttp(): keep the current listener unless the new one is up,
+    // except when restarting on the same name, which must be released first.
+    if (d->local && d->local->serverName() == name)
         d->local.reset();
+    auto transport = std::make_unique<LocalTransport>(d.get());
+    if (!transport->listen(name))
         return false;
-    }
+    d->local = std::move(transport);
     return true;
 }
 

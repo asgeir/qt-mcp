@@ -119,6 +119,9 @@ TEST_F(GuiTest, MoveDragAndScroll)
     EXPECT_TRUE(t.startsWith(QStringLiteral("Scrolled"))) << t.toStdString();
     EXPECT_GT(list->verticalScrollBar()->value(), before);
     EXPECT_TRUE(fails(QStringLiteral("mouse_scroll"), {{QStringLiteral("object"), QStringLiteral("list")}}));
+    const QString huge = text(QStringLiteral("mouse_scroll"), {{QStringLiteral("object"), QStringLiteral("list")},
+                                                               {QStringLiteral("deltaY"), 1e300}});
+    EXPECT_TRUE(huge.contains(QStringLiteral("between -1000 and 1000"))) << huge.toStdString();
     EXPECT_TRUE(fails(QStringLiteral("mouse_scroll"), {{QStringLiteral("object"), QStringLiteral("nobody")}, {QStringLiteral("deltaY"), 1}}));
 }
 

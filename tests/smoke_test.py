@@ -296,6 +296,19 @@ def run_bridge():
     bridge.stdin.close()
     check(bridge.wait(5) == 0, "bridge exits cleanly on EOF")
 
+    # Requests piped in with stdin closed straight away are still delivered and answered.
+    lines = [json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                         "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                    "clientInfo": {"name": "smoke", "version": "1"}}}),
+             json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+             json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+             json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})]
+    piped = subprocess.run([os.path.join(BUILD, "tools/bridge/qtmcp-bridge"), LOCAL],
+                           input=("\n".join(lines) + "\n").encode(), capture_output=True, timeout=30)
+    answered = {json.loads(l).get("id") for l in piped.stdout.decode().splitlines() if l.strip()}
+    check(piped.returncode == 0 and answered == {1, 2, 3},
+          f"bridge answers every piped request after stdin closes (got ids {sorted(answered)})")
+
 
 if __name__ == "__main__":
     sys.exit(main())

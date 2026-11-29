@@ -314,3 +314,12 @@ TEST_F(HttpTest, LocalSessionsAreNotReachableOverHttp)
     EXPECT_EQ(http(port, "POST", "/mcp", {{"Mcp-Session-Id", sid.toLatin1()}}, rpc(1, QStringLiteral("ping"))).status, 404);
     EXPECT_EQ(http(port, "GET", "/mcp", {{"Accept", "text/event-stream"}, {"Mcp-Session-Id", sid.toLatin1()}}).status, 404);
 }
+
+TEST_F(HttpTest, HugeChunkSizeIsRejectedWithoutOverflow)
+{
+    // One real chunk, then a chunk size of LLONG_MAX: the limit check must not overflow.
+    const auto r = rawHttp(port, "POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                 "1\r\nx\r\n7fffffffffffffff\r\n");
+    ASSERT_EQ(r.size(), 1);
+    EXPECT_EQ(r.constFirst().status, 400);
+}

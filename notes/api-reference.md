@@ -25,6 +25,7 @@ else, such as `server_p.h`, is internal and may change without notice.
 | `qtmcp/eventsource.h` | QtMcp::Core | QtMcp::EventSource |
 | `qtmcp/logeventsource.h` | QtMcp::Core | QtMcp::LogEventSource |
 | `qtmcp/objecttree.h` | QtMcp::Core | QtMcp::ObjectTree: object specs, tree providers, QVariant/JSON conversion |
+| `qtmcp/schema.h` | QtMcp::Core | QtMcp::Schema: helpers for tool argument schemas |
 | `qtmcp/introspectiontools.h` | QtMcp::Core | QtMcp::installIntrospectionTools() |
 | `qtmcp/guitools.h` | QtMcp::Gui | QtMcp::installStandardTools(), QtMcp::installWindowTools(), QtMcp::installInputTools() |
 | `qtmcp/guiintegration.h` | QtMcp::Gui | QtMcp::GuiIntegration, QtMcp::Gui |

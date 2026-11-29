@@ -5,6 +5,8 @@
 
 #include "server_p.h"
 
+#include <qtmcp/schema.h>
+
 #include <QtCore/QJsonDocument>
 
 namespace QtMcp {
@@ -63,8 +65,11 @@ std::optional<EventFilter> EventFilter::fromArguments(const QJsonObject &args, Q
             return std::nullopt;
         }
     }
+    // Clamp before converting: a double outside quint64's range would make the cast undefined.
+    // 2^63 is far beyond any real sequence number and exactly representable as a double.
+    constexpr double kMaxSince = 9223372036854775808.0;
     const double since = args.value(QStringLiteral("sinceSequence")).toDouble(0);
-    f.since = since > 0 ? static_cast<quint64>(since) : 0;
+    f.since = since > 0 ? static_cast<quint64>(qMin(since, kMaxSince)) : 0;
     return f;
 }
 
@@ -129,6 +134,123 @@ void ServerPrivate::recordEvent(const Event &incoming)
         eventResourceTimer.start();
 }
 
+namespace {
+
+/// @brief The filter arguments shared by events_read and events_wait (sources limited to @p sourceNames).
+QJsonObject filterProperties(const QStringList &sourceNames)
+{
+    return QJsonObject{
+        {QStringLiteral("sources"), Schema::arrayProperty(Schema::enumProperty(sourceNames, QStringLiteral("A source name.")),
+                                                          QStringLiteral("Only these event sources (default: all)."))},
+        {QStringLiteral("minLevel"), Schema::enumProperty(logLevelNames(), QStringLiteral("Minimum severity (default: debug)."))},
+        {QStringLiteral("contains"), Schema::property("string", QStringLiteral("Case-insensitive substring of message or category."))},
+        {QStringLiteral("regex"), Schema::property("string", QStringLiteral("Regular expression matched against message or category."))},
+        {QStringLiteral("limit"), Schema::property("integer", QStringLiteral("Maximum events to return (default %1, max %2).")
+                                                                  .arg(kDefaultReadLimit).arg(kMaxReadLimit))},
+    };
+}
+
+/// @brief The limit argument, bounded to 1..kMaxReadLimit.
+int limitArgument(const QJsonObject &args)
+{
+    return qBound(1, args.value(QStringLiteral("limit")).toInt(kDefaultReadLimit), kMaxReadLimit);
+}
+
+/// @brief The events_wait result for @p matched events (empty: timed out after @p timeoutMs).
+ToolResult waitResult(const QList<Event> &matched, quint64 lastSequence, int timeoutMs)
+{
+    if (matched.isEmpty()) {
+        return ToolResult::text(QStringLiteral("Timed out after %1 ms; no matching events. lastSequence=%2")
+                                    .arg(timeoutMs).arg(lastSequence))
+            .setStructuredContent(QJsonObject{{QStringLiteral("matched"), false},
+                                              {QStringLiteral("lastSequence"), static_cast<qint64>(lastSequence)}});
+    }
+    return ToolResult::text(ServerPrivate::formatEvents(matched))
+        .setStructuredContent(QJsonObject{{QStringLiteral("matched"), true},
+                                          {QStringLiteral("lastSequence"), static_cast<qint64>(matched.constLast().sequence)}});
+}
+
+} // namespace
+
+ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
+{
+    QString error;
+    const auto filter = EventFilter::fromArguments(args, &error);
+    if (!filter)
+        return ToolResult::error(error);
+    const int limit = limitArgument(args);
+    const bool tail = args.contains(QStringLiteral("sinceSequence"));
+
+    // Ask for one more than the limit to learn whether there are more.
+    QList<Event> shown = queryEvents(*filter, limit + 1, !tail);
+    const bool more = shown.size() > limit;
+    if (more && tail) {
+        shown.removeLast();
+    } else if (more) {
+        shown.removeFirst();
+    }
+
+    quint64 last = shown.isEmpty() ? lastSequence() : shown.constLast().sequence;
+    if (shown.isEmpty() && tail)
+        last = filter->since;
+
+    QString text = QStringLiteral("%1 event(s); lastSequence=%2; buffer holds #%3..#%4")
+                       .arg(shown.size())
+                       .arg(last)
+                       .arg(events.empty() ? 0 : events.front().sequence)
+                       .arg(lastSequence());
+    if (more && tail) {
+        text += QStringLiteral("; more available (call again with sinceSequence=%1)").arg(last);
+    } else if (more) {
+        text += QStringLiteral("; older matches omitted (raise limit or use sinceSequence)");
+    }
+    if (!shown.isEmpty())
+        text += QLatin1Char('\n') + formatEvents(shown);
+    return ToolResult::text(text).setStructuredContent(QJsonObject{
+        {QStringLiteral("count"), shown.size()},
+        {QStringLiteral("lastSequence"), static_cast<qint64>(last)},
+        {QStringLiteral("more"), more}});
+}
+
+void ServerPrivate::eventsWait(const ToolCall &call)
+{
+    const QJsonObject args = call.arguments();
+    QString error;
+    auto filter = EventFilter::fromArguments(args, &error);
+    if (!filter) {
+        call.fail(error);
+        return;
+    }
+    if (!args.contains(QStringLiteral("sinceSequence")))
+        filter->since = lastSequence();
+    const int limit = limitArgument(args);
+    const int timeout = qBound(0, args.value(QStringLiteral("timeoutMs")).toInt(kDefaultWaitMs), kMaxWaitMs);
+
+    if (const QList<Event> existing = queryEvents(*filter, limit, false); !existing.isEmpty()) {
+        call.finish(waitResult(existing, lastSequence(), timeout));
+        return;
+    }
+
+    const auto waiter = std::make_shared<Waiter>();
+    waiter->filter = *filter;
+    waiter->call = call;
+    waiter->limit = limit;
+    waiters.append(waiter);
+
+    // The timer is parented to the call's context, so it goes away when the call ends.
+    const std::weak_ptr<Waiter> weak = waiter;
+    QTimer::singleShot(timeout, call.context(), [this, weak, timeout] {
+        if (const auto w = weak.lock()) {
+            waiters.removeOne(w);
+            w->call.finish(waitResult({}, lastSequence(), timeout));
+        }
+    });
+    call.onCancelled([this, weak] {
+        if (const auto w = weak.lock())
+            waiters.removeOne(w);
+    });
+}
+
 void ServerPrivate::registerEventTools()
 {
     QStringList names;
@@ -140,106 +262,29 @@ void ServerPrivate::registerEventTools()
         described << (s->description().isEmpty() ? s->name()
                                                   : QStringLiteral("%1 (%2)").arg(s->name(), s->description()));
     }
-    QJsonArray nameArray;
-    for (const QString &n : std::as_const(names))
-        nameArray.append(n);
-    QJsonArray levelArray;
-    for (const QString &l : logLevelNames())
-        levelArray.append(l);
-
     const QString sourceList = described.join(QStringLiteral("; "));
-
-    const QJsonObject filterProps{
-        {QStringLiteral("sources"), QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("array")},
-            {QStringLiteral("items"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
-                                                  {QStringLiteral("enum"), nameArray}}},
-            {QStringLiteral("description"), QStringLiteral("Only these event sources (default: all).")}}},
-        {QStringLiteral("minLevel"), QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("string")},
-            {QStringLiteral("enum"), levelArray},
-            {QStringLiteral("description"), QStringLiteral("Minimum severity (default: debug).")}}},
-        {QStringLiteral("contains"), QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("string")},
-            {QStringLiteral("description"), QStringLiteral("Case-insensitive substring of message or category.")}}},
-        {QStringLiteral("regex"), QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("string")},
-            {QStringLiteral("description"), QStringLiteral("Regular expression matched against message or category.")}}},
-        {QStringLiteral("limit"), QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("integer")},
-            {QStringLiteral("description"), QStringLiteral("Maximum events to return (default %1, max %2).")
-                                                .arg(kDefaultReadLimit).arg(kMaxReadLimit)}}},
-    };
+    const QJsonObject filterProps = filterProperties(names);
 
     QJsonObject readProps = filterProps;
-    readProps.insert(QStringLiteral("sinceSequence"), QJsonObject{
-        {QStringLiteral("type"), QStringLiteral("integer")},
-        {QStringLiteral("description"), QStringLiteral(
-             "Only events with a sequence number greater than this, oldest first. "
-             "Pass the lastSequence of a previous call to tail. Without it the newest events are returned.")}});
-
+    readProps.insert(QStringLiteral("sinceSequence"), Schema::property("integer", QStringLiteral(
+        "Only events with a sequence number greater than this, oldest first. "
+        "Pass the lastSequence of a previous call to tail. Without it the newest events are returned.")));
     ToolDefinition read;
     read.name = QStringLiteral("events_read");
     read.title = QStringLiteral("Read events");
     read.description = QStringLiteral(
         "Read buffered application events (newest last). Each line is "
         "'#sequence time level source[category]: message'. Sources: %1.").arg(sourceList);
-    read.inputSchema = QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
-                                   {QStringLiteral("properties"), readProps}};
+    read.inputSchema = Schema::object(readProps);
     read.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-
-    q->addTool(read, [this](const QJsonObject &args) {
-        QString error;
-        const auto filter = EventFilter::fromArguments(args, &error);
-        if (!filter)
-            return ToolResult::error(error);
-        const int limit = qBound(1, args.value(QStringLiteral("limit")).toInt(kDefaultReadLimit), kMaxReadLimit);
-        const bool tail = args.contains(QStringLiteral("sinceSequence"));
-        const QList<Event> list = queryEvents(*filter, limit + 1, !tail);
-
-        QList<Event> shown = list;
-        bool more = false;
-        if (shown.size() > limit) {
-            more = true;
-            if (tail) {
-                shown.removeLast();
-            } else {
-                shown.removeFirst();
-}
-        }
-        quint64 last = shown.isEmpty() ? lastSequence() : shown.constLast().sequence;
-        if (shown.isEmpty() && tail)
-            last = filter->since;
-
-        QString header = QStringLiteral("%1 event(s); lastSequence=%2; buffer holds #%3..#%4")
-                             .arg(shown.size())
-                             .arg(last)
-                             .arg(events.empty() ? 0 : events.front().sequence)
-                             .arg(lastSequence());
-        if (more) {
-            header += tail ? QStringLiteral("; more available (call again with sinceSequence=%1)").arg(last)
-                           : QStringLiteral("; older matches omitted (raise limit or use sinceSequence)");
-}
-        QString text = header;
-        if (!shown.isEmpty())
-            text += QLatin1Char('\n') + formatEvents(shown);
-        return ToolResult::text(text).setStructuredContent(QJsonObject{
-            {QStringLiteral("count"), shown.size()},
-            {QStringLiteral("lastSequence"), static_cast<qint64>(last)},
-            {QStringLiteral("more"), more}});
-    });
+    q->addTool(read, [this](const QJsonObject &args) { return eventsRead(args); });
 
     QJsonObject waitProps = filterProps;
-    waitProps.insert(QStringLiteral("sinceSequence"), QJsonObject{
-        {QStringLiteral("type"), QStringLiteral("integer")},
-        {QStringLiteral("description"), QStringLiteral(
-             "Consider events after this sequence number. Defaults to the current last "
-             "sequence, i.e. only events that happen after the call.")}});
-    waitProps.insert(QStringLiteral("timeoutMs"), QJsonObject{
-        {QStringLiteral("type"), QStringLiteral("integer")},
-        {QStringLiteral("description"), QStringLiteral("How long to wait (default %1, max %2).")
-                                            .arg(kDefaultWaitMs).arg(kMaxWaitMs)}});
-
+    waitProps.insert(QStringLiteral("sinceSequence"), Schema::property("integer", QStringLiteral(
+        "Consider events after this sequence number. Defaults to the current last "
+        "sequence, i.e. only events that happen after the call.")));
+    waitProps.insert(QStringLiteral("timeoutMs"), Schema::property("integer", QStringLiteral(
+        "How long to wait (default %1, max %2).").arg(kDefaultWaitMs).arg(kMaxWaitMs)));
     ToolDefinition wait;
     wait.name = QStringLiteral("events_wait");
     wait.title = QStringLiteral("Wait for an event");
@@ -247,55 +292,9 @@ void ServerPrivate::registerEventTools()
         "Wait until an event matching the filter occurs, then return the matching events. "
         "Useful after injecting input: note lastSequence from events_read, act, then wait "
         "with that sinceSequence. Sources: %1.").arg(sourceList);
-    wait.inputSchema = QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
-                                   {QStringLiteral("properties"), waitProps}};
+    wait.inputSchema = Schema::object(waitProps);
     wait.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-
-    q->addAsyncTool(wait, [this](const ToolCall &call) {
-        const QJsonObject args = call.arguments();
-        QString error;
-        auto filter = EventFilter::fromArguments(args, &error);
-        if (!filter) {
-            call.fail(error);
-            return;
-        }
-        if (!args.contains(QStringLiteral("sinceSequence")))
-            filter->since = lastSequence();
-        const int limit = qBound(1, args.value(QStringLiteral("limit")).toInt(kDefaultReadLimit), kMaxReadLimit);
-
-        const QList<Event> existing = queryEvents(*filter, limit, false);
-        if (!existing.isEmpty()) {
-            call.finish(ToolResult::text(formatEvents(existing))
-                            .setStructuredContent(QJsonObject{
-                                {QStringLiteral("matched"), true},
-                                {QStringLiteral("lastSequence"), static_cast<qint64>(existing.constLast().sequence)}}));
-            return;
-        }
-
-        const auto waiter = std::make_shared<Waiter>();
-        waiter->filter = *filter;
-        waiter->call = call;
-        waiter->limit = limit;
-        waiters.append(waiter);
-
-        const int timeout = qBound(0, args.value(QStringLiteral("timeoutMs")).toInt(kDefaultWaitMs), kMaxWaitMs);
-        const std::weak_ptr<Waiter> weak = waiter;
-        QTimer::singleShot(timeout, call.context(), [this, weak, timeout] {
-            const auto w = weak.lock();
-            if (!w)
-                return;
-            waiters.removeOne(w);
-            w->call.finish(ToolResult::text(QStringLiteral("Timed out after %1 ms; no matching events. lastSequence=%2")
-                                                .arg(timeout).arg(lastSequence()))
-                               .setStructuredContent(QJsonObject{
-                                   {QStringLiteral("matched"), false},
-                                   {QStringLiteral("lastSequence"), static_cast<qint64>(lastSequence())}}));
-        });
-        call.onCancelled([this, weak] {
-            if (const auto w = weak.lock())
-                waiters.removeOne(w);
-        });
-    });
+    q->addAsyncTool(wait, [this](const ToolCall &call) { eventsWait(call); });
 }
 
 // ---------------------------------------------------------------------------

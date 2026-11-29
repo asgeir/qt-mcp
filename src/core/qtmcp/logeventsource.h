@@ -12,8 +12,10 @@ namespace QtMcp {
 ///
 /// It installs a Qt message handler. The previously installed handler keeps
 /// receiving every message, so normal console output is unaffected, and it is
-/// restored when the source is destroyed. Only one instance can be active at a
-/// time; further instances are inactive (see isActive()).
+/// restored when the source is destroyed. If another handler was installed
+/// after this one, that handler is left in place (this one then just passes
+/// messages on). Only one instance can be active at a time; further instances
+/// are inactive (see isActive()).
 ///
 /// Category filtering follows the normal Qt logging rules (QT_LOGGING_RULES,
 /// QLoggingCategory::setFilterRules), since disabled categories never reach the

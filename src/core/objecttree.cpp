@@ -18,6 +18,8 @@
 
 #include <array>
 #include <cstring>
+#include <cmath>
+#include <limits>
 #include <utility>
 
 namespace QtMcp::ObjectTree {
@@ -334,64 +336,65 @@ QJsonObject gadgetToJson(const QVariant &v, const QMetaObject *mo, int depth)
     return o;
 }
 
-QJsonValue toJson(const QVariant &v, int depth)
+/// @brief Geometry types as {x, y} / {width, height} / {x, y, width, height}; std::nullopt for other types.
+std::optional<QJsonValue> geometryToJson(const QVariant &v)
 {
-    if (!v.isValid())
-        return {QJsonValue::Null};
-
-    const QMetaType type = v.metaType();
-    switch (type.id()) {
-    case QMetaType::QPoint: { const QPoint p = v.toPoint(); return QJsonObject{{QStringLiteral("x"), p.x()}, {QStringLiteral("y"), p.y()}}; }
-    case QMetaType::QPointF: { const QPointF p = v.toPointF(); return QJsonObject{{QStringLiteral("x"), p.x()}, {QStringLiteral("y"), p.y()}}; }
-    case QMetaType::QSize: { const QSize s = v.toSize(); return QJsonObject{{QStringLiteral("width"), s.width()}, {QStringLiteral("height"), s.height()}}; }
-    case QMetaType::QSizeF: { const QSizeF s = v.toSizeF(); return QJsonObject{{QStringLiteral("width"), s.width()}, {QStringLiteral("height"), s.height()}}; }
-    case QMetaType::QRect: {
-        const QRect r = v.toRect();
+    const auto rect = [](const QRectF &r) {
         return QJsonObject{{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
                            {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+    };
+    switch (v.metaType().id()) {
+    case QMetaType::QPoint:
+    case QMetaType::QPointF: {
+        const QPointF p = v.toPointF();
+        return QJsonObject{{QStringLiteral("x"), p.x()}, {QStringLiteral("y"), p.y()}};
     }
-    case QMetaType::QRectF: {
-        const QRectF r = v.toRectF();
-        return QJsonObject{{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
-                           {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+    case QMetaType::QSize:
+    case QMetaType::QSizeF: {
+        const QSizeF s = v.toSizeF();
+        return QJsonObject{{QStringLiteral("width"), s.width()}, {QStringLiteral("height"), s.height()}};
     }
-    case QMetaType::QUrl: return v.toUrl().toString();
-    case QMetaType::QByteArray: return QString::fromUtf8(v.toByteArray());
-    case QMetaType::QString: return v.toString();
-    case QMetaType::QObjectStar: {
-        const auto *o = v.value<QObject *>();
-        return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
-    }
+    case QMetaType::QRect:
+    case QMetaType::QRectF:
+        return rect(v.toRectF());
     default:
-        break;
+        return std::nullopt;
     }
+}
 
-    if (type.flags() & QMetaType::IsEnumeration) {
-        int value = 0;
-        if (!QMetaType::convert(type, v.constData(), QMetaType::fromType<int>(), &value))
-            value = v.toInt();
-        if (const auto e = metaEnumFor(type)) {
-            if (e->isFlag())
-                return QString::fromLatin1(e->valueToKeys(value));
-            if (const char *key = e->valueToKey(value))
-                return QString::fromLatin1(key);
-        }
-        return value;
+/// @brief An enum or flags value as its key name(s), or its number if it has no key.
+QJsonValue enumToJson(const QVariant &v)
+{
+    const QMetaType type = v.metaType();
+    int value = 0;
+    if (!QMetaType::convert(type, v.constData(), QMetaType::fromType<int>(), &value))
+        value = v.toInt();
+    if (const auto e = metaEnumFor(type)) {
+        if (e->isFlag())
+            return QString::fromLatin1(e->valueToKeys(value));
+        if (const char *key = e->valueToKey(value))
+            return QString::fromLatin1(key);
     }
+    return value;
+}
 
-    if (type.flags() & QMetaType::PointerToQObject) {
-        const auto *o = v.value<QObject *>();
-        return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
-    }
-
-    // Containers and gadgets are converted element by element, so that what they hold (a list of
-    // gadgets, say) is converted as it would be on its own, rather than to null. Any registered
-    // container converts to a QVariantMap or QVariantList.
+/// @brief A map, list or gadget converted element by element; std::nullopt for other types.
+///
+/// Elements are converted as they would be on their own (a list of gadgets,
+/// say), rather than to null. Any registered container converts to a
+/// QVariantMap or QVariantList.
+std::optional<QJsonValue> compositeToJson(const QVariant &v, int depth)
+{
+    const QMetaType type = v.metaType();
     const bool isMap = v.canConvert<QVariantMap>();
     const bool isList = !isMap && v.canConvert<QVariantList>();
     const bool isGadget = (type.flags() & QMetaType::IsGadget) && type.metaObject();
-    if ((isMap || isList || isGadget) && depth >= kMaxJsonDepth)
+    if (!isMap && !isList && !isGadget)
+        return std::nullopt;
+    if (depth >= kMaxJsonDepth)
         return placeholderFor(type);
+    if (isGadget)
+        return gadgetToJson(v, type.metaObject(), depth);
     if (isMap) {
         QJsonObject o;
         const QVariantMap map = v.toMap();
@@ -399,15 +402,34 @@ QJsonValue toJson(const QVariant &v, int depth)
             o.insert(it.key(), toJson(it.value(), depth + 1));
         return o;
     }
-    if (isList) {
-        QJsonArray a;
-        const QVariantList list = v.toList();
-        for (const QVariant &element : list)
-            a.append(toJson(element, depth + 1));
-        return a;
+    QJsonArray a;
+    const QVariantList list = v.toList();
+    for (const QVariant &element : list)
+        a.append(toJson(element, depth + 1));
+    return a;
+}
+
+QJsonValue toJson(const QVariant &v, int depth)
+{
+    if (!v.isValid())
+        return {QJsonValue::Null};
+    const QMetaType type = v.metaType();
+    if (auto geometry = geometryToJson(v))
+        return *geometry;
+    switch (type.id()) {
+    case QMetaType::QUrl: return v.toUrl().toString();
+    case QMetaType::QByteArray: return QString::fromUtf8(v.toByteArray());
+    case QMetaType::QString: return v.toString();
+    default: break;
     }
-    if (isGadget)
-        return gadgetToJson(v, type.metaObject(), depth);
+    if (type.flags() & QMetaType::IsEnumeration)
+        return enumToJson(v);
+    if (type.id() == QMetaType::QObjectStar || (type.flags() & QMetaType::PointerToQObject)) {
+        const auto *o = v.value<QObject *>();
+        return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
+    }
+    if (auto composite = compositeToJson(v, depth))
+        return *composite;
 
     QJsonValue j = QJsonValue::fromVariant(v);
     if (!j.isNull() || v.isNull())
@@ -459,72 +481,126 @@ bool jsonToGadget(const QJsonObject &json, QMetaType type, QVariant *out, QStrin
 
 } // namespace
 
+namespace {
+
+/// @brief Stores @p message in @p error (which may be null) and returns false.
+bool fail(QString *error, const QString &message)
+{
+    if (error)
+        *error = message;
+    return false;
+}
+
+/// @brief Reads the number @p key of @p o as an int.
+/// @return False, with @p error set, if it is outside int's range (converting it would be undefined behaviour).
+bool intField(const QJsonObject &o, const char *key, int *out, QString *error)
+{
+    const double d = o.value(QLatin1StringView(key)).toDouble();
+    if (!std::isfinite(d) || d < std::numeric_limits<int>::min() || d > std::numeric_limits<int>::max())
+        return fail(error, QStringLiteral("'%1' is out of range for an integer").arg(QLatin1StringView(key)));
+    *out = static_cast<int>(d);
+    return true;
+}
+
+/// @brief Reads the int fields @p keys of @p o into @p out, in order.
+template <std::size_t N>
+bool intFields(const QJsonObject &o, const std::array<const char *, N> &keys, std::array<int, N> *out, QString *error)
+{
+    for (std::size_t i = 0; i < N; ++i) {
+        if (!intField(o, keys.at(i), &out->at(i), error))
+            return false;
+    }
+    return true;
+}
+
+/// @brief jsonToVariant() for the geometry types; std::nullopt if @p type isn't one.
+std::optional<bool> jsonToGeometry(const QJsonObject &o, QMetaType type, QVariant *out, QString *error)
+{
+    const auto num = [&o](const char *k) { return o.value(QLatin1StringView(k)).toDouble(); };
+    std::array<int, 2> pair{};
+    std::array<int, 4> quad{};
+    switch (type.id()) {
+    case QMetaType::QPointF: *out = QPointF(num("x"), num("y")); return true;
+    case QMetaType::QSizeF: *out = QSizeF(num("width"), num("height")); return true;
+    case QMetaType::QRectF: *out = QRectF(num("x"), num("y"), num("width"), num("height")); return true;
+    case QMetaType::QPoint:
+        if (!intFields<2>(o, {"x", "y"}, &pair, error))
+            return false;
+        *out = QPoint(pair.at(0), pair.at(1));
+        return true;
+    case QMetaType::QSize:
+        if (!intFields<2>(o, {"width", "height"}, &pair, error))
+            return false;
+        *out = QSize(pair.at(0), pair.at(1));
+        return true;
+    case QMetaType::QRect:
+        if (!intFields<4>(o, {"x", "y", "width", "height"}, &quad, error))
+            return false;
+        *out = QRect(quad.at(0), quad.at(1), quad.at(2), quad.at(3));
+        return true;
+    default:
+        return std::nullopt;
+    }
+}
+
+/// @brief jsonToVariant() for an enum or flags type given key name(s); std::nullopt if not applicable.
+std::optional<bool> jsonToEnum(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
+{
+    if (!(type.flags() & QMetaType::IsEnumeration) || !json.isString())
+        return std::nullopt;
+    const auto e = metaEnumFor(type);
+    if (!e)
+        return std::nullopt;
+    bool ok = false;
+    const QByteArray key = json.toString().toLatin1();
+    const int value = e->isFlag() ? e->keysToValue(key.constData(), &ok) : e->keyToValue(key.constData(), &ok);
+    if (!ok)
+        return fail(error, QStringLiteral("'%1' is not a valid %2").arg(json.toString(), QString::fromLatin1(type.name())));
+    QVariant v(type);
+    QMetaType::convert(QMetaType::fromType<int>(), &value, type, v.data());
+    *out = std::move(v);
+    return true;
+}
+
+/// @brief jsonToVariant() for a QObject pointer type, given an object spec or null.
+bool jsonToObjectPointer(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
+{
+    if (json.isNull()) {
+        *out = QVariant(type, nullptr);
+        return true;
+    }
+    QObject *target = find(json.toString(), error);
+    if (!target)
+        return false;
+    QVariant v = QVariant::fromValue(target);
+    if (!v.convert(type))
+        return fail(error, QStringLiteral("%1 is not a %2").arg(describe(target), QString::fromLatin1(type.name())));
+    *out = std::move(v);
+    return true;
+}
+
+} // namespace
+
 bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
 {
-    const QJsonObject o = json.toObject();
-    const auto num = [&](const char *k) { return o.value(QLatin1StringView(k)).toDouble(); };
-
-    switch (type.id()) {
-    case QMetaType::QPoint: *out = QPoint(static_cast<int>(num("x")), static_cast<int>(num("y"))); return true;
-    case QMetaType::QPointF: *out = QPointF(num("x"), num("y")); return true;
-    case QMetaType::QSize: *out = QSize(static_cast<int>(num("width")), static_cast<int>(num("height"))); return true;
-    case QMetaType::QSizeF: *out = QSizeF(num("width"), num("height")); return true;
-    case QMetaType::QRect: *out = QRect(static_cast<int>(num("x")), static_cast<int>(num("y")), static_cast<int>(num("width")), static_cast<int>(num("height"))); return true;
-    case QMetaType::QRectF: *out = QRectF(num("x"), num("y"), num("width"), num("height")); return true;
-    case QMetaType::QVariant: *out = json.toVariant(); return true;
-    default: break;
-    }
-
-    if ((type.flags() & QMetaType::IsEnumeration) && json.isString()) {
-        if (const auto e = metaEnumFor(type)) {
-            bool ok = false;
-            const QByteArray key = json.toString().toLatin1();
-            const int value = e->isFlag() ? e->keysToValue(key.constData(), &ok) : e->keyToValue(key.constData(), &ok);
-            if (!ok) {
-                if (error)
-                    *error = QStringLiteral("'%1' is not a valid %2").arg(json.toString(), QString::fromLatin1(type.name()));
-                return false;
-            }
-            QVariant v(type);
-            QMetaType::convert(QMetaType::fromType<int>(), &value, type, v.data());
-            *out = std::move(v);
-            return true;
-        }
-    }
-
-    if (type.flags() & QMetaType::PointerToQObject) {
-        if (json.isNull()) {
-            *out = QVariant(type, nullptr);
-            return true;
-        }
-        QObject *target = find(json.toString(), error);
-        if (!target)
-            return false;
-        QVariant v = QVariant::fromValue(target);
-        if (!v.convert(type)) {
-            if (error)
-                *error = QStringLiteral("%1 is not a %2").arg(describe(target), QString::fromLatin1(type.name()));
-            return false;
-        }
-        *out = std::move(v);
+    if (type.id() == QMetaType::QVariant) {
+        *out = json.toVariant();
         return true;
     }
-
+    if (const auto handled = jsonToGeometry(json.toObject(), type, out, error))
+        return *handled;
+    if (const auto handled = jsonToEnum(json, type, out, error))
+        return *handled;
+    if (type.flags() & QMetaType::PointerToQObject)
+        return jsonToObjectPointer(json, type, out, error);
     if ((type.flags() & QMetaType::IsGadget) && type.metaObject() && json.isObject())
-        return jsonToGadget(o, type, out, error);
+        return jsonToGadget(json.toObject(), type, out, error);
 
     QVariant v = json.toVariant();
-    if (v.metaType() == type) {
-        *out = std::move(v);
-        return true;
-    }
-    if (!v.convert(type)) {
-        if (error) {
-            *error = QStringLiteral("Cannot convert %1 to %2")
-                         .arg(QString::fromUtf8(QJsonDocument(QJsonArray{json}).toJson(QJsonDocument::Compact)),
-                              QString::fromLatin1(type.name()));
-}
-        return false;
+    if (v.metaType() != type && !v.convert(type)) {
+        return fail(error, QStringLiteral("Cannot convert %1 to %2")
+                               .arg(QString::fromUtf8(QJsonDocument(QJsonArray{json}).toJson(QJsonDocument::Compact)),
+                                    QString::fromLatin1(type.name())));
     }
     *out = std::move(v);
     return true;

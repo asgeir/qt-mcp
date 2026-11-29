@@ -15,9 +15,10 @@ Examples:
     mcpcall.py mouse_click '{"object": "QPushButton[text=OK]"}'
     mcpcall.py --url http://127.0.0.1:8799/mcp events_read '{"limit": 5}'
 
-The MCP session is created on first use and remembered in a file in the
-system temporary directory, so consecutive calls share one session (which
-matters for events_read / events_wait sequence numbers and log levels).
+The MCP session is created on first use and remembered in a file in a
+per-user directory ($XDG_RUNTIME_DIR, or ~/.cache/mcpcall), so consecutive
+calls share one session (which matters for events_read / events_wait sequence
+numbers and log levels).
 Only the Python standard library is used.
 """
 
@@ -27,13 +28,28 @@ import http.client
 import json
 import os
 import sys
-import tempfile
 import urllib.parse
+
+
+def session_dir():
+    """A directory only the current user can write to (created if needed)."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    path = runtime if runtime and os.path.isdir(runtime) else os.path.join(os.path.expanduser("~"), ".cache", "mcpcall")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    return path
 
 
 def session_file(url):
     key = hashlib.sha1(url.encode()).hexdigest()[:12]
-    return os.path.join(tempfile.gettempdir(), f"mcpcall-{key}.session")
+    return os.path.join(session_dir(), f"mcpcall-{key}.session")
+
+
+def write_private(path, text):
+    """Write text to path without following a symlink, readable by the user only."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
 
 
 def post(url, message, session=None):
@@ -56,8 +72,7 @@ def new_session(url):
     if status != 200 or not session:
         sys.exit(f"mcpcall: initialize failed (HTTP {status}): {body}")
     post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
-    with open(session_file(url), "w") as f:
-        f.write(session)
+    write_private(session_file(url), session)
     return session
 
 
@@ -107,6 +122,8 @@ def main():
         result = request(url, "tools/call", {"name": command, "arguments": arguments})
     except ConnectionRefusedError:
         sys.exit(f"mcpcall: nothing is listening at {url}")
+    except OSError as e:
+        sys.exit(f"mcpcall: {e}")
 
     images = 0
     for block in result.get("content", []):

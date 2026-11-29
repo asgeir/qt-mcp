@@ -18,9 +18,12 @@ namespace {
 /// initialization order well defined.
 struct HandlerState
 {
-    QMutex mutex; ///< Guards instance.
-    LogEventSource *instance = nullptr; ///< The active source, if any.
+    QMutex mutex;                                    ///< Guards instance and installed.
+    LogEventSource *instance = nullptr;              ///< The active source, if any.
     std::atomic<QtMessageHandler> previous{nullptr}; ///< Handler to chain to.
+    /// @brief Whether messageHandler() is part of Qt's handler chain. It can stay
+    ///        there, passing messages through, after its source is gone (see ~LogEventSource).
+    bool installed = false;
 };
 
 /// @brief The process-wide handler state.
@@ -30,7 +33,7 @@ HandlerState &state()
     return s;
 }
 
-/// Set while this thread is inside messageHandler() (recursion guard).
+/// @brief Set while this thread is inside messageHandler() (recursion guard).
 bool &inHandler()
 {
     thread_local bool flag = false;
@@ -50,41 +53,58 @@ LogLevel levelFor(QtMsgType type)
     return LogLevel::Info;
 }
 
+/// @brief The event for one log message (without the "thread" field).
+Event eventFor(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    Event e;
+    e.timestamp = QDateTime::currentDateTime();
+    e.source = QStringLiteral("log");
+    e.level = levelFor(type);
+    e.message = message;
+    if (context.category && qstrcmp(context.category, "default") != 0)
+        e.category = QString::fromUtf8(context.category);
+    if (context.file)
+        e.data.insert(QStringLiteral("file"), QString::fromUtf8(context.file));
+    if (context.line)
+        e.data.insert(QStringLiteral("line"), context.line);
+    if (context.function)
+        e.data.insert(QStringLiteral("function"), QString::fromUtf8(context.function));
+    return e;
+}
+
+/// @brief The calling thread's objectName, or its id if it has none.
+QString currentThreadName()
+{
+    const QString name = QThread::currentThread()->objectName();
+    return name.isEmpty() ? QStringLiteral("0x%1").arg(reinterpret_cast<quintptr>(QThread::currentThreadId()), 0, 16)
+                          : name;
+}
+
+/// @brief Queues @p e to the active source, if there is one.
+///
+/// Always queued: the handler can run deep inside arbitrary code (including
+/// our own transports), so it never re-enters the server.
+void post(Event e)
+{
+    const QMutexLocker lock(&state().mutex);
+    LogEventSource *source = state().instance;
+    if (!source)
+        return;
+    if (QThread::currentThread() != source->thread())
+        e.data.insert(QStringLiteral("thread"), currentThreadName());
+    const QPointer<LogEventSource> target(source);
+    QMetaObject::invokeMethod(source, [target, e] {
+        if (target)
+            Q_EMIT target->eventOccurred(e);
+    }, Qt::QueuedConnection);
+}
+
 /// @brief The installed Qt message handler: queues an event, then chains to the previous handler.
 void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     if (!inHandler()) {
         inHandler() = true; // anything logged while we capture goes straight through
-        Event e;
-        e.timestamp = QDateTime::currentDateTime();
-        e.source = QStringLiteral("log");
-        e.level = levelFor(type);
-        e.message = message;
-        if (context.category && qstrcmp(context.category, "default") != 0)
-            e.category = QString::fromUtf8(context.category);
-        if (context.file)
-            e.data.insert(QStringLiteral("file"), QString::fromUtf8(context.file));
-        if (context.line)
-            e.data.insert(QStringLiteral("line"), context.line);
-        if (context.function)
-            e.data.insert(QStringLiteral("function"), QString::fromUtf8(context.function));
-
-        const QMutexLocker lock(&state().mutex);
-        if (state().instance) {
-            if (QThread::currentThread() != state().instance->thread()) {
-                const QString name = QThread::currentThread()->objectName();
-                e.data.insert(QStringLiteral("thread"),
-                              name.isEmpty() ? QStringLiteral("0x%1").arg(reinterpret_cast<quintptr>(QThread::currentThreadId()), 0, 16)
-                                             : name);
-            }
-            // Always queue: the handler can run deep inside arbitrary code
-            // (including our own transports), so never re-enter the server here.
-            const QPointer<LogEventSource> target(state().instance);
-            QMetaObject::invokeMethod(state().instance, [target, e] {
-                if (target)
-                    Q_EMIT target->eventOccurred(e);
-            }, Qt::QueuedConnection);
-        }
+        post(eventFor(type, context, message));
         inHandler() = false;
     }
     if (QtMessageHandler previous = state().previous.load())
@@ -112,19 +132,31 @@ LogEventSource::LogEventSource(QObject *parent)
         qWarning("QtMcp: only one LogEventSource can be active at a time");
         return;
     }
-    // Returns the default handler if no custom one was installed.
-    state().previous = qInstallMessageHandler(messageHandler);
+    const QMutexLocker lock(&state().mutex);
+    if (!state().installed) {
+        // Returns the default handler if no custom one was installed.
+        state().previous = qInstallMessageHandler(messageHandler);
+        state().installed = true;
+    }
+    // Otherwise our handler is still in the chain from an earlier source (see
+    // the destructor); installing it again would make the chain loop.
 }
 
 LogEventSource::~LogEventSource()
 {
     if (!m_active)
         return;
-    {
-        const QMutexLocker lock(&state().mutex);
-        state().instance = nullptr;
+    const QMutexLocker lock(&state().mutex);
+    state().instance = nullptr;
+    // Put the previous handler back, but only if ours is still the current one.
+    // If something installed its own handler after us, that handler chains to
+    // ours: keep both, with ours passing messages through to the previous one.
+    const QtMessageHandler current = qInstallMessageHandler(state().previous.load());
+    if (current == messageHandler) {
+        state().installed = false;
+    } else {
+        qInstallMessageHandler(current);
     }
-    qInstallMessageHandler(state().previous.exchange(nullptr));
 }
 
 } // namespace QtMcp

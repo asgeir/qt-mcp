@@ -193,10 +193,12 @@ bool parseResponse(QByteArray &buf, HttpResponse *out, bool closed)
 
 QList<HttpResponse> rawHttp(quint16 port, const QByteArray &request, int count, int timeoutMs)
 {
-    QTcpSocket socket;
     QByteArray buf;
     QList<HttpResponse> out;
     bool closed = false;
+    // Declared after everything its lambdas touch: it is destroyed first, and its
+    // destructor can still emit disconnected().
+    QTcpSocket socket;
     QObject::connect(&socket, &QTcpSocket::readyRead, [&] { buf += socket.readAll(); });
     QObject::connect(&socket, &QTcpSocket::disconnected, [&] { closed = true; });
     socket.connectToHost(QStringLiteral("127.0.0.1"), port);

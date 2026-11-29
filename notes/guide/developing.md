@@ -264,6 +264,15 @@ lists the checks that are switched off, with the reason for each. Most clash
 with ordinary Qt code (parent-owned `new`, `QStringLiteral`, implicit
 `QPointer` to bool).
 
+Two limits keep functions readable:
+- **Cognitive complexity of at most 25** (`readability-function-cognitive-complexity`).
+- **At most 120 lines** per function (`readability-function-size`).
+
+Nested lambdas count towards the function that contains them. So a tool
+is written as named functions (a handler, plus an `install...()` that registers
+it), not as one long installer full of lambdas. See `src/core/introspectiontools.cpp`
+for the pattern.
+
 When clang-tidy reports something:
 
 1. **Fix the code.** This is almost always the right answer.
@@ -283,6 +292,31 @@ once changed `LogEventSource` so that a second, inactive instance believed it
 was active. Its destructor would then have removed the first instance's
 message handler. Commit or stash your work before running `-fix`, so you can
 diff the result.
+
+## Sanitizers
+
+The compiler's sanitizers find undefined behaviour and memory errors that
+tests alone can miss. Run the whole suite under each before a release, and
+after any change to parsing, number conversion, or object lifetimes:
+
+```bash
+# Undefined behaviour: overflow, out-of-range conversions, bad casts, ...
+cmake -S . -B build-ubsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_BUILD_EXAMPLES=OFF \
+      -DCMAKE_CXX_FLAGS="-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" \
+      -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=undefined"
+cmake --build build-ubsan && ctest --test-dir build-ubsan
+
+# Memory errors: use after free, use after scope, buffer overflows
+cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_BUILD_EXAMPLES=OFF \
+      -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+      -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+cmake --build build-asan && ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build-asan
+```
+
+Any report is a bug, in test code as much as in the library. Undefined
+behaviour often "works" on one machine: an out-of-range `double` to
+`quint64` cast happens to saturate on Apple silicon, for example. That is why a
+passing test is not proof that none is there.
 
 ## Documentation comments
 
@@ -390,11 +424,11 @@ Suppose `key_press` with `"é"` types `É`. This really happened. The process:
   [using.md](using.md#trying-it-by-hand), or the MCP Inspector.
   For the local socket, pipe JSON lines through the bridge:
   ```bash
-  { printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"me","version":"1"}}}' \
-                  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'; sleep 1; } \
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"me","version":"1"}}}' \
+                 '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
     | build/tools/bridge/qtmcp-bridge qtmcp-widgets-demo
   ```
-  The `sleep` keeps stdin open long enough for the answers to arrive.
+  The bridge waits for the answers before it exits.
 - **QtMcp's own warnings** start with `QtMcp:` and go through `qWarning()`, so
   they also show up in `events_read`.
 - **Debug one test** in a debugger:
@@ -419,6 +453,9 @@ cmake --build build --target clang-tidy      # no findings
 cmake --build build --target docs            # no undocumented entities
 cmake --build build-cov --target coverage    # coverage still at or above the bar
 ```
+
+If you touched parsing, number conversion or object lifetimes, also run the
+[sanitizers](#sanitizers).
 
 Then check your change against [reviewing.md](reviewing.md). The reviewer
 will.

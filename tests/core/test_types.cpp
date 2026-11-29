@@ -1,3 +1,4 @@
+#include <qtmcp/schema.h>
 #include <qtmcp/types.h>
 
 #include <QtCore/QJsonDocument>
@@ -135,4 +136,26 @@ TEST(Event, JsonAndLine)
     EXPECT_EQ(j.value(QStringLiteral("category")).toString(), QStringLiteral("net"));
     EXPECT_TRUE(j.contains(QStringLiteral("data")));
     EXPECT_EQ(e.toLine(), QStringLiteral("#7 03:04:05.006 warning log[net]: boom {\"k\":1}"));
+}
+
+TEST(Schema, BuildsArgumentSchemas)
+{
+    // The example from schema.h's documentation, compiled as written.
+    const QJsonObject s = QtMcp::Schema::object({
+        {"name", QtMcp::Schema::property("string", "Who to greet.")},
+        {"times", QtMcp::Schema::property("integer", "How often (default 1).")},
+        {"style", QtMcp::Schema::enumProperty({"plain", "loud"}, "Greeting style (default plain).")},
+        {"tags", QtMcp::Schema::arrayProperty(QtMcp::Schema::property("string", "A tag."), "Tags.")},
+        {"extra", QtMcp::Schema::anyProperty("Anything.")},
+    }, {"name"});
+    EXPECT_EQ(s.value(QStringLiteral("type")).toString(), QStringLiteral("object"));
+    EXPECT_EQ(s.value(QStringLiteral("required")).toArray(), QJsonArray{QStringLiteral("name")});
+    const QJsonObject props = s.value(QStringLiteral("properties")).toObject();
+    EXPECT_EQ(props.value(QStringLiteral("times")).toObject().value(QStringLiteral("type")).toString(), QStringLiteral("integer"));
+    EXPECT_EQ(props.value(QStringLiteral("style")).toObject().value(QStringLiteral("enum")).toArray().size(), 2);
+    EXPECT_EQ(props.value(QStringLiteral("tags")).toObject().value(QStringLiteral("items")).toObject()
+                  .value(QStringLiteral("type")).toString(), QStringLiteral("string"));
+    EXPECT_FALSE(props.value(QStringLiteral("extra")).toObject().contains(QStringLiteral("type")));
+    EXPECT_FALSE(QtMcp::Schema::object({}).contains(QStringLiteral("required")));
+    EXPECT_FALSE(QtMcp::Schema::arrayProperty({}, QStringLiteral("x")).contains(QStringLiteral("items")));
 }

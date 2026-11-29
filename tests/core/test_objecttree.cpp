@@ -276,3 +276,22 @@ TEST(JsonToVariant, EnumsFlagsAndObjects)
     delete plain;
     delete target;
 }
+
+TEST(JsonToVariant, OutOfRangeIntegersAreRejected)
+{
+    QVariant v;
+    QString error;
+    const QJsonObject huge{{QStringLiteral("x"), 1e20}, {QStringLiteral("y"), 0},
+                           {QStringLiteral("width"), 1}, {QStringLiteral("height"), -1e20}};
+    EXPECT_FALSE(jsonToVariant(huge, QMetaType::fromType<QPoint>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("'x' is out of range")));
+    EXPECT_FALSE(jsonToVariant(huge, QMetaType::fromType<QSize>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("'height'")));
+    EXPECT_FALSE(jsonToVariant(huge, QMetaType::fromType<QRect>(), &v, nullptr));
+    // Floating-point geometry has no such limit.
+    EXPECT_TRUE(jsonToVariant(huge, QMetaType::fromType<QPointF>(), &v, &error));
+    // The limits themselves are fine.
+    const QJsonObject edge{{QStringLiteral("x"), 2147483647.0}, {QStringLiteral("y"), -2147483648.0}};
+    ASSERT_TRUE(jsonToVariant(edge, QMetaType::fromType<QPoint>(), &v, &error));
+    EXPECT_EQ(v.toPoint(), QPoint(2147483647, -2147483647 - 1));
+}

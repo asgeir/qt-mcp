@@ -105,7 +105,7 @@ follows your `QLoggingCategory` rules.
 QtMcp::ToolDefinition def;
 def.name = "document_stats";
 def.description = "Word and page count of the open document";
-def.inputSchema = QJsonObject{{"type", "object"}, {"properties", QJsonObject{}}};
+def.inputSchema = QtMcp::Schema::object({});   // <qtmcp/schema.h>; no arguments
 mcp.addTool(def, [&](const QJsonObject &args) {
     return QtMcp::ToolResult::structured({{"words", doc.wordCount()}, {"pages", doc.pageCount()}});
 });

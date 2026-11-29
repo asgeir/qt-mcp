@@ -298,3 +298,73 @@ TEST(LogEventSource, CapturesAndForwards)
     EXPECT_TRUE(forwarded().contains(QStringLiteral("after")));
     qInstallMessageHandler(original);
 }
+
+TEST_F(EventsTest, HugeSinceSequenceIsClamped)
+{
+    source->emitEvent(LogLevel::Info, QStringLiteral("e"));
+    const QJsonObject sc = read({{QStringLiteral("sinceSequence"), 1e30}}).value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(sc.value(QStringLiteral("count")).toInt(), 0);
+    EXPECT_FALSE(sc.value(QStringLiteral("more")).toBool());
+}
+
+namespace {
+
+/// @brief Messages seen by laterHandler().
+QStringList &laterSeen()
+{
+    static QStringList list;
+    return list;
+}
+
+/// @brief The handler that was current before laterHandler() was installed.
+QtMessageHandler &laterPrevious()
+{
+    static QtMessageHandler h = nullptr;
+    return h;
+}
+
+/// @brief A handler installed after a LogEventSource; records, then chains.
+void laterHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
+{
+    laterSeen() << msg;
+    if (laterPrevious())
+        laterPrevious()(type, context, msg);
+}
+
+} // namespace
+
+TEST(LogEventSource, KeepsHandlersInstalledAfterIt)
+{
+    forwarded().clear();
+    laterSeen().clear();
+    const QtMessageHandler original = qInstallMessageHandler(recordingHandler);
+    {
+        auto source = std::make_unique<LogEventSource>();
+        ASSERT_TRUE(source->isActive());
+        laterPrevious() = qInstallMessageHandler(laterHandler);
+        source.reset();
+    }
+    // The later handler is still installed and still reaches the original one.
+    qInfo("after source");
+    EXPECT_TRUE(laterSeen().contains(QStringLiteral("after source")));
+    EXPECT_TRUE(forwarded().contains(QStringLiteral("after source")));
+
+    // A new source reactivates the handler that is still in the chain, without
+    // installing it twice (which would make the chain loop).
+    {
+        Server server;
+        const QString n = uniqueName(QStringLiteral("relog"));
+        ASSERT_TRUE(server.listenLocal(n));
+        auto *again = new LogEventSource(&server); // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): owned by server (QObject parent)
+        ASSERT_TRUE(again->isActive());
+        server.addEventSource(again);
+        qInfo("captured again");
+        LocalClient c(n);
+        c.initialize();
+        EXPECT_TRUE(waitUntil([&] {
+            return c.callToolText(QStringLiteral("events_read")).contains(QStringLiteral("captured again"));
+        }));
+        EXPECT_EQ(forwarded().count(QStringLiteral("captured again")), 1);
+    }
+    qInstallMessageHandler(original);
+}

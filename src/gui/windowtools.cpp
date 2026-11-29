@@ -6,6 +6,7 @@
 #include <qtmcp/introspectiontools.h>
 #include <qtmcp/logeventsource.h>
 #include <qtmcp/objecttree.h>
+#include <qtmcp/schema.h>
 
 #include <QtCore/QBuffer>
 #include <QtCore/QJsonArray>
@@ -19,15 +20,13 @@ namespace QtMcp {
 
 using namespace ObjectTree;
 
-/// @brief A JSON Schema property of @p type.
-static QJsonObject prop(const char *type, const QString &description)
-{
-    return QJsonObject{{QStringLiteral("type"), QString::fromLatin1(type)},
-                       {QStringLiteral("description"), description}};
-}
+namespace {
+
+/// @brief Default longest edge of a screenshot, in pixels.
+constexpr int kDefaultMaxScreenshotSize = 1568;
 
 /// @brief A rectangle as {x, y, width, height}.
-static QJsonObject rectJson(const QRectF &r)
+QJsonObject rectJson(const QRectF &r)
 {
     return QJsonObject{{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
                        {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
@@ -35,15 +34,15 @@ static QJsonObject rectJson(const QRectF &r)
 
 /// @brief The key name of a Q_ENUM value (or its number).
 template <typename E>
-static QString enumKey(E value)
+QString enumKey(E value)
 {
     const QMetaEnum me = QMetaEnum::fromType<E>();
-    const char *key = me.valueToKey(int(value));
-    return key ? QString::fromLatin1(key) : QString::number(int(value));
+    const char *key = me.valueToKey(static_cast<int>(value));
+    return key ? QString::fromLatin1(key) : QString::number(static_cast<int>(value));
 }
 
 /// @brief A list_windows entry.
-static QJsonObject windowJson(QWindow *w)
+QJsonObject windowJson(QWindow *w)
 {
     const QObject *o = Gui::objectForWindow(w);
     QJsonObject j{
@@ -70,6 +69,264 @@ static QJsonObject windowJson(QWindow *w)
     return j;
 }
 
+// --- app_info ------------------------------------------------------------
+
+/// @brief The app_info tool.
+ToolResult appInfo(const QJsonObject & /*args*/)
+{
+    QJsonArray screens;
+    for (const QScreen *s : QGuiApplication::screens()) {
+        screens.append(QJsonObject{{QStringLiteral("name"), s->name()},
+                                   {QStringLiteral("geometry"), rectJson(s->geometry())},
+                                   {QStringLiteral("devicePixelRatio"), s->devicePixelRatio()}});
+    }
+    QJsonObject info{
+        {QStringLiteral("applicationName"), QCoreApplication::applicationName()},
+        {QStringLiteral("applicationVersion"), QCoreApplication::applicationVersion()},
+        {QStringLiteral("organizationName"), QCoreApplication::organizationName()},
+        {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+        {QStringLiteral("qtVersion"), QString::fromLatin1(qVersion())},
+        {QStringLiteral("platform"), QGuiApplication::platformName()},
+        {QStringLiteral("applicationState"), enumKey(QGuiApplication::applicationState())},
+        {QStringLiteral("arguments"), QJsonArray::fromStringList(QCoreApplication::arguments())},
+        {QStringLiteral("screens"), screens},
+    };
+    if (QWindow *w = QGuiApplication::focusWindow())
+        info.insert(QStringLiteral("focusWindow"), Gui::describeWindow(w));
+    if (const QObject *f = QGuiApplication::focusObject())
+        info.insert(QStringLiteral("focusObject"), describe(f));
+    return ToolResult::structured(info);
+}
+
+/// @brief Registers app_info.
+void installAppInfo(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("app_info");
+    def.title = QStringLiteral("Application info");
+    def.description = QStringLiteral("Application name/version, process id, Qt version, platform, "
+                                     "screens, focus window and focused object.");
+    def.inputSchema = Schema::object({});
+    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    server.addTool(def, appInfo);
+}
+
+// --- list_windows --------------------------------------------------------
+
+/// @brief The list_windows tool.
+ToolResult listWindows(const QJsonObject &args)
+{
+    const bool all = args.value(QStringLiteral("includeHidden")).toBool(false);
+    QJsonArray list;
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        if (all || w->isVisible())
+            list.append(windowJson(w));
+    }
+    return ToolResult::structured(QJsonObject{{QStringLiteral("windows"), list}});
+}
+
+/// @brief Registers list_windows.
+void installListWindows(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("list_windows");
+    def.title = QStringLiteral("List windows");
+    def.description = QStringLiteral(
+        "List top-level windows with id, class, title, type, global geometry, visibility and focus. "
+        "Window ids (or titles) can be passed as 'window' to the screenshot and input tools.");
+    def.inputSchema = Schema::object({
+        {QStringLiteral("includeHidden"), Schema::property("boolean", QStringLiteral("Include hidden windows (default false)."))},
+    });
+    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    server.addTool(def, listWindows);
+}
+
+// --- screenshot ----------------------------------------------------------
+
+/// @brief What a screenshot shows: a window, and the part of it to keep.
+struct Capture
+{
+    QWindow *window = nullptr; ///< Window to grab.
+    QRectF crop;               ///< Region to keep, in window coordinates.
+    QString what;              ///< Description of the window or object, for the reply.
+};
+
+/// @brief Resolves the "object" or "window" argument of screenshot.
+/// @return The capture, or std::nullopt with @p error set.
+std::optional<Capture> captureFor(const QJsonObject &args, QString *error)
+{
+    Capture c;
+    if (args.contains(QStringLiteral("object"))) {
+        QObject *o = find(args.value(QStringLiteral("object")).toString(), error);
+        if (!o)
+            return std::nullopt;
+        if (!Gui::objectGeometry(o, &c.window, &c.crop) || !c.window) {
+            *error = QStringLiteral("%1 is not shown in a window").arg(describe(o));
+            return std::nullopt;
+        }
+        c.what = describe(o);
+    } else {
+        c.window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), error);
+        if (!c.window)
+            return std::nullopt;
+        c.crop = QRectF(QPointF(0, 0), QSizeF(c.window->size()));
+        c.what = Gui::describeWindow(c.window);
+    }
+    if (!c.window->isVisible()) {
+        *error = QStringLiteral("%1 is not visible").arg(Gui::describeWindow(c.window));
+        return std::nullopt;
+    }
+    return c;
+}
+
+/// @brief Grabs @p c and scales it to logical size, or smaller to fit @p maxSize.
+/// @param c What to capture.
+/// @param maxSize Longest edge of the result.
+/// @param scale Receives image pixels per logical pixel.
+/// @param error Receives why it failed.
+/// @return The image, or a null image.
+QImage grabScaled(const Capture &c, int maxSize, double *scale, QString *error)
+{
+    QImage image = Gui::grabWindow(c.window, error);
+    if (image.isNull())
+        return {};
+
+    const double dpr = c.window->width() > 0 ? static_cast<double>(image.width()) / c.window->width() : 1.0;
+    const QRect pixelRect = QRectF(c.crop.x() * dpr, c.crop.y() * dpr, c.crop.width() * dpr, c.crop.height() * dpr)
+                                .toAlignedRect() & image.rect();
+    if (pixelRect.isEmpty()) {
+        *error = QStringLiteral("%1 has an empty visible area").arg(c.what);
+        return {};
+    }
+    image = image.copy(pixelRect);
+    image.setDevicePixelRatio(1);
+
+    // Logical resolution, so image pixels are window coordinates, unless that exceeds maxSize.
+    const double longest = qMax(c.crop.width(), c.crop.height());
+    *scale = longest > maxSize ? maxSize / longest : 1.0;
+    const QSize outSize(qMax(1, qRound(c.crop.width() * *scale)), qMax(1, qRound(c.crop.height() * *scale)));
+    if (outSize != image.size())
+        image = image.scaled(outSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return image;
+}
+
+/// @brief Encodes @p image as PNG, or as JPEG with @p quality if @p jpeg. Empty on failure.
+QByteArray encodeImage(QImage image, bool jpeg, int quality)
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    if (jpeg) {
+        image.convertTo(QImage::Format_RGB32);
+        image.save(&buffer, "JPEG", quality);
+    } else {
+        image.save(&buffer, "PNG");
+    }
+    return bytes;
+}
+
+/// @brief The screenshot tool.
+ToolResult screenshot(const QJsonObject &args)
+{
+    QString error;
+    const auto capture = captureFor(args, &error);
+    if (!capture)
+        return ToolResult::error(error);
+
+    const int maxSize = qBound(64, args.value(QStringLiteral("maxSize")).toInt(kDefaultMaxScreenshotSize), 8192);
+    double scale = 1.0;
+    const QImage image = grabScaled(*capture, maxSize, &scale, &error);
+    if (image.isNull())
+        return ToolResult::error(error);
+
+    const bool jpeg = args.value(QStringLiteral("format")).toString() == QLatin1StringView("jpeg");
+    const QByteArray bytes = encodeImage(image, jpeg, qBound(1, args.value(QStringLiteral("quality")).toInt(85), 100));
+    if (bytes.isEmpty())
+        return ToolResult::error(QStringLiteral("Encoding the image failed"));
+
+    const QRectF &crop = capture->crop;
+    const QString mapping = qFuzzyCompare(scale, 1.0) && crop.topLeft().isNull()
+        ? QStringLiteral("Image pixels are window coordinates.")
+        : QStringLiteral("Window coordinate = (%1 + px / %2, %3 + py / %2) for image pixel (px, py).")
+              .arg(crop.x()).arg(scale).arg(crop.y());
+    return ToolResult()
+        .addImage(bytes, jpeg ? QStringLiteral("image/jpeg") : QStringLiteral("image/png"))
+        .addText(QStringLiteral("%1, %2x%3 px. %4").arg(capture->what).arg(image.width()).arg(image.height()).arg(mapping));
+}
+
+/// @brief Registers screenshot.
+void installScreenshot(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("screenshot");
+    def.title = QStringLiteral("Screenshot");
+    def.description = QStringLiteral(
+        "Capture a window (default: the focused or main window) or a single object "
+        "(widget / Qt Quick item) as an image. Rendered by the application itself, so it works "
+        "for occluded windows.");
+    def.inputSchema = Schema::object({
+        {QStringLiteral("window"), Schema::property("string", QStringLiteral("Window id, title or objectName (optional)."))},
+        {QStringLiteral("object"), Schema::property("string", QStringLiteral("Object spec; crops to that object (optional)."))},
+        {QStringLiteral("maxSize"), Schema::property("integer", QStringLiteral("Longest edge in pixels; larger captures are scaled down (default 1568)."))},
+        {QStringLiteral("format"), Schema::enumProperty({QStringLiteral("png"), QStringLiteral("jpeg")}, QStringLiteral("Image format (default png)."))},
+        {QStringLiteral("quality"), Schema::property("integer", QStringLiteral("JPEG quality 1-100 (default 85)."))},
+    });
+    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    server.addTool(def, screenshot);
+}
+
+// --- object_at -----------------------------------------------------------
+
+/// @brief The object_at tool.
+ToolResult objectAt(const QJsonObject &args)
+{
+    QString error;
+    QWindow *window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), &error);
+    if (!window)
+        return ToolResult::error(error);
+    const QPointF pos(args.value(QStringLiteral("x")).toDouble(), args.value(QStringLiteral("y")).toDouble());
+    QObject *o = Gui::objectAt(window, pos);
+    if (!o) {
+        return ToolResult::text(QStringLiteral("Nothing found at (%1, %2) in %3")
+                                    .arg(pos.x()).arg(pos.y()).arg(Gui::describeWindow(window)));
+    }
+    QStringList lines{describe(o)};
+    for (const QObject *p = o->parent(); p && lines.size() < 30; p = p->parent())
+        lines << QStringLiteral("  in ") + describe(p);
+    QWindow *w = nullptr;
+    QRectF r;
+    if (Gui::objectGeometry(o, &w, &r))
+        lines.insert(1, QStringLiteral("  geometry in window: %1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
+    return ToolResult::text(lines.join(QLatin1Char('\n')));
+}
+
+/// @brief Registers object_at.
+void installObjectAt(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("object_at");
+    def.title = QStringLiteral("Object at point");
+    def.description = QStringLiteral("Hit-test: the deepest widget / Qt Quick item at a window coordinate, "
+                                     "with its ancestors.");
+    def.inputSchema = Schema::object({
+        {QStringLiteral("window"), Schema::property("string", QStringLiteral("Window id, title or objectName (optional)."))},
+        {QStringLiteral("x"), Schema::property("number", QStringLiteral("X in window coordinates."))},
+        {QStringLiteral("y"), Schema::property("number", QStringLiteral("Y in window coordinates."))},
+    }, {QStringLiteral("x"), QStringLiteral("y")});
+    def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
+    server.addTool(def, objectAt);
+}
+
+/// @brief Whether @p server already has a LogEventSource.
+bool hasLogSource(const Server &server)
+{
+    const auto sources = server.eventSources();
+    return std::any_of(sources.cbegin(), sources.cend(),
+                       [](const EventSource *s) { return qobject_cast<const LogEventSource *>(s) != nullptr; });
+}
+
+} // namespace
+
 void installWindowTools(Server &server)
 {
     server.appendInstructions(QStringLiteral(
@@ -77,214 +334,21 @@ void installWindowTools(Server &server)
         "Screenshot pixels map to window coordinates as stated in the screenshot's text; "
         "mouse tools take window coordinates (logical pixels, origin at the window's top-left "
         "content corner) or an object spec, which targets the object's center."));
-
-    // --- app_info -----------------------------------------------------------
-    {
-        ToolDefinition def;
-        def.name = QStringLiteral("app_info");
-        def.title = QStringLiteral("Application info");
-        def.description = QStringLiteral("Application name/version, process id, Qt version, platform, "
-                                         "screens, focus window and focused object.");
-        def.inputSchema = QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
-                                      {QStringLiteral("properties"), QJsonObject{}}};
-        def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-        server.addTool(def, [](const QJsonObject &) {
-            QJsonArray screens;
-            for (const QScreen *s : QGuiApplication::screens()) {
-                screens.append(QJsonObject{{QStringLiteral("name"), s->name()},
-                                           {QStringLiteral("geometry"), rectJson(s->geometry())},
-                                           {QStringLiteral("devicePixelRatio"), s->devicePixelRatio()}});
-            }
-            QJsonObject info{
-                {QStringLiteral("applicationName"), QCoreApplication::applicationName()},
-                {QStringLiteral("applicationVersion"), QCoreApplication::applicationVersion()},
-                {QStringLiteral("organizationName"), QCoreApplication::organizationName()},
-                {QStringLiteral("pid"), QCoreApplication::applicationPid()},
-                {QStringLiteral("qtVersion"), QString::fromLatin1(qVersion())},
-                {QStringLiteral("platform"), QGuiApplication::platformName()},
-                {QStringLiteral("applicationState"), enumKey(QGuiApplication::applicationState())},
-                {QStringLiteral("arguments"), QJsonArray::fromStringList(QCoreApplication::arguments())},
-                {QStringLiteral("screens"), screens},
-            };
-            if (QWindow *w = QGuiApplication::focusWindow())
-                info.insert(QStringLiteral("focusWindow"), Gui::describeWindow(w));
-            if (const QObject *f = QGuiApplication::focusObject())
-                info.insert(QStringLiteral("focusObject"), describe(f));
-            return ToolResult::structured(info);
-        });
-    }
-
-    // --- list_windows -------------------------------------------------------
-    {
-        ToolDefinition def;
-        def.name = QStringLiteral("list_windows");
-        def.title = QStringLiteral("List windows");
-        def.description = QStringLiteral(
-            "List top-level windows with id, class, title, type, global geometry, visibility and focus. "
-            "Window ids (or titles) can be passed as 'window' to the screenshot and input tools.");
-        def.inputSchema = QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("object")},
-            {QStringLiteral("properties"), QJsonObject{
-                {QStringLiteral("includeHidden"), prop("boolean", QStringLiteral("Include hidden windows (default false)."))}}}};
-        def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-        server.addTool(def, [](const QJsonObject &args) {
-            const bool all = args.value(QStringLiteral("includeHidden")).toBool(false);
-            QJsonArray list;
-            for (QWindow *w : QGuiApplication::topLevelWindows()) {
-                if (all || w->isVisible())
-                    list.append(windowJson(w));
-            }
-            return ToolResult::structured(QJsonObject{{QStringLiteral("windows"), list}});
-        });
-    }
-
-    // --- screenshot ---------------------------------------------------------
-    {
-        ToolDefinition def;
-        def.name = QStringLiteral("screenshot");
-        def.title = QStringLiteral("Screenshot");
-        def.description = QStringLiteral(
-            "Capture a window (default: the focused or main window) or a single object "
-            "(widget / Qt Quick item) as an image. Rendered by the application itself, so it works "
-            "for occluded windows.");
-        def.inputSchema = QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("object")},
-            {QStringLiteral("properties"), QJsonObject{
-                {QStringLiteral("window"), prop("string", QStringLiteral("Window id, title or objectName (optional)."))},
-                {QStringLiteral("object"), prop("string", QStringLiteral("Object spec; crops to that object (optional)."))},
-                {QStringLiteral("maxSize"), prop("integer", QStringLiteral("Longest edge in pixels; larger captures are scaled down (default 1568)."))},
-                {QStringLiteral("format"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
-                                                       {QStringLiteral("enum"), QJsonArray{QStringLiteral("png"), QStringLiteral("jpeg")}},
-                                                       {QStringLiteral("description"), QStringLiteral("Image format (default png).")}}},
-                {QStringLiteral("quality"), prop("integer", QStringLiteral("JPEG quality 1-100 (default 85)."))},
-            }}};
-        def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-
-        server.addTool(def, [](const QJsonObject &args) {
-            QString error;
-            QWindow *window = nullptr;
-            QRectF crop;
-            QString what;
-            if (args.contains(QStringLiteral("object"))) {
-                QObject *o = find(args.value(QStringLiteral("object")).toString(), &error);
-                if (!o)
-                    return ToolResult::error(error);
-                if (!Gui::objectGeometry(o, &window, &crop) || !window)
-                    return ToolResult::error(QStringLiteral("%1 is not shown in a window").arg(describe(o)));
-                what = describe(o);
-            } else {
-                window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), &error);
-                if (!window)
-                    return ToolResult::error(error);
-                crop = QRectF(QPointF(0, 0), QSizeF(window->size()));
-                what = Gui::describeWindow(window);
-            }
-            if (!window->isVisible())
-                return ToolResult::error(QStringLiteral("%1 is not visible").arg(Gui::describeWindow(window)));
-
-            QImage image = Gui::grabWindow(window, &error);
-            if (image.isNull())
-                return ToolResult::error(error);
-
-            const double dpr = window->width() > 0 ? static_cast<double>(image.width()) / window->width() : 1.0;
-            const QRect pixelRect = QRectF(crop.x() * dpr, crop.y() * dpr, crop.width() * dpr, crop.height() * dpr)
-                                        .toAlignedRect() & image.rect();
-            if (pixelRect.isEmpty())
-                return ToolResult::error(QStringLiteral("%1 has an empty visible area").arg(what));
-            image = image.copy(pixelRect);
-            image.setDevicePixelRatio(1);
-
-            // Deliver at logical resolution so image pixels == window coordinates,
-            // unless that exceeds maxSize.
-            const int maxSize = qBound(64, args.value(QStringLiteral("maxSize")).toInt(1568), 8192);
-            double scale = 1.0; // image pixels per logical pixel
-            const double longest = qMax(crop.width(), crop.height());
-            if (longest > maxSize)
-                scale = maxSize / longest;
-            const QSize outSize(qMax(1, qRound(crop.width() * scale)), qMax(1, qRound(crop.height() * scale)));
-            if (outSize != image.size())
-                image = image.scaled(outSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-
-            const bool jpeg = args.value(QStringLiteral("format")).toString() == QLatin1StringView("jpeg");
-            QByteArray bytes;
-            QBuffer buffer(&bytes);
-            buffer.open(QIODevice::WriteOnly);
-            if (jpeg) {
-                image.convertTo(QImage::Format_RGB32);
-                image.save(&buffer, "JPEG", qBound(1, args.value(QStringLiteral("quality")).toInt(85), 100));
-            } else {
-                image.save(&buffer, "PNG");
-            }
-            if (bytes.isEmpty())
-                return ToolResult::error(QStringLiteral("Encoding the image failed"));
-
-            QString mapping;
-            if (qFuzzyCompare(scale, 1.0) && crop.topLeft().isNull()) {
-                mapping = QStringLiteral("Image pixels are window coordinates.");
-            } else {
-                mapping = QStringLiteral("Window coordinate = (%1 + px / %2, %3 + py / %2) for image pixel (px, py).")
-                              .arg(crop.x()).arg(scale).arg(crop.y());
-            }
-            return ToolResult()
-                .addImage(bytes, jpeg ? QStringLiteral("image/jpeg") : QStringLiteral("image/png"))
-                .addText(QStringLiteral("%1, %2x%3 px. %4").arg(what).arg(image.width()).arg(image.height()).arg(mapping));
-        });
-    }
-
-    // --- object_at ----------------------------------------------------------
-    {
-        ToolDefinition def;
-        def.name = QStringLiteral("object_at");
-        def.title = QStringLiteral("Object at point");
-        def.description = QStringLiteral("Hit-test: the deepest widget / Qt Quick item at a window coordinate, "
-                                         "with its ancestors.");
-        def.inputSchema = QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("object")},
-            {QStringLiteral("properties"), QJsonObject{
-                {QStringLiteral("window"), prop("string", QStringLiteral("Window id, title or objectName (optional)."))},
-                {QStringLiteral("x"), prop("number", QStringLiteral("X in window coordinates."))},
-                {QStringLiteral("y"), prop("number", QStringLiteral("Y in window coordinates."))},
-            }},
-            {QStringLiteral("required"), QJsonArray{QStringLiteral("x"), QStringLiteral("y")}}};
-        def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
-        server.addTool(def, [](const QJsonObject &args) {
-            QString error;
-            QWindow *window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), &error);
-            if (!window)
-                return ToolResult::error(error);
-            const QPointF pos(args.value(QStringLiteral("x")).toDouble(), args.value(QStringLiteral("y")).toDouble());
-            QObject *o = Gui::objectAt(window, pos);
-            if (!o) {
-                return ToolResult::text(QStringLiteral("Nothing found at (%1, %2) in %3")
-                                            .arg(pos.x()).arg(pos.y()).arg(Gui::describeWindow(window)));
-}
-            QStringList lines{describe(o)};
-            for (const QObject *p = o->parent(); p && lines.size() < 30; p = p->parent())
-                lines << QStringLiteral("  in ") + describe(p);
-            QWindow *w = nullptr;
-            QRectF r;
-            if (Gui::objectGeometry(o, &w, &r))
-                lines.insert(1, QStringLiteral("  geometry in window: %1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
-            return ToolResult::text(lines.join(QLatin1Char('\n')));
-        });
-    }
+    installAppInfo(server);
+    installListWindows(server);
+    installScreenshot(server);
+    installObjectAt(server);
 }
 
 void installStandardTools(Server &server)
 {
-    if (const QtMcp::EventSource *existing = [&]() -> QtMcp::EventSource * {
-            for (EventSource *s : server.eventSources()) {
-                if (qobject_cast<LogEventSource *>(s))
-                    return s;
-}
-            return nullptr;
-        }(); !existing) {
+    if (!hasLogSource(server)) {
         auto *log = new LogEventSource(&server);
         if (log->isActive()) {
             server.addEventSource(log);
         } else {
             delete log;
-}
+        }
     }
     installIntrospectionTools(server);
     installWindowTools(server);

@@ -85,7 +85,8 @@ static qsizetype decodeChunked(const QByteArray &buf, qsizetype from, QByteArray
             sizeLine.truncate(semi);
         bool ok = false;
         const qint64 size = sizeLine.trimmed().toLongLong(&ok, 16);
-        if (!ok || size < 0 || out->size() + size > kMaxBodySize)
+        // Compare without adding: size can be up to LLONG_MAX, and out->size() + size could overflow.
+        if (!ok || size < 0 || size > kMaxBodySize - out->size())
             return -1;
         pos = lineEnd + 2;
         if (size == 0) {
@@ -187,6 +188,72 @@ void HttpTransport::onNewConnection()
     }
 }
 
+bool HttpTransport::parseHead(const QByteArray &head, Request *req)
+{
+    const QList<QByteArray> lines = head.split('\n');
+    const QList<QByteArray> requestLine = lines.value(0).trimmed().split(' ');
+    if (requestLine.size() != 3)
+        return false;
+    req->method = requestLine.at(0).toUpper();
+    req->target = requestLine.at(1);
+    req->version = requestLine.at(2);
+    const qsizetype q = req->target.indexOf('?');
+    req->path = q >= 0 ? req->target.left(q) : req->target;
+    for (qsizetype i = 1; i < lines.size(); ++i) {
+        const QByteArray &line = lines.at(i);
+        const qsizetype colon = line.indexOf(':');
+        if (colon > 0)
+            req->headers.insert(line.left(colon).trimmed().toLower(), line.mid(colon + 1).trimmed());
+    }
+    const QByteArray connection = req->header("connection").toLower();
+    req->keepAlive = req->version == "HTTP/1.0" ? connection.contains("keep-alive") : !connection.contains("close");
+    return true;
+}
+
+HttpTransport::ParseStatus HttpTransport::readBody(const QByteArray &buffer, qsizetype bodyStart, Request *req,
+                                                   qsizetype *consumed, int *errorStatus)
+{
+    if (req->header("transfer-encoding").toLower().contains("chunked")) {
+        const qsizetype n = decodeChunked(buffer, bodyStart, &req->body);
+        if (n < 0) {
+            *errorStatus = 400;
+            return ParseStatus::Error;
+        }
+        *consumed = bodyStart + n;
+        return n == 0 ? ParseStatus::Incomplete : ParseStatus::Complete;
+    }
+    bool ok = true;
+    const QByteArray cl = req->header("content-length");
+    const qint64 length = cl.isEmpty() ? 0 : cl.toLongLong(&ok);
+    if (!ok || length < 0 || length > kMaxBodySize) {
+        *errorStatus = 413;
+        return ParseStatus::Error;
+    }
+    if (buffer.size() < bodyStart + length)
+        return ParseStatus::Incomplete;
+    req->body = buffer.mid(bodyStart, length);
+    *consumed = bodyStart + length;
+    return ParseStatus::Complete;
+}
+
+HttpTransport::ParseStatus HttpTransport::parseRequest(QByteArray *buffer, Request *req, int *errorStatus)
+{
+    const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
+    if (headerEnd < 0) {
+        *errorStatus = 431;
+        return buffer->size() > kMaxHeaderSize ? ParseStatus::Error : ParseStatus::Incomplete;
+    }
+    if (!parseHead(buffer->left(headerEnd), req)) {
+        *errorStatus = 400;
+        return ParseStatus::Error;
+    }
+    qsizetype consumed = 0;
+    const ParseStatus status = readBody(*buffer, headerEnd + 4, req, &consumed, errorStatus);
+    if (status == ParseStatus::Complete)
+        buffer->remove(0, consumed);
+    return status;
+}
+
 void HttpTransport::onReadyRead(QTcpSocket *socket)
 {
     const auto conn = m_connections.value(socket);
@@ -194,72 +261,20 @@ void HttpTransport::onReadyRead(QTcpSocket *socket)
         return;
     conn->buffer += socket->readAll();
 
+    // One request at a time: a busy connection waits for its asynchronous reply,
+    // and a streaming one no longer takes requests.
     while (!conn->busy && !conn->streaming && m_connections.contains(socket)) {
-        const qsizetype headerEnd = conn->buffer.indexOf("\r\n\r\n");
-        if (headerEnd < 0) {
-            if (conn->buffer.size() > kMaxHeaderSize) {
-                Request bad;
-                bad.keepAlive = false;
-                writeResponse(socket, 431, {}, {}, {}, bad);
-                conn->buffer.clear();
-            }
-            return;
-        }
-
         Request req;
-        const QList<QByteArray> lines = conn->buffer.left(headerEnd).split('\n');
-        const QList<QByteArray> requestLine = lines.value(0).trimmed().split(' ');
-        if (requestLine.size() != 3) {
+        int errorStatus = 0;
+        const ParseStatus status = parseRequest(&conn->buffer, &req, &errorStatus);
+        if (status == ParseStatus::Incomplete)
+            return;
+        if (status == ParseStatus::Error) {
             req.keepAlive = false;
-            writeResponse(socket, 400, {}, {}, {}, req);
+            writeResponse(socket, errorStatus, {}, {}, {}, req);
             conn->buffer.clear();
             return;
         }
-        req.method = requestLine.at(0).toUpper();
-        req.target = requestLine.at(1);
-        req.version = requestLine.at(2);
-        const qsizetype q = req.target.indexOf('?');
-        req.path = q >= 0 ? req.target.left(q) : req.target;
-        for (qsizetype i = 1; i < lines.size(); ++i) {
-            const QByteArray &line = lines.at(i);
-            const qsizetype colon = line.indexOf(':');
-            if (colon <= 0)
-                continue;
-            req.headers.insert(line.left(colon).trimmed().toLower(), line.mid(colon + 1).trimmed());
-        }
-        const QByteArray connection = req.header("connection").toLower();
-        req.keepAlive = req.version == "HTTP/1.0" ? connection.contains("keep-alive")
-                                                  : !connection.contains("close");
-
-        const qsizetype bodyStart = headerEnd + 4;
-        qsizetype consumed = 0;
-        if (req.header("transfer-encoding").toLower().contains("chunked")) {
-            const qsizetype n = decodeChunked(conn->buffer, bodyStart, &req.body);
-            if (n < 0) {
-                req.keepAlive = false;
-                writeResponse(socket, 400, {}, {}, {}, req);
-                conn->buffer.clear();
-                return;
-            }
-            if (n == 0)
-                return; // need more data
-            consumed = bodyStart + n;
-        } else {
-            bool ok = true;
-            const QByteArray cl = req.header("content-length");
-            const qint64 length = cl.isEmpty() ? 0 : cl.toLongLong(&ok);
-            if (!ok || length < 0 || length > kMaxBodySize) {
-                req.keepAlive = false;
-                writeResponse(socket, 413, {}, {}, {}, req);
-                conn->buffer.clear();
-                return;
-            }
-            if (conn->buffer.size() < bodyStart + length)
-                return; // need more data
-            req.body = conn->buffer.mid(bodyStart, length);
-            consumed = bodyStart + length;
-        }
-        conn->buffer.remove(0, consumed);
         handleRequest(socket, req);
     }
 }
@@ -317,114 +332,140 @@ void HttpTransport::handleRequest(QTcpSocket *socket, const Request &req)
 
 void HttpTransport::handlePost(QTcpSocket *socket, const Request &req)
 {
+    bool batch = false;
+    const auto messages = parseMessages(socket, req, &batch);
+    if (!messages)
+        return;
+    bool isInitialize = false;
+    const SessionPtr session = sessionFor(socket, req, *messages, &isInitialize);
+    if (!session)
+        return;
+    dispatchPost(socket, req, session, *messages, batch, isInitialize);
+}
+
+std::optional<QList<QJsonObject>> HttpTransport::parseMessages(QTcpSocket *socket, const Request &req, bool *batch)
+{
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(req.body, &parseError);
     if (parseError.error != QJsonParseError::NoError) {
         writeJsonRpcError(socket, 400, JsonRpc::ParseError, parseError.errorString(), req);
-        return;
+        return std::nullopt;
     }
-
     QList<QJsonObject> messages;
-    const bool batch = doc.isArray();
-    if (doc.isObject()) {
+    *batch = doc.isArray();
+    if (doc.isObject())
         messages << doc.object();
-    } else {
-        for (const auto &v : doc.array()) {
-            if (!v.isObject()) {
-                writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest,
-                                  QStringLiteral("Batch entries must be objects"), req);
-                return;
-            }
-            messages << v.toObject();
+    for (const auto &v : doc.array()) {
+        if (!v.isObject()) {
+            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("Batch entries must be objects"), req);
+            return std::nullopt;
         }
+        messages << v.toObject();
     }
     if (messages.isEmpty()) {
         writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("Empty request"), req);
-        return;
+        return std::nullopt;
     }
+    return messages;
+}
 
-    const bool isInitialize = std::any_of(messages.cbegin(), messages.cend(), [](const QJsonObject &m) {
+SessionPtr HttpTransport::sessionFor(QTcpSocket *socket, const Request &req, const QList<QJsonObject> &messages,
+                                     bool *isInitialize)
+{
+    *isInitialize = std::any_of(messages.cbegin(), messages.cend(), [](const QJsonObject &m) {
         return m.value(QStringLiteral("method")).toString() == QLatin1StringView("initialize");
     });
-
-    SessionPtr session;
-    if (isInitialize) {
-        if (messages.size() != 1) {
-            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest,
-                              QStringLiteral("initialize must not be part of a batch"), req);
-            return;
-        }
-        session = d->createSession(QStringLiteral("http"));
-    } else {
-        const QString id = QString::fromLatin1(req.header("mcp-session-id"));
-        if (id.isEmpty()) {
-            writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest,
-                              QStringLiteral("Missing Mcp-Session-Id header"), req);
-            return;
-        }
-        session = d->sessions.value(id);
-        if (!session || session->transport != QLatin1StringView("http")) {
-            writeJsonRpcError(socket, 404, JsonRpc::InvalidRequest, QStringLiteral("Session not found"), req);
-            return;
-        }
+    if (*isInitialize) {
+        if (messages.size() == 1)
+            return d->createSession(QStringLiteral("http"));
+        writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("initialize must not be part of a batch"), req);
+        return nullptr;
     }
+    const QString id = QString::fromLatin1(req.header("mcp-session-id"));
+    if (id.isEmpty()) {
+        writeJsonRpcError(socket, 400, JsonRpc::InvalidRequest, QStringLiteral("Missing Mcp-Session-Id header"), req);
+        return nullptr;
+    }
+    SessionPtr session = d->sessions.value(id);
+    if (!session || session->transport != QLatin1StringView("http")) {
+        writeJsonRpcError(socket, 404, JsonRpc::InvalidRequest, QStringLiteral("Session not found"), req);
+        return nullptr;
+    }
+    return session;
+}
 
-    const int requestCount = static_cast<int>(std::count_if(messages.cbegin(), messages.cend(), JsonRpc::expectsResponse));
+namespace {
+
+/// @brief The body answering a POST: the single response, or an array of the batch's responses.
+QByteArray postBody(const QList<QJsonObject> &responses, bool batch)
+{
+    if (!batch)
+        return QJsonDocument(responses.constFirst()).toJson(QJsonDocument::Compact);
+    QJsonArray array;
+    for (const QJsonObject &r : responses) {
+        if (!r.isEmpty()) // notifications have no response
+            array.append(r);
+    }
+    return QJsonDocument(array).toJson(QJsonDocument::Compact);
+}
+
+} // namespace
+
+void HttpTransport::finishPost(QTcpSocket *socket, const Request &req, const QByteArray &body,
+                               const QList<QPair<QByteArray, QByteArray>> &headers)
+{
+    if (const auto c = m_connections.value(socket))
+        c->busy = false;
+    writeResponse(socket, 200, body, "application/json", headers, req);
+    // Continue with any pipelined request that arrived meanwhile.
+    QMetaObject::invokeMethod(this, [self = QPointer<HttpTransport>(this), sock = QPointer<QTcpSocket>(socket)] {
+        if (self && sock)
+            self->onReadyRead(sock);
+    }, Qt::QueuedConnection);
+}
+
+void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const SessionPtr &session,
+                                 const QList<QJsonObject> &messages, bool batch, bool isInitialize)
+{
+    const qsizetype requestCount = std::count_if(messages.cbegin(), messages.cend(), JsonRpc::expectsResponse);
     if (requestCount == 0) {
-        for (const QJsonObject &m : std::as_const(messages))
+        for (const QJsonObject &m : messages)
             d->handleMessage(session, m, nullptr);
         writeResponse(socket, 202, {}, {}, {}, req);
         return;
     }
 
+    // The connection is busy (later pipelined requests wait) until every request is answered.
     struct Pending
     {
-        QList<QJsonObject> responses;
-        int remaining = 0;
+        QList<QJsonObject> responses; ///< Responses by message index (empty for notifications).
+        qsizetype remaining = 0;      ///< Requests not yet answered.
     };
     const auto pending = std::make_shared<Pending>();
     pending->responses.resize(messages.size());
     pending->remaining = requestCount;
+    m_connections.value(socket)->busy = true;
 
-    const auto conn = m_connections.value(socket);
-    conn->busy = true;
+    QList<QPair<QByteArray, QByteArray>> headers;
+    if (isInitialize)
+        headers.append({"Mcp-Session-Id", session->id.toLatin1()});
 
     const QPointer<HttpTransport> self(this);
     const QPointer<QTcpSocket> sock(socket);
-    const QByteArray sessionId = session->id.toLatin1();
+    const auto complete = [self, sock, pending, batch, headers, req] {
+        if (self && sock)
+            self->finishPost(sock, req, postBody(pending->responses, batch), headers);
+    };
 
     for (qsizetype i = 0; i < messages.size(); ++i) {
         if (!JsonRpc::expectsResponse(messages.at(i))) {
             d->handleMessage(session, messages.at(i), nullptr);
             continue;
         }
-        d->handleMessage(session, messages.at(i),
-                         [=](const QJsonObject &response) {
+        d->handleMessage(session, messages.at(i), [pending, i, complete](const QJsonObject &response) {
             pending->responses.replace(i, response);
-            if (--pending->remaining > 0 || !self || !sock)
-                return;
-            QByteArray body;
-            if (batch) {
-                QJsonArray array;
-                for (const QJsonObject &r : std::as_const(pending->responses)) {
-                    if (!r.isEmpty())
-                        array.append(r);
-                }
-                body = QJsonDocument(array).toJson(QJsonDocument::Compact);
-            } else {
-                body = QJsonDocument(pending->responses.constFirst()).toJson(QJsonDocument::Compact);
-            }
-            QList<QPair<QByteArray, QByteArray>> headers;
-            if (isInitialize)
-                headers.append({"Mcp-Session-Id", sessionId});
-            if (const auto c = self->m_connections.value(sock))
-                c->busy = false;
-            self->writeResponse(sock, 200, body, "application/json", headers, req);
-            // Continue with any pipelined request that arrived meanwhile.
-            QMetaObject::invokeMethod(self, [self, sock] {
-                if (self && sock)
-                    self->onReadyRead(sock);
-            }, Qt::QueuedConnection);
+            if (--pending->remaining == 0)
+                complete();
         });
     }
 }

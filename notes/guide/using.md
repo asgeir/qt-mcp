@@ -372,11 +372,9 @@ QtMcp::ToolDefinition def;
 def.name = QStringLiteral("document_stats");
 def.title = QStringLiteral("Document statistics");
 def.description = QStringLiteral("Word and page count of the open document.");
-def.inputSchema = QJsonObject{
-    {"type", "object"},
-    {"properties", QJsonObject{
-        {"includeHidden", QJsonObject{{"type", "boolean"},
-                                      {"description", "Count hidden text too (default false)."}}}}}};
+def.inputSchema = QtMcp::Schema::object({   // #include <qtmcp/schema.h>
+    {"includeHidden", QtMcp::Schema::property("boolean", "Count hidden text too (default false).")},
+});
 def.annotations = QJsonObject{{"readOnlyHint", true}};
 
 mcp.addTool(def, [&doc](const QJsonObject &args) {
@@ -389,6 +387,13 @@ mcp.addTool(def, [&doc](const QJsonObject &args) {
 ```
 
 Things to know:
+
+- **Schemas.** `inputSchema` is a JSON Schema object. The helpers in
+  `<qtmcp/schema.h>` build the common shapes: `Schema::object(properties,
+  required)`, `Schema::property(type, description)`,
+  `Schema::enumProperty(values, description)`,
+  `Schema::arrayProperty(items, description)` and `Schema::anyProperty(description)`.
+  A plain `QJsonObject` works just as well.
 
 - **Argument checking.** Before your handler runs, QtMcp checks the arguments
   against the schema: an argument `properties` doesn't list is refused, then
@@ -552,10 +557,10 @@ Only one `LogEventSource` can be active per process. If something else (a
 second server, or your own code) installed one first, the second is inactive
 and the call to install it prints a warning. Also check your Qt logging rules.
 
-**Piping a fixed script into `qtmcp-bridge` loses the responses.**
-The bridge exits when stdin closes, even if responses are still on their way.
-Real MCP clients keep stdin open, so this only affects scripts; keep the pipe
-open for a moment, e.g. `{ cat requests.jsonl; sleep 1; } | qtmcp-bridge myapp-mcp`.
+**Piping a script into `qtmcp-bridge`.**
+This works: `qtmcp-bridge myapp-mcp < requests.jsonl`. When stdin closes, the
+bridge delivers every request, waits for their responses (at most 30
+seconds), then exits.
 
 ## Limitations
 

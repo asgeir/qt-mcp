@@ -5,6 +5,7 @@ qt_add_library(QtMcpCore ${QTMCP_LIBRARY_TYPE}
     qtmcp/logeventsource.h
     qtmcp/objecttree.h
     qtmcp/introspectiontools.h
+    qtmcp/schema.h
     server_p.h
     server.cpp
     types.cpp

@@ -65,6 +65,7 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/qtmcp/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler |
 | `src/core/events.cpp` | The event ring buffer, `events_read`, `events_wait`, `events://` resources, `Server::addEventSource` |
 | `src/core/qtmcp/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
+| `src/core/qtmcp/schema.h` | `QtMcp::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
 | `src/core/qtmcp/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `screenshot`, `object_at`, `installStandardTools()` |
@@ -119,10 +120,13 @@ The MCP "Streamable HTTP" transport, on a hand-written HTTP/1.1 server
 (QtHttpServer is not used, to keep Core's dependencies small).
 
 - **Parsing.** Each connection has a `Connection` with a byte buffer.
-  `onReadyRead` appends data and handles complete requests one at a time:
-  request line and headers up to `\r\n\r\n`, then a body by `Content-Length`
-  or `Transfer-Encoding: chunked`. Limits: 64 KiB of headers (431 if
-  exceeded) and 32 MiB of body (413).
+  `onReadyRead` appends data and hands complete requests to `handleRequest`
+  one at a time. `parseRequest` does the parsing: `parseHead` handles the
+  request line and headers up to `\r\n\r\n`, and `readBody` handles a body
+  by `Content-Length` or `Transfer-Encoding: chunked`. Limits: 64 KiB of
+  headers (431 if exceeded) and 32 MiB of body (413). Sizes from the client
+  are compared without adding them to anything, so a huge value can't
+  overflow the check.
 - **Checks, in order:** Origin (only localhost pages, or no Origin header), then
   `OPTIONS` (the CORS preflight), then the path, then the bearer token.
 - **POST** carries one JSON-RPC message or a batch (an array). An `initialize`
@@ -163,8 +167,10 @@ from a crashed process is removed.
 A small separate program. A thread reads stdin line by line and posts each
 line to the main thread, which writes it to the `QLocalSocket`. Lines from the
 socket go to stdout. Diagnostics go to stderr, because stdout is reserved for
-protocol messages. The bridge exits when stdin closes or when the server
-disconnects.
+protocol messages. The bridge remembers the ids of the requests it forwards.
+When stdin closes it still delivers everything it has read, waits for the
+answers to those requests (at most 30 seconds), then exits. It also exits when
+the server disconnects.
 
 ## Dispatch, sessions and tool calls
 
@@ -180,9 +186,12 @@ that outlives its session can detect that.
 
 ### `handleMessage` (`server.cpp`)
 
-The central `if`/`else` over `method`: `initialize`, `ping`, `tools/list`,
-`tools/call`, `resources/*`, `logging/setLevel`, the `notifications/*`
-methods, and `-32601 Method not found` for anything else. Rules:
+Messages without an `id` go to `handleNotification` (`notifications/initialized`,
+`notifications/cancelled`). `tools/call` goes to `handleToolsCall`, because it can
+answer later. Every other request goes to `handleRequest`, which looks the method
+up in a table (`initialize`, `ping`, `tools/list`, `resources/*`, `logging/setLevel`)
+and answers `-32601 Method not found` for anything else. To add a method, add
+an entry to that table. Rules:
 
 - A message that expects a response (`JsonRpc::expectsResponse`: it has an
   `id` and is not itself a response) **always** gets exactly one response,

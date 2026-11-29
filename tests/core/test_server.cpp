@@ -519,3 +519,75 @@ TEST(ServerAuth, TokenSetBeforeAndAfterListen)
     EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", {{"Authorization", "Bearer t1"}}, "{}").status, 401);
     EXPECT_EQ(http(s.httpPort(), "POST", "/mcp", {{"Authorization", "Bearer t2"}}, "{}").status, 400);
 }
+
+// --- regressions from the code review -----------------------------------------
+
+TEST_F(ServerTest, HugeIntegerArgumentIsValidatedWithoutOverflow)
+{
+    addSchemaTool();
+    LocalClient c(name);
+    c.initialize();
+    const QJsonObject base{{QStringLiteral("s"), QStringLiteral("v")}};
+    QJsonObject args = base;
+    args.insert(QStringLiteral("i"), 1e20); // a whole number far outside qint64
+    EXPECT_EQ(resultText(c.callTool(QStringLiteral("typed"), args)), QStringLiteral("ok"));
+    args.insert(QStringLiteral("i"), 1e20 + 0.5); // still whole at this magnitude
+    EXPECT_EQ(resultText(c.callTool(QStringLiteral("typed"), args)), QStringLiteral("ok"));
+    args.insert(QStringLiteral("i"), 2.5);
+    EXPECT_TRUE(resultText(c.callTool(QStringLiteral("typed"), args)).contains(QStringLiteral("type integer")));
+}
+
+TEST_F(ServerTest, DestructorEmitsNoSignalsForLocalSessions)
+{
+    auto s = std::make_unique<Server>();
+    const QString n = uniqueName(QStringLiteral("quiet"));
+    ASSERT_TRUE(s->listenLocal(n));
+    int ended = 0;
+    QObject::connect(s.get(), &Server::sessionEnded, [&] { ++ended; });
+    LocalClient c(n);
+    c.initialize();
+    ASSERT_TRUE(waitUntil([&] { return s->sessionCount() == 1; }));
+    s.reset();
+    EXPECT_EQ(ended, 0);
+}
+
+TEST(ServerRestart, FailedHttpRelistenKeepsTheCurrentListener)
+{
+    QTcpServer blocker;
+    ASSERT_TRUE(blocker.listen(QHostAddress::LocalHost, 0));
+    Server s;
+    ASSERT_TRUE(s.listenHttp());
+    const quint16 port = s.httpPort();
+    HttpClient c(port);
+    c.initialize();
+
+    EXPECT_FALSE(s.listenHttp(QHostAddress::LocalHost, blocker.serverPort()));
+    EXPECT_TRUE(s.isListeningHttp());
+    EXPECT_EQ(s.httpPort(), port);
+    EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
+
+    // Restarting on the same port still works (it is released first).
+    EXPECT_TRUE(s.listenHttp(QHostAddress::LocalHost, port));
+    EXPECT_EQ(s.httpPort(), port);
+}
+
+TEST(ServerRestart, FailedLocalRelistenKeepsTheCurrentListener)
+{
+    const QString mine = uniqueName(QStringLiteral("mine"));
+    const QString taken = uniqueName(QStringLiteral("taken"));
+    Server other;
+    ASSERT_TRUE(other.listenLocal(taken));
+    Server s;
+    ASSERT_TRUE(s.listenLocal(mine));
+    LocalClient c(mine);
+    c.initialize();
+
+    EXPECT_FALSE(s.listenLocal(taken));
+    EXPECT_TRUE(s.isListeningLocal());
+    EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
+    EXPECT_TRUE(LocalClient(mine).isConnected());
+
+    // Same-name restart: allowed, and replaces the listener.
+    EXPECT_TRUE(s.listenLocal(mine));
+    EXPECT_TRUE(LocalClient(mine).isConnected());
+}
