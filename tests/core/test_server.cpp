@@ -450,7 +450,9 @@ TEST_F(ServerTest, SessionCountAndSignals)
         EXPECT_TRUE(waitUntil([&] { return server.sessionCount() == 1; }));
     }
     EXPECT_TRUE(waitUntil([&] { return server.sessionCount() == 0; }));
-    EXPECT_EQ(ended, 1);
+    // In WorkerThread mode the count drops on the worker, and the signal is
+    // posted to this thread, so it may come a moment later.
+    EXPECT_TRUE(waitUntil([&] { return ended == 1; }));
 
     // A connection that never initializes ends without a signal.
     {
@@ -458,6 +460,7 @@ TEST_F(ServerTest, SessionCountAndSignals)
         EXPECT_TRUE(waitUntil([&] { return server.sessionCount() == 1; }));
     }
     EXPECT_TRUE(waitUntil([&] { return server.sessionCount() == 0; }));
+    spin(100); // time for a signal that shouldn't come
     EXPECT_EQ(ended, 1);
 }
 
