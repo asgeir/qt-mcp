@@ -1,0 +1,248 @@
+// app_info, list_windows, screenshot, object_at, window lookup and the
+// generic (non-widget, non-Quick) code paths.
+
+#include "guifixture.h"
+
+#include <qtmcp/guiintegration.h>
+#include <qtmcp/logeventsource.h>
+#include <qtmcp/objecttree.h>
+
+#include <QtCore/QBuffer>
+#include <QtGui/QImage>
+#include <QtGui/QPainter>
+#include <QtGui/QRasterWindow>
+
+using namespace QtMcp;
+using namespace QtMcpTest;
+
+namespace {
+
+/// @brief Decodes the first image block of a tool result.
+QImage imageOf(const QJsonObject &result, QString *mime = nullptr)
+{
+    for (const auto &c : result.value(QStringLiteral("content")).toArray()) {
+        const QJsonObject o = c.toObject();
+        if (o.value(QStringLiteral("type")).toString() == QLatin1StringView("image")) {
+            if (mime)
+                *mime = o.value(QStringLiteral("mimeType")).toString();
+            return QImage::fromData(QByteArray::fromBase64(o.value(QStringLiteral("data")).toString().toLatin1()));
+        }
+    }
+    return {};
+}
+
+/// @brief A plain QRasterWindow, handled by no integration.
+class PlainWindow : public QRasterWindow
+{
+protected:
+    /// @brief Fills the window with blue.
+    void paintEvent(QPaintEvent * /*event*/) override
+    {
+        QPainter p(this);
+        p.fillRect(QRect(QPoint(0, 0), size()), Qt::blue);
+    }
+};
+
+/// @brief An integration that implements nothing, to exercise the defaults.
+class NullIntegration : public GuiIntegration
+{
+public:
+    /// @brief Integration name.
+    QString name() const override { return QStringLiteral("null"); }
+};
+
+} // namespace
+
+TEST_F(GuiTest, AppInfo)
+{
+    const QJsonObject info = call(QStringLiteral("app_info")).value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(info.value(QStringLiteral("applicationName")).toString(), QStringLiteral("qtmcp-gui-tests"));
+    EXPECT_EQ(info.value(QStringLiteral("platform")).toString(), QGuiApplication::platformName());
+    EXPECT_FALSE(info.value(QStringLiteral("screens")).toArray().isEmpty());
+    EXPECT_TRUE(info.contains(QStringLiteral("focusObject")));
+}
+
+TEST_F(GuiTest, ListWindows)
+{
+    QJsonArray wins = call(QStringLiteral("list_windows")).value(QStringLiteral("structuredContent")).toObject()
+                          .value(QStringLiteral("windows")).toArray();
+    QStringList titles;
+    for (const auto &w : wins)
+        titles << w.toObject().value(QStringLiteral("title")).toString();
+    EXPECT_TRUE(titles.contains(QStringLiteral("Form Window")));
+    EXPECT_TRUE(titles.contains(QStringLiteral("Quick Window")));
+    for (const auto &w : wins) {
+        const QJsonObject o = w.toObject();
+        if (o.value(QStringLiteral("title")).toString() == QLatin1StringView("Form Window")) {
+            EXPECT_EQ(o.value(QStringLiteral("class")).toString(), QStringLiteral("QWidget"));
+            EXPECT_EQ(o.value(QStringLiteral("objectName")).toString(), QStringLiteral("form"));
+            EXPECT_TRUE(o.contains(QStringLiteral("object")));
+        }
+    }
+
+    QWidget hidden;
+    hidden.setWindowTitle(QStringLiteral("Hidden"));
+    hidden.winId(); // create the QWindow without showing it
+    wins = call(QStringLiteral("list_windows"), {{QStringLiteral("includeHidden"), true}})
+               .value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("windows")).toArray();
+    bool sawHidden = false;
+    for (const auto &w : wins)
+        sawHidden |= w.toObject().value(QStringLiteral("title")).toString() == QLatin1StringView("Hidden");
+    EXPECT_TRUE(sawHidden);
+}
+
+TEST_F(GuiTest, ScreenshotOfWindow)
+{
+    QString mime;
+    const QJsonObject r = call(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("Form Window")}});
+    const QImage img = imageOf(r, &mime);
+    EXPECT_EQ(mime, QStringLiteral("image/png"));
+    EXPECT_EQ(img.size(), form->size());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Image pixels are window coordinates")));
+}
+
+TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)
+{
+    QString mime;
+    QJsonObject r = call(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("form")},
+                                                        {QStringLiteral("format"), QStringLiteral("jpeg")},
+                                                        {QStringLiteral("quality"), 50},
+                                                        {QStringLiteral("maxSize"), 240}});
+    QImage img = imageOf(r, &mime);
+    EXPECT_EQ(mime, QStringLiteral("image/jpeg"));
+    EXPECT_EQ(img.height(), 240);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Window coordinate =")));
+
+    r = call(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("button")}});
+    img = imageOf(r);
+    EXPECT_EQ(img.size(), button->size());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("QPushButton#button")));
+}
+
+TEST_F(GuiTest, ScreenshotErrors)
+{
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("nobody")}}));
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("hiddenLabel")}}));
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("No Such Window")}}));
+
+    QWidget hidden;
+    hidden.setWindowTitle(QStringLiteral("Hidden"));
+    hidden.winId();
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("window"), ObjectTree::idFor(hidden.windowHandle())}}));
+
+    auto *zero = new QWidget(form.get());
+    zero->setObjectName(QStringLiteral("zeroChild"));
+    zero->setGeometry(0, 0, 0, 0);
+    zero->show();
+    EXPECT_TRUE(fails(QStringLiteral("screenshot"), {{QStringLiteral("object"), QStringLiteral("zeroChild")}}));
+}
+
+TEST_F(GuiTest, ObjectAt)
+{
+    const QPoint center = button->mapTo(form.get(), button->rect().center());
+    const QString t = text(QStringLiteral("object_at"), {{QStringLiteral("window"), QStringLiteral("form")},
+                                                   {QStringLiteral("x"), center.x()}, {QStringLiteral("y"), center.y()}});
+    EXPECT_TRUE(t.startsWith(ObjectTree::idFor(button))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("geometry in window")));
+    EXPECT_TRUE(t.contains(QStringLiteral("in ") + ObjectTree::idFor(form.get())));
+    EXPECT_TRUE(fails(QStringLiteral("object_at"), {{QStringLiteral("window"), QStringLiteral("nope")},
+                                                    {QStringLiteral("x"), 1}, {QStringLiteral("y"), 1}}));
+}
+
+TEST_F(GuiTest, FindWindowVariants)
+{
+    QString error;
+    QWindow *formWindow = form->windowHandle();
+    EXPECT_EQ(Gui::findWindow(ObjectTree::idFor(formWindow)), formWindow);
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("form window")), formWindow);
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("form")), formWindow);
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("quickWin")), quick.get());
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("Quick Win")), quick.get());
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("check")), formWindow);
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("box")), quick.get());
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("hiddenLabel"), &error), nullptr);
+    EXPECT_TRUE(error.contains(QStringLiteral("not inside a visible window")));
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("@0x1"), &error), nullptr);
+    EXPECT_TRUE(error.contains(QStringLiteral("Visible windows:")));
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("zzz")), nullptr);
+    EXPECT_NE(Gui::findWindow(QString()), nullptr);
+    EXPECT_EQ(Gui::describeWindow(formWindow), ObjectTree::idFor(formWindow) + QStringLiteral(" QWidget \"Form Window\""));
+}
+
+TEST_F(GuiTest, PlainWindowUsesGenericPaths)
+{
+    Gui::registerIntegration(std::make_unique<NullIntegration>());
+    Gui::registerIntegration(std::make_unique<NullIntegration>()); // replaced by name
+
+    PlainWindow plain;
+    plain.setObjectName(QStringLiteral("plainWindow"));
+    plain.setTitle(QStringLiteral("Plain"));
+    plain.resize(120, 80);
+    plain.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&plain));
+
+    QWindow *w = nullptr;
+    QRectF rect;
+    EXPECT_TRUE(Gui::objectGeometry(&plain, &w, &rect));
+    EXPECT_EQ(w, &plain);
+    EXPECT_EQ(rect.size(), QSizeF(120, 80));
+    QObject unrelated;
+    EXPECT_FALSE(Gui::objectGeometry(&unrelated, &w, &rect));
+    EXPECT_EQ(Gui::objectForWindow(&plain), nullptr);
+    EXPECT_EQ(Gui::objectAt(&plain, QPointF(5, 5)), nullptr);
+    EXPECT_EQ(Gui::findWindow(QStringLiteral("plainWindow")), &plain);
+    EXPECT_TRUE(ObjectTree::roots().contains(&plain));
+
+    const QString t = text(QStringLiteral("object_at"), {{QStringLiteral("window"), QStringLiteral("Plain")},
+                                                        {QStringLiteral("x"), 5}, {QStringLiteral("y"), 5}});
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Nothing found")));
+
+    // QScreen::grabWindow() fallback: either an image or a clear error.
+    QString error;
+    const QImage img = Gui::grabWindow(&plain, &error);
+    EXPECT_TRUE(!img.isNull() || error.contains(QStringLiteral("Could not grab")));
+    const QJsonObject r = call(QStringLiteral("screenshot"), {{QStringLiteral("window"), QStringLiteral("Plain")}});
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool() || !imageOf(r).isNull());
+}
+
+TEST_F(GuiTest, InstallStandardToolsIsIdempotent)
+{
+    const int sources = static_cast<int>(server.eventSources().size());
+    installStandardTools(server);
+    EXPECT_EQ(server.eventSources().size(), sources);
+    EXPECT_TRUE(server.instructions().contains(QStringLiteral("list_windows")));
+    EXPECT_EQ(server.instructions().count(QStringLiteral("Use list_windows")), 1);
+}
+
+TEST(GuiStandalone, LogSourceAlreadyTaken)
+{
+    const LogEventSource taken; // occupies the process-wide message handler
+    Server s;
+    installStandardTools(s);
+    EXPECT_TRUE(s.eventSources().isEmpty());
+}
+
+TEST(GuiStandalone, NoVisibleWindows)
+{
+    installWidgetsIntegration();
+    QString error;
+    const auto windows = QGuiApplication::topLevelWindows();
+    bool anyVisible = false;
+    for (const QWindow *w : windows)
+        anyVisible |= w->isVisible();
+    if (anyVisible)
+        GTEST_SKIP() << "other windows are visible";
+    EXPECT_EQ(Gui::findWindow(QString(), &error), nullptr);
+    EXPECT_TRUE(error.contains(QStringLiteral("no visible windows")));
+}
+
+TEST(GuiStandalone, OnlyPopupWindowVisible)
+{
+    QWidget popup(nullptr, Qt::ToolTip);
+    popup.resize(50, 20);
+    popup.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&popup));
+    if (QGuiApplication::focusWindow() || QGuiApplication::modalWindow())
+        GTEST_SKIP() << "a focus or modal window exists";
+    EXPECT_EQ(Gui::findWindow(QString()), popup.windowHandle());
+}

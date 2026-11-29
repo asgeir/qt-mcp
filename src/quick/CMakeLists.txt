@@ -1,0 +1,18 @@
+qt_add_library(QtMcpQuick ${QTMCP_LIBRARY_TYPE}
+    qtmcp/quickintegration.h
+    quickintegration.cpp
+)
+add_library(QtMcp::Quick ALIAS QtMcpQuick)
+
+generate_export_header(QtMcpQuick
+    BASE_NAME QTMCP_QUICK
+    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/qtmcp/qtmcp_quick_export.h)
+if(NOT BUILD_SHARED_LIBS)
+    target_compile_definitions(QtMcpQuick PUBLIC QTMCP_QUICK_STATIC_DEFINE)
+endif()
+
+target_include_directories(QtMcpQuick PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_BINARY_DIR})
+
+target_link_libraries(QtMcpQuick PUBLIC QtMcp::Gui Qt6::Quick)

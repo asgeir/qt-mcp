@@ -1,0 +1,59 @@
+include(FetchContent)
+
+# Use an installed GoogleTest if there is one, otherwise fetch a pinned release.
+FetchContent_Declare(googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG        v1.17.0
+    GIT_SHALLOW    TRUE
+    FIND_PACKAGE_ARGS NAMES GTest CONFIG)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+include(GoogleTest)
+
+add_library(qtmcp_test_support STATIC
+    support/testsupport.h
+    support/testsupport.cpp
+    support/testobject.h
+)
+target_include_directories(qtmcp_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
+target_link_libraries(qtmcp_test_support PUBLIC QtMcp::Core Qt6::Test GTest::gtest)
+
+# Adds a GoogleTest executable that runs with the offscreen QPA platform.
+function(qtmcp_add_test name)
+    qt_add_executable(${name} ${ARGN})
+    set_target_properties(${name} PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+    target_link_libraries(${name} PRIVATE qtmcp_test_support)
+    gtest_discover_tests(${name}
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60
+        DISCOVERY_TIMEOUT 60)
+    set_property(GLOBAL APPEND PROPERTY QTMCP_TEST_BINARIES $<TARGET_FILE:${name}>)
+endfunction()
+
+qtmcp_add_test(qtmcp_core_tests
+    core/main.cpp
+    core/test_types.cpp
+    core/test_server.cpp
+    core/test_toolcall.cpp
+    core/test_http.cpp
+    core/test_local.cpp
+    core/test_events.cpp
+    core/test_objecttree.cpp
+    core/test_introspection.cpp
+)
+target_include_directories(qtmcp_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+
+if(TARGET QtMcpWidgets AND TARGET QtMcpQuick)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Qml)
+    qtmcp_add_test(qtmcp_gui_tests
+        gui/main.cpp
+        gui/guifixture.h
+        gui/test_windows.cpp
+        gui/test_input.cpp
+        gui/test_widgets.cpp
+        gui/test_quick.cpp
+    )
+    target_link_libraries(qtmcp_gui_tests PRIVATE QtMcp::Widgets QtMcp::Quick Qt6::Qml)
+endif()

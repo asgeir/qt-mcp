@@ -1,0 +1,436 @@
+/// @file objecttree.cpp
+/// @brief ObjectTree: providers, object specs, describe() and QVariant/JSON conversion.
+
+#include <qtmcp/objecttree.h>
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QSet>
+#include <QtCore/QLineF>
+#include <QtCore/QMetaEnum>
+#include <QtCore/QMetaProperty>
+#include <QtCore/QPoint>
+#include <QtCore/QRect>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QSize>
+#include <QtCore/QUrl>
+
+#include <array>
+#include <cstring>
+#include <utility>
+
+namespace QtMcp::ObjectTree {
+
+namespace {
+
+/// @brief Registered providers, in registration order.
+struct Registry
+{
+    QList<std::pair<QString, RootsProvider>> roots; ///< Roots providers by key.
+    QList<std::pair<QString, ChildrenProvider>> children; ///< Children providers by key.
+};
+
+/// @brief The process-wide provider registry.
+Registry &registry()
+{
+    static Registry r;
+    return r;
+}
+
+/// @brief Replaces the entry for @p key, or appends one.
+template <typename List, typename Value>
+void upsert(List &list, const QString &key, Value value)
+{
+    for (auto &entry : list) {
+        if (entry.first == key) {
+            entry.second = std::move(value);
+            return;
+        }
+    }
+    list.append({key, std::move(value)});
+}
+
+/// @brief Safety limit on the number of objects one search visits.
+constexpr int kMaxSearchNodes = 200000;
+
+} // namespace
+
+void addRootsProvider(const QString &key, RootsProvider provider)
+{
+    upsert(registry().roots, key, std::move(provider));
+}
+
+void addChildrenProvider(const QString &key, ChildrenProvider provider)
+{
+    upsert(registry().children, key, std::move(provider));
+}
+
+QObjectList roots()
+{
+    QObjectList out;
+    for (const auto &[key, provider] : std::as_const(registry().roots)) {
+        Q_UNUSED(key);
+        for (QObject *o : provider()) {
+            if (o && !out.contains(o))
+                out.append(o);
+        }
+    }
+    if (QCoreApplication *app = QCoreApplication::instance(); app && !out.contains(app))
+        out.append(app);
+    return out;
+}
+
+QObjectList children(QObject *object)
+{
+    for (const auto &[key, provider] : std::as_const(registry().children)) {
+        Q_UNUSED(key);
+        if (auto list = provider(object))
+            return *list;
+    }
+    return object->children();
+}
+
+QString idFor(const QObject *object)
+{
+    return QStringLiteral("@0x%1").arg(reinterpret_cast<quintptr>(object), 0, 16);
+}
+
+/// @brief Breadth-first walk from @p start; @p visit returns true to stop. @return Whether it stopped early.
+///
+/// Breadth-first walk; `visit` returns true to stop.
+template <typename Visit>
+static bool walk(const QObjectList &start, Visit visit)
+{
+    QObjectList queue = start;
+    QSet<QObject *> seen;
+    int visited = 0;
+    for (qsizetype i = 0; i < queue.size() && visited < kMaxSearchNodes; ++i) {
+        QObject *o = queue.at(i);
+        if (seen.contains(o))
+            continue;
+        seen.insert(o);
+        ++visited;
+        if (visit(o))
+            return true;
+        queue.append(children(o));
+    }
+    return false;
+}
+
+bool contains(const QObject *object)
+{
+    if (!object)
+        return false;
+    return walk(roots(), [object](QObject *o) { return o == object; });
+}
+
+namespace {
+
+/// @brief One parsed segment of an object spec.
+struct Segment
+{
+    QString className; ///< Required class (inherits()).
+    QString objectName; ///< Required objectName.
+    QString bare; ///< Bare word: matches objectName or class name.
+    QString property; ///< Property to compare.
+    QString value; ///< Required property value (quotes removed).
+};
+
+/// @brief Parses one spec segment ("Class#name[prop=value]" and its parts).
+std::optional<Segment> parseSegment(const QString &text, QString *error)
+{
+    static const QRegularExpression re(QStringLiteral(
+        R"(^([A-Za-z_][\w:]*)?(?:#([^\[\]/]+))?(?:\[([A-Za-z_]\w*)=(.*)\])?$)"));
+    const auto m = re.match(text.trimmed());
+    if (!m.hasMatch()) {
+        if (error)
+            *error = QStringLiteral("Cannot parse object spec segment '%1'").arg(text);
+        return std::nullopt;
+    }
+    Segment s;
+    const QString cls = m.captured(1);
+    s.objectName = m.captured(2);
+    if (!cls.isEmpty() && s.objectName.isEmpty() && !m.hasCaptured(2)) {
+        s.bare = cls;
+    } else {
+        s.className = cls;
+}
+    s.property = m.captured(3);
+    s.value = m.captured(4);
+    if (s.value.size() >= 2 && (s.value.startsWith(QLatin1Char('"')) || s.value.startsWith(QLatin1Char('\'')))
+        && s.value.endsWith(s.value.front()))
+        s.value = s.value.mid(1, s.value.size() - 2);
+    if (s.bare.isEmpty() && s.className.isEmpty() && s.objectName.isEmpty() && s.property.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("Empty object spec segment");
+        return std::nullopt;
+    }
+    return s;
+}
+
+/// @brief Whether @p o matches @p s (ignoring mnemonic ampersands in property values).
+bool matches(const QObject *o, const Segment &s)
+{
+    if (!s.bare.isEmpty() && o->objectName() != s.bare && !o->inherits(s.bare.toLatin1().constData()))
+        return false;
+    if (!s.className.isEmpty() && !o->inherits(s.className.toLatin1().constData()))
+        return false;
+    if (!s.objectName.isEmpty() && o->objectName() != s.objectName)
+        return false;
+    if (!s.property.isEmpty()) {
+        const QVariant v = o->property(s.property.toLatin1().constData());
+        if (!v.isValid())
+            return false;
+        QString str = v.toString();
+        if (str != s.value) {
+            // Ignore mnemonic ampersands, e.g. "&Save" matches "Save".
+            str.remove(QLatin1Char('&'));
+            if (str != s.value)
+                return false;
+        }
+    }
+    return true;
+}
+
+/// Finds the QMetaEnum for an enum or QFlags meta type. Handles enums of
+/// classes and of Q_NAMESPACEs, and flags whose enumerator is registered under
+/// the flags name (Q_FLAG(Options) for enum Option).
+std::optional<QMetaEnum> metaEnumFor(QMetaType type)
+{
+    QByteArray name(type.name());
+    const QMetaObject *mo = type.metaObject();
+    if (!mo && (name.startsWith("Qt::") || name.startsWith("QFlags<Qt::")))
+        mo = &Qt::staticMetaObject; // e.g. Qt::AlignmentFlag, only registered via its QFlags
+    if (!mo)
+        return std::nullopt;
+    if (name.startsWith("QFlags<") && name.endsWith('>'))
+        name = name.mid(7, name.size() - 8);
+    const qsizetype colon = name.lastIndexOf(':');
+    if (colon >= 0)
+        name = name.mid(colon + 1);
+    const int idx = mo->indexOfEnumerator(name.constData());
+    if (idx >= 0)
+        return mo->enumerator(idx);
+    for (int i = 0; i < mo->enumeratorCount(); ++i) {
+        const QMetaEnum e = mo->enumerator(i);
+        if (name == e.enumName())
+            return e;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+QObject *find(const QString &spec, QString *errorMessage)
+{
+    const QString trimmed = spec.trimmed();
+    if (trimmed.isEmpty()) {
+        if (errorMessage)
+            *errorMessage = QStringLiteral("Empty object spec");
+        return nullptr;
+    }
+
+    if (trimmed.startsWith(QLatin1Char('@'))) {
+        bool ok = false;
+        const quintptr ptr = trimmed.mid(1).toULongLong(&ok, 0);
+        QObject *found = nullptr;
+        if (ok) {
+            // Never dereference an arbitrary pointer: only accept objects that
+            // are currently reachable in the tree.
+            walk(roots(), [&](QObject *o) {
+                if (reinterpret_cast<quintptr>(o) == ptr) {
+                    found = o;
+                    return true;
+                }
+                return false;
+            });
+        }
+        if (!found && errorMessage)
+            *errorMessage = QStringLiteral("No live object with id %1 (it may have been destroyed)").arg(trimmed);
+        return found;
+    }
+
+    QObjectList scope = roots();
+    QObject *current = nullptr;
+    const QStringList parts = trimmed.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (const QString &part : parts) {
+        const auto seg = parseSegment(part, errorMessage);
+        if (!seg)
+            return nullptr;
+        QObject *match = nullptr;
+        walk(scope, [&](QObject *o) {
+            if (o != current && matches(o, *seg)) {
+                match = o;
+                return true;
+            }
+            return false;
+        });
+        if (!match) {
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("No object matches '%1'%2")
+                                    .arg(part, current ? QStringLiteral(" below ") + describe(current) : QString());
+}
+            return nullptr;
+        }
+        current = match;
+        scope = children(match);
+    }
+    return current;
+}
+
+QString describe(const QObject *o)
+{
+    QString s = idFor(o) + QLatin1Char(' ') + QString::fromLatin1(o->metaObject()->className());
+    if (!o->objectName().isEmpty())
+        s += QLatin1Char('#') + o->objectName();
+
+    static constexpr std::array<const char *, 5> interesting{"text", "title", "windowTitle", "placeholderText", "currentText"};
+    for (const char *prop : interesting) {
+        const int idx = o->metaObject()->indexOfProperty(prop);
+        if (idx < 0)
+            continue;
+        QString value = o->metaObject()->property(idx).read(o).toString();
+        if (value.isEmpty())
+            continue;
+        if (value.size() > 60)
+            value = value.left(57) + QStringLiteral("...");
+        value.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+        s += QStringLiteral(" %1=\"%2\"").arg(QString::fromLatin1(prop), value);
+        break;
+    }
+    const int vis = o->metaObject()->indexOfProperty("visible");
+    if (vis >= 0 && !o->metaObject()->property(vis).read(o).toBool())
+        s += QStringLiteral(" (hidden)");
+    const int en = o->metaObject()->indexOfProperty("enabled");
+    if (en >= 0 && !o->metaObject()->property(en).read(o).toBool())
+        s += QStringLiteral(" (disabled)");
+    return s;
+}
+
+QJsonValue variantToJson(const QVariant &v)
+{
+    if (!v.isValid())
+        return {QJsonValue::Null};
+
+    const QMetaType type = v.metaType();
+    switch (type.id()) {
+    case QMetaType::QPoint: { const QPoint p = v.toPoint(); return QJsonObject{{QStringLiteral("x"), p.x()}, {QStringLiteral("y"), p.y()}}; }
+    case QMetaType::QPointF: { const QPointF p = v.toPointF(); return QJsonObject{{QStringLiteral("x"), p.x()}, {QStringLiteral("y"), p.y()}}; }
+    case QMetaType::QSize: { const QSize s = v.toSize(); return QJsonObject{{QStringLiteral("width"), s.width()}, {QStringLiteral("height"), s.height()}}; }
+    case QMetaType::QSizeF: { const QSizeF s = v.toSizeF(); return QJsonObject{{QStringLiteral("width"), s.width()}, {QStringLiteral("height"), s.height()}}; }
+    case QMetaType::QRect: {
+        const QRect r = v.toRect();
+        return QJsonObject{{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
+                           {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+    }
+    case QMetaType::QRectF: {
+        const QRectF r = v.toRectF();
+        return QJsonObject{{QStringLiteral("x"), r.x()}, {QStringLiteral("y"), r.y()},
+                           {QStringLiteral("width"), r.width()}, {QStringLiteral("height"), r.height()}};
+    }
+    case QMetaType::QUrl: return v.toUrl().toString();
+    case QMetaType::QByteArray: return QString::fromUtf8(v.toByteArray());
+    case QMetaType::QObjectStar: {
+        const auto *o = v.value<QObject *>();
+        return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
+    }
+    default:
+        break;
+    }
+
+    if (type.flags() & QMetaType::IsEnumeration) {
+        int value = 0;
+        if (!QMetaType::convert(type, v.constData(), QMetaType::fromType<int>(), &value))
+            value = v.toInt();
+        if (const auto e = metaEnumFor(type)) {
+            if (e->isFlag())
+                return QString::fromLatin1(e->valueToKeys(value));
+            if (const char *key = e->valueToKey(value))
+                return QString::fromLatin1(key);
+        }
+        return value;
+    }
+
+    if (type.flags() & QMetaType::PointerToQObject) {
+        const auto *o = v.value<QObject *>();
+        return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
+    }
+
+    QJsonValue j = QJsonValue::fromVariant(v);
+    if (!j.isNull() || v.isNull())
+        return j;
+    if (v.canConvert<QString>())
+        return v.toString();
+    return QStringLiteral("<%1>").arg(QString::fromLatin1(type.name()));
+}
+
+bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
+{
+    const QJsonObject o = json.toObject();
+    const auto num = [&](const char *k) { return o.value(QLatin1StringView(k)).toDouble(); };
+
+    switch (type.id()) {
+    case QMetaType::QPoint: *out = QPoint(static_cast<int>(num("x")), static_cast<int>(num("y"))); return true;
+    case QMetaType::QPointF: *out = QPointF(num("x"), num("y")); return true;
+    case QMetaType::QSize: *out = QSize(static_cast<int>(num("width")), static_cast<int>(num("height"))); return true;
+    case QMetaType::QSizeF: *out = QSizeF(num("width"), num("height")); return true;
+    case QMetaType::QRect: *out = QRect(static_cast<int>(num("x")), static_cast<int>(num("y")), static_cast<int>(num("width")), static_cast<int>(num("height"))); return true;
+    case QMetaType::QRectF: *out = QRectF(num("x"), num("y"), num("width"), num("height")); return true;
+    case QMetaType::QVariant: *out = json.toVariant(); return true;
+    default: break;
+    }
+
+    if ((type.flags() & QMetaType::IsEnumeration) && json.isString()) {
+        if (const auto e = metaEnumFor(type)) {
+            bool ok = false;
+            const QByteArray key = json.toString().toLatin1();
+            const int value = e->isFlag() ? e->keysToValue(key.constData(), &ok) : e->keyToValue(key.constData(), &ok);
+            if (!ok) {
+                if (error)
+                    *error = QStringLiteral("'%1' is not a valid %2").arg(json.toString(), QString::fromLatin1(type.name()));
+                return false;
+            }
+            QVariant v(type);
+            QMetaType::convert(QMetaType::fromType<int>(), &value, type, v.data());
+            *out = std::move(v);
+            return true;
+        }
+    }
+
+    if (type.flags() & QMetaType::PointerToQObject) {
+        if (json.isNull()) {
+            *out = QVariant(type, nullptr);
+            return true;
+        }
+        QObject *target = find(json.toString(), error);
+        if (!target)
+            return false;
+        QVariant v = QVariant::fromValue(target);
+        if (!v.convert(type)) {
+            if (error)
+                *error = QStringLiteral("%1 is not a %2").arg(describe(target), QString::fromLatin1(type.name()));
+            return false;
+        }
+        *out = std::move(v);
+        return true;
+    }
+
+    QVariant v = json.toVariant();
+    if (v.metaType() == type) {
+        *out = std::move(v);
+        return true;
+    }
+    if (!v.convert(type)) {
+        if (error) {
+            *error = QStringLiteral("Cannot convert %1 to %2")
+                         .arg(QString::fromUtf8(QJsonDocument(QJsonArray{json}).toJson(QJsonDocument::Compact)),
+                              QString::fromLatin1(type.name()));
+}
+        return false;
+    }
+    *out = std::move(v);
+    return true;
+}
+
+} // namespace QtMcp::ObjectTree

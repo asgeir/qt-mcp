@@ -1,0 +1,95 @@
+#pragma once
+
+/// @file guiintegration.h
+/// @brief QtMcp::GuiIntegration and the QtMcp::Gui window helpers.
+
+#include <qtmcp/qtmcp_gui_export.h>
+
+#include <QtCore/QObject>
+#include <QtCore/QRectF>
+#include <QtGui/QImage>
+
+#include <memory>
+#include <optional>
+
+QT_BEGIN_NAMESPACE
+class QWindow;
+QT_END_NAMESPACE
+
+namespace QtMcp {
+
+/// @brief Hooks that let a UI toolkit built on QtGui (Qt Widgets, Qt Quick or
+///        your own) tell the GUI tools how to grab, hit-test and locate its objects.
+///
+/// Every method has a "not handled" default, so an integration only
+/// implements what it knows about. Integrations are consulted in registration
+/// order until one handles a request.
+class QTMCP_GUI_EXPORT GuiIntegration
+{
+public:
+    /// @brief Destroys the integration.
+    virtual ~GuiIntegration();
+
+    /// @brief Unique name; registering another integration with the same name replaces this one.
+    virtual QString name() const = 0;
+
+    /// @brief Renders the window's contents.
+    /// @return The image, or std::nullopt to fall through to the next
+    ///         integration and finally QScreen::grabWindow().
+    virtual std::optional<QImage> grabWindow(QWindow *window) { Q_UNUSED(window); return std::nullopt; }
+
+    /// @brief Where @p object is on screen.
+    /// @param object The object to locate.
+    /// @param window Receives the window that shows it.
+    /// @param rect Receives its rectangle in window (logical) coordinates.
+    /// @return Whether this integration handled the object and it is visible.
+    virtual bool objectGeometry(QObject *object, QWindow **window, QRectF *rect)
+    { Q_UNUSED(object); Q_UNUSED(window); Q_UNUSED(rect); return false; }
+
+    /// @brief The object that represents a top-level window in the object
+    ///        tree (e.g. its QWidget), or nullptr to use the QWindow itself.
+    virtual QObject *objectForWindow(QWindow *window) { Q_UNUSED(window); return nullptr; }
+
+    /// @brief Visual children of @p object if they differ from QObject::children(),
+    ///        or std::nullopt if not handled.
+    virtual std::optional<QObjectList> children(QObject *object) { Q_UNUSED(object); return std::nullopt; }
+
+    /// @brief The deepest object at @p pos (window coordinates), or nullptr if not handled.
+    virtual QObject *objectAt(QWindow *window, const QPointF &pos) { Q_UNUSED(window); Q_UNUSED(pos); return nullptr; }
+};
+
+/// @brief Window lookup, grabbing and geometry, dispatched to the registered
+///        GuiIntegration objects. Use from the GUI thread.
+namespace Gui {
+
+/// @brief Registers @p integration, replacing one with the same name().
+QTMCP_GUI_EXPORT void registerIntegration(std::unique_ptr<GuiIntegration> integration);
+
+/// @brief Finds a window.
+///
+/// An empty spec picks the focus window, then a modal window, then the first
+/// visible normal window. Otherwise the spec may be a window id ("@0x..."),
+/// an exact or partial title (case-insensitive), an objectName, or an object
+/// spec for anything inside a window.
+/// @param spec What to look for.
+/// @param errorMessage Receives why nothing matched, listing the visible windows (optional).
+/// @return The window, or nullptr.
+QTMCP_GUI_EXPORT QWindow *findWindow(const QString &spec, QString *errorMessage = nullptr);
+/// @brief All visible top-level windows.
+QTMCP_GUI_EXPORT QList<QWindow *> visibleWindows();
+
+/// @brief Where @p object is on screen (see GuiIntegration::objectGeometry()).
+///        A QWindow is its own window with its full rectangle.
+QTMCP_GUI_EXPORT bool objectGeometry(QObject *object, QWindow **window, QRectF *rect);
+/// @brief The object representing @p window in the object tree, or nullptr for the window itself.
+QTMCP_GUI_EXPORT QObject *objectForWindow(QWindow *window);
+/// @brief The deepest object at @p pos in @p window, or nullptr.
+QTMCP_GUI_EXPORT QObject *objectAt(QWindow *window, const QPointF &pos);
+/// @brief Renders @p window (device pixels).
+/// @return The image, or a null image with @p errorMessage set.
+QTMCP_GUI_EXPORT QImage grabWindow(QWindow *window, QString *errorMessage = nullptr);
+/// @brief One-line summary: `@id Class "Title"`.
+QTMCP_GUI_EXPORT QString describeWindow(QWindow *window);
+
+} // namespace Gui
+} // namespace QtMcp

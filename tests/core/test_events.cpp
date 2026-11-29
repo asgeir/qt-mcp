@@ -1,0 +1,300 @@
+// Event sources, the Qt log source, and the events_read / events_wait tools.
+
+#include <qtmcp/eventsource.h>
+#include <qtmcp/logeventsource.h>
+#include <qtmcp/server.h>
+
+#include "testsupport.h"
+
+#include <QtCore/QLoggingCategory>
+#include <QtCore/QPointer>
+#include <QtCore/QThread>
+
+#include <gtest/gtest.h>
+
+using namespace QtMcp;
+using namespace QtMcpTest;
+
+Q_LOGGING_CATEGORY(lcTest, "qtmcp.test")
+
+namespace {
+
+/// @brief Fixture with a server, one custom event source and a connected client.
+class EventsTest : public ::testing::Test
+{
+protected:
+    /// @brief Starts the server, adds the source and connects the client.
+    void SetUp() override
+    {
+        name = uniqueName(QStringLiteral("events"));
+        ASSERT_TRUE(server.listenLocal(name));
+        source = new EventSource(QStringLiteral("net"));
+        source->setDescription(QStringLiteral("network traffic"));
+        server.addEventSource(source);
+        client = std::make_unique<LocalClient>(name);
+        client->initialize();
+    }
+
+    /// @brief Calls events_read with the given arguments.
+    QJsonObject read(const QJsonObject &args = {}) { return client->callTool(QStringLiteral("events_read"), args); }
+
+    Server server; ///< Server under test.
+    QString name; ///< Local socket name.
+    QPointer<EventSource> source; ///< The "net" source (owned by the server).
+    std::unique_ptr<LocalClient> client; ///< Initialized client.
+};
+
+} // namespace
+
+TEST_F(EventsTest, SourceIsOwnedAndToolsRegistered)
+{
+    EXPECT_EQ(source->parent(), &server);
+    EXPECT_EQ(source->name(), QStringLiteral("net"));
+    EXPECT_EQ(source->description(), QStringLiteral("network traffic"));
+    EXPECT_TRUE(server.hasTool(QStringLiteral("events_read")));
+    EXPECT_TRUE(server.hasTool(QStringLiteral("events_wait")));
+    EXPECT_EQ(server.eventSources(), QList<EventSource *>{source.data()});
+    server.addEventSource(source); // adding twice is a no-op
+    EXPECT_EQ(server.eventSources().size(), 1);
+}
+
+TEST_F(EventsTest, ReadNewestAndFilters)
+{
+    source->emitEvent(LogLevel::Debug, QStringLiteral("connecting"), QStringLiteral("tcp"));
+    source->emitEvent(LogLevel::Warning, QStringLiteral("slow response"), QStringLiteral("http"), {{QStringLiteral("ms"), 900}});
+    source->emitEvent(LogLevel::Error, QStringLiteral("timeout"), QStringLiteral("http"));
+
+    QJsonObject r = read();
+    EXPECT_EQ(r.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("count")).toInt(), 3);
+    EXPECT_EQ(r.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("lastSequence")).toInt(), 3);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("{\"ms\":900}")));
+
+    EXPECT_EQ(read({{QStringLiteral("minLevel"), QStringLiteral("warning")}})
+                  .value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("count")).toInt(), 2);
+    EXPECT_EQ(read({{QStringLiteral("contains"), QStringLiteral("TCP")}})
+                  .value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("count")).toInt(), 1);
+    EXPECT_EQ(read({{QStringLiteral("regex"), QStringLiteral("^time")}})
+                  .value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("count")).toInt(), 1);
+    EXPECT_EQ(read({{QStringLiteral("regex"), QStringLiteral("^htt")}})
+                  .value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("count")).toInt(), 2);
+    EXPECT_EQ(read({{QStringLiteral("sources"), QJsonArray{QStringLiteral("net")}}})
+                  .value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("count")).toInt(), 3);
+    EXPECT_TRUE(read({{QStringLiteral("minLevel"), QStringLiteral("loud")}}).value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(read({{QStringLiteral("regex"), QStringLiteral("(")}}).value(QStringLiteral("isError")).toBool());
+
+    // Newest-first limit reports omitted older matches.
+    r = read({{QStringLiteral("limit"), 2}});
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("older matches omitted")));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("timeout")));
+    EXPECT_FALSE(resultText(r).contains(QStringLiteral("connecting")));
+}
+
+TEST_F(EventsTest, TailWithSinceSequence)
+{
+    for (int i = 0; i < 5; ++i)
+        source->emitEvent(LogLevel::Info, QStringLiteral("e%1").arg(i));
+    QJsonObject r = read({{QStringLiteral("sinceSequence"), 1}, {QStringLiteral("limit"), 2}});
+    QJsonObject sc = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(sc.value(QStringLiteral("count")).toInt(), 2);
+    EXPECT_TRUE(sc.value(QStringLiteral("more")).toBool());
+    EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), 3);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("sinceSequence=3")));
+
+    r = read({{QStringLiteral("sinceSequence"), 5}});
+    sc = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(sc.value(QStringLiteral("count")).toInt(), 0);
+    EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), 5);
+}
+
+TEST_F(EventsTest, EmptyBufferRead)
+{
+    const QJsonObject sc = read().value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(sc.value(QStringLiteral("count")).toInt(), 0);
+    EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), 0);
+}
+
+TEST_F(EventsTest, CapacityTrimsOldEvents)
+{
+    server.setEventBufferCapacity(3);
+    EXPECT_EQ(server.eventBufferCapacity(), 3);
+    for (int i = 0; i < 6; ++i)
+        source->emitEvent(LogLevel::Info, QStringLiteral("e%1").arg(i));
+    const QString text = resultText(read());
+    EXPECT_TRUE(text.contains(QStringLiteral("#4..#6")));
+    EXPECT_FALSE(text.contains(QStringLiteral(": e2")));
+    server.setEventBufferCapacity(1);
+    EXPECT_TRUE(resultText(read()).contains(QStringLiteral("#6..#6")));
+    server.setEventBufferCapacity(0);
+    EXPECT_EQ(server.eventBufferCapacity(), 1);
+}
+
+TEST_F(EventsTest, WaitReturnsExistingMatch)
+{
+    source->emitEvent(LogLevel::Info, QStringLiteral("ready"));
+    const QJsonObject r = client->callTool(QStringLiteral("events_wait"),
+                                           {{QStringLiteral("sinceSequence"), 0}, {QStringLiteral("contains"), QStringLiteral("ready")}});
+    EXPECT_TRUE(r.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("matched")).toBool());
+}
+
+TEST_F(EventsTest, WaitForFutureEvent)
+{
+    source->emitEvent(LogLevel::Info, QStringLiteral("old ready"));
+    const int id = client->sendRequest(QStringLiteral("tools/call"),
+                                       {{QStringLiteral("name"), QStringLiteral("events_wait")},
+                                        {QStringLiteral("arguments"), QJsonObject{{QStringLiteral("contains"), QStringLiteral("ready")},
+                                                                                  {QStringLiteral("timeoutMs"), 3000}}}});
+    spin(50);
+    source->emitEvent(LogLevel::Info, QStringLiteral("unrelated"));
+    source->emitEvent(LogLevel::Info, QStringLiteral("now ready"));
+    const QJsonObject r = client->waitForResponse(id).value(QStringLiteral("result")).toObject();
+    EXPECT_TRUE(r.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("matched")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("now ready")));
+    EXPECT_FALSE(resultText(r).contains(QStringLiteral("old ready")));
+}
+
+TEST_F(EventsTest, WaitTimesOut)
+{
+    const QJsonObject r = client->callTool(QStringLiteral("events_wait"),
+                                           {{QStringLiteral("contains"), QStringLiteral("never")}, {QStringLiteral("timeoutMs"), 50}});
+    EXPECT_FALSE(r.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("matched")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Timed out")));
+    EXPECT_TRUE(client->callTool(QStringLiteral("events_wait"), {{QStringLiteral("regex"), QStringLiteral("[")}})
+                    .value(QStringLiteral("isError")).toBool());
+}
+
+TEST_F(EventsTest, CancelledWaitIsRemoved)
+{
+    const int id = client->sendRequest(QStringLiteral("tools/call"),
+                                       {{QStringLiteral("name"), QStringLiteral("events_wait")},
+                                        {QStringLiteral("arguments"), QJsonObject{{QStringLiteral("timeoutMs"), 5000}}}});
+    spin(50);
+    client->notify(QStringLiteral("notifications/cancelled"), {{QStringLiteral("requestId"), id}});
+    spin(50);
+    source->emitEvent(LogLevel::Info, QStringLiteral("after cancel"));
+    EXPECT_TRUE(client->waitForResponse(id, 200).isEmpty());
+}
+
+TEST_F(EventsTest, WaiterWhoseClientLeftIsDiscarded)
+{
+    {
+        LocalClient other(name);
+        other.initialize();
+        other.sendRequest(QStringLiteral("tools/call"),
+                          {{QStringLiteral("name"), QStringLiteral("events_wait")},
+                           {QStringLiteral("arguments"), QJsonObject{{QStringLiteral("timeoutMs"), 5000}}}});
+        spin(50);
+    }
+    spin(50);
+    source->emitEvent(LogLevel::Info, QStringLiteral("x"));
+    EXPECT_EQ(read().value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("count")).toInt(), 1);
+}
+
+TEST_F(EventsTest, LogNotificationsAndResource)
+{
+    client->request(QStringLiteral("logging/setLevel"), {{QStringLiteral("level"), QStringLiteral("debug")}});
+    client->request(QStringLiteral("resources/subscribe"), {{QStringLiteral("uri"), QStringLiteral("events://net")}});
+    const qsizetype from = client->notifications().size();
+    source->emitEvent(LogLevel::Notice, QStringLiteral("hello"));
+    ASSERT_TRUE(client->waitForNotification(QStringLiteral("notifications/message"), 2000, from));
+    EXPECT_TRUE(client->waitForNotification(QStringLiteral("notifications/resources/updated"), 2000, from));
+
+    const QString text = client->request(QStringLiteral("resources/read"), {{QStringLiteral("uri"), QStringLiteral("events://net")}})
+                             .value(QStringLiteral("result")).toObject().value(QStringLiteral("contents")).toArray()
+                             .at(0).toObject().value(QStringLiteral("text")).toString();
+    EXPECT_TRUE(text.contains(QStringLiteral("hello")));
+}
+
+TEST_F(EventsTest, EventsFromOtherThreads)
+{
+    EventSource *src = source;
+    std::unique_ptr<QThread> thread(QThread::create([src] { src->emitEvent(LogLevel::Info, QStringLiteral("from thread")); }));
+    thread->start();
+    thread->wait();
+    EXPECT_TRUE(waitUntil([&] { return resultText(read()).contains(QStringLiteral("from thread")); }));
+}
+
+TEST_F(EventsTest, DestroyedSourceIsRemoved)
+{
+    delete source;
+    EXPECT_TRUE(waitUntil([&] { return server.eventSources().isEmpty(); }));
+    EXPECT_FALSE(client->request(QStringLiteral("resources/read"), {{QStringLiteral("uri"), QStringLiteral("events://net")}})
+                     .contains(QStringLiteral("result")));
+}
+
+TEST(EventSourceDescription, ResourceDescriptionWithoutDescription)
+{
+    Server s;
+    auto *src = new EventSource(QStringLiteral("plain"), &s);
+    s.addEventSource(src);
+    EXPECT_EQ(src->parent(), &s);
+    EXPECT_TRUE(s.hasTool(QStringLiteral("events_read")));
+}
+
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// @brief Messages seen by recordingHandler().
+QStringList &forwarded()
+{
+    static QStringList list;
+    return list;
+}
+
+/// @brief Message handler that records messages in forwarded().
+void recordingHandler(QtMsgType /*unused*/, const QMessageLogContext & /*unused*/, const QString &msg)
+{
+    forwarded() << msg;
+}
+
+} // namespace
+
+TEST(LogEventSource, CapturesAndForwards)
+{
+    forwarded().clear();
+    QtMessageHandler original = qInstallMessageHandler(recordingHandler);
+    {
+        Server server;
+        const QString n = uniqueName(QStringLiteral("log"));
+        ASSERT_TRUE(server.listenLocal(n));
+        auto *log = new LogEventSource(&server); // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): owned by server (QObject parent)
+        ASSERT_TRUE(log->isActive());
+        server.addEventSource(log);
+
+        const LogEventSource second;
+        EXPECT_FALSE(second.isActive());
+
+        qDebug("plain debug");
+        qInfo("info");
+        qWarning("warn");
+        qCritical("crit");
+        qCInfo(lcTest) << "categorized";
+
+        std::unique_ptr<QThread> worker(QThread::create([] { qInfo("from worker"); }));
+        worker->setObjectName(QStringLiteral("worker"));
+        worker->start();
+        worker->wait();
+        std::unique_ptr<QThread> anon(QThread::create([] { qInfo("from anon"); }));
+        anon->start();
+        anon->wait();
+
+        LocalClient c(n);
+        c.initialize();
+        ASSERT_TRUE(waitUntil([&] {
+            return c.callToolText(QStringLiteral("events_read")).contains(QStringLiteral("from anon"));
+        }));
+        const QString text = c.callToolText(QStringLiteral("events_read"));
+        EXPECT_TRUE(text.contains(QStringLiteral("debug log: plain debug")));
+        EXPECT_TRUE(text.contains(QStringLiteral("warning log: warn")));
+        EXPECT_TRUE(text.contains(QStringLiteral("error log: crit")));
+        EXPECT_TRUE(text.contains(QStringLiteral("log[qtmcp.test]: categorized")));
+        EXPECT_TRUE(text.contains(QStringLiteral("\"thread\":\"0x")));
+        EXPECT_TRUE(text.contains(QStringLiteral("\"thread\":\"worker\"")));
+        EXPECT_TRUE(forwarded().contains(QStringLiteral("warn")));
+    }
+    // The source restored our handler when it was destroyed.
+    forwarded().clear();
+    qInfo("after");
+    EXPECT_TRUE(forwarded().contains(QStringLiteral("after")));
+    qInstallMessageHandler(original);
+}

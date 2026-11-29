@@ -1,0 +1,81 @@
+#pragma once
+
+/// @file objecttree.h
+/// @brief QtMcp::ObjectTree: the application's object tree, object specs and
+///        QVariant/JSON conversion.
+
+#include <qtmcp/types.h>
+
+#include <QtCore/QObject>
+#include <QtCore/QVariant>
+
+/// @brief Process-wide view of the application's object tree, used by the
+///        introspection tools and by tools that target objects (clicks, screenshots).
+///
+/// The tree starts at a set of roots (by default the QCoreApplication) and
+/// descends through QObject::children(). Integrations (QtMcp::Gui, Widgets,
+/// Quick) add roots such as top-level windows, and replace the children of
+/// objects whose visual children differ from their QObject children (e.g.
+/// QQuickItem::childItems()).
+///
+/// Object specs, as accepted by find():
+/// | Spec                                  | Meaning |
+/// |---------------------------------------|---------|
+/// | `@0x7f8e4c00a0`                       | an id previously returned by idFor() or the tools |
+/// | `okButton`                            | first object whose objectName or class is okButton |
+/// | `QPushButton#ok`                      | class (inherits) and objectName |
+/// | `#ok`                                 | objectName only |
+/// | `QPushButton[text=OK]`                | class plus property value (also `[text=OK]`) |
+/// | `mainWindow/QPushButton[text=Save]`   | path; each segment is searched below the previous match |
+///
+/// Not thread-safe; use from the GUI thread.
+namespace QtMcp::ObjectTree {
+
+/// @brief Returns additional root objects.
+using RootsProvider = std::function<QObjectList()>;
+/// @brief Returns the children of an object, or std::nullopt to fall through
+///        to the next provider and finally QObject::children().
+using ChildrenProvider = std::function<std::optional<QObjectList>(QObject *)>;
+
+/// @brief Registers (or, for an existing @p key, replaces) a roots provider.
+QTMCP_CORE_EXPORT void addRootsProvider(const QString &key, RootsProvider provider);
+/// @brief Registers (or, for an existing @p key, replaces) a children provider.
+QTMCP_CORE_EXPORT void addChildrenProvider(const QString &key, ChildrenProvider provider);
+
+/// @brief All roots, without duplicates; always includes the application object.
+QTMCP_CORE_EXPORT QObjectList roots();
+/// @brief The children of @p object according to the providers.
+QTMCP_CORE_EXPORT QObjectList children(QObject *object);
+
+/// @brief The id of @p object ("@0x..."), accepted by find().
+QTMCP_CORE_EXPORT QString idFor(const QObject *object);
+/// @brief Resolves an object spec (see the namespace documentation).
+///
+/// Ids are only accepted for objects currently reachable from the roots, so a
+/// stale id never dereferences a dangling pointer.
+/// @param spec The object spec.
+/// @param errorMessage Receives a description of why nothing matched (optional).
+/// @return The object, or nullptr.
+QTMCP_CORE_EXPORT QObject *find(const QString &spec, QString *errorMessage = nullptr);
+/// @brief Whether @p object is reachable from the roots (and therefore safe to use).
+QTMCP_CORE_EXPORT bool contains(const QObject *object);
+
+/// @brief One-line summary: `@id Class#name text="..." (hidden) (disabled)`.
+QTMCP_CORE_EXPORT QString describe(const QObject *object);
+
+/// @brief Converts a QVariant to JSON.
+///
+/// Handles geometry types ({x, y, width, height}), URLs, byte arrays, enums and
+/// flags (as key names), QObject pointers (as ids) and everything
+/// QJsonValue::fromVariant() supports; other types fall back to their string
+/// form or "<TypeName>".
+QTMCP_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);
+/// @brief Converts JSON to a QVariant of type @p type (the inverse of variantToJson()).
+/// @param json The value to convert.
+/// @param type The target meta type.
+/// @param out Receives the converted value.
+/// @param error Receives a description if conversion fails (optional).
+/// @return Whether the conversion succeeded.
+QTMCP_CORE_EXPORT bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QString *error);
+
+} // namespace QtMcp::ObjectTree

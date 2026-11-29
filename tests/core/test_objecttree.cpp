@@ -1,0 +1,221 @@
+// ObjectTree: roots/children providers, object specs, describe() and
+// QVariant <-> JSON conversion.
+
+#include <qtmcp/objecttree.h>
+
+#include "testobject.h"
+#include "testsupport.h"
+
+#include <gtest/gtest.h>
+
+using namespace QtMcp;
+using namespace QtMcp::ObjectTree;
+using namespace QtMcpTest;
+
+namespace {
+
+/// @brief Fixture building a small object tree under the application object.
+class ObjectTreeTest : public ::testing::Test
+{
+protected:
+    /// @brief Builds root > {panel > {ok, cancel}, other}.
+    void SetUp() override
+    {
+        root = new TestObject(QCoreApplication::instance(), QStringLiteral("root"));
+        panel = new TestObject(root, QStringLiteral("panel"));
+        ok = new TestObject(panel, QStringLiteral("ok"));
+        ok->m_text = QStringLiteral("&OK");
+        cancel = new TestObject(panel, QStringLiteral("cancel"));
+        cancel->m_text = QStringLiteral("Cancel");
+        cancel->m_enabled = false;
+        other = new QObject(root);
+        other->setObjectName(QStringLiteral("other"));
+    }
+
+    /// @brief Deletes the tree.
+    void TearDown() override { delete root; }
+
+    TestObject *root = nullptr; ///< "root", child of the application.
+    TestObject *panel = nullptr; ///< "panel" under root.
+    TestObject *ok = nullptr; ///< "ok" under panel, text "&OK".
+    TestObject *cancel = nullptr; ///< "cancel" under panel, text "Cancel", disabled.
+    QObject *other = nullptr; ///< Plain QObject "other" under root.
+};
+
+} // namespace
+
+TEST_F(ObjectTreeTest, RootsIncludeApplication)
+{
+    EXPECT_TRUE(roots().contains(QCoreApplication::instance()));
+    EXPECT_TRUE(contains(ok));
+    EXPECT_FALSE(contains(nullptr));
+    const QObject orphan;
+    EXPECT_FALSE(contains(&orphan));
+}
+
+TEST_F(ObjectTreeTest, ProvidersAddAndReplace)
+{
+    QObject extra;
+    extra.setObjectName(QStringLiteral("extraRoot"));
+    addRootsProvider(QStringLiteral("test"), [&] { return QObjectList{&extra, nullptr, &extra}; });
+    EXPECT_EQ(roots().count(&extra), 1);
+    EXPECT_EQ(find(QStringLiteral("extraRoot")), &extra);
+
+    // Visual children override: hide "cancel" from the tree.
+    addChildrenProvider(QStringLiteral("test"), [this](QObject *o) -> std::optional<QObjectList> {
+        if (o == panel)
+            return QObjectList{ok};
+        return std::nullopt;
+    });
+    EXPECT_EQ(children(panel), QObjectList{ok});
+    EXPECT_EQ(children(root), root->children());
+    EXPECT_EQ(find(QStringLiteral("cancel")), nullptr);
+
+    addRootsProvider(QStringLiteral("test"), [] { return QObjectList(); });
+    addChildrenProvider(QStringLiteral("test"), [](QObject *) -> std::optional<QObjectList> { return std::nullopt; });
+    EXPECT_EQ(find(QStringLiteral("extraRoot")), nullptr);
+    EXPECT_EQ(find(QStringLiteral("cancel")), cancel);
+}
+
+TEST_F(ObjectTreeTest, FindBySpec)
+{
+    QString error;
+    EXPECT_EQ(find(QStringLiteral("ok")), ok);
+    EXPECT_EQ(find(QStringLiteral("#cancel")), cancel);
+    EXPECT_EQ(find(QStringLiteral("QtMcpTest::TestObject#panel")), panel);
+    EXPECT_EQ(find(QStringLiteral("root/[text=Cancel]")), cancel);
+    EXPECT_EQ(find(QStringLiteral("root/[text=OK]")), ok);          // mnemonic ignored
+    EXPECT_EQ(find(QStringLiteral("root/[text=\"Cancel\"]")), cancel);
+    EXPECT_EQ(find(QStringLiteral("root/[text='&OK']")), ok);
+    EXPECT_EQ(find(QStringLiteral("root/panel/cancel")), cancel);
+    EXPECT_EQ(find(QStringLiteral(" #other ")), other);
+    EXPECT_EQ(find(idFor(cancel)), cancel);
+
+    EXPECT_EQ(find(QStringLiteral("root/[text=Nope]"), &error), nullptr);
+    EXPECT_TRUE(error.contains(QStringLiteral("below"))) << error.toStdString();
+    EXPECT_EQ(find(QStringLiteral("root/[nosuchprop=1]"), &error), nullptr);
+    EXPECT_EQ(find(QStringLiteral("QTimer#ok"), &error), nullptr);
+    EXPECT_EQ(find(QStringLiteral("#nope"), &error), nullptr);
+    EXPECT_FALSE(error.contains(QStringLiteral("below")));
+    EXPECT_EQ(find(QStringLiteral(""), &error), nullptr);
+    EXPECT_TRUE(error.contains(QStringLiteral("Empty")));
+    EXPECT_EQ(find(QStringLiteral("bad[seg"), &error), nullptr);
+    EXPECT_TRUE(error.contains(QStringLiteral("Cannot parse")));
+    EXPECT_EQ(find(QStringLiteral("@0x1"), &error), nullptr);
+    EXPECT_TRUE(error.contains(QStringLiteral("No live object")));
+    EXPECT_EQ(find(QStringLiteral("@zz"), &error), nullptr);
+    EXPECT_EQ(find(QStringLiteral("nope")), nullptr); // null error pointer is fine
+}
+
+TEST_F(ObjectTreeTest, Describe)
+{
+    EXPECT_EQ(describe(ok), idFor(ok) + QStringLiteral(" QtMcpTest::TestObject#ok text=\"&OK\""));
+    EXPECT_TRUE(describe(cancel).endsWith(QStringLiteral("(disabled)")));
+    panel->m_visible = false;
+    EXPECT_TRUE(describe(panel).contains(QStringLiteral("(hidden)")));
+    ok->m_text = QString(100, QLatin1Char('x')) + QStringLiteral("\n");
+    EXPECT_TRUE(describe(ok).contains(QStringLiteral("...\"")));
+    ok->m_text = QStringLiteral("a\nb");
+    EXPECT_TRUE(describe(ok).contains(QStringLiteral("a\\nb")));
+    EXPECT_EQ(describe(other), idFor(other) + QStringLiteral(" QObject#other"));
+    const QObject unnamed;
+    EXPECT_EQ(describe(&unnamed), idFor(&unnamed) + QStringLiteral(" QObject"));
+}
+
+TEST(VariantToJson, ValueTypes)
+{
+    EXPECT_TRUE(variantToJson(QVariant()).isNull());
+    EXPECT_EQ(variantToJson(QPoint(1, 2)).toObject().value(QStringLiteral("y")).toInt(), 2);
+    EXPECT_EQ(variantToJson(QPointF(1.5, 2)).toObject().value(QStringLiteral("x")).toDouble(), 1.5);
+    EXPECT_EQ(variantToJson(QSize(3, 4)).toObject().value(QStringLiteral("height")).toInt(), 4);
+    EXPECT_EQ(variantToJson(QSizeF(3, 4.5)).toObject().value(QStringLiteral("height")).toDouble(), 4.5);
+    EXPECT_EQ(variantToJson(QRect(1, 2, 3, 4)).toObject().value(QStringLiteral("width")).toInt(), 3);
+    EXPECT_EQ(variantToJson(QRectF(1, 2, 3, 4.5)).toObject().value(QStringLiteral("height")).toDouble(), 4.5);
+    EXPECT_EQ(variantToJson(QUrl(QStringLiteral("http://x/"))).toString(), QStringLiteral("http://x/"));
+    EXPECT_EQ(variantToJson(QByteArray("raw")).toString(), QStringLiteral("raw"));
+    EXPECT_EQ(variantToJson(42).toInt(), 42);
+    EXPECT_EQ(variantToJson(QStringList{QStringLiteral("a")}).toArray().size(), 1);
+    EXPECT_TRUE(variantToJson(QVariant::fromValue(Opaque{1})).toString().startsWith(QStringLiteral("<")));
+    EXPECT_EQ(variantToJson(QVariant(QDate(2026, 1, 2))).toString(), QStringLiteral("2026-01-02"));
+}
+
+TEST(VariantToJson, EnumsFlagsAndObjects)
+{
+    EXPECT_EQ(variantToJson(QVariant::fromValue(TestObject::Busy)).toString(), QStringLiteral("Busy"));
+    // An enum value without a key is reported as its number.
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): deliberately out of range
+    EXPECT_EQ(variantToJson(QVariant::fromValue(static_cast<TestObject::Mode>(17))).toInt(), 17);
+    EXPECT_EQ(variantToJson(QVariant::fromValue(TestObject::Options(TestObject::Fast | TestObject::Safe))).toString(),
+              QStringLiteral("Fast|Safe"));
+    TestObject o(nullptr, QStringLiteral("o"));
+    EXPECT_EQ(variantToJson(QVariant::fromValue(static_cast<QObject *>(&o))).toString(), idFor(&o));
+    EXPECT_TRUE(variantToJson(QVariant::fromValue(static_cast<QObject *>(nullptr))).isNull());
+    EXPECT_EQ(variantToJson(QVariant::fromValue(&o)).toString(), idFor(&o));
+    EXPECT_TRUE(variantToJson(QVariant::fromValue(static_cast<TestObject *>(nullptr))).isNull());
+    // Enums declared in a Q_NAMESPACE (here Qt::) resolve too.
+    EXPECT_TRUE(variantToJson(QVariant::fromValue(Qt::AlignLeft)).toString().startsWith(QStringLiteral("AlignLeft")));
+    EXPECT_EQ(variantToJson(QVariant::fromValue(Qt::StrongFocus)).toString(), QStringLiteral("StrongFocus"));
+}
+
+TEST(JsonToVariant, Conversions)
+{
+    QVariant v;
+    QString error;
+    const QJsonObject geo{{QStringLiteral("x"), 1}, {QStringLiteral("y"), 2},
+                          {QStringLiteral("width"), 3}, {QStringLiteral("height"), 4}};
+    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QPoint>(), &v, &error));
+    EXPECT_EQ(v.toPoint(), QPoint(1, 2));
+    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QPointF>(), &v, &error));
+    EXPECT_EQ(v.toPointF(), QPointF(1, 2));
+    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QSize>(), &v, &error));
+    EXPECT_EQ(v.toSize(), QSize(3, 4));
+    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QSizeF>(), &v, &error));
+    EXPECT_EQ(v.toSizeF(), QSizeF(3, 4));
+    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QRect>(), &v, &error));
+    EXPECT_EQ(v.toRect(), QRect(1, 2, 3, 4));
+    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QRectF>(), &v, &error));
+    EXPECT_EQ(v.toRectF(), QRectF(1, 2, 3, 4));
+    ASSERT_TRUE(jsonToVariant(QJsonArray{1}, QMetaType::fromType<QVariant>(), &v, &error));
+    EXPECT_EQ(v.toList().size(), 1);
+
+    ASSERT_TRUE(jsonToVariant(QStringLiteral("hi"), QMetaType::fromType<QString>(), &v, &error));
+    EXPECT_EQ(v.toString(), QStringLiteral("hi"));
+    ASSERT_TRUE(jsonToVariant(3, QMetaType::fromType<int>(), &v, &error));
+    EXPECT_EQ(v.metaType(), QMetaType::fromType<int>());
+    ASSERT_TRUE(jsonToVariant(QStringLiteral("12"), QMetaType::fromType<int>(), &v, &error));
+    EXPECT_EQ(v.toInt(), 12);
+    EXPECT_FALSE(jsonToVariant(QJsonObject(), QMetaType::fromType<int>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("Cannot convert")));
+    EXPECT_FALSE(jsonToVariant(QJsonObject(), QMetaType::fromType<int>(), &v, nullptr));
+}
+
+TEST(JsonToVariant, EnumsFlagsAndObjects)
+{
+    QVariant v;
+    QString error;
+    ASSERT_TRUE(jsonToVariant(QStringLiteral("Broken"), QMetaType::fromType<TestObject::Mode>(), &v, &error));
+    EXPECT_EQ(v.value<TestObject::Mode>(), TestObject::Broken);
+    ASSERT_TRUE(jsonToVariant(QStringLiteral("Fast|Safe"), QMetaType::fromType<TestObject::Options>(), &v, &error));
+    EXPECT_EQ(v.value<TestObject::Options>(), TestObject::Options(TestObject::Fast | TestObject::Safe));
+    EXPECT_FALSE(jsonToVariant(QStringLiteral("Weird"), QMetaType::fromType<TestObject::Mode>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("not a valid")));
+    EXPECT_FALSE(jsonToVariant(QStringLiteral("Weird"), QMetaType::fromType<TestObject::Mode>(), &v, nullptr));
+    ASSERT_TRUE(jsonToVariant(1, QMetaType::fromType<TestObject::Mode>(), &v, &error));
+
+    auto *target = new TestObject(QCoreApplication::instance(), QStringLiteral("jsonTarget"));
+    ASSERT_TRUE(jsonToVariant(QStringLiteral("jsonTarget"), QMetaType::fromType<QObject *>(), &v, &error));
+    EXPECT_EQ(v.value<QObject *>(), target);
+    ASSERT_TRUE(jsonToVariant(QStringLiteral("jsonTarget"), QMetaType::fromType<TestObject *>(), &v, &error));
+    EXPECT_EQ(v.value<TestObject *>(), target);
+    ASSERT_TRUE(jsonToVariant(QJsonValue::Null, QMetaType::fromType<QObject *>(), &v, &error));
+    EXPECT_EQ(v.value<QObject *>(), nullptr);
+    EXPECT_FALSE(jsonToVariant(QStringLiteral("nobody"), QMetaType::fromType<QObject *>(), &v, &error));
+
+    auto *plain = new QObject(QCoreApplication::instance());
+    plain->setObjectName(QStringLiteral("plainTarget"));
+    EXPECT_FALSE(jsonToVariant(QStringLiteral("plainTarget"), QMetaType::fromType<TestObject *>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("is not a")));
+    EXPECT_FALSE(jsonToVariant(QStringLiteral("plainTarget"), QMetaType::fromType<TestObject *>(), &v, nullptr));
+    delete plain;
+    delete target;
+}

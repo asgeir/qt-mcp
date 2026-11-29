@@ -1,0 +1,81 @@
+# clang-tidy configuration for QtMcp.
+#
+# Broad production check set; the exclusions below are checks that conflict
+# with idiomatic Qt (parent/child ownership, signals/slots, QStringLiteral,
+# implicit bool conversion of QPointer/QFlags) or are purely stylistic.
+# '#pragma once' is supported by every compiler Qt supports, and enums keep
+# int size because they round-trip through QMetaType/QVariant as int.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -cert-err58-cpp,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-avoid-do-while,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-special-member-functions,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-use-enum-class,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -misc-non-private-member-variables-in-classes,
+  -misc-use-anonymous-namespace,
+  -misc-use-internal-linkage,
+  -modernize-use-trailing-return-type,
+  -modernize-use-nodiscard,
+  -modernize-avoid-c-arrays,
+  -modernize-use-designated-initializers,
+  -modernize-use-ranges,
+  -modernize-use-std-print,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -readability-implicit-bool-conversion,
+  -readability-function-cognitive-complexity,
+  -readability-convert-member-functions-to-static,
+  -readability-redundant-access-specifiers,
+  -readability-avoid-unconditional-preprocessor-if,
+  -readability-math-missing-parentheses,
+  -readability-redundant-member-init,
+  -readability-use-concise-preprocessor-directives,
+  -readability-enum-initial-value,
+  -readability-trailing-comma,
+  -portability-avoid-pragma-once,
+  -performance-enum-size
+
+WarningsAsErrors: '*'
+
+# Only report on our own headers (not Qt, GoogleTest or generated code).
+HeaderFilterRegex: '.*/qt-mcp/(src|tools|examples|tests)/.*'
+ExcludeHeaderFilterRegex: '.*_autogen/.*'
+
+CheckOptions:
+  - key: readability-function-size.LineThreshold
+    value: '400'
+  - key: readability-function-size.StatementThreshold
+    value: '600'
+  - key: misc-const-correctness.AnalyzeValues
+    value: 'true'
+  - key: misc-const-correctness.WarnPointersAsValues
+    value: 'false'
+  - key: cppcoreguidelines-macro-usage.AllowedRegexp
+    value: '^(QTMCP_|Q_)'
+  - key: readability-braces-around-statements.ShortStatementLines
+    value: '2'
+  - key: performance-unnecessary-value-param.AllowedTypes
+    value: 'QPointer;std::shared_ptr;ToolCall'

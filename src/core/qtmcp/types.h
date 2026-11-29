@@ -1,0 +1,232 @@
+#pragma once
+
+/// @file types.h
+/// @brief Value types shared by the QtMcp API: tool definitions and results,
+///        asynchronous tool-call handles, resources, log levels and events.
+
+#include <qtmcp/qtmcp_core_export.h>
+
+#include <QtCore/QByteArray>
+#include <QtCore/QDateTime>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonObject>
+#include <QtCore/QJsonValue>
+#include <QtCore/QString>
+
+#include <functional>
+#include <memory>
+#include <optional>
+
+QT_BEGIN_NAMESPACE
+class QObject;
+QT_END_NAMESPACE
+
+/// @brief Embeddable Model Context Protocol server for Qt applications.
+namespace QtMcp {
+
+class Server;
+
+/// @brief MCP (RFC 5424) log levels, from lowest to highest severity.
+enum class LogLevel {
+    Debug,      ///< Detailed debugging information.
+    Info,       ///< General informational messages.
+    Notice,     ///< Normal but significant events.
+    Warning,    ///< Warning conditions.
+    Error,      ///< Error conditions.
+    Critical,   ///< Critical conditions.
+    Alert,      ///< Action must be taken immediately.
+    Emergency,  ///< The system is unusable.
+};
+
+/// @brief The MCP wire name of @p level, e.g. "warning".
+QTMCP_CORE_EXPORT QString logLevelName(LogLevel level);
+/// @brief Parses an MCP level name (case-insensitive).
+/// @return The level, or std::nullopt for an unknown name.
+QTMCP_CORE_EXPORT std::optional<LogLevel> logLevelFromName(QStringView name);
+/// @brief All level names, lowest severity first.
+QTMCP_CORE_EXPORT QStringList logLevelNames();
+
+// ---------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------
+
+/// @brief Describes a tool as advertised in tools/list.
+struct QTMCP_CORE_EXPORT ToolDefinition
+{
+    QString name;             ///< Unique name, characters [A-Za-z0-9_.-].
+    QString title;            ///< Optional human-readable title.
+    QString description;      ///< What the model reads to decide when to use the tool.
+    QJsonObject inputSchema;  ///< JSON Schema of the arguments; empty means {"type":"object"}.
+    QJsonObject outputSchema; ///< Optional JSON Schema of structuredContent.
+    QJsonObject annotations;  ///< Optional hints (readOnlyHint, destructiveHint, ...).
+
+    /// @brief The definition as a tools/list entry.
+    QJsonObject toJson() const;
+};
+
+/// @brief The result of a tools/call: content blocks, optional structured
+///        content, and an error flag.
+///
+/// Builder methods return a reference so results can be chained:
+/// @code
+/// return ToolResult::text("done").setStructuredContent({{"count", 3}});
+/// @endcode
+class QTMCP_CORE_EXPORT ToolResult
+{
+public:
+    /// @brief An empty, successful result.
+    ToolResult() = default;
+
+    /// @brief A result with a single text block.
+    static ToolResult text(const QString &text);
+    /// @brief A failed result (isError) with an explanatory text block.
+    static ToolResult error(const QString &message);
+    /// @brief A result with a single image block.
+    /// @param data Raw (not base64-encoded) image bytes, e.g. PNG data.
+    /// @param mimeType The image type, e.g. "image/png".
+    static ToolResult image(const QByteArray &data, const QString &mimeType);
+    /// @brief A result whose structuredContent is @p object, plus the same
+    ///        object serialized as text for clients that ignore structured content.
+    static ToolResult structured(const QJsonObject &object);
+
+    /// @brief Appends a text block.
+    ToolResult &addText(const QString &text);
+    /// @brief Appends an image block from raw bytes (encoded to base64 here).
+    ToolResult &addImage(const QByteArray &data, const QString &mimeType);
+    /// @brief Appends an arbitrary MCP content block (e.g. an embedded resource).
+    ToolResult &addContent(const QJsonObject &contentBlock);
+    /// @brief Sets the structuredContent object.
+    ToolResult &setStructuredContent(const QJsonObject &object);
+    /// @brief Marks the result as a tool error (or clears the mark).
+    ToolResult &setError(bool isError = true);
+
+    /// @brief Whether the result is marked as an error.
+    bool isError() const { return m_isError; }
+    /// @brief The content blocks.
+    QJsonArray content() const { return m_content; }
+    /// @brief The result as a tools/call result object.
+    QJsonObject toJson() const;
+
+private:
+    QJsonArray m_content;      ///< Content blocks in order.
+    QJsonObject m_structured;  ///< structuredContent, omitted when empty.
+    bool m_isError = false;    ///< Whether isError is reported.
+};
+
+class ToolCallPrivate;
+
+/// @brief Handle for an in-flight tools/call, used by asynchronous tools.
+///
+/// The handle is cheap to copy; all copies refer to the same call. The call
+/// is answered once finish() (or fail()) is called on any copy. If every copy
+/// is destroyed without finishing, the client receives an error result, so a
+/// forgotten call never hangs the client.
+class QTMCP_CORE_EXPORT ToolCall
+{
+public:
+    /// @brief An invalid handle; every operation on it is a no-op.
+    ToolCall() = default;
+
+    /// @brief Whether the handle refers to a call.
+    bool isValid() const { return d != nullptr; }
+    /// @brief Name of the tool being called.
+    QString toolName() const;
+    /// @brief The call's arguments (already checked against the input schema).
+    QJsonObject arguments() const;
+    /// @brief Id of the MCP session that made the call.
+    QString sessionId() const;
+
+    /// @brief Whether the call has been answered or cancelled (true for invalid handles).
+    bool isFinished() const;
+    /// @brief Whether the client cancelled the call or went away.
+    bool isCancelled() const;
+
+    /// @brief Answers the call. Later calls are ignored.
+    void finish(const ToolResult &result) const;
+    /// @brief Answers the call with ToolResult::error(@p message).
+    void fail(const QString &message) const { finish(ToolResult::error(message)); }
+
+    /// @brief Sends notifications/progress if the client asked for progress.
+    /// @param progress Progress so far.
+    /// @param total Total amount of work, or a negative value if unknown.
+    /// @param message Optional human-readable status.
+    void reportProgress(double progress, double total = -1, const QString &message = {}) const;
+
+    /// @brief Registers @p callback to run when the client cancels the request
+    ///        or disconnects. Ignored once the call has finished.
+    void onCancelled(std::function<void()> callback) const;
+
+    /// @brief A QObject that lives exactly as long as the call is in flight.
+    ///
+    /// Use it as the parent of timers or as the context object of connections
+    /// so they are cleaned up automatically when the call ends.
+    QObject *context() const;
+
+private:
+    friend class ServerPrivate;
+    /// @brief Wraps the shared call state (created by the server).
+    explicit ToolCall(std::shared_ptr<ToolCallPrivate> d) : d(std::move(d)) {}
+    std::shared_ptr<ToolCallPrivate> d; ///< Shared call state.
+};
+
+/// @brief Handler of a synchronous tool: arguments in, result out.
+using ToolHandler = std::function<ToolResult(const QJsonObject &arguments)>;
+/// @brief Handler of an asynchronous tool; answer via ToolCall::finish().
+using AsyncToolHandler = std::function<void(const ToolCall &call)>;
+
+// ---------------------------------------------------------------------------
+// Resources
+// ---------------------------------------------------------------------------
+
+/// @brief Describes a resource as advertised in resources/list.
+struct QTMCP_CORE_EXPORT ResourceDefinition
+{
+    QString uri;          ///< Unique URI, e.g. "app://config".
+    QString name;         ///< Short name; defaults to the URI.
+    QString title;        ///< Optional human-readable title.
+    QString description;  ///< Optional description.
+    QString mimeType;     ///< Default MIME type of the contents.
+
+    /// @brief The definition as a resources/list entry.
+    QJsonObject toJson() const;
+};
+
+/// @brief Contents returned by a ResourceReader: text or binary data.
+struct QTMCP_CORE_EXPORT ResourceContents
+{
+    QString mimeType;       ///< MIME type; empty falls back to the definition's.
+    QString text;           ///< Text contents, used when !isBinary.
+    QByteArray blob;        ///< Raw bytes, used when isBinary (base64-encoded on the wire).
+    bool isBinary = false;  ///< Whether blob rather than text holds the contents.
+
+    /// @brief Text contents.
+    static ResourceContents fromText(const QString &text, const QString &mimeType = QStringLiteral("text/plain"));
+    /// @brief Binary contents.
+    static ResourceContents fromBlob(const QByteArray &data, const QString &mimeType);
+};
+
+/// @brief Produces a resource's contents when a client reads it.
+using ResourceReader = std::function<ResourceContents(const QString &uri)>;
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+/// @brief One entry of an event stream (see EventSource).
+struct QTMCP_CORE_EXPORT Event
+{
+    quint64 sequence = 0;             ///< Assigned by the server; increases monotonically.
+    QDateTime timestamp;              ///< When the event happened.
+    QString source;                   ///< EventSource::name() of the producer.
+    LogLevel level = LogLevel::Info;  ///< Severity.
+    QString category;                 ///< Optional sub-category, e.g. a Qt logging category.
+    QString message;                  ///< Human-readable message.
+    QJsonObject data;                 ///< Extra source-specific fields.
+
+    /// @brief The event as JSON (used for log notifications).
+    QJsonObject toJson() const;
+    /// @brief The event as one line: "#seq time level source[category]: message {data}".
+    QString toLine() const;
+};
+
+} // namespace QtMcp

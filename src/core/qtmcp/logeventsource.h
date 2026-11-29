@@ -1,0 +1,38 @@
+#pragma once
+
+/// @file logeventsource.h
+/// @brief QtMcp::LogEventSource, which turns Qt log output into events.
+
+#include <qtmcp/eventsource.h>
+
+namespace QtMcp {
+
+/// @brief Captures Qt log output (qDebug, qInfo, qWarning, qCritical,
+///        qCDebug, ...) as events named "log".
+///
+/// It installs a Qt message handler. The previously installed handler keeps
+/// receiving every message, so normal console output is unaffected, and it is
+/// restored when the source is destroyed. Only one instance can be active at a
+/// time; further instances are inactive (see isActive()).
+///
+/// Category filtering follows the normal Qt logging rules (QT_LOGGING_RULES,
+/// QLoggingCategory::setFilterRules), since disabled categories never reach the
+/// message handler. Messages are queued to the source's thread, so they appear
+/// once the event loop runs.
+class QTMCP_CORE_EXPORT LogEventSource : public EventSource
+{
+    Q_OBJECT
+public:
+    /// @brief Installs the message handler unless another instance already did.
+    explicit LogEventSource(QObject *parent = nullptr);
+    /// @brief Restores the previous message handler (if this instance is active).
+    ~LogEventSource() override;
+
+    /// @brief Whether this instance installed the message handler.
+    bool isActive() const { return m_active; }
+
+private:
+    bool m_active = false; ///< Whether this instance owns the message handler.
+};
+
+} // namespace QtMcp

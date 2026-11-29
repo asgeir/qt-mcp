@@ -1,0 +1,213 @@
+/// @file guiintegration.cpp
+/// @brief GuiIntegration registry and the Gui window helpers.
+
+#include <qtmcp/guiintegration.h>
+#include <qtmcp/objecttree.h>
+
+#include <QtGui/QGuiApplication>
+#include <QtGui/QPixmap>
+#include <QtGui/QScreen>
+#include <QtGui/QWindow>
+
+#include <vector>
+
+namespace QtMcp {
+
+GuiIntegration::~GuiIntegration() = default;
+
+namespace Gui {
+
+namespace {
+
+/// @brief The registered integrations, in registration order.
+std::vector<std::unique_ptr<GuiIntegration>> &integrations()
+{
+    static std::vector<std::unique_ptr<GuiIntegration>> list;
+    return list;
+}
+
+/// @brief Whether @p w is an ordinary window (not a popup, tooltip, ...).
+bool isNormalWindow(const QWindow *w)
+{
+    const Qt::WindowType type = w->type();
+    return type == Qt::Window || type == Qt::Dialog || type == Qt::Sheet || type == Qt::Tool;
+}
+
+/// @brief Registers the GUI roots/children providers with ObjectTree once.
+void ensureObjectTreeProviders()
+{
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+    ObjectTree::addRootsProvider(QStringLiteral("gui"), [] {
+        QObjectList roots;
+        for (QWindow *w : QGuiApplication::topLevelWindows()) {
+            QObject *o = objectForWindow(w);
+            roots << (o ? o : static_cast<QObject *>(w));
+        }
+        return roots;
+    });
+    ObjectTree::addChildrenProvider(QStringLiteral("gui"), [](QObject *o) -> std::optional<QObjectList> {
+        for (const auto &i : integrations()) {
+            if (auto c = i->children(o))
+                return c;
+        }
+        return std::nullopt;
+    });
+}
+
+} // namespace
+
+void registerIntegration(std::unique_ptr<GuiIntegration> integration)
+{
+    ensureObjectTreeProviders();
+    auto &list = integrations();
+    for (auto &existing : list) {
+        if (existing->name() == integration->name()) {
+            existing = std::move(integration);
+            return;
+        }
+    }
+    list.push_back(std::move(integration));
+}
+
+QList<QWindow *> visibleWindows()
+{
+    ensureObjectTreeProviders();
+    QList<QWindow *> list;
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        if (w->isVisible())
+            list << w;
+    }
+    return list;
+}
+
+QObject *objectForWindow(QWindow *window)
+{
+    for (const auto &i : integrations()) {
+        if (QObject *o = i->objectForWindow(window))
+            return o;
+    }
+    return nullptr;
+}
+
+bool objectGeometry(QObject *object, QWindow **window, QRectF *rect)
+{
+    for (const auto &i : integrations()) {
+        if (i->objectGeometry(object, window, rect))
+            return true;
+    }
+    if (auto *w = qobject_cast<QWindow *>(object)) {
+        *window = w;
+        *rect = QRectF(QPointF(0, 0), QSizeF(w->size()));
+        return true;
+    }
+    return false;
+}
+
+QObject *objectAt(QWindow *window, const QPointF &pos)
+{
+    for (const auto &i : integrations()) {
+        if (QObject *o = i->objectAt(window, pos))
+            return o;
+    }
+    return nullptr;
+}
+
+QImage grabWindow(QWindow *window, QString *errorMessage)
+{
+    for (const auto &i : integrations()) {
+        if (auto img = i->grabWindow(window)) {
+            if (!img->isNull())
+                return *img;
+        }
+    }
+    // Generic fallback: ask the platform. This may need screen-recording
+    // permission (macOS) and does not work for occluded windows everywhere.
+    if (QScreen *screen = window->screen()) {
+        const QPixmap pm = screen->grabWindow(window->winId());
+        if (!pm.isNull())
+            return pm.toImage();
+    }
+    if (errorMessage) {
+        *errorMessage = QStringLiteral("Could not grab %1 (no integration handles this window type and "
+                                       "the platform grab failed)").arg(describeWindow(window));
+}
+    return {};
+}
+
+QString describeWindow(QWindow *w)
+{
+    const QObject *o = objectForWindow(w);
+    QString s = ObjectTree::idFor(w) + QLatin1Char(' ')
+              + QString::fromLatin1((o ? o : w)->metaObject()->className());
+    if (!w->title().isEmpty())
+        s += QStringLiteral(" \"%1\"").arg(w->title());
+    return s;
+}
+
+QWindow *findWindow(const QString &spec, QString *errorMessage)
+{
+    ensureObjectTreeProviders();
+    const QString s = spec.trimmed();
+    const QList<QWindow *> visible = visibleWindows();
+
+    if (s.isEmpty()) {
+        if (QWindow *w = QGuiApplication::focusWindow())
+            return w;
+        if (QWindow *w = QGuiApplication::modalWindow())
+            return w;
+        for (QWindow *w : visible) {
+            if (isNormalWindow(w))
+                return w;
+}
+        if (!visible.isEmpty())
+            return visible.constFirst();
+        if (errorMessage)
+            *errorMessage = QStringLiteral("The application has no visible windows");
+        return nullptr;
+    }
+
+    if (s.startsWith(QLatin1Char('@'))) {
+        for (QWindow *w : QGuiApplication::allWindows()) {
+            if (ObjectTree::idFor(w) == s)
+                return w;
+        }
+    } else {
+        for (QWindow *w : visible) {
+            if (w->title().compare(s, Qt::CaseInsensitive) == 0)
+                return w;
+}
+        for (QWindow *w : visible) {
+            const QObject *o = objectForWindow(w);
+            if (w->objectName() == s || (o && o->objectName() == s))
+                return w;
+        }
+        for (QWindow *w : visible) {
+            if (w->title().contains(s, Qt::CaseInsensitive))
+                return w;
+}
+    }
+
+    // Anything inside a window: use the window that contains it.
+    QString error;
+    if (QObject *o = ObjectTree::find(s, &error)) {
+        QWindow *window = nullptr;
+        QRectF rect;
+        if (objectGeometry(o, &window, &rect) && window)
+            return window;
+        error = QStringLiteral("%1 is not inside a visible window").arg(ObjectTree::describe(o));
+    }
+    if (errorMessage) {
+        QStringList names;
+        for (QWindow *w : visible)
+            names << describeWindow(w);
+        *errorMessage = QStringLiteral("No window matches '%1' (%2). Visible windows: %3")
+                            .arg(s, error, names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral("; ")));
+    }
+    return nullptr;
+}
+
+} // namespace Gui
+} // namespace QtMcp

@@ -1,0 +1,167 @@
+#pragma once
+
+/// @file server.h
+/// @brief QtMcp::Server, the embeddable MCP server.
+
+#include <qtmcp/types.h>
+
+#include <QtCore/QObject>
+#include <QtCore/QUrl>
+#include <QtNetwork/QHostAddress>
+
+#include <memory>
+
+namespace QtMcp {
+
+class EventSource;
+class ServerPrivate;
+
+/// @brief An embeddable Model Context Protocol server.
+///
+/// Transports:
+///   - **Streamable HTTP** (MCP 2025-03-26 and later) on a QTcpServer. Point an
+///     HTTP-capable client at httpUrl().
+///   - **Newline-delimited JSON-RPC** on a QLocalServer (Unix domain socket or
+///     Windows named pipe). Use qtmcp-bridge to expose it as a stdio server.
+///
+/// All tool and resource handlers run on the thread that owns the Server
+/// (normally the GUI thread). The Server's API is not thread-safe, except for
+/// EventSource::emitEvent().
+///
+/// @code
+/// QtMcp::Server mcp;
+/// mcp.addTool(definition, [](const QJsonObject &args) { return QtMcp::ToolResult::text("hi"); });
+/// mcp.listenFromEnvironment();
+/// @endcode
+class QTMCP_CORE_EXPORT Server : public QObject
+{
+    Q_OBJECT
+public:
+    /// @brief Creates a server that is not listening yet.
+    explicit Server(QObject *parent = nullptr);
+    /// @brief Closes all listeners and ends all sessions (without emitting signals).
+    ~Server() override;
+
+    // --- identity -------------------------------------------------------
+
+    /// @brief Sets the serverInfo reported to clients (defaults to the application name/version).
+    void setServerInfo(const QString &name, const QString &version);
+    /// @brief The serverInfo name.
+    QString serverName() const;
+    /// @brief The serverInfo version.
+    QString serverVersion() const;
+
+    /// @brief Sets the instructions text returned by initialize, which tells
+    ///        the model how to use this server.
+    void setInstructions(const QString &instructions);
+    /// @brief Appends a paragraph to the instructions unless it is already present.
+    ///        Tool sets use this to describe themselves.
+    void appendInstructions(const QString &paragraph);
+    /// @brief The current instructions text.
+    QString instructions() const;
+
+    // --- transports -----------------------------------------------------
+
+    /// @brief Starts (or restarts) the Streamable HTTP transport.
+    /// @param address Address to bind; localhost by default.
+    /// @param port Port to bind; 0 picks a free port (see httpPort()).
+    /// @param path Endpoint path.
+    /// @return Whether the server is now listening.
+    bool listenHttp(const QHostAddress &address = QHostAddress::LocalHost,
+                    quint16 port = 0, const QString &path = QStringLiteral("/mcp"));
+    /// @brief Whether the HTTP transport is listening.
+    bool isListeningHttp() const;
+    /// @brief The HTTP port, or 0 if not listening.
+    quint16 httpPort() const;
+    /// @brief The endpoint URL clients should use, or an empty URL.
+    QUrl httpUrl() const;
+
+    /// @brief Requires "Authorization: Bearer <token>" on HTTP requests
+    ///        (an empty token disables the check). May be called before or after listenHttp().
+    void setHttpAuthToken(const QString &token);
+
+    /// @brief Starts (or restarts) the local socket transport.
+    ///
+    /// Socket access is restricted to the current user. A stale socket file
+    /// left by a crashed process is replaced.
+    /// @return False if the name is empty or already used by a live server.
+    bool listenLocal(const QString &name);
+    /// @brief Whether the local socket transport is listening.
+    bool isListeningLocal() const;
+    /// @brief The full socket path or pipe name, or an empty string.
+    QString localServerName() const;
+
+    /// @brief Starts the listeners configured by environment variables.
+    ///
+    /// - `QTMCP_HTTP`: `<port>` or `<host>:<port>` (host defaults to 127.0.0.1)
+    /// - `QTMCP_LOCAL`: local socket name
+    /// - `QTMCP_TOKEN`: bearer token for HTTP
+    ///
+    /// @return Whether at least one listener was started.
+    bool listenFromEnvironment();
+
+    /// @brief Stops all listeners and ends all sessions.
+    void close();
+
+    // --- tools ----------------------------------------------------------
+
+    /// @brief Registers (or replaces) a synchronous tool.
+    void addTool(const ToolDefinition &definition, ToolHandler handler);
+    /// @brief Registers (or replaces) an asynchronous tool.
+    void addAsyncTool(const ToolDefinition &definition, AsyncToolHandler handler);
+    /// @brief Unregisters a tool. @return Whether it existed.
+    bool removeTool(const QString &name);
+    /// @brief Whether a tool with this name is registered.
+    bool hasTool(const QString &name) const;
+    /// @brief Names of all registered tools, sorted.
+    QStringList toolNames() const;
+
+    // --- resources ------------------------------------------------------
+
+    /// @brief Registers (or replaces) a resource.
+    void addResource(const ResourceDefinition &definition, ResourceReader reader);
+    /// @brief Unregisters a resource. @return Whether it existed.
+    bool removeResource(const QString &uri);
+    /// @brief Sends notifications/resources/updated to clients subscribed to @p uri.
+    void notifyResourceUpdated(const QString &uri);
+
+    // --- events ---------------------------------------------------------
+
+    /// @brief Adds a source of events.
+    ///
+    /// The server takes ownership if the source has no parent. The
+    /// events_read/events_wait tools and an `events://<name>` resource are
+    /// registered for it.
+    void addEventSource(EventSource *source);
+    /// @brief The live event sources.
+    QList<EventSource *> eventSources() const;
+    /// @brief Sets how many events are kept (default 5000, minimum 1).
+    void setEventBufferCapacity(int capacity);
+    /// @brief How many events are kept.
+    int eventBufferCapacity() const;
+
+    /// @brief Sends a log notification to every client whose level permits
+    ///        it, without recording it as an event.
+    void sendLogMessage(LogLevel level, const QString &logger, const QJsonValue &data);
+
+    // --- sessions -------------------------------------------------------
+
+    /// @brief Number of connected sessions (initialized or not).
+    int sessionCount() const;
+
+Q_SIGNALS:
+    /// @brief A client completed initialize.
+    void sessionStarted(const QString &sessionId, const QJsonObject &clientInfo);
+    /// @brief An initialized session ended (disconnect, DELETE, expiry or close()).
+    void sessionEnded(const QString &sessionId);
+
+private:
+    friend class ServerPrivate;
+    friend class HttpTransport;
+    friend class LocalTransport;
+    friend class ToolCallPrivate;
+    friend class ToolCall;
+    std::unique_ptr<ServerPrivate> d; ///< Implementation.
+};
+
+} // namespace QtMcp
