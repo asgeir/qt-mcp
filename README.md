@@ -86,7 +86,8 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 | `list_windows` | top-level windows: id, class, title, geometry, focus |
 | `screenshot` | PNG/JPEG of a window or a single widget/item, at logical resolution so image pixels are window coordinates |
 | `object_at` | hit-test a window coordinate |
-| `object_tree` | indented QObject / widget / Quick item tree |
+| `object_tree` | indented QObject / widget / Quick item tree; names the hidden subtrees it skips (closed menus first) |
+| `list_actions` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
 | `object_inspect` | properties with values, signals, slots, invokables |
 | `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |

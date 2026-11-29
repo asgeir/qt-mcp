@@ -13,6 +13,7 @@
 #include <QtCore/QMetaProperty>
 #include <QtCore/QSet>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 
@@ -52,11 +53,15 @@ class TreePrinter
 {
 public:
     /// @brief Reads the depth, maxNodes, visibleOnly and className arguments.
+    ///
+    /// A className search looks in hidden subtrees too unless visibleOnly is
+    /// given: a closed menu is hidden, but its actions are what such a search
+    /// is usually for.
     explicit TreePrinter(const QJsonObject &args)
         : m_maxDepth(qBound(0, args.value(QStringLiteral("depth")).toInt(8), 64))
         , m_maxNodes(qBound(1, args.value(QStringLiteral("maxNodes")).toInt(500), 20000))
-        , m_visibleOnly(args.value(QStringLiteral("visibleOnly")).toBool(true))
         , m_className(args.value(QStringLiteral("className")).toString().toLatin1())
+        , m_visibleOnly(args.value(QStringLiteral("visibleOnly")).toBool(m_className.isEmpty()))
     {
     }
 
@@ -67,7 +72,7 @@ public:
             return;
         m_seen.insert(o);
         if (m_visibleOnly && isHidden(o)) {
-            ++m_skippedHidden;
+            noteHidden(o);
             return;
         }
         const bool print = m_className.isEmpty() || o->inherits(m_className.constData());
@@ -89,12 +94,58 @@ public:
         QString text = m_lines.join(QLatin1Char('\n'));
         if (m_truncated)
             text += QStringLiteral("\n... truncated at %1 lines (use root/depth/maxNodes)").arg(m_maxNodes);
-        if (m_skippedHidden)
-            text += QStringLiteral("\n(%1 hidden subtree(s) omitted; pass visibleOnly=false to include)").arg(m_skippedHidden);
+        if (!m_hidden.isEmpty()) {
+            QStringList shown;
+            for (qsizetype i = 0; i < qMin(m_hidden.size(), kHiddenListed); ++i)
+                shown << m_hidden.at(i).text;
+            if (m_hidden.size() > kHiddenListed)
+                shown << QStringLiteral("%1 more").arg(m_hidden.size() - kHiddenListed);
+            text += QStringLiteral("\n(%1 hidden subtree(s) omitted: %2. Pass visibleOnly=false, or root=<id>, "
+                                   "to include them)")
+                        .arg(m_hidden.size())
+                        .arg(shown.join(QStringLiteral("; ")));
+        }
         return text;
     }
 
 private:
+    /// @brief Hidden subtrees named in the note; the rest are counted.
+    static constexpr qsizetype kHiddenListed = 8;
+    /// @brief Most objects counted inside one hidden subtree.
+    static constexpr int kMaxCounted = 10000;
+
+    /// @brief Records hidden subtree @p o for the note, with what it holds, e.g.
+    ///        `@0x.. QMenu title="&File" (hidden): 3 objects, 3 QAction`.
+    void noteHidden(QObject *o)
+    {
+        int objects = 0;
+        int actions = 0;
+        QObjectList pending = children(o);
+        while (!pending.isEmpty() && objects < kMaxCounted) {
+            QObject *c = pending.takeLast();
+            ++objects;
+            if (c->inherits("QAction"))
+                ++actions;
+            pending << children(c);
+        }
+        QString note = describe(o);
+        if (objects > 0) {
+            note += QStringLiteral(": %1 object(s)").arg(objects);
+            if (actions > 0)
+                note += QStringLiteral(", %1 QAction").arg(actions);
+        }
+        // Subtrees with actions in them (closed menus) are listed first: they are usually what matters.
+        const auto pos = std::find_if(m_hidden.begin(), m_hidden.end(), [](const HiddenNote &h) { return h.actions == 0; });
+        m_hidden.insert(actions > 0 ? pos : m_hidden.end(), {note, actions});
+    }
+
+    /// @brief One hidden subtree in the note.
+    struct HiddenNote
+    {
+        QString text; ///< describe() and what it holds.
+        int actions;  ///< QActions inside.
+    };
+
     /// @brief Appends the line for @p o. @return False once the line limit is reached.
     bool addLine(const QObject *o, int indent)
     {
@@ -108,11 +159,11 @@ private:
 
     int m_maxDepth;          ///< Deepest level printed.
     int m_maxNodes;          ///< Most lines printed.
-    bool m_visibleOnly;      ///< Skip hidden subtrees.
     QByteArray m_className;  ///< Only print objects inheriting this (empty: all).
+    bool m_visibleOnly;      ///< Skip hidden subtrees.
     QStringList m_lines;     ///< Output so far.
     QSet<QObject *> m_seen;  ///< Visited objects (guards against cycles in custom trees).
-    int m_skippedHidden = 0; ///< Hidden subtrees left out.
+    QList<HiddenNote> m_hidden; ///< The hidden subtrees left out, those with actions first.
     bool m_truncated = false; ///< Whether m_maxNodes was reached.
 };
 
@@ -149,8 +200,12 @@ void installObjectTree(Server &server)
         {QStringLiteral("root"), Schema::property("string", QStringLiteral("Object spec of the subtree root (optional)."))},
         {QStringLiteral("depth"), Schema::property("integer", QStringLiteral("Maximum depth (default 8)."))},
         {QStringLiteral("maxNodes"), Schema::property("integer", QStringLiteral("Maximum number of lines (default 500)."))},
-        {QStringLiteral("visibleOnly"), Schema::property("boolean", QStringLiteral("Skip hidden objects and their children (default true)."))},
-        {QStringLiteral("className"), Schema::property("string", QStringLiteral("Only print objects inheriting this class (their ancestors are still traversed)."))},
+        {QStringLiteral("visibleOnly"), Schema::property("boolean", QStringLiteral(
+             "Skip hidden objects and their children, such as closed menus and dialogs (default true, but false "
+             "with className). Skipped subtrees are listed at the end."))},
+        {QStringLiteral("className"), Schema::property("string", QStringLiteral(
+             "Only print objects inheriting this class, e.g. 'QAction' (their ancestors are still traversed, "
+             "including hidden ones unless visibleOnly is true)."))},
     });
     def.annotations = QJsonObject{{QStringLiteral("readOnlyHint"), true}};
     server.addTool(def, objectTree);

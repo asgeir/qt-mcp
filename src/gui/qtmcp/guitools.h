@@ -19,6 +19,10 @@ QTMCP_GUI_EXPORT void installWindowTools(Server &server);
 /// shortcuts).
 QTMCP_GUI_EXPORT void installInputTools(Server &server);
 
+/// @brief Registers list_actions: the application's QActions (and Qt Quick
+///        Controls Actions) with their menu paths, shortcuts and state.
+QTMCP_GUI_EXPORT void installActionTools(Server &server);
+
 /// @brief Registers everything above, the QObject introspection tools, and a
 ///        LogEventSource that feeds Qt log output to the events tools.
 ///

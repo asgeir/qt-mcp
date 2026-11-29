@@ -20,7 +20,8 @@ TEST_F(GuiTest, QuickVisualTree)
 
     const QString t = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("quickWin")}});
     EXPECT_TRUE(t.contains(QStringLiteral("#box")));
-    EXPECT_FALSE(t.contains(QStringLiteral("#invisible")));
+    const QString tree = t.left(t.indexOf(QStringLiteral("hidden subtree(s) omitted")));
+    EXPECT_FALSE(tree.contains(QStringLiteral("#invisible"))) << t.toStdString(); // only named in the note
 }
 
 TEST_F(GuiTest, QuickGeometryAndHitTest)

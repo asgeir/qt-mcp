@@ -292,7 +292,8 @@ argument schema are sent to the client, so an AI agent can read how to use them.
 | `list_windows` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `screenshot` | An image of a window, or of one widget or Qt Quick item |
 | `object_at` | What object is at a window coordinate |
-| `object_tree` | The tree of objects (widgets, items, windows), one per line |
+| `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end |
+| `list_actions` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
 | `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods |
 | `object_set_property` | Change a property |
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
@@ -374,6 +375,42 @@ mcp events_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000
 - A signal that fires very often (a timer, a mouse-move handler) fills the
   event buffer quickly and pushes older events out. Unwatch it when you are
   done.
+
+### Menus, toolbars and shortcuts
+
+An application's commands are usually `QAction`s, in menus, tool bars and
+shortcuts. They are easy to miss: a closed menu is a hidden widget, and
+`object_tree` skips hidden subtrees by default. `list_actions` lists them
+all:
+
+```
+@0x8551dbfa0 QAction#clearAction "Clear history"  Ctrl+L  [File]
+@0x8551dbf90 QAction "About"  [File]
+```
+
+Each line gives the id, the text (without `&`), the shortcut, and where the
+action appears (`[Edit > Recent, toolbar mainBar]`), plus `(checked)`,
+`(disabled)` or `(hidden)` when they apply. Filter with `text` or `window`.
+Separators, the entries that open menus, and actions with neither text nor a
+shortcut are left out. Only actions owned by an object in the tree are found.
+That is almost all of them, because `QMenu::addAction()` and friends parent
+the action to the menu.
+
+To run a command there are two ways, which test different things:
+
+- `object_invoke {"object": "<id>", "method": "trigger"}` runs the command
+  directly. It doesn't open the menu, and does nothing if the action is
+  disabled.
+- `key_press` with its shortcut goes through Qt's shortcut handling, as a
+  user's key press would.
+
+To test the menus themselves, click through them with the mouse tools.
+
+`object_tree` helps here too. Its note about hidden subtrees names them,
+closed menus with actions first, for example:
+`@0x... QMenu title="&File" (hidden): 3 object(s), 3 QAction`. A `className`
+search such as `{"className": "QAction"}` looks inside hidden subtrees
+unless you pass `visibleOnly: true`.
 
 ### Windows the agent writes in QML
 
@@ -464,7 +501,8 @@ rather than a crash.
 ### What a typical agent session looks like
 
 1. `list_windows` and `screenshot` to see what is on screen.
-2. `object_tree` (perhaps with `root` set to a window) to learn the object names.
+2. `object_tree` (perhaps with `root` set to a window) to learn the object
+   names, and `list_actions` to learn the application's commands.
 3. `events_read` to note the current `lastSequence`.
 4. `mouse_click` with `object: "QPushButton[text=Save]"`. The reply says what
    was under the pointer and which objects received the press. (Use

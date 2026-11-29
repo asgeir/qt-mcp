@@ -56,5 +56,8 @@ TEST_F(WidgetsTest, ObjectTreeShowsWidgets)
 {
     const QString t = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("form")}});
     EXPECT_TRUE(t.contains(QStringLiteral("QPushButton#button text=\"&Press\"")));
-    EXPECT_FALSE(t.contains(QStringLiteral("hiddenLabel")));
+    // Hidden widgets are not in the tree, only named in the note at the end.
+    const QString tree = t.left(t.indexOf(QStringLiteral("hidden subtree(s) omitted")));
+    EXPECT_FALSE(tree.contains(QStringLiteral("hiddenLabel"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("QLabel#hiddenLabel"))) << t.toStdString();
 }

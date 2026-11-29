@@ -71,6 +71,7 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`) |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `screenshot`, `object_at`, `installStandardTools()` |
+| `src/gui/actiontools.cpp` | `list_actions`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
 | `src/quick/qtmcp/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML |

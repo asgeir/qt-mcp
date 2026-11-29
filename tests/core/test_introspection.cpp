@@ -1,6 +1,7 @@
 // object_tree / object_inspect / object_set_property / object_invoke.
 
 #include <qtmcp/introspectiontools.h>
+#include <qtmcp/objecttree.h>
 #include <qtmcp/server.h>
 
 #include "testobject.h"
@@ -61,6 +62,31 @@ TEST_F(IntrospectionTest, InstructionsAndTools)
     EXPECT_TRUE(server.instructions().contains(QStringLiteral("object_tree")));
     for (const char *t : {"object_tree", "object_inspect", "object_set_property", "object_invoke"})
         EXPECT_TRUE(server.hasTool(QString::fromLatin1(t))) << t;
+}
+
+TEST_F(IntrospectionTest, HiddenSubtreesAreNamedAndSearchedByClass)
+{
+    // The note says what was left out.
+    const QString tree = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")}});
+    EXPECT_TRUE(tree.contains(QStringLiteral("hidden subtree(s) omitted: ") + ObjectTree::idFor(hidden))) << tree.toStdString();
+    EXPECT_TRUE(tree.contains(QStringLiteral("1 object(s)"))) << tree.toStdString();
+
+    // A class search looks inside hidden subtrees, unless told not to.
+    const QJsonObject search{{QStringLiteral("root"), QStringLiteral("iroot")},
+                             {QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject")}};
+    EXPECT_TRUE(text(QStringLiteral("object_tree"), search).contains(QStringLiteral("#underHidden")));
+    QJsonObject visibleOnly = search;
+    visibleOnly.insert(QStringLiteral("visibleOnly"), true);
+    EXPECT_FALSE(text(QStringLiteral("object_tree"), visibleOnly).contains(QStringLiteral("#underHidden")));
+}
+
+TEST_F(IntrospectionTest, HiddenSubtreesBeyondTheListAreCounted)
+{
+    for (int i = 0; i < 10; ++i)
+        (new TestObject(root, QStringLiteral("hidden%1").arg(i)))->m_visible = false;
+    const QString tree = text(QStringLiteral("object_tree"), {{QStringLiteral("root"), QStringLiteral("iroot")}});
+    EXPECT_TRUE(tree.contains(QStringLiteral("11 hidden subtree(s)"))) << tree.toStdString();
+    EXPECT_TRUE(tree.contains(QStringLiteral("3 more"))) << tree.toStdString();
 }
 
 TEST_F(IntrospectionTest, Tree)

@@ -156,8 +156,11 @@ def run_http():
     expected = {"app_info", "list_windows", "screenshot", "object_at", "object_tree", "object_inspect",
                 "object_set_property", "object_invoke", "mouse_click", "mouse_move", "mouse_drag",
                 "mouse_scroll", "key_press", "type_text", "events_read", "events_wait", "signal_watch",
-                "signal_unwatch"}
+                "signal_unwatch", "list_actions"}
     check(expected <= tools, f"all tools registered ({len(tools)})")
+
+    r, text = c.call("list_actions")
+    check('"Clear history"  Ctrl+L  [File]' in text, f"list_actions finds the closed File menu's actions: {text}")
 
     r, text = c.call("app_info")
     check(r["structuredContent"]["applicationName"] == "qtmcp-widgets-demo", "app_info")

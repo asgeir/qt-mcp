@@ -58,6 +58,7 @@ if(TARGET QtMcpWidgets AND TARGET QtMcpQuick)
         gui/test_widgets.cpp
         gui/test_quick.cpp
         gui/test_qmlwindows.cpp
+        gui/test_actions.cpp
     )
     target_link_libraries(qtmcp_gui_tests PRIVATE QtMcp::Widgets QtMcp::Quick Qt6::Qml)
 endif()

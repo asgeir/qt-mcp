@@ -317,8 +317,8 @@ example, allow one export at a time.
 ## Step 6: test it
 
 - **The tool list:** connect and call `tools/list`. Check the list contains
-  exactly your tools, and none of `object_*`, `signal_*`, `mouse_*`,
-  `screenshot` or `events_*` unless you added events on purpose. Do this in the release-build
+  exactly your tools, and none of `object_*`, `signal_*`, `list_actions`,
+  `mouse_*`, `screenshot` or `events_*` unless you added events on purpose. Do this in the release-build
   CI job.
 - **Each tool**, from a script, with good and bad arguments. Try
   out-of-range numbers, empty and very long strings, and wrong types.

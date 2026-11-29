@@ -355,6 +355,7 @@ void installStandardTools(Server &server)
     installIntrospectionTools(server);
     installWindowTools(server);
     installInputTools(server);
+    installActionTools(server);
 }
 
 } // namespace QtMcp
