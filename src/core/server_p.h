@@ -106,22 +106,27 @@ using SessionPtr = std::shared_ptr<Session>;
 class HomeLink
 {
 public:
-    /// @brief Links to @p server.
-    explicit HomeLink(QObject *server) : m_target(server) { }
+    /// @brief Links to @p target, which lives on @p thread (by default its current thread).
+    explicit HomeLink(QObject *target, QThread *thread = nullptr)
+        : m_thread(thread ? thread : target->thread()), m_target(target)
+    {
+    }
 
-    /// @brief Runs @p fn on the server's thread: right away if called there, queued otherwise.
-    ///        Dropped if the server is gone.
+    /// @brief Runs @p fn on the link's thread: right away if called there, queued otherwise.
+    ///
+    /// Code for the link's own thread always runs inline, even after clear():
+    /// that thread is the one tearing the server down, so nothing goes away
+    /// underneath it, and ~Server needs it to run the cancel callbacks of the
+    /// calls it ends. Posts from other threads are dropped once cleared.
     void run(std::function<void()> fn)
     {
-        std::unique_lock lock(m_mutex);
-        if (!m_target)
-            return;
-        if (QThread::currentThread() == m_target->thread()) {
-            // Only the server's thread destroys the server, so it can't go away meanwhile.
-            lock.unlock();
+        if (QThread::currentThread() == m_thread) {
             fn();
             return;
         }
+        const std::scoped_lock lock(m_mutex);
+        if (!m_target)
+            return;
         // Posting is quick, and the lock keeps the server alive until it is done.
         // The hand-over mutex is taken around posting and again, once, before
         // the posted function touches anything it captured. That costs nothing
@@ -147,16 +152,21 @@ public:
         return m;
     }
 
-    /// @brief Called by the server when it starts being destroyed: nothing is run after this.
+    /// @brief Called by the server when it starts being destroyed: from now on,
+    ///        posts from other threads are dropped.
     void clear()
     {
         const std::scoped_lock lock(m_mutex);
         m_target = nullptr;
     }
 
+    /// @brief The thread the link runs code on.
+    QThread *thread() const { return m_thread; }
+
 private:
+    QThread *m_thread; ///< Where run() runs code (fixed at construction).
     std::mutex m_mutex; ///< Guards m_target.
-    QObject *m_target = nullptr; ///< The server, or nullptr once it is going away.
+    QObject *m_target = nullptr; ///< Receives posts; nullptr once cleared.
 };
 
 /// @brief The shared state of one tool call.
@@ -178,9 +188,10 @@ public:
     /// @brief Marks the call cancelled, runs cancel handlers, and finishes it silently.
     void cancel();
 
-    QPointer<Server>
-            server; ///< Owning server (may be gone; dereference on the server's thread only).
-    std::shared_ptr<HomeLink> link; ///< Runs code on the server's thread.
+    QPointer<Server> server; ///< Owning server (may be gone; dereference on link's thread only).
+    std::shared_ptr<HomeLink> link; ///< To the sessions' thread: replies, progress, bookkeeping.
+    std::shared_ptr<HomeLink>
+            guiLink; ///< To the server's thread: the handler and cancel callbacks.
     std::weak_ptr<Session> session; ///< Calling session (may be gone).
     QString sessionId; ///< Id of the calling session.
     QString toolName; ///< Called tool.
@@ -246,8 +257,28 @@ public:
     static ServerPrivate *get(Server *server) { return server->d.get(); }
 
     Server *q; ///< Public object.
-    std::shared_ptr<HomeLink>
-            homeLink; ///< Lets tool calls run code on this thread; cleared in ~Server.
+    std::shared_ptr<HomeLink> homeLink; ///< To the server's thread; cleared in ~Server.
+
+    // --- threads (notes/design/0015-threaded-transport.md)
+    ServerThreading threading = ServerThreading::GuiThread; ///< Set before the first listen*().
+    std::unique_ptr<QThread> ioThread; ///< The worker, in WorkerThread mode once started.
+    QObject *ioContext = nullptr; ///< Lives on the worker: the target of ioLink, parent of timers.
+    /// @brief To the thread that owns the transports and sessions: the worker in
+    ///        WorkerThread mode, otherwise the same as homeLink.
+    std::shared_ptr<HomeLink> ioLink;
+    std::atomic<int> sessionCounter = 0; ///< sessions.size(), readable from any thread.
+
+    /// @brief Starts the worker thread if the mode asks for one and it isn't running yet.
+    void ensureIoThread();
+    /// @brief Runs @p fn on the sessions' thread and waits for it (inline if already
+    ///        there). Only the server's thread may wait for the worker, never the reverse.
+    void runOnIo(const std::function<void()> &fn) const;
+    /// @brief The object timers for the sessions' thread are parented to.
+    QObject *ioObject() const { return ioContext ? ioContext : q; }
+    /// @brief Stops the worker, after the transports and sessions on it are gone.
+    void stopIoThread();
+    /// @brief Server::httpUrl(), on the sessions' thread.
+    QUrl httpUrlOnIo() const;
     QString name; ///< serverInfo name.
     QString version; ///< serverInfo version.
     QString instructions; ///< initialize instructions.
@@ -300,8 +331,8 @@ public:
     void broadcast(const QString &method, const QJsonObject &params);
     /// @brief Queues a list_changed notification, coalescing bursts of changes.
     void scheduleListChanged(const QString &method);
-    QSet<QString> pendingListChanged; ///< list_changed methods waiting to be sent.
-    QTimer listChangedTimer; ///< Flushes pendingListChanged.
+    QSet<QString>
+            pendingListChanged; ///< list_changed methods waiting to be sent (sessions' thread).
 
     /// @brief Handles a notification (initialized, cancelled; others are ignored).
     void handleNotification(Session &session, const QString &method, const QJsonObject &params);

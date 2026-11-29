@@ -320,6 +320,33 @@ to the session, a `QPointer` to the server, the cancel callbacks, and the
     in the registry (the tool may have been removed meanwhile), creates
     `context`, and skips calls cancelled before they started.
 
+### The worker thread (WorkerThread mode)
+
+`ServerPrivate::ensureIoThread()` starts it on the first `listen*()` call
+when the mode asks for it. It creates `ioContext`, a QObject moved to the
+worker, and points `ioLink` at it. Until then, and always in GuiThread
+mode, `ioLink` is the same link as `homeLink`, so every "run on the
+sessions' thread" runs inline, and the code paths are the same in both
+modes.
+
+- **The transports** are created, used and destroyed on the worker. The
+  `Server` functions that touch them (`listenHttp()`, `close()`,
+  `httpUrl()`, ...) use `runOnIo()`.
+- **Notifications** from the server's thread go through `ioLink`:
+  `sendLogMessage()` (every event), `notifyResourceUpdated()`, and the
+  `list_changed` coalescing.
+- **A tool call** is checked and answered on the worker, but started on the
+  server's thread. `ToolCallPrivate::link` is `ioLink` and `guiLink` is
+  `homeLink`. `resources/read` takes the same path.
+- **`sessionStarted` and `sessionEnded`** are emitted through `homeLink`, so
+  they always arrive on the server's thread.
+- **`~Server`:**
+  1. `close()` on the worker, which cancels the sessions' calls and posts
+     their cancel callbacks;
+  2. stop the worker;
+  3. `sendPostedEvents(this)`, so those callbacks run;
+  4. clear the links.
+
 ### The catalog
 
 `Catalog` is an immutable snapshot of what dispatch needs from the
@@ -566,13 +593,25 @@ comes from.
 Keep these true when you change the code. Reviewers check them
 (see [reviewing.md](reviewing.md)).
 
-1. **One thread.** All of `Server`, the transports, the registries and the GUI
-   helpers run on the thread that owns the `Server`. The thread-safe entry
-   points are `EventSource::emitEvent()`, `ToolCall`'s functions, and
-   `ServerPrivate::currentCatalog()`. Work that comes from another thread
-   reaches the server's thread through `HomeLink::run()` (or
-   `QMetaObject::invokeMethod`). Never add locking elsewhere as a substitute
-   for moving work to the right thread.
+1. **One owner per thread** ([design 0015](../design/0015-threaded-transport.md)).
+   - **The server's thread** owns the registries, the event buffer and the
+     GUI helpers, and runs every tool handler, resource reader and cancel
+     callback.
+   - **The sessions' thread** owns the transports and sessions, and does the
+     dispatch. That's the same thread by default (GuiThread mode); with
+     `setThreading(WorkerThread)` or `QTMCP_THREADED=1`, it's the
+     "qtmcp-io" worker.
+   - **Crossing between them:** `homeLink` (to the server's thread) and
+     `ioLink` (to the sessions' thread), and `runOnIo()` when the server's
+     thread needs an answer.
+   - **The worker never waits for the server's thread.**
+   - **The thread-safe entry points:** `EventSource::emitEvent()`,
+     `ToolCall`'s functions, `currentCatalog()` and `sessionCount()`.
+   - **Anything scheduled before the worker starts** (a timer, say) must go
+     through `ioLink` when it fires, not when it was scheduled.
+
+   Never add locking elsewhere as a substitute for moving work to the right
+   thread.
 2. **Every request gets exactly one response**, and cancelled requests get none.
 3. **Never call into the server from the message handler**: queue instead.
 4. **Never turn a client-supplied id into a pointer.** Look it up in the tree.

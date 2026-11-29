@@ -29,6 +29,12 @@ function(qtmcp_add_test name)
     gtest_discover_tests(${name}
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60
         DISCOVERY_TIMEOUT 60)
+    # Every test again with the transports on a worker thread (design 0015):
+    # QTMCP_THREADED makes each Server start in WorkerThread mode.
+    gtest_discover_tests(${name}
+        TEST_SUFFIX ".worker"
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTMCP_THREADED=1" TIMEOUT 60
+        DISCOVERY_TIMEOUT 60)
     set_property(GLOBAL APPEND PROPERTY QTMCP_TEST_BINARIES $<TARGET_FILE:${name}>)
 endfunction()
 
@@ -47,6 +53,7 @@ qtmcp_add_test(qtmcp_core_tests
     core/test_signals.cpp
     core/test_state.cpp
     core/test_stalls.cpp
+    core/test_threading.cpp
 )
 target_include_directories(qtmcp_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 

@@ -241,8 +241,17 @@ void ToolCallPrivate::cancel()
     }
     // Outside the lock: a handler may call ToolCall functions. A cancelled call
     // gets no reply, so a finish() from another thread meanwhile sends nothing.
-    for (const auto &h : handlers)
-        h();
+    // The callbacks belong to the server's thread, like the handler: run there
+    // (inline if already there, posted from the worker in WorkerThread mode).
+    const auto runHandlers = [handlers] {
+        for (const auto &h : handlers)
+            h();
+    };
+    if (guiLink) {
+        guiLink->run(runHandlers);
+    } else {
+        runHandlers();
+    }
     finish(ToolResult::error(QStringLiteral("Cancelled")));
 }
 
@@ -313,8 +322,11 @@ void ToolCall::onCancelled(std::function<void()> callback) const
 // ServerPrivate
 // ---------------------------------------------------------------------------
 
-ServerPrivate::ServerPrivate(Server *q) : q(q), homeLink(std::make_shared<HomeLink>(q))
+ServerPrivate::ServerPrivate(Server *q)
+    : q(q), homeLink(std::make_shared<HomeLink>(q)), ioLink(homeLink)
 {
+    if (qEnvironmentVariableIntValue("QTMCP_THREADED") != 0)
+        threading = ServerThreading::WorkerThread;
     name = QCoreApplication::applicationName();
     if (name.isEmpty())
         name = QStringLiteral("qt-application");
@@ -322,14 +334,6 @@ ServerPrivate::ServerPrivate(Server *q) : q(q), homeLink(std::make_shared<HomeLi
     if (version.isEmpty())
         version = QStringLiteral("0.0.0");
     publishCatalog();
-
-    listChangedTimer.setSingleShot(true);
-    listChangedTimer.setInterval(0);
-    QObject::connect(&listChangedTimer, &QTimer::timeout, q, [this] {
-        const auto methods = std::exchange(pendingListChanged, { });
-        for (const QString &m : methods)
-            broadcast(m, { });
-    });
 
     eventResourceTimer.setSingleShot(true);
     eventResourceTimer.setInterval(250);
@@ -342,6 +346,56 @@ ServerPrivate::ServerPrivate(Server *q) : q(q), homeLink(std::make_shared<HomeLi
 
 ServerPrivate::~ServerPrivate() = default;
 
+void ServerPrivate::ensureIoThread()
+{
+    if (threading != ServerThreading::WorkerThread || ioThread)
+        return;
+    ioThread = std::make_unique<QThread>();
+    ioThread->setObjectName(QStringLiteral("qtmcp-io"));
+    ioContext = new QObject;
+    ioContext->moveToThread(ioThread.get());
+    ioLink = std::make_shared<HomeLink>(ioContext, ioThread.get());
+    ioThread->start();
+}
+
+void ServerPrivate::runOnIo(const std::function<void()> &fn) const
+{
+    if (!ioThread || QThread::currentThread() == ioThread.get()) {
+        fn();
+        return;
+    }
+    // Waiting is safe because the worker never waits for this thread (design 0015, rule 3).
+    // The hand-over mutex is taken on both sides, in both directions (before the
+    // call and after it), so ThreadSanitizer sees what Qt's blocking queued
+    // connection orders: our writes before fn, fn's writes before we read them.
+    auto &handOver = HomeLink::handOverMutex();
+    {
+        const std::scoped_lock lock(handOver);
+    }
+    QMetaObject::invokeMethod(
+            ioContext,
+            [&fn, &handOver] {
+                {
+                    const std::scoped_lock lock(handOver);
+                }
+                fn();
+                const std::scoped_lock lock(handOver);
+            },
+            Qt::BlockingQueuedConnection);
+    const std::scoped_lock lock(handOver);
+}
+
+void ServerPrivate::stopIoThread()
+{
+    if (!ioThread)
+        return;
+    ioThread->quit();
+    ioThread->wait();
+    delete ioContext; // its thread has finished, so it can be deleted from here
+    ioContext = nullptr;
+    ioThread.reset();
+}
+
 SessionPtr ServerPrivate::createSession(const QString &transport)
 {
     if (sessions.size() >= limits.maxSessions)
@@ -351,6 +405,7 @@ SessionPtr ServerPrivate::createSession(const QString &transport)
     s->transport = transport;
     s->lastActivity.start();
     sessions.insert(s->id, s);
+    sessionCounter = static_cast<int>(sessions.size());
     return s;
 }
 
@@ -359,6 +414,7 @@ void ServerPrivate::endSession(const QString &id)
     const SessionPtr s = sessions.take(id);
     if (!s)
         return;
+    sessionCounter = static_cast<int>(sessions.size());
     s->notify = nullptr;
     const auto calls = s->activeCalls;
     for (const auto &weak : calls) {
@@ -367,8 +423,13 @@ void ServerPrivate::endSession(const QString &id)
     }
     if (http)
         http->sessionEnded(id);
-    if (!s->protocolVersion.isEmpty())
-        Q_EMIT q->sessionEnded(id);
+    if (!s->protocolVersion.isEmpty()) {
+        // Signals are emitted on the server's thread, whichever thread the session lived on.
+        homeLink->run([server = QPointer<Server>(q), id] {
+            if (server)
+                Q_EMIT server->sessionEnded(id);
+        });
+    }
 }
 
 void ServerPrivate::notify(Session &session, const QString &method, const QJsonObject &params)
@@ -388,8 +449,24 @@ void ServerPrivate::broadcast(const QString &method, const QJsonObject &params)
 
 void ServerPrivate::scheduleListChanged(const QString &method)
 {
-    pendingListChanged.insert(method);
-    listChangedTimer.start();
+    // Coalesced on the sessions' thread, which sends them.
+    ioLink->run([this, method] {
+        const bool first = pendingListChanged.isEmpty();
+        pendingListChanged.insert(method);
+        if (!first)
+            return;
+        QTimer::singleShot(0, ioObject(), [this] {
+            // Through ioLink again: a change made before the worker started (addTool()
+            // before listen*()) scheduled this on the server's thread, and the worker
+            // may own the sessions by now. Broadcasting from here would write to its
+            // sockets from the wrong thread.
+            ioLink->run([this] {
+                const auto methods = std::exchange(pendingListChanged, { });
+                for (const QString &m : methods)
+                    broadcast(m, { });
+            });
+        });
+    });
 }
 
 void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &message,
@@ -420,6 +497,15 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
         handleToolsCall(session, id, params, reply); // may answer later
         return;
     }
+    if (method == QLatin1StringView("resources/read")) {
+        // Readers belong to the server's thread, like tool handlers: read there,
+        // answer here (both inline in GuiThread mode, so it is answered at once).
+        homeLink->run([this, id, params, reply, io = ioLink] {
+            const QJsonObject response = handleResourcesRead(id, params);
+            io->run([reply, response] { reply(response); });
+        });
+        return;
+    }
     reply(handleRequest(*session, method, id, params));
 }
 
@@ -447,8 +533,13 @@ QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method
           [](ServerPrivate *d, Session &s, const QJsonObject &p) -> QJsonValue {
               const bool first = s.protocolVersion.isEmpty();
               QJsonObject result = d->handleInitialize(s, p);
-              if (first)
-                  Q_EMIT d->q->sessionStarted(s.id, s.clientInfo);
+              if (first) {
+                  d->homeLink->run(
+                          [server = QPointer<Server>(d->q), id = s.id, info = s.clientInfo] {
+                              if (server)
+                                  Q_EMIT server->sessionStarted(id, info);
+                          });
+              }
               return result;
           } },
         { QStringLiteral("ping"), empty },
@@ -485,8 +576,6 @@ QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method
           } },
     };
 
-    if (method == QLatin1StringView("resources/read"))
-        return handleResourcesRead(id, params); // builds its own error responses
     const auto it = handlers.constFind(method);
     if (it == handlers.cend()) {
         return JsonRpc::error(id, JsonRpc::MethodNotFound,
@@ -571,7 +660,8 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
 
     const auto call = std::make_shared<ToolCallPrivate>();
     call->server = q;
-    call->link = homeLink;
+    call->link = ioLink;
+    call->guiLink = homeLink;
     call->session = session;
     call->sessionId = session->id;
     call->toolName = toolName;
@@ -582,7 +672,8 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
             params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
     call->reply = reply;
     session->activeCalls.insert(call->requestKey, call);
-    startToolCall(call);
+    // The handler runs on the server's thread: inline in GuiThread mode, posted from the worker.
+    homeLink->run([this, call] { startToolCall(call); });
 }
 
 void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const
@@ -661,15 +752,33 @@ Server::~Server()
     // the transports, whose destructors end their sessions. A receiver may be
     // our parent, already partly destroyed (QObject deletes children last).
     const QSignalBlocker blocker(this);
-    // From here on, nothing a tool call does reaches this half-destroyed object:
-    // replies and progress from any thread are dropped. (The calls are being
-    // cancelled below anyway, and cancelled calls send no reply.)
+    // Close the transports and end the sessions on their thread (cancelling
+    // their calls), then stop the worker, if there is one.
+    close();
+    d->stopIoThread();
+    // Cancel callbacks posted by the worker while it ended the sessions run now,
+    // before the registries go (design 0015, "Starting and stopping").
+    QCoreApplication::sendPostedEvents(this);
+    // From here on, posts from other threads (a call finished on a worker
+    // thread, say) are dropped instead of reaching this half-destroyed object.
+    // Code on this thread still runs inline.
     d->homeLink->clear();
-    d->http.reset();
-    d->local.reset();
-    const auto ids = d->sessions.keys();
-    for (const QString &id : ids)
-        d->endSession(id);
+    d->ioLink->clear();
+}
+
+bool Server::setThreading(ServerThreading threading)
+{
+    if (d->ioThread || d->http || d->local) {
+        qWarning("QtMcp: setThreading() must be called before the first listen*() call");
+        return false;
+    }
+    d->threading = threading;
+    return true;
+}
+
+ServerThreading Server::threading() const
+{
+    return d->threading;
 }
 
 void Server::setServerInfo(const QString &name, const QString &version)
@@ -711,32 +820,49 @@ QString Server::instructions() const
 
 bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString &path)
 {
-    // Keep the current listener until the new one is up, so a failed attempt
-    // changes nothing. Restarting on the same port has to release it first.
-    if (d->http && port != 0 && port == d->http->port())
-        d->http.reset();
-    auto transport = std::make_unique<HttpTransport>(d.get());
-    transport->setAuthToken(d->httpToken);
-    if (!transport->listen(address, port, path))
-        return false;
-    d->http = std::move(transport);
-    return true;
+    d->ensureIoThread();
+    bool ok = false;
+    // The transport lives, and is created, on the sessions' thread.
+    d->runOnIo([&] {
+        // Keep the current listener until the new one is up, so a failed attempt
+        // changes nothing. Restarting on the same port has to release it first.
+        if (d->http && port != 0 && port == d->http->port())
+            d->http.reset();
+        auto transport = std::make_unique<HttpTransport>(d.get());
+        transport->setAuthToken(d->httpToken);
+        if (!transport->listen(address, port, path))
+            return;
+        d->http = std::move(transport);
+        ok = true;
+    });
+    return ok;
 }
 
 bool Server::isListeningHttp() const
 {
-    return d->http != nullptr;
+    bool listening = false;
+    d->runOnIo([&] { listening = d->http != nullptr; });
+    return listening;
 }
 quint16 Server::httpPort() const
 {
-    return d->http ? d->http->port() : 0;
+    quint16 port = 0;
+    d->runOnIo([&] { port = d->http ? d->http->port() : 0; });
+    return port;
 }
 
 QUrl Server::httpUrl() const
 {
-    if (!d->http)
+    QUrl url;
+    d->runOnIo([&] { url = d->httpUrlOnIo(); });
+    return url;
+}
+
+QUrl ServerPrivate::httpUrlOnIo() const
+{
+    if (!http)
         return { };
-    QHostAddress addr = d->http->address();
+    QHostAddress addr = http->address();
     if (addr == QHostAddress::Any || addr == QHostAddress::AnyIPv4
         || addr == QHostAddress::LocalHost) {
         addr = QHostAddress(QHostAddress::LocalHost);
@@ -746,38 +872,49 @@ QUrl Server::httpUrl() const
     QUrl url;
     url.setScheme(QStringLiteral("http"));
     url.setHost(addr.toString());
-    url.setPort(d->http->port());
-    url.setPath(d->http->path());
+    url.setPort(http->port());
+    url.setPath(http->path());
     return url;
 }
 
 void Server::setHttpAuthToken(const QString &token)
 {
-    d->httpToken = token;
-    if (d->http)
-        d->http->setAuthToken(token);
+    d->runOnIo([&] {
+        d->httpToken = token;
+        if (d->http)
+            d->http->setAuthToken(token);
+    });
 }
 
 bool Server::listenLocal(const QString &name)
 {
-    // As in listenHttp(): keep the current listener unless the new one is up,
-    // except when restarting on the same name, which must be released first.
-    if (d->local && d->local->serverName() == name)
-        d->local.reset();
-    auto transport = std::make_unique<LocalTransport>(d.get());
-    if (!transport->listen(name))
-        return false;
-    d->local = std::move(transport);
-    return true;
+    d->ensureIoThread();
+    bool ok = false;
+    d->runOnIo([&] {
+        // As in listenHttp(): keep the current listener unless the new one is up,
+        // except when restarting on the same name, which must be released first.
+        if (d->local && d->local->serverName() == name)
+            d->local.reset();
+        auto transport = std::make_unique<LocalTransport>(d.get());
+        if (!transport->listen(name))
+            return;
+        d->local = std::move(transport);
+        ok = true;
+    });
+    return ok;
 }
 
 bool Server::isListeningLocal() const
 {
-    return d->local != nullptr;
+    bool listening = false;
+    d->runOnIo([&] { listening = d->local != nullptr; });
+    return listening;
 }
 QString Server::localServerName() const
 {
-    return d->local ? d->local->fullServerName() : QString();
+    QString name;
+    d->runOnIo([&] { name = d->local ? d->local->fullServerName() : QString(); });
+    return name;
 }
 
 bool Server::listenFromEnvironment()
@@ -824,11 +961,13 @@ bool Server::listenFromEnvironment()
 
 void Server::close()
 {
-    d->http.reset();
-    d->local.reset();
-    const auto ids = d->sessions.keys();
-    for (const QString &id : ids)
-        d->endSession(id);
+    d->runOnIo([this] {
+        d->http.reset();
+        d->local.reset();
+        const auto ids = d->sessions.keys();
+        for (const QString &id : ids)
+            d->endSession(id);
+    });
 }
 
 void Server::addTool(const ToolDefinition &definition, ToolHandler handler)
@@ -883,13 +1022,16 @@ bool Server::removeResource(const QString &uri)
 
 void Server::notifyResourceUpdated(const QString &uri)
 {
-    const auto all = d->sessions;
-    for (const SessionPtr &s : all) {
-        if (s->subscriptions.contains(uri)) {
-            d->notify(*s, QStringLiteral("notifications/resources/updated"),
-                      QJsonObject{ { QStringLiteral("uri"), uri } });
+    // Sessions belong to their own thread: posted there (inline in GuiThread mode).
+    d->ioLink->run([d = d.get(), uri] {
+        const auto all = d->sessions;
+        for (const SessionPtr &s : all) {
+            if (s->subscriptions.contains(uri)) {
+                d->notify(*s, QStringLiteral("notifications/resources/updated"),
+                          QJsonObject{ { QStringLiteral("uri"), uri } });
+            }
         }
-    }
+    });
 }
 
 void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonValue &data)
@@ -898,25 +1040,30 @@ void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonVa
                         { QStringLiteral("data"), data } };
     if (!logger.isEmpty())
         params.insert(QStringLiteral("logger"), logger);
-    const auto all = d->sessions;
-    for (const SessionPtr &s : all) {
-        if (!s->protocolVersion.isEmpty() && level >= s->logLevel)
-            d->notify(*s, QStringLiteral("notifications/message"), params);
-    }
+    // Every event comes through here; sessions belong to their own thread.
+    d->ioLink->run([d = d.get(), level, params] {
+        const auto all = d->sessions;
+        for (const SessionPtr &s : all) {
+            if (!s->protocolVersion.isEmpty() && level >= s->logLevel)
+                d->notify(*s, QStringLiteral("notifications/message"), params);
+        }
+    });
 }
 
 int Server::sessionCount() const
 {
-    return static_cast<int>(d->sessions.size());
+    return d->sessionCounter;
 }
 
 void Server::setLimits(const ServerLimits &limits)
 {
-    d->limits = limits;
+    d->runOnIo([&] { d->limits = limits; });
 }
 ServerLimits Server::limits() const
 {
-    return d->limits;
+    ServerLimits l;
+    d->runOnIo([&] { l = d->limits; });
+    return l;
 }
 
 } // namespace QtMcp

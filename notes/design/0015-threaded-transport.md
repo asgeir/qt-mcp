@@ -2,11 +2,12 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phases 1 and 2 implemented, 3 to 6 not yet |
+| **Status** | Accepted; phases 1 to 3 implemented, 4 and 5 not yet (6 moved to 0016) |
 | **Created** | 2026-11-29 |
 | **Updated** | 2026-11-29 |
-| **Implemented in** | Phases 1 and 2: the commit after the one that added this roster ("Make ToolCall thread-safe and give dispatch a catalog snapshot") |
+| **Implemented in** | Phases 1 and 2: 08420b7. Phase 3: "Move the transports and sessions to an optional worker thread" (the commit that changed this row) |
 | **Updates** | [0002](0002-core-server.md) (one thread; ToolCall; dispatch) |
+| **Updated by** | [0016](0016-main-thread-stack-samples.md) (takes over phase 6) |
 | **Related** | [0005](0005-events.md) and [0013](0013-models-state-and-layout.md) (the stall source, which stays independent), [0007](0007-limits-hardening-fuzzing.md) (limits) |
 
 This was the first document written *before* its implementation. It
@@ -109,8 +110,10 @@ struct ServerLimits {
 };
 ```
 
-`listenFromEnvironment()` also reads `QTMCP_THREADED=1`, so a developer can
-switch it on without rebuilding.
+The default comes from the environment: with `QTMCP_THREADED=1` a new
+`Server` starts in WorkerThread mode, unless `setThreading()` says
+otherwise. A developer can switch it on without rebuilding, and the test
+suite runs every test in both modes this way.
 
 Everything else keeps its signature. A few functions change behaviour, all
 from the GUI thread's point of view:
@@ -121,7 +124,10 @@ from the GUI thread's point of view:
 | `sessionCount()` | Reads an atomic counter the worker keeps. |
 | `sessionStarted` / `sessionEnded` | Still emitted on the GUI thread, queued from the worker. |
 | `addTool()`, `removeTool()`, `addResource()`, ... | Update the registry, then publish a new snapshot to the worker. |
-| `sendLogMessage()`, `notifyResourceUpdated()` | Post to the worker. |
+| `sendLogMessage()`, `notifyResourceUpdated()` | Post to the worker, where the sessions are. Every event becomes a log notification this way, so events reach clients without the GUI thread touching sessions. |
+| `setHttpAuthToken()` | Posts to the worker, which owns the token from the first `listen*()` on. |
+| `isListeningHttp()`, `httpPort()`, `httpUrl()`, `isListeningLocal()`, `localServerName()` | Ask the worker, and wait (see rule 3). |
+| Coalesced `list_changed` notifications | `addTool()` and the other registry changes post "this list changed" to the worker, which coalesces and sends them. |
 | `ToolCall::finish()`, `reportProgress()` | May be called from any thread, in both modes (a change from today). |
 
 ## Who owns what
@@ -137,7 +143,8 @@ writes it.
 | `ToolCallPrivate` | Shared, behind a mutex | See [the next section](#a-tool-call-step-by-step) |
 | Transports, sockets, HTTP connections | Worker | Not at all |
 | Event buffer, waiters (`events`, `waiters`) | GUI, until phase 4 | Phase 4: a mutex, so `events_*` can run on the worker |
-| Coalescing timers (`listChangedTimer`, `eventResourceTimer`) | Worker | The GUI thread posts "something changed" |
+| `list_changed` coalescing | Worker | The GUI thread posts "this list changed" |
+| `events://` resource-update throttling (`eventResourceTimer`, `dirtyEventResources`) | GUI, with the event buffer | It calls `notifyResourceUpdated()`, which posts to the worker |
 | Event sources, `LogEventSource`, `ObjectTree`, integrations | GUI | Unchanged |
 | Heartbeat | GUI writes | The worker reads an `std::atomic<qint64>` |
 | `ServerLimits` | GUI sets, before listening | Copied to the worker when it starts |
@@ -154,6 +161,12 @@ exactly what fails while it is blocked. So:
 - `list_changed` is sent once the new snapshot is published.
 
 ## A tool call, step by step
+
+A call has two links, both `HomeLink`s from phase 1: one to the **GUI
+thread**, which runs the handler and the cancel callbacks, and one to the
+**worker**, which owns the session, sends the reply and progress, and keeps
+`activeCalls`. In GuiThread mode both point at the same thread, so
+everything runs inline, as it always has.
 
 1. **On the worker,** the transport hands `tools/call` to dispatch.
    - Dispatch checks the session and the concurrent-call limit, and checks
@@ -183,6 +196,28 @@ the worker:
   run there, exactly as today.
 - If the call hasn't started, the GUI thread will find it cancelled and
   never run the handler.
+- Either way the call finishes silently on the worker, as cancelled calls
+  always have. The cancel callbacks are posted, so they may run just after
+  that: they mustn't assume the call is still in `activeCalls`.
+
+## A resource read, step by step
+
+`resources/read` is answered at once today, but resource readers belong to
+the GUI thread, just as tool handlers do. In WorkerThread mode it takes the
+same path as a tool call:
+
+1. **On the worker,** dispatch checks the session, and posts the read to the
+   GUI thread. The reply function waits on the worker. Other requests on the
+   connection continue in the meantime; an HTTP POST simply stays open, as
+   for an asynchronous tool.
+2. **On the GUI thread,** it looks the resource up (it may have gone since)
+   and runs its reader, then posts the response to the worker.
+3. **On the worker,** the response is sent.
+
+The start timeout of phase 4 applies here too, with the same message. Phase
+5 can mark the `events://` resources thread-safe, like the `events_*` tools,
+so they're read on the worker. In GuiThread mode the read stays
+synchronous, as today.
 
 **Progress** (`reportProgress()`) posts a notification to the worker.
 
@@ -262,13 +297,19 @@ Rule 1 in architecture.md ("one thread") becomes these:
   waits for the listen result.
 - **Stopping** happens in `~Server`, `close()` or at application exit, on
   the GUI thread:
-  1. Post "shut down" to the worker. The worker closes the listeners and
-     every session; their calls are marked cancelled. It posts their cancel
-     handlers to the GUI thread, then exits its event loop.
-  2. Wait for the thread to finish. This doesn't deadlock: the worker never
-     waits for the GUI thread.
-  3. Run the cancel handlers posted in step 1 now, before the registries go.
-     Then destroy the rest, as today.
+  1. Ask the worker to close the listeners and every session, and wait. The
+     sessions' calls are cancelled, and their cancel callbacks are posted to
+     the GUI thread.
+  2. Stop the thread, and wait for it to finish. This doesn't deadlock: the
+     worker never waits for the GUI thread.
+  3. Deliver the events posted to the server meanwhile
+     (`QCoreApplication::sendPostedEvents(server)`), so the cancel callbacks
+     from step 1 run now, before the registries go. Then clear the
+     `HomeLink`s, and destroy the rest, as today.
+- `HomeLink` gains one rule for this: code for the link's *own* thread always
+  runs inline, even after the link is cleared. That is what lets `~Server`,
+  in either mode, still run the cancel callbacks of calls it ends itself.
+  Only *posts* from other threads are dropped once a link is cleared.
 - **If the application exits while the GUI thread is blocked,** nothing new
   happens: the process just ends.
 
@@ -315,9 +356,10 @@ Each phase is a separate change that leaves everything working.
 4. **The heartbeat, the start timeout and `app_status`.**
 5. **A thread-safe event buffer,** `threadSafe` tools, and `events_*` on the
    worker.
-6. **Later, separately:** main-thread stack samples in `app_status`: thread
-   state on macOS, a signal handler on Linux. Without debug info it gives
-   addresses only.
+6. **Moved to [0016](0016-main-thread-stack-samples.md):** main-thread stack
+   samples in `app_status` ("where is it stuck?"). They need platform-specific
+   code with risks and decisions of their own, so they got a document of
+   their own. 0015 is finished when phase 5 is.
 
 Phases 1 and 2 are safe to do first, even if the rest waits. Both are done:
 - **Phase 1:** `ToolCall` is thread-safe, with `HomeLink`.
@@ -368,7 +410,7 @@ Phases 1 and 2 are approved to start.
 
 ## Implementation notes
 
-**Phases 1 and 2** ("Make ToolCall thread-safe and give dispatch a catalog snapshot"):
+**Phases 1 and 2** (08420b7):
 - **`HomeLink`.** A call finished on another thread posts its reply to the
   server's thread. It must not post to a `Server` that is being destroyed
   on its own thread, because `QMetaObject::invokeMethod` on such an object
@@ -393,3 +435,59 @@ Phases 1 and 2 are approved to start.
 - **`handleInitialize()`, `handleToolsCall()` and `startToolCall()` became
   `const`,** since they no longer touch the registries. clang-tidy asked for
   it.
+
+**Before phase 3**, the design was checked against the code. Three things
+were missing, and were added to the design above:
+- **`resources/read`** was answered synchronously in dispatch. In worker mode
+  it needs the posted path that tool calls take. This is the new section, "A
+  resource read, step by step".
+- **Replies** were sent through the *server's* thread in phase 1. In worker
+  mode they must go to the worker, which owns the sessions, while handlers
+  run on the GUI thread. Hence two links per call.
+- **GUI-side functions that touch sessions:** `sendLogMessage()`, which every
+  event goes through, `notifyResourceUpdated()`, the `list_changed`
+  coalescing, the token, and the listening queries. They are now in the API
+  table, with the thread each runs on.
+
+Two smaller decisions were made at the same time:
+- **`QTMCP_THREADED`** sets the constructor's default, not just
+  `listenFromEnvironment()`'s, so the test suite can run every test in both
+  modes without changing the tests.
+- **`HomeLink` runs same-thread code inline even once cleared** (see
+  "Starting and stopping").
+
+Phase 6 moved to [0016](0016-main-thread-stack-samples.md).
+
+**Phase 3** (the worker thread):
+- **A real bug, found by the new tests.** `addTool()` runs before
+  `listen*()`, while the worker doesn't exist yet. So `scheduleListChanged()`
+  queued its coalescing timer on the GUI thread, and the timer fired after
+  the worker had started. `tools/list_changed` was then broadcast from the GUI
+  thread to sessions owned by the worker. That wrote to their sockets from
+  the wrong thread, and a tool reply on the same socket was lost. Qt only
+  said "QSocketNotifier: Socket notifiers cannot be enabled or disabled from
+  another thread", which a message handler with a backtrace traced back to
+  `broadcast()`. The fix is that the timer's callback goes through `ioLink`
+  again, so the flush runs wherever the sessions are by then.
+  - **The lesson:** anything scheduled *before* the worker starts must
+    re-check where to run when it fires. That is now in architecture.md.
+- **`runOnIo()` needed the hand-over mutex too.** It waits through a
+  `BlockingQueuedConnection`, whose semaphore TSan can't see, so the first
+  TSan run in worker mode reported 811 warnings, all of this kind. The mutex
+  is now taken on both sides, before and after the call, and TSan reports
+  nothing, in either mode.
+- **`QTMCP_THREADED` as the constructor's default** let ctest run every test
+  a second time in worker mode (suffix `.worker`), without changing a test:
+  436 tests in all. They all passed before the new phase 3 tests were
+  written. That says the tests rarely depend on timing, but it doesn't
+  prove worker mode was in use, so `test_threading.cpp` checks that
+  directly:
+  - the protocol answers while the main thread sleeps;
+  - handlers, readers and signals run on the main thread;
+  - a call made during a block runs afterwards;
+  - `~Server` runs the cancel callbacks.
+- **A test client on a plain `std::thread`** has to be a blocking one.
+  `LocalClient` drives its socket with an event loop, which such a thread
+  doesn't have.
+- **The pre-push hook** runs the smoke test a second time with
+  `QTMCP_THREADED=1`.

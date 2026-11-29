@@ -16,6 +16,16 @@ namespace QtMcp {
 class EventSource;
 class ServerPrivate;
 
+/// @brief Which threads the server uses (see Server::setThreading()).
+enum class ServerThreading {
+    /// Everything on the server's thread: the default, and how QtMcp has always worked.
+    GuiThread,
+    /// The transports, sessions and JSON-RPC dispatch on a worker thread called
+    /// "qtmcp-io"; tool handlers and resource readers still on the server's
+    /// thread. The protocol keeps answering while the server's thread is busy.
+    WorkerThread,
+};
+
 /// @brief Limits that protect the server against clients that misbehave or
 ///        try to exhaust its resources. The defaults suit interactive use by
 ///        one or a few agents; see Server::setLimits().
@@ -176,6 +186,17 @@ public:
 
     /// @brief Number of connected sessions (initialized or not).
     int sessionCount() const;
+
+    /// @brief Chooses the threads the server uses. Call it before the first
+    ///        listen*() call; afterwards it changes nothing and returns false.
+    ///
+    /// The default is GuiThread, or WorkerThread if the environment variable
+    /// QTMCP_THREADED is set to 1. In WorkerThread mode tool handlers, resource
+    /// readers and cancel callbacks still run on the server's thread, so tools
+    /// need no changes; see notes/design/0015-threaded-transport.md.
+    bool setThreading(ServerThreading threading);
+    /// @brief The threads the server uses.
+    ServerThreading threading() const;
 
     /// @brief Sets the resource limits. Applies to new connections, sessions and calls.
     void setLimits(const ServerLimits &limits);

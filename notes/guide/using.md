@@ -175,6 +175,21 @@ The two demo applications are complete examples:
 
 It returns `true` if at least one listener started.
 
+**Threads.** By default, QtMcp runs on the thread that owns the `Server`. So
+when that thread is blocked (a long computation, a synchronous call, a
+deadlock), clients get no answer at all. Call
+`mcp.setThreading(QtMcp::ServerThreading::WorkerThread)` before listening,
+or set `QTMCP_THREADED=1`, and the transports and the protocol move to a
+worker thread called "qtmcp-io":
+- `ping`, `initialize` and `tools/list` keep answering while your thread is
+  blocked.
+- Tool handlers, resource readers and cancel callbacks still run on the
+  `Server`'s thread, so your tools need no changes.
+- A tool call made during a block waits, and runs when your thread is back.
+
+([Design 0015](../design/0015-threaded-transport.md) describes it, and what
+comes next: an error after a timeout, and an `app_status` tool.)
+
 ```bash
 QTMCP_HTTP=8765 ./myapp
 ```

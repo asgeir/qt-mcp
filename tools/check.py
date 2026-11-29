@@ -9,7 +9,8 @@ Commands:
     test          build, then the unit tests and the end-to-end smoke test
     lint          clang-tidy, Doxygen and the documentation link check
     pre-commit    what the pre-commit hook runs (see below)
-    pre-push      what the pre-push hook runs: format-check, test and lint
+    pre-push      what the pre-push hook runs: format-check, test, the smoke test
+                  again with QTMCP_THREADED=1, and lint
     hooks         install the git hooks (git config core.hooksPath .githooks)
 
 pre-commit checks what is being committed:
@@ -146,9 +147,15 @@ def unit_tests():
     return done(start, run(["ctest", "--test-dir", str(build_dir()), "-j", jobs, "--output-on-failure"], tail=60))
 
 
-def smoke_test():
-    start = step("smoke test")
-    return done(start, run([sys.executable, "tests/smoke_test.py", str(build_dir())]))
+def smoke_test(threaded=False):
+    """The end-to-end test; with threaded, with the server's transports on a worker thread."""
+    start = step("smoke test" + (" (QTMCP_THREADED=1)" if threaded else ""))
+    env = dict(os.environ, QTMCP_THREADED="1") if threaded else None
+    command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
+    if result.returncode != 0:
+        print("\n".join("    " + line for line in (result.stdout + result.stderr).splitlines()[-40:]))
+    return done(start, result.returncode == 0)
 
 
 def test():
@@ -230,7 +237,7 @@ def pre_commit():
 
 
 def pre_push():
-    ok = format_check() and test() and lint()
+    ok = format_check() and test() and smoke_test(threaded=True) and lint()
     if not ok:
         print("\nPush stopped. Fix the problems above, or push with --no-verify to skip the checks.")
     return ok
