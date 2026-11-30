@@ -327,7 +327,8 @@ read how to use them.
 | Where is that row on screen? | `model_locate`, then `mouse_click` |
 | What is at this point? | `object_at` |
 | Why is it that size, cut off, or covered? | `object_layout` |
-| How does it look at another window size? | `window_resize`, then `screenshot` or `object_layout` |
+| What sticks out of this panel, and why? | `layout_overflow` (open popups that run off the window or screen too) |
+| How does it look at another window size? | `window_resize`, then `layout_overflow`, `screenshot` or `object_layout` |
 | Did anything move or resize when I did that? | `state_snapshot` before, `state_diff` after: look for changed `x`, `y`, `width`, `height` |
 | Where did my click or key press go? | The reply of `mouse_click`, `key_press`, ... (its "Delivered to" lines) |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `events_wait` |
@@ -349,6 +350,7 @@ read how to use them.
 | `list_actions` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
 | `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods |
 | `object_layout` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
+| `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
 | `object_set_property` | Change a property |
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
@@ -468,6 +470,40 @@ The rest is the data:
   own layout.
 - For a Qt Quick item: its implicit size, anchors, `z` and the clipping
   ancestor.
+
+### What sticks out?
+
+`layout_overflow` answers the same question for a whole panel or window:
+which widgets or items below it stick out of it. It lists only the items
+that cause the overflow, not the descendants they carry with them:
+
+```
+2 item(s) overflow @0x... Pane#panel (380x280 at 10,10):
+  @0x... QQuickFlow#flow: bottom +152 px (height 432 > parent 280), drawn outside (+5 descendant(s))
+  @0x... QQuickText#caption: right +140 px (width 200 > parent 60), clipped by @0x... QQuickRectangle#clipper (30% visible)
+Outside their parent only:
+  @0x... QQuickRectangle#shadow: bottom +4 px of @0x... QQuickItem#card (anchors.bottomMargin: -4; height 44 > parent 40) (decoration?)
+Open popups:
+  @0x... QQuickPopup#tipPopup (from @0x... QQuickItem#opener): bottom +60 px outside the window
+```
+
+- **The cause** in brackets is what placed the item: a negative position or
+  anchor margin, or a size larger than its parent's. Whether it is intended
+  is for you to judge; only a control's background within its negative
+  insets (a style's shadow or focus ring) is left out.
+- **"drawn outside"** means nothing clips it, so it is drawn over whatever is
+  beside the panel (in Qt Quick, `clip` is false by default). **"clipped by"**
+  names the ancestor that cuts it off.
+- **"(decoration?)"** marks items with no children, text or input, such as
+  shadows and badges. They are listed last.
+- **Scrolling views:** content larger than its `Flickable`, `ListView` or
+  `QScrollArea` is what scrolling is for, so it is listed only with
+  `scrollable: true`, under "Reachable by scrolling".
+- **Popups** (menus, drop-downs, tooltips) opened from the panel are checked
+  against their window, or the screen for Qt Widgets and separate-window
+  popups.
+
+With `window_resize`, you can check it at several window sizes.
 
 ### QML state: `qml_eval`
 

@@ -2,6 +2,8 @@
 /// @brief The app_info, list_windows, window_resize, screenshot, object_at and object_layout
 ///        tools, and installStandardTools().
 
+#include "overflowtools_p.h"
+
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/guitools.h>
 #include <qtmcp/introspectiontools.h>
@@ -643,6 +645,7 @@ void installWindowTools(Server &server)
     installScreenshot(server);
     installObjectAt(server);
     installObjectLayout(server);
+    installLayoutOverflow(server);
 }
 
 void installStandardTools(Server &server)

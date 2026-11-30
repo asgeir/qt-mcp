@@ -8,8 +8,8 @@
 
 namespace QtMcp {
 
-/// @brief Registers app_info, list_windows, window_resize, screenshot, object_at and
-///        object_layout.
+/// @brief Registers app_info, list_windows, window_resize, screenshot, object_at,
+///        object_layout and layout_overflow.
 QTMCP_GUI_EXPORT void installWindowTools(Server &server);
 
 /// @brief Registers mouse_click, mouse_move, mouse_drag, mouse_scroll,

@@ -3,6 +3,8 @@ qt_add_library(QtMcpGui ${QTMCP_LIBRARY_TYPE}
     qtmcp/guitools.h
     guiintegration.cpp
     windowtools.cpp
+    overflowtools_p.h
+    overflowtools.cpp
     inputtools.cpp
     actiontools.cpp
     modeltools.cpp

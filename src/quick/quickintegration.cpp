@@ -11,10 +11,12 @@
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaMethod>
+#include <QtCore/QSet>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <QtGui/QScreen>
 
 namespace QtMcp {
 
@@ -190,6 +192,103 @@ QJsonArray itemNotes(const QQuickItem *item, const QJsonObject &clip, const QJso
     return notes;
 }
 
+/// @brief How far a Control's background may extend past the control: its negative insets.
+QMarginsF backgroundAllowance(const QQuickItem *item)
+{
+    const QQuickItem *control = item->parentItem();
+    if (!control || control->property("background").value<QQuickItem *>() != item)
+        return { };
+    const auto negative = [control](const char *name) {
+        return qMax(0.0, -control->property(name).toDouble());
+    };
+    return { negative("leftInset"), negative("topInset"), negative("rightInset"),
+             negative("bottomInset") };
+}
+
+/// @brief Negative anchor margins on @p item, e.g. "anchors.bottomMargin: -12".
+QStringList anchorCauses(const QQuickItem *item)
+{
+    QStringList causes;
+    const auto *anchors = item->property("anchors").value<QObject *>();
+    if (!anchors)
+        return causes;
+    for (const char *name : { "leftMargin", "topMargin", "rightMargin", "bottomMargin" }) {
+        const double v = anchors->property(name).toDouble();
+        if (v < 0)
+            causes << QStringLiteral("anchors.%1: %2").arg(QLatin1StringView(name)).arg(v);
+    }
+    return causes;
+}
+
+/// @brief Whether @p item looks like a decoration: no children, no text, no input.
+bool looksLikeDecoration(const QQuickItem *item)
+{
+    return item->childItems().isEmpty() && item->metaObject()->indexOfProperty("text") < 0
+            && item->acceptedMouseButtons() == Qt::NoButton && !item->acceptHoverEvents()
+            && !item->acceptTouchEvents();
+}
+
+/// @brief @p item's rectangle in global coordinates.
+QRectF globalRect(const QQuickItem *item)
+{
+    const QRectF scene = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    return scene.translated(item->window()->mapToGlobal(QPoint(0, 0)));
+}
+
+/// @brief Whether @p item is @p root or below it (@p root may be a window or an item).
+bool isAtOrBelow(const QQuickItem *item, const QObject *root)
+{
+    if (const auto *window = qobject_cast<const QQuickWindow *>(root))
+        return item->window() == window;
+    for (const QQuickItem *i = item; i; i = i->parentItem()) {
+        if (i == root)
+            return true;
+    }
+    return false;
+}
+
+/// @brief The open Qt Quick Controls popups whose parent item is @p root or below it.
+QList<OpenPopup> quickPopups(QObject *root)
+{
+    const auto *window = qobject_cast<const QQuickWindow *>(root);
+    if (const auto *item = qobject_cast<QQuickItem *>(root))
+        window = item->window();
+    if (!window)
+        return { };
+    // A popup's QObject parent is where it was declared: below the window or its content item.
+    QList<QObject *> candidates = window->findChildren<QObject *>();
+    candidates << window->contentItem()->findChildren<QObject *>();
+    QSet<QObject *> seen;
+    QList<OpenPopup> popups;
+    for (QObject *o : std::as_const(candidates)) {
+        if (seen.contains(o) || !o->inherits("QQuickPopup") || !o->property("visible").toBool())
+            continue;
+        seen.insert(o);
+        auto *opener = o->property("parent").value<QQuickItem *>();
+        // The popup's own item is the parent of its content item.
+        const auto *content = o->property("contentItem").value<QQuickItem *>();
+        const QQuickItem *popupItem = content ? content->parentItem() : nullptr;
+        if (!opener || !popupItem || !popupItem->window() || !isAtOrBelow(opener, root))
+            continue;
+        OpenPopup p;
+        p.popup = o;
+        p.opener = opener;
+        p.rect = globalRect(popupItem);
+        if (popupItem->window() == opener->window()) {
+            const QWindow *w = opener->window();
+            p.bounds = QRectF(w->mapToGlobal(QPoint(0, 0)), QSizeF(w->size()));
+            p.boundsName = QStringLiteral("the window");
+        } else if (const QScreen *screen = popupItem->window()->screen()) {
+            p.bounds = screen->availableGeometry();
+            p.boundsName = QStringLiteral("the screen");
+        } else {
+            continue;
+        }
+        popups << p;
+    }
+    return popups;
+}
+
 /// @brief GuiIntegration for QQuickWindow and QQuickItem.
 class QuickIntegration : public GuiIntegration
 {
@@ -290,6 +389,23 @@ public:
             info.insert(QStringLiteral("clipping"), clip);
         return info;
     }
+
+    std::optional<OverflowFacts> overflowFacts(QObject *object) override
+    {
+        const auto *item = qobject_cast<QQuickItem *>(object);
+        if (!item)
+            return std::nullopt;
+        OverflowFacts facts;
+        facts.clips = item->clip();
+        if (item->inherits("QQuickFlickable"))
+            facts.scrolledContent = item->property("contentItem").value<QQuickItem *>();
+        facts.allowed = backgroundAllowance(item);
+        facts.causes = anchorCauses(item);
+        facts.decoration = looksLikeDecoration(item);
+        return facts;
+    }
+
+    QList<OpenPopup> openPopups(QObject *root) override { return quickPopups(root); }
 };
 
 /// @brief object_inspect's extra line for objects declared in QML: their file and id.

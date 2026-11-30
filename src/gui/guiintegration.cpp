@@ -280,5 +280,22 @@ std::optional<QJsonObject> layoutInfo(QObject *object)
     return std::nullopt;
 }
 
+OverflowFacts overflowFacts(QObject *object)
+{
+    for (const auto &i : integrations()) {
+        if (auto facts = i->overflowFacts(object))
+            return *facts;
+    }
+    return { };
+}
+
+QList<OpenPopup> openPopups(QObject *root)
+{
+    QList<OpenPopup> all;
+    for (const auto &i : integrations())
+        all << i->openPopups(root);
+    return all;
+}
+
 } // namespace Gui
 } // namespace QtMcp

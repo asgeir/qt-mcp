@@ -93,6 +93,7 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 | `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
 | `object_layout` | why a widget or item has its size and place: hints, policies, layouts, anchors, clipping, what covers it |
+| `layout_overflow` | what sticks out of a panel or window, and why; popups that run off it |
 | `model_read` / `model_locate` | the data in tables, lists, trees and combo boxes (item models), and where a cell is on screen |
 | `app_status` | is the main thread responding, and if not, for how long (answers during a freeze in WorkerThread mode) |
 | `wait_until` | wait for a property value, or for an object to appear or go |

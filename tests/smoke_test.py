@@ -157,7 +157,7 @@ def run_http():
                 "object_set_property", "object_invoke", "mouse_click", "mouse_move", "mouse_drag",
                 "mouse_scroll", "key_press", "type_text", "events_read", "events_wait", "signal_watch",
                 "signal_unwatch", "list_actions", "model_read", "model_locate", "wait_until", "state_snapshot",
-                "state_diff", "object_layout", "app_status", "window_resize"}
+                "state_diff", "object_layout", "app_status", "window_resize", "layout_overflow"}
     check(expected <= tools, f"all tools registered ({len(tools)})")
 
     r, text = c.call("list_actions")

@@ -73,6 +73,7 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`) |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `window_resize`, `screenshot`, `object_at`, `object_layout`, `installStandardTools()` |
+| `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
 | `src/gui/actiontools.cpp` | `list_actions`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
@@ -614,7 +615,7 @@ the windows made with it.
 
 
 Besides grabbing, geometry, children and hit-testing, an integration can
-answer three more questions. Each one has a "not handled" default:
+answer five more questions. Each one has a "not handled" default:
 - **`model(view)`:** the item model a view shows.
   - Widgets: `QAbstractItemView::model()` and `QComboBox::model()`.
   - Quick: the view's `model` property, if it holds a C++ model.
@@ -625,6 +626,21 @@ answer three more questions. Each one has a "not handled" default:
     `TableView` takes a `QModelIndex`; `ListView` and `GridView` take a row.
 - **`layoutInfo(object)`:** the facts behind `object_layout`, as JSON with a
   `notes` array.
+- **`overflowFacts(object)`:** for `layout_overflow`, whether the object
+  clips its children, the child it scrolls (if it is a scrolling view), how
+  far it may stick out of its parent by design, and what placed it.
+  - Widgets: every widget clips; a `QScrollArea`'s viewport scrolls its
+    widget.
+  - Quick: `clip`, a `Flickable`'s `contentItem`, a Control background's
+    negative insets, negative anchor margins, and whether the item looks like
+    a decoration.
+- **`openPopups(root)`:** the open popups that belong to `root` or below it,
+  with the bounds they must stay inside. Unlike the others, every
+  integration is asked and the lists are joined.
+  - Widgets: visible `Qt::Popup` and `Qt::ToolTip` windows whose parent
+    widget is below the root; bounds: the screen's available area.
+  - Quick: visible `Popup`s whose `parent` item is below the root; bounds:
+    the window, or the screen for a popup in a window of its own.
 
 A new toolkit integration should implement them where it can.
 

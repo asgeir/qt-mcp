@@ -6,9 +6,12 @@
 #include <qtmcp/qtmcp_gui_export.h>
 
 #include <QtCore/QJsonObject>
+#include <QtCore/QList>
+#include <QtCore/QMargins>
 #include <QtCore/QModelIndex>
 #include <QtCore/QObject>
 #include <QtCore/QRectF>
+#include <QtCore/QStringList>
 #include <QtGui/QImage>
 
 #include <memory>
@@ -20,6 +23,26 @@ class QWindow;
 QT_END_NAMESPACE
 
 namespace QtMcp {
+
+/// @brief What an integration knows about how one object may overflow, for layout_overflow.
+struct OverflowFacts
+{
+    bool clips = false; ///< Its children are cut off at its bounds.
+    QObject *scrolledContent = nullptr; ///< The child it scrolls, if it is a scrolling view.
+    QMarginsF allowed; ///< How far it may extend past its parent by design, per side.
+    QStringList causes; ///< What placed it, e.g. "anchors.bottomMargin: -12".
+    bool decoration = false; ///< Looks like a decoration: no children, text or input.
+};
+
+/// @brief An open popup (menu, drop-down, tooltip) that belongs to an object, for layout_overflow.
+struct OpenPopup
+{
+    QObject *popup = nullptr; ///< The popup.
+    QObject *opener = nullptr; ///< The object it belongs to.
+    QRectF rect; ///< Where it is, in global coordinates.
+    QRectF bounds; ///< What it must stay inside, in global coordinates.
+    QString boundsName; ///< What the bounds are, e.g. "the window" or "the screen".
+};
 
 /// @brief Hooks that let a UI toolkit built on QtGui (Qt Widgets, Qt Quick or
 ///        your own) tell the GUI tools how to grab, hit-test and locate its objects.
@@ -111,6 +134,20 @@ public:
         Q_UNUSED(object);
         return std::nullopt;
     }
+    /// @brief What this integration knows about how @p object may overflow,
+    ///        or std::nullopt if not handled.
+    virtual std::optional<OverflowFacts> overflowFacts(QObject *object)
+    {
+        Q_UNUSED(object);
+        return std::nullopt;
+    }
+    /// @brief The open popups that belong to @p root or an object below it.
+    ///        Every integration is asked, and the lists are joined.
+    virtual QList<OpenPopup> openPopups(QObject *root)
+    {
+        Q_UNUSED(root);
+        return { };
+    }
 };
 
 /// @brief Window lookup, grabbing and geometry, dispatched to the registered
@@ -153,6 +190,10 @@ QTMCP_GUI_EXPORT bool cellGeometry(QObject *view, const QModelIndex &index, bool
                                    QWindow **window, QRectF *rect);
 /// @brief Layout facts about @p object (see GuiIntegration::layoutInfo()), or std::nullopt.
 QTMCP_GUI_EXPORT std::optional<QJsonObject> layoutInfo(QObject *object);
+/// @brief Overflow facts about @p object (see GuiIntegration::overflowFacts()); empty if none.
+QTMCP_GUI_EXPORT OverflowFacts overflowFacts(QObject *object);
+/// @brief The open popups below @p root, from every integration (see GuiIntegration::openPopups()).
+QTMCP_GUI_EXPORT QList<OpenPopup> openPopups(QObject *root);
 
 } // namespace Gui
 } // namespace QtMcp

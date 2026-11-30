@@ -38,7 +38,8 @@ How to check a change:
    `mouse_click` reports which objects received the press; read it. Wait
    with `wait_until` or `events_wait`, never with `sleep`.
 4. Check layout changes yourself: `window_resize` to try other window sizes,
-   and `state_snapshot` before an action and `state_diff` after it to see
+   `layout_overflow` to see what sticks out of a panel or window, and
+   `state_snapshot` before an action and `state_diff` after it to see
    whether anything moved (changed `x`, `y`, `width` or `height`).
 5. Say what you verified and how. If something could not be checked, say so,
    and say which tool was missing.

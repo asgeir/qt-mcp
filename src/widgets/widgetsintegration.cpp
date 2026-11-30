@@ -8,11 +8,13 @@
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaEnum>
+#include <QtGui/QScreen>
 #include <QtGui/QWindow>
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QLayout>
+#include <QtWidgets/QScrollArea>
 #include <QtWidgets/QWidget>
 
 namespace QtMcp {
@@ -217,6 +219,45 @@ public:
         if (const QLayout *own = w->layout())
             info.insert(QStringLiteral("layout"), layoutJson(own));
         return info;
+    }
+    std::optional<OverflowFacts> overflowFacts(QObject *object) override
+    {
+        const auto *w = qobject_cast<QWidget *>(object);
+        if (!w)
+            return std::nullopt;
+        OverflowFacts facts;
+        facts.clips = true; // a widget never draws outside its parent
+        if (const auto *area = qobject_cast<QScrollArea *>(w->parentWidget());
+            area && area->viewport() == w) {
+            facts.scrolledContent = area->widget();
+        }
+        return facts;
+    }
+
+    QList<OpenPopup> openPopups(QObject *root) override
+    {
+        const QWidget *rootWidget = qobject_cast<QWidget *>(root);
+        if (!rootWidget)
+            rootWidget = widgetForWindow(qobject_cast<QWindow *>(root));
+        if (!rootWidget)
+            return { };
+        QList<OpenPopup> popups;
+        const auto tops = QApplication::topLevelWidgets();
+        for (QWidget *top : tops) {
+            const Qt::WindowType type = top->windowType();
+            if (!top->isVisible() || (type != Qt::Popup && type != Qt::ToolTip))
+                continue;
+            QWidget *opener = top->parentWidget();
+            if (!opener || (opener != rootWidget && !rootWidget->isAncestorOf(opener)))
+                continue;
+            const QScreen *screen = top->screen();
+            if (!screen)
+                continue;
+            popups << OpenPopup{ top, opener, QRectF(top->frameGeometry()),
+                                 QRectF(screen->availableGeometry()),
+                                 QStringLiteral("the screen") };
+        }
+        return popups;
     }
 };
 
