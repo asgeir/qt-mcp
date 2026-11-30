@@ -37,6 +37,7 @@ qt_add_library(QtMcpCore ${QTMCP_LIBRARY_TYPE}
     qtmcp/stalleventsource.h
     qtmcp/instance.h
     server_p.h
+    signalcapture_p.h
     instance_p.h
     ${CMAKE_CURRENT_BINARY_DIR}/qtmcp_wordlist_p.h
     httpparser_p.h
@@ -51,6 +52,7 @@ qt_add_library(QtMcpCore ${QTMCP_LIBRARY_TYPE}
     objecttree.cpp
     introspectiontools.cpp
     signaltools.cpp
+    signaltrace.cpp
     statetools.cpp
     stalleventsource.cpp
     instance.cpp

@@ -89,7 +89,7 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 | `object_at` | hit-test a window coordinate |
 | `object_tree` | indented QObject / widget / Quick item tree; names the hidden subtrees it skips (closed menus first) |
 | `list_actions` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
-| `object_inspect` | properties with values, signals, slots, invokables |
+| `object_inspect` | properties with values (bound `BINDABLE` ones marked), signals, slots, invokables |
 | `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
 | `object_layout` | why a widget or item has its size and place: hints, policies, layouts, anchors, clipping, what covers it |
@@ -99,7 +99,9 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 | `wait_until` | wait for a property value, or for an object to appear or go |
 | `state_snapshot` / `state_diff` | what an action changed: new and destroyed objects, changed property values |
 | `qml_eval` | evaluate JavaScript in a QML object's context (QtMcp::Quick) |
+| `qml_binding` | which properties of a QML object are bound now, to find a binding an assignment broke (QtMcp::Quick) |
 | `signal_watch` / `signal_unwatch` | record each emission of a signal (with its arguments) as an event |
+| `signal_trace` / `signal_trace_stop` | record every signal a subtree emits while you act, without naming them, and summarize what fired |
 | `ui_open_qml` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (QtMcp::Quick, `installQmlTools()`) |
 | `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
 | `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |

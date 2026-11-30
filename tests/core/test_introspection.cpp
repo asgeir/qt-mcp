@@ -7,6 +7,8 @@
 #include "testobject.h"
 #include "testsupport.h"
 
+#include <QtCore/QProperty>
+
 #include <gtest/gtest.h>
 
 using namespace QtMcp;
@@ -185,6 +187,26 @@ TEST_F(IntrospectionTest, Inspect)
     EXPECT_FALSE(noMethods.contains(QStringLiteral("signals:")));
     EXPECT_TRUE(fails(QStringLiteral("object_inspect"),
                       { { QStringLiteral("object"), QStringLiteral("nothing-here") } }));
+}
+
+TEST_F(IntrospectionTest, InspectMarksBindings)
+{
+    // objectName is BINDABLE: a binding on it is marked, and an assignment breaks it.
+    auto *bound = new QObject(target);
+    const QProperty<QString> source(QStringLiteral("boundOne"));
+    bound->bindableObjectName().setBinding([&source] { return source.value(); });
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("#boundOne") },
+                             { QStringLiteral("methods"), false } });
+    EXPECT_TRUE(t.contains(QStringLiteral("objectName: QString = \"boundOne\" (bound)")))
+            << t.toStdString();
+
+    bound->setObjectName(QStringLiteral("assigned"));
+    const QString after = text(QStringLiteral("object_inspect"),
+                               { { QStringLiteral("object"), QStringLiteral("#assigned") },
+                                 { QStringLiteral("methods"), false } });
+    EXPECT_TRUE(after.contains(QStringLiteral("objectName: QString = \"assigned\"")));
+    EXPECT_FALSE(after.contains(QStringLiteral("(bound)")));
 }
 
 TEST_F(IntrospectionTest, SetProperty)

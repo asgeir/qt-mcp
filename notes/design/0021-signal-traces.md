@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-11-30 |
 | **Updated** | 2026-11-30 |
+| **Implemented in** | "Add signal traces and QML binding inspection" (2026-11-30) |
 | **Updates** | [0009](0009-signal-watches.md) (adds a trace beside the watches) |
 | **Related** | [0022](0022-qml-binding-inspection.md) (the QML debug services), [0005](0005-events.md) (traces report through events), [0008](0008-input-delivery-reports.md) (where input went), [0013](0013-models-state-and-layout.md) (`state_diff`) |
 
@@ -16,8 +17,8 @@ advance. When the trace ends, the agent gets the emissions in order and a
 summary that counts them by object and signal. It answers "what fired when
 I clicked this?", where `signal_watch` answers "did this signal fire?".
 
-Accepted on 2026-11-30. The open questions are left for the implementation
-to answer.
+Accepted on 2026-11-30 and implemented the same day, as designed; see
+"Implementation notes" for what the implementation settled.
 
 ## Motivation
 
@@ -202,16 +203,52 @@ Non-goals:
   paid by the whole application, and the summary would be mostly noise. The
   root is required, and `all` is an explicit choice.
 
+## Implementation notes
+
+"Add signal traces and QML binding inspection" (2026-11-30):
+
+- **The hand-written meta-object works on Qt 6.8 and 6.12** (open question
+  1). Tables at revision 12, moc 6.8's output for two slots taken as the
+  model. The metatype array holds a null entry for the class (Qt then looks
+  it up by name and finds nothing, which it allows "in case of a dynamic
+  metaobject") and `QMetaType::fromType<void>().iface()` for each slot's
+  return type. `TraceTest.HandlersHaveAWellFormedMetaObject` checks that Qt
+  reads it like moc's own (each slot public, no parameters, named after its
+  signal), and `TraceTest.EmissionsFromAnotherThreadAreCounted` that an
+  emission from a worker reaches the right slot. Both pass with Qt 6.12
+  (Clang) and Qt 6.8 (GCC 14).
+- **Built meta-objects are never freed.** Qt 6.8's `QMetaMethod::name()`
+  points into the meta-object's strings; only later versions have the
+  `AllocatedMetaObject` flag that makes Qt copy them. So they are cached for
+  the life of the process, keyed by the slot names, and shared by every
+  handler with the same names. That keeps them few.
+- **For the record:** `SignalWatcher` ([0009](0009-signal-watches.md))
+  already connects to a method index one past the end of its meta-object,
+  as `QSignalSpy` does. The design didn't say so when it rejected that
+  technique for traces; the reasons still hold for a handler with many
+  signals.
+- **Visual children** are followed through the `childrenChanged` signal as
+  well as `ChildAdded`: a `QQuickItem` announces visual children with the
+  signal, and has no QObject event for them.
+- **Names in the summary** are taken when the trace starts. A test that
+  renamed an object during a trace showed it; the id stays the same, so the
+  rows still line up with the events.
+- **Event categories:** emissions are `trace`, the summary is `trace_end`.
+- Open questions 2 to 5 are still open: nothing is excluded by default,
+  there is no `trace` argument on the input tools, events aren't traced,
+  and the QML profiler isn't used.
+- **Evidence for open question 2:** in the Qt Quick demo, tracing the
+  window around one click gave 34 emissions, 14 of them the window's
+  per-frame signals (`afterAnimating`, `beforeRendering`, `frameSwapped`
+  and the like). The click's own chain (`pressed`, `released`, `clicked`,
+  the label's `textChanged`, the window's `countChanged`) was easy to read
+  among them, but a longer action would drown in frames. Leaving
+  `QQuickWindow`'s rendering signals out unless they are asked for is the
+  likely answer.
+
 ## Open questions
 
-1. **The hand-written meta-object.** Confirm:
-   - that Qt 6.8 and the newest Qt both accept tables in the chosen
-     revision;
-   - what the metatype array must hold for slots without parameters;
-   - that a test emitting from a worker thread reaches the right slot index.
-
-   If the tables turn out to be more fragile than expected, the fallbacks
-   are in "Alternatives considered".
+1. *(Settled; see "Implementation notes".)*
 2. **Default exclusions.** Should a few very frequent signals be left out
    unless they are asked for (`QTimer::timeout`, a `QQuickItem`'s geometry
    signals while it animates)? Or are the event limit and the summary's
@@ -237,7 +274,11 @@ Non-goals:
 
 ## References
 
-- `src/core/signaltools.cpp`: `SignalWatcher`, the argument conversion, the
-  `signals` source
+- `src/core/signaltrace.cpp`: `SlotMetaObject`, `TraceHandler`, `Trace`, the tools
+- `src/core/signalcapture_p.h`, `src/core/signaltools.cpp`: the argument
+  capture shared with `signal_watch`, the `signals` source
+- `tests/core/test_signals.cpp` (`TraceTest`)
+- [using.md, "What fired?"](../guide/using.md#what-fired-signal_trace),
+  [architecture.md, "Signal traces"](../guide/architecture.md#signal-traces-signaltracecpp)
 - [0009](0009-signal-watches.md), [0005](0005-events.md)
 - [using.md, "Did the signal fire?"](../guide/using.md#did-the-signal-fire)

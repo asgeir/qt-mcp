@@ -11,6 +11,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QMetaProperty>
+#include <QtCore/QProperty>
 #include <QtCore/QSet>
 
 #include <algorithm>
@@ -238,8 +239,18 @@ void installObjectTree(Server &server)
 
 // --- object_inspect ------------------------------------------------------
 
+/// @brief Whether property @p p of @p o is BINDABLE and has a binding now.
+bool hasBinding(const QMetaProperty &p, QObject *o)
+{
+    return p.isBindable() && p.bindable(o).hasBinding();
+}
+
 /// @brief "  name: Type = value" lines for the static and dynamic properties of @p o.
-QStringList propertyLines(const QObject *o)
+///
+/// A BINDABLE property with a binding is marked "(bound)". Properties declared
+/// in QML aren't BINDABLE (the QML engine keeps their bindings itself); the
+/// qml_binding tool covers those.
+QStringList propertyLines(QObject *o)
 {
     QStringList out;
     const QMetaObject *mo = o->metaObject();
@@ -248,9 +259,10 @@ QStringList propertyLines(const QObject *o)
         QString value = jsonText(variantToJson(p.read(o)));
         if (value.size() > 200)
             value = value.left(197) + QStringLiteral("...");
-        out << QStringLiteral("  %1: %2 = %3%4")
+        out << QStringLiteral("  %1: %2 = %3%4%5")
                         .arg(QString::fromLatin1(p.name()), QString::fromLatin1(p.typeName()),
-                             value, p.isWritable() ? QString() : QStringLiteral(" (read-only)"));
+                             value, p.isWritable() ? QString() : QStringLiteral(" (read-only)"),
+                             hasBinding(p, o) ? QStringLiteral(" (bound)") : QString());
     }
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
@@ -334,7 +346,9 @@ void installObjectInspect(Server &server)
     def.title = QStringLiteral("Inspect object");
     def.description = QStringLiteral("Show an object's class hierarchy, properties with current "
                                      "values, signals, slots and "
-                                     "invokable methods. ")
+                                     "invokable methods. A C++ property declared BINDABLE "
+                                     "whose value comes from a binding is marked (bound); for "
+                                     "properties declared in QML, use qml_binding. ")
             + kObjectSpecHelp;
     def.inputSchema = Schema::object(
             {

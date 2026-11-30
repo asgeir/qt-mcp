@@ -7,6 +7,7 @@
 #include "testobject.h"
 #include "testsupport.h"
 
+#include <QtCore/QMetaMethod>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
@@ -240,4 +241,215 @@ TEST_F(SignalTest, EmissionsFromAnotherThreadAreRecordedOnTheMainThread)
     worker.join();
     const QString t = eventsSince(w);
     EXPECT_TRUE(t.contains(QStringLiteral("pinged(5, \"from a worker\")"))) << t.toStdString();
+}
+
+// --- signal_trace -------------------------------------------------------------
+
+namespace {
+
+/// @brief Fixture for signal_trace: SignalTest plus helpers to start and stop traces.
+class TraceTest : public SignalTest
+{
+protected:
+    /// @brief Starts a trace on @p spec with @p extra arguments; returns its structured result.
+    QJsonObject start(const QString &spec, QJsonObject extra = { })
+    {
+        extra.insert(QStringLiteral("object"), spec);
+        return call(QStringLiteral("signal_trace"), extra)
+                .value(QStringLiteral("structuredContent"))
+                .toObject();
+    }
+    /// @brief Stops trace @p traceResult and returns the whole result.
+    QJsonObject stop(const QJsonObject &traceResult)
+    {
+        spin(20); // follow-ups and emissions from other threads are queued
+        return call(QStringLiteral("signal_trace_stop"),
+                    { { QStringLiteral("trace"), traceResult.value(QStringLiteral("trace")) } });
+    }
+    /// @brief The summary text of stop().
+    static QString summary(const QJsonObject &stopResult)
+    {
+        return stopResult.value(QStringLiteral("content"))
+                .toArray()
+                .first()
+                .toObject()
+                .value(QStringLiteral("text"))
+                .toString();
+    }
+};
+
+} // namespace
+
+TEST_F(TraceTest, ToolsAreInstalled)
+{
+    EXPECT_TRUE(server.hasTool(QStringLiteral("signal_trace")));
+    EXPECT_TRUE(server.hasTool(QStringLiteral("signal_trace_stop")));
+}
+
+TEST_F(TraceTest, RecordsEverySignalOfTheSubtree)
+{
+    auto *child = new TestObject(object, QStringLiteral("child"));
+    const QString emitter =
+            ObjectTree::describeBrief(object); // as the trace names it: as it started
+    const QJsonObject t = start(QStringLiteral("emitter"));
+    EXPECT_EQ(t.value(QStringLiteral("objects")).toInt(), 2);
+    EXPECT_GT(t.value(QStringLiteral("connections")).toInt(), 4);
+
+    object->poke();
+    Q_EMIT object->pinged(3, QStringLiteral("x"));
+    Q_EMIT child->pinged();
+    Q_EMIT child->pinged();
+    object->setObjectName(QStringLiteral("renamed"));
+
+    const QString events = eventsSince(t);
+    EXPECT_TRUE(events.contains(QStringLiteral("pinged(3, \"x\")"))) << events.toStdString();
+
+    const QJsonObject result = stop(t);
+    const QString s = summary(result);
+    EXPECT_TRUE(s.contains(QStringLiteral("5 emission(s) of 4 signal(s) from 2 object(s)")))
+            << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("1x ") + emitter + QStringLiteral(" poked() (#1)")))
+            << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("2x ") + ObjectTree::describeBrief(child)
+                           + QStringLiteral(" pinged() (#3..#4)")))
+            << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("objectNameChanged(QString) (#5)"))) << s.toStdString();
+    // In the order they first fired.
+    EXPECT_LT(s.indexOf(QStringLiteral("poked()")), s.indexOf(QStringLiteral("pinged(int")));
+    const QJsonObject sc = result.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(sc.value(QStringLiteral("emissions")).toInt(), 5);
+    EXPECT_EQ(sc.value(QStringLiteral("signals")).toArray().size(), 4);
+
+    // Stopping again gives the same summary; an unknown trace is an error.
+    EXPECT_EQ(summary(stop(t)), s);
+    EXPECT_TRUE(fails(QStringLiteral("signal_trace_stop"), { { QStringLiteral("trace"), 999 } }));
+}
+
+TEST_F(TraceTest, FollowsObjectsCreatedDuringTheTrace)
+{
+    const QJsonObject t = start(QStringLiteral("emitter"));
+    auto *late = new TestObject(object, QStringLiteral("late"));
+    spin(20); // connected once the event loop runs, after its constructor
+    Q_EMIT late->pinged(1, QStringLiteral("late"));
+    const QString s = summary(stop(t));
+    EXPECT_TRUE(
+            s.contains(ObjectTree::describeBrief(late) + QStringLiteral(" pinged(int,QString)")))
+            << s.toStdString();
+}
+
+TEST_F(TraceTest, FiltersByNameAndDepth)
+{
+    auto *child = new TestObject(object, QStringLiteral("child"));
+    const QJsonObject t = start(QStringLiteral("emitter"),
+                                { { QStringLiteral("signals"), QStringLiteral("^pinged$") },
+                                  { QStringLiteral("depth"), 0 } });
+    EXPECT_EQ(t.value(QStringLiteral("objects")).toInt(), 1);
+    EXPECT_EQ(t.value(QStringLiteral("connections")).toInt(), 2); // both overloads
+    object->poke();
+    Q_EMIT object->pinged();
+    Q_EMIT child->pinged();
+    const QString s = summary(stop(t));
+    EXPECT_TRUE(s.contains(QStringLiteral("1 emission(s)"))) << s.toStdString();
+
+    const QJsonObject excluding = start(QStringLiteral("emitter"),
+                                        { { QStringLiteral("exclude"), QStringLiteral("ping") } });
+    Q_EMIT object->pinged();
+    object->poke();
+    const QString e = summary(stop(excluding));
+    EXPECT_FALSE(e.contains(QStringLiteral("pinged"))) << e.toStdString();
+    EXPECT_TRUE(e.contains(QStringLiteral("poked()"))) << e.toStdString();
+
+    EXPECT_TRUE(fails(QStringLiteral("signal_trace"),
+                      { { QStringLiteral("object"), QStringLiteral("emitter") },
+                        { QStringLiteral("signals"), QStringLiteral("(") } }));
+    EXPECT_TRUE(fails(QStringLiteral("signal_trace"),
+                      { { QStringLiteral("object"), QStringLiteral("nobody") } }));
+}
+
+TEST_F(TraceTest, EndsByItselfAndWithItsRoot)
+{
+    const QJsonObject timed =
+            start(QStringLiteral("emitter"), { { QStringLiteral("durationMs"), 30 } });
+    spin(150);
+    Q_EMIT object->pinged(); // after the end: not counted
+    const QString s = summary(stop(timed));
+    EXPECT_TRUE(s.contains(QStringLiteral("(after 30 ms)"))) << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("Nothing was emitted."))) << s.toStdString();
+
+    const auto *child = new TestObject(object, QStringLiteral("child"));
+    const QJsonObject rooted = start(QStringLiteral("emitter/child"));
+    delete child;
+    const QString r = summary(stop(rooted));
+    EXPECT_TRUE(r.contains(QStringLiteral("its root was destroyed"))) << r.toStdString();
+}
+
+TEST_F(TraceTest, LimitsWhatItRecordsAsEvents)
+{
+    const QJsonObject t = start(QStringLiteral("emitter"));
+    for (int i = 0; i < 600; ++i)
+        Q_EMIT object->pinged(i, QString());
+    const QString s = summary(stop(t));
+    EXPECT_TRUE(s.contains(QStringLiteral("600x "))) << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("500 recorded as events"))) << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("(limit 500 per trace): 100."))) << s.toStdString();
+}
+
+TEST_F(TraceTest, AtMostFourTracesAtOnce)
+{
+    for (int i = 0; i < 4; ++i)
+        EXPECT_TRUE(start(QStringLiteral("emitter")).contains(QStringLiteral("trace")));
+    const QString refused = text(QStringLiteral("signal_trace"),
+                                 { { QStringLiteral("object"), QStringLiteral("emitter") } });
+    EXPECT_TRUE(refused.contains(QStringLiteral("Too many traces"))) << refused.toStdString();
+}
+
+TEST_F(TraceTest, EmissionsFromAnotherThreadAreCounted)
+{
+    const QJsonObject t = start(QStringLiteral("emitter"));
+    std::thread worker([this] { Q_EMIT object->pinged(9, QStringLiteral("worker")); });
+    worker.join();
+    const QString s = summary(stop(t));
+    EXPECT_TRUE(s.contains(QStringLiteral("1x ") + ObjectTree::describeBrief(object)
+                           + QStringLiteral(" pinged(int,QString)")))
+            << s.toStdString();
+}
+
+TEST_F(TraceTest, HandlersHaveAWellFormedMetaObject)
+{
+    // The handler's meta-object is built at runtime: one slot per traced signal,
+    // named after it. Check that Qt reads it as moc's own.
+    const QJsonObject t = start(QStringLiteral("emitter"),
+                                { { QStringLiteral("signals"), QStringLiteral("^(poked|pinged)$") },
+                                  { QStringLiteral("depth"), 0 } });
+    const auto handlers = [this] {
+        QList<const QObject *> found;
+        for (const EventSource *s : server.eventSources()) {
+            for (const QObject *o : s->findChildren<QObject *>()) {
+                if (qstrcmp(o->metaObject()->className(), "QtMcpSignalTrace") == 0)
+                    found << o;
+            }
+        }
+        return found;
+    };
+    ASSERT_EQ(handlers().size(), 1);
+    const QObject *handler = handlers().constFirst();
+    const QMetaObject *mo = handler->metaObject();
+    EXPECT_EQ(mo->superClass(), &QObject::staticMetaObject);
+    EXPECT_EQ(mo->methodCount() - mo->methodOffset(), 3); // poked(), and both pinged overloads
+    QStringList slotNames;
+    for (int i = mo->methodOffset(); i < mo->methodCount(); ++i) {
+        const QMetaMethod m = mo->method(i);
+        EXPECT_EQ(m.methodType(), QMetaMethod::Slot);
+        EXPECT_EQ(m.access(), QMetaMethod::Public);
+        EXPECT_EQ(m.parameterCount(), 0);
+        EXPECT_EQ(m.returnMetaType(), QMetaType::fromType<void>());
+        slotNames << QString::fromLatin1(m.methodSignature());
+    }
+    slotNames.sort();
+    EXPECT_EQ(slotNames,
+              QStringList({ QStringLiteral("pinged()"), QStringLiteral("pinged()"),
+                            QStringLiteral("poked()") }));
+    stop(t);
+    spin(20); // handlers are deleted later
+    EXPECT_TRUE(handlers().isEmpty());
 }

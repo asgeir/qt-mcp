@@ -182,6 +182,8 @@ void installQmlTools(Server &server)
 {
     if (!server.hasTool(QStringLiteral("qml_eval")))
         installQmlEvalTool(server);
+    if (!server.hasTool(QStringLiteral("qml_binding")))
+        installQmlBindingTool(server);
     installQmlWindowTools(server);
 }
 

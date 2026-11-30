@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     QtMcp::Server mcp;
     QtMcp::installQuickIntegration();
     QtMcp::installStandardTools(mcp);
-    QtMcp::installQmlTools(mcp); // qml_eval, ui_open_qml, ui_close
+    QtMcp::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
     if (!mcp.listenFromEnvironment()) {
         mcp.listenHttp(QHostAddress::LocalHost, 8766);
         mcp.listenLocal(QStringLiteral("qtmcp-quick-demo"));

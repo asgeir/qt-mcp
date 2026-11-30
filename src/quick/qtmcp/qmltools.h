@@ -1,7 +1,8 @@
 #pragma once
 
 /// @file qmltools.h
-/// @brief The qml_eval tool, and installQmlTools(): everything in QtMcp::Quick that needs a server.
+/// @brief The qml_eval and qml_binding tools, and installQmlTools(): everything in QtMcp::Quick
+///        that needs a server.
 
 #include <qtmcp/qmlwindowtools.h>
 #include <qtmcp/qtmcp_quick_export.h>
@@ -19,7 +20,16 @@ namespace QtMcp {
 /// code: install it in debug builds only.
 QTMCP_QUICK_EXPORT void installQmlEvalTool(Server &server);
 
-/// @brief Registers qml_eval and the QML window tools (installQmlWindowTools()).
+/// @brief Registers qml_binding on @p server.
+///
+/// qml_binding says which properties of an object are bound now, so an agent
+/// can find a binding that an assignment broke. Properties declared in QML
+/// are covered through the QML engine debug service, which
+/// installQuickIntegration() turns on (design 0022); C++ properties declared
+/// BINDABLE through QBindable. It only reads.
+QTMCP_QUICK_EXPORT void installQmlBindingTool(Server &server);
+
+/// @brief Registers qml_eval, qml_binding and the QML window tools (installQmlWindowTools()).
 QTMCP_QUICK_EXPORT void installQmlTools(Server &server);
 
 } // namespace QtMcp

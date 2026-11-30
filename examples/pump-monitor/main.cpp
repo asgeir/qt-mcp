@@ -176,7 +176,7 @@ int main(int argc, char **argv)
     QtMcp::Server mcp;
     QtMcp::installWidgetsIntegration();
     QtMcp::installStandardTools(mcp);
-    QtMcp::installQmlTools(mcp); // qml_eval, ui_open_qml, ui_close
+    QtMcp::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
     mcp.listenFromEnvironment();
 
     const int port = qEnvironmentVariableIntValue("PUMP_HUB_PORT");

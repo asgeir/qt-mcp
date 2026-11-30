@@ -140,6 +140,9 @@ ToolResult appInfo(const Server &server)
         info.insert(QStringLiteral("focusWindow"), Gui::describeWindow(w));
     if (const QObject *f = QGuiApplication::focusObject())
         info.insert(QStringLiteral("focusObject"), describe(f));
+    const QJsonObject extra = Gui::appInfo();
+    for (auto it = extra.begin(); it != extra.end(); ++it)
+        info.insert(it.key(), it.value());
     return ToolResult::structured(info);
 }
 

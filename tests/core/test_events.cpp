@@ -16,6 +16,10 @@ using namespace QtMcp;
 using namespace QtMcpTest;
 
 Q_LOGGING_CATEGORY(lcTest, "qtmcp.test")
+// Off below warning, like Qt's own diagnostic categories: captured by QtMcp only.
+Q_LOGGING_CATEGORY(lcCaptured, "qtmcp.test.captured", QtWarningMsg)
+// Captured too, but the application's rules turn on its info messages.
+Q_LOGGING_CATEGORY(lcCapturedShown, "qtmcp.test.captured.shown", QtWarningMsg)
 
 namespace {
 
@@ -449,5 +453,57 @@ TEST(LogEventSource, KeepsHandlersInstalledAfterIt)
         }));
         EXPECT_EQ(forwarded().count(QStringLiteral("captured again")), 1);
     }
+    // Take the later handler off the top, so the source's handler is current
+    // again and the next source can remove it properly; reinstalling the
+    // original right away would cut it out of the chain behind its back.
+    qInstallMessageHandler(laterPrevious());
+    {
+        const LogEventSource last;
+    }
+    qInstallMessageHandler(original);
+}
+
+TEST(LogEventSource, CapturesCategoriesForItselfOnly)
+{
+    forwarded().clear();
+    const QtMessageHandler original = qInstallMessageHandler(recordingHandler);
+    QLoggingCategory::setFilterRules(QStringLiteral("qtmcp.test.captured.shown.info=true"));
+    LogEventSource::captureCategory("qtmcp.test.captured", QtInfoMsg);
+    LogEventSource::captureCategory("qtmcp.test.captured.shown", QtInfoMsg);
+    // Nothing listens yet, so the categories stay as the rules have them.
+    EXPECT_FALSE(lcCaptured().isInfoEnabled());
+    {
+        Server server;
+        const QString n = uniqueName(QStringLiteral("capture"));
+        ASSERT_TRUE(server.listenLocal(n));
+        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): owned by server (QObject parent)
+        auto *log = new LogEventSource(&server);
+        ASSERT_TRUE(log->isActive());
+        server.addEventSource(log);
+        EXPECT_TRUE(lcCaptured().isInfoEnabled());
+        EXPECT_FALSE(lcCaptured().isDebugEnabled()); // below the level asked for
+
+        qCInfo(lcCaptured) << "for QtMcp only";
+        qCInfo(lcCapturedShown) << "for both";
+        qCWarning(lcCaptured) << "a warning the rules allow";
+
+        LocalClient c(n);
+        c.initialize();
+        const bool seen = waitUntil([&] {
+            return c.callToolText(QStringLiteral("events_read"))
+                    .contains(QStringLiteral("a warning the rules allow"));
+        });
+        const QString text = c.callToolText(QStringLiteral("events_read"));
+        ASSERT_TRUE(seen) << text.toStdString();
+        EXPECT_TRUE(text.contains(QStringLiteral("for QtMcp only")));
+        EXPECT_TRUE(text.contains(QStringLiteral("for both")));
+        EXPECT_FALSE(forwarded().contains(QStringLiteral("for QtMcp only")));
+        EXPECT_TRUE(forwarded().contains(QStringLiteral("for both")));
+        EXPECT_TRUE(forwarded().contains(QStringLiteral("a warning the rules allow")));
+    }
+    // With no source listening, the category is the application's again.
+    EXPECT_FALSE(lcCaptured().isInfoEnabled());
+    EXPECT_TRUE(lcCapturedShown().isInfoEnabled());
+    QLoggingCategory::setFilterRules(QString());
     qInstallMessageHandler(original);
 }

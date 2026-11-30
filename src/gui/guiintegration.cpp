@@ -305,5 +305,16 @@ QObjectList movingViews(QWindow *window)
     return all;
 }
 
+QJsonObject appInfo()
+{
+    QJsonObject all;
+    for (const auto &i : integrations()) {
+        const QJsonObject fields = i->appInfo();
+        for (auto it = fields.begin(); it != fields.end(); ++it)
+            all.insert(it.key(), it.value());
+    }
+    return all;
+}
+
 } // namespace Gui
 } // namespace QtMcp

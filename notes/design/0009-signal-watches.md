@@ -7,7 +7,7 @@
 | **Updated** | 2026-11-29 |
 | **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0005](0005-events.md) |
-| **Updated by** | [0021](0021-signal-traces.md) (traces, without naming the signals; accepted, not implemented) |
+| **Updated by** | [0021](0021-signal-traces.md) (traces, without naming the signals) |
 | **Related** | [0011](0011-qml-windows.md) |
 
 ## Summary

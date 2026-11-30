@@ -161,6 +161,9 @@ public:
         Q_UNUSED(window);
         return { };
     }
+    /// @brief Fields this integration adds to app_info's answer, such as the state of a
+    ///        feature it provides. Every integration is asked.
+    virtual QJsonObject appInfo() { return { }; }
 };
 
 /// @brief Window lookup, grabbing and geometry, dispatched to the registered
@@ -210,6 +213,8 @@ QTMCP_GUI_EXPORT QList<OpenPopup> openPopups(QObject *root);
 /// @brief The views in @p window still scrolling, from every integration
 ///        (see GuiIntegration::movingViews()).
 QTMCP_GUI_EXPORT QObjectList movingViews(QWindow *window);
+/// @brief The fields every integration adds to app_info (see GuiIntegration::appInfo()).
+QTMCP_GUI_EXPORT QJsonObject appInfo();
 
 } // namespace Gui
 } // namespace QtMcp

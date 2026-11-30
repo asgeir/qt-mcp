@@ -6,7 +6,7 @@
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-30 |
 | **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29); fixes in "Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29) |
-| **Updated by** | [0008](0008-input-delivery-reports.md) (delivery reports), [0011](0011-qml-windows.md) (agent windows are never the default target), [0013](0013-models-state-and-layout.md) (model, cell and layout hooks; non-native dialogs), [0020](0020-scrolling-views-and-popup-windows.md) (waiting for scrolling views) |
+| **Updated by** | [0008](0008-input-delivery-reports.md) (delivery reports), [0011](0011-qml-windows.md) (agent windows are never the default target), [0013](0013-models-state-and-layout.md) (model, cell and layout hooks; non-native dialogs), [0020](0020-scrolling-views-and-popup-windows.md) (waiting for scrolling views), [0022](0022-qml-binding-inspection.md) (`appInfo()`) |
 | **Related** | [0003](0003-object-tree.md) |
 
 ## Summary

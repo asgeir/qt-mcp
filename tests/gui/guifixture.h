@@ -42,7 +42,7 @@ protected:
         QtMcp::installWidgetsIntegration();
         QtMcp::installQuickIntegration();
         QtMcp::installStandardTools(server);
-        QtMcp::installQmlTools(server); // qml_eval, ui_open_qml, ui_close
+        QtMcp::installQmlTools(server); // qml_eval, qml_binding, ui_open_qml, ui_close
         name = uniqueName(QStringLiteral("gui"));
         ASSERT_TRUE(server.listenLocal(name));
 

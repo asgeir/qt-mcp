@@ -137,7 +137,10 @@ int main(int argc, char **argv)
 
 **Qt Quick application:** the same, but include `<qtmcp/quickintegration.h>`
 and call `QtMcp::installQuickIntegration()` instead of
-`installWidgetsIntegration()`.
+`installWidgetsIntegration()`. Call it before creating the QML engine (as in
+the order above): it turns on QML debugging for `qml_binding` (see
+[Is it still bound?](#is-it-still-bound-qml_binding)), and Qt's QML debugging
+only sees engines created after it.
 
 **Application without a GUI:** link `QtMcp::Core` and choose what to install:
 
@@ -329,7 +332,7 @@ be used (not yet tested with QtMcp): choose the "Streamable HTTP" transport and 
 ## The built-in tools
 
 `installStandardTools()` registers all of these except `qml_eval`,
-`ui_open_qml` and `ui_close`, which need Qt Quick (see below). Each tool's
+`qml_binding`, `ui_open_qml` and `ui_close`, which need Qt Quick (see below). Each tool's
 description and argument schema are sent to the client, so an AI agent can
 read how to use them.
 
@@ -350,10 +353,12 @@ read how to use them.
 | Did anything move or resize when I did that? | `state_snapshot` before, `state_diff` after: look for changed `x`, `y`, `width`, `height` |
 | Where did my click or key press go? | The reply of `mouse_click`, `key_press`, ... (its "Delivered to" lines) |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `events_wait` |
+| What fired when I did that? | `signal_trace` before acting, `signal_trace_stop` after |
 | Is the application frozen, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `events_read` on `stalls` afterwards |
 | Has the application finished doing it? | `wait_until` (state), `events_wait` (log lines, signals) |
 | What did that action change? | `state_snapshot` before, `state_diff` after |
 | What is the state in QML? | `qml_eval` |
+| Is this property still bound, or did an assignment break its binding? | `qml_binding`; `events_read` with `contains: "qt.qml.binding.removal"` for where it broke |
 | Did the UI freeze? | `events_read {"sources": ["stalls"]}` |
 | How can I watch something live? | `ui_open_qml`: a window of your own, bound to the objects |
 
@@ -366,7 +371,7 @@ read how to use them.
 | `object_at` | What object is at a window coordinate |
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end |
 | `list_actions` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
-| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods |
+| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods. `BINDABLE` properties set by a binding are marked `(bound)` |
 | `object_layout` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
 | `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
 | `object_set_property` | Change a property |
@@ -378,8 +383,11 @@ read how to use them.
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
 | `qml_eval` | Evaluate a JavaScript expression in a QML object's context (QtMcp::Quick) |
+| `qml_binding` | Which properties of an object are bound now, and where it is declared (QtMcp::Quick) |
 | `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |
 | `signal_unwatch` | Stop a watch, or all of them |
+| `signal_trace` | Record every signal an object and the objects below it emit, for a few seconds, without naming them |
+| `signal_trace_stop` | End a trace, and get a summary of what fired, by object and signal, in order |
 | `mouse_click` | Click, double-click or triple-click, with any button and modifiers. Reports which objects received the press |
 | `mouse_move` | Move the pointer (hover) |
 | `mouse_drag` | Press, move and release, e.g. for sliders and splitters |
@@ -395,7 +403,7 @@ You can also install subsets: `installWindowTools()`, `installInputTools()`
 (both in `<qtmcp/guitools.h>`) and `installIntrospectionTools()`
 (`<qtmcp/introspectiontools.h>`, which includes `installSignalTools()`).
 
-`qml_eval`, `ui_open_qml` and `ui_close` are not part of
+`qml_eval`, `qml_binding`, `ui_open_qml` and `ui_close` are not part of
 `installStandardTools()`, because they need Qt Quick. Install them with
 `installQmlTools(server)` from `<qtmcp/qmltools.h>` (link `QtMcp::Quick`).
 That works in Qt Widgets applications too.
@@ -542,6 +550,66 @@ longer than `timeoutMs` (2 s by default) is interrupted, so a runaway loop
 can't freeze the application. For objects declared in QML, `object_inspect`
 shows where: `qml: qrc:/qt/qml/MyApp/Main.qml, id: inner`.
 
+### Is it still bound? `qml_binding`
+
+A common QML bug: `enabled: form.valid` works until some JavaScript does
+`button.enabled = false`. The assignment replaces the binding, and from then
+on the button ignores `form.valid`. The value looks plausible; only the
+missing binding is wrong. `qml_binding` says which properties of an object
+are bound now:
+
+```json
+{"object": "placeOrder"}
+```
+
+```
+@0x... QQuickButton#placeOrder
+declared at qrc:/qt/qml/Acme/OrderForm.qml:42:9 (id: placeOrder)
+Bound now (2 of 61 properties):
+  enabled: bool = true
+  opacity: double = 1
+```
+
+Give `property` to ask about one. And when a binding is broken, Qt says so,
+with where the binding was declared and where it was assigned. QtMcp
+captures that, so read it with `events_read`:
+
+```json
+{"sources": ["log"], "contains": "qt.qml.binding.removal"}
+```
+
+```
+#41 ... info log[qt.qml.binding.removal]: Overwriting binding on QQuickItem::enabled at qrc:/qt/qml/Acme/OrderForm.qml:88 that was initially bound at qrc:/qt/qml/Acme/OrderForm.qml:43:18
+```
+
+How it works, and what it needs:
+
+- Properties declared in QML, and C++ properties that aren't `BINDABLE`,
+  are covered through Qt's QML debugging: `installQuickIntegration()` turns
+  it on with only the engine debug service, connected to a local socket
+  QtMcp opens itself. It costs nothing measurable (it doesn't switch off the
+  JavaScript JIT, as Qt's JavaScript debugger does), and it needs no change
+  to the application, but it needs Qt's `qmldbg_server`, `qmldbg_local` and
+  `qmldbg_debugger` plugins, which a normal Qt installation has. Qt prints
+  `QML Debugger: Connecting to socket ...` once at startup.
+- It only sees engines created after `installQuickIntegration()`, so call
+  that first.
+- Before Qt 6.12, Qt's debug service lists only components created in an
+  engine's root context. Objects it can't reach from those, such as the
+  delegates of a `Repeater` (which have no QObject parent), are covered for
+  `BINDABLE` properties only, and the reply says why.
+- It is off when `QTMCP_QML_DEBUG=0` is set, and when the application was
+  started with `-qmljsdebugger` (Qt Creator's QML debugger: a process can
+  have only one QML debug connector). Then only `BINDABLE` C++ properties
+  are covered (`QBindable`), and `app_info` says why in
+  `qmlBindingInspection`.
+- Qt keeps no binding's source text, so `qml_binding` can't show the
+  expression: read it in the file, at the line it gives. The log message
+  above gives the binding's own line.
+- QtMcp turns the `qt.qml.binding.removal` logging category on for itself
+  only (`LogEventSource::captureCategory()`): its messages become events,
+  but don't appear in your console unless your logging rules turn it on.
+
 ### Native dialogs
 
 File and colour dialogs normally come from the platform. They are outside
@@ -607,6 +675,38 @@ mcp events_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000
 - A signal that fires very often (a timer, a mouse-move handler) fills the
   event buffer quickly and pushes older events out. Unwatch it when you are
   done.
+
+### What fired? `signal_trace`
+
+When you don't know which signal to watch, trace them all: `signal_trace`
+records every signal that an object and everything below it emit, for a few
+seconds. Then `signal_trace_stop` summarizes what fired, in order:
+
+```bash
+mcp signal_trace '{"object": "orderWindow"}'
+# Trace 1: 1840 signal(s) of 212 object(s). Act now; ... It ends by itself after 5000 ms.
+mcp mouse_click '{"object": "placeOrder"}'
+mcp signal_trace_stop '{"trace": 1}'
+# Trace 1 ended (stopped), after 2210 ms: 6 emission(s) of 5 signal(s) from 3 object(s); ...
+#   1x @0x... QPushButton#placeOrder pressed() (#1)
+#   1x @0x... QPushButton#placeOrder released() (#2)
+#   1x @0x... QPushButton#placeOrder clicked(bool) (#3)
+#   2x @0x... OrderController#controller requestStarted(QString) (#4..#5)
+#   1x @0x... QLabel#status objectNameChanged(QString) (#6)
+```
+
+- Each emission is also an event from the `signals` source (category
+  `trace`), with its arguments, for the details; the first 500 of each trace
+  are recorded, and the rest only counted.
+- Objects created during the trace (dialogs, delegates) are followed.
+- `object: "all"` traces every top-level object. That can be thousands of
+  objects; prefer a window or a view, and narrow it with `depth`, or with
+  `signals` and `exclude` (regular expressions on the signal name).
+- A trace ends by itself after `durationMs` (5 s by default, 60 s at most),
+  when its root is destroyed, or on `signal_trace_stop`. At most 4 run at
+  once, each up to 2000 objects and 20 000 connections; the reply says what
+  was left out.
+- The summary names each object as it was when the trace started.
 
 ### Menus, toolbars and shortcuts
 
@@ -783,6 +883,12 @@ not affected: messages are still passed to the previous handler.
 Which messages are captured follows the normal Qt logging rules. If a category
 is disabled, for example with `QT_LOGGING_RULES="myapp.net.debug=false"`, its
 messages never reach QtMcp either.
+
+The exception is a category QtMcp turns on for itself, with
+`LogEventSource::captureCategory("some.category", QtInfoMsg)`: its messages
+become events, but reach your console only at the levels your own rules
+enable. `installQuickIntegration()` does this for `qt.qml.binding.removal`
+(bindings broken by assignments; see `qml_binding`).
 
 Every event is stored in a buffer (the newest 5000 by default; change this
 with `setEventBufferCapacity()`) and made available in three ways:
@@ -975,6 +1081,10 @@ What you should do:
   If you do, set a token, and remember that the traffic is not encrypted.
 - Remember that screenshots and `object_inspect` can expose whatever data is in
   the application.
+- `installQuickIntegration()` turns on Qt's QML debugging with only the
+  engine debug service, connected to a local socket that only your user can
+  open and that QtMcp closes once Qt has connected. It gives nothing beyond
+  what `qml_eval` already gives; set `QTMCP_QML_DEBUG=0` to turn it off.
 
 ## Troubleshooting
 

@@ -3,10 +3,13 @@
 
 #include <qtmcp/logeventsource.h>
 
+#include <QtCore/QHash>
+#include <QtCore/QLoggingCategory>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
+#include <array>
 #include <atomic>
 
 namespace QtMcp {
@@ -18,12 +21,16 @@ namespace {
 /// initialization order well defined.
 struct HandlerState
 {
-    QMutex mutex; ///< Guards instance and installed.
+    QMutex mutex; ///< Guards instance, and changes to installed.
     LogEventSource *instance = nullptr; ///< The active source, if any.
     std::atomic<QtMessageHandler> previous{ nullptr }; ///< Handler to chain to.
     /// @brief Whether messageHandler() is part of Qt's handler chain. It can stay
     ///        there, passing messages through, after its source is gone (see ~LogEventSource).
-    bool installed = false;
+    ///        Atomic so the category filter can read it without the mutex: the filter
+    ///        can run while this thread holds it (a category created in a slot post() calls).
+    std::atomic<bool> installed{ false };
+    /// @brief Whether a source is active (instance is set); atomic for the same reason.
+    std::atomic<bool> listening{ false };
 };
 
 /// @brief The process-wide handler state.
@@ -38,6 +45,117 @@ bool &inHandler()
 {
     thread_local bool flag = false;
     return flag;
+}
+
+// --- Categories captured for QtMcp only ---------------------------------
+
+/// @brief Severity rank of a message type: debug 0, info 1, warning 2, critical 3, fatal 4.
+int rank(QtMsgType type)
+{
+    switch (type) {
+    case QtDebugMsg:
+        return 0;
+    case QtInfoMsg:
+        return 1;
+    case QtWarningMsg:
+        return 2;
+    case QtCriticalMsg:
+        return 3;
+    case QtFatalMsg:
+        return 4;
+    }
+    return 4;
+}
+
+/// @brief Process-wide state of LogEventSource::captureCategory().
+struct CaptureState
+{
+    QMutex mutex; ///< Guards everything but the atomics.
+    /// @brief The captured categories, with the lowest level turned on for each.
+    QHash<QByteArray, QtMsgType> captured;
+    /// @brief For each captured category: whether the application's rules enable
+    ///        debug, info, warning and critical (by rank()).
+    QHash<QByteArray, std::array<bool, 4>> applicationEnabled;
+    /// @brief The filter that was installed before ours; asked first.
+    std::atomic<QLoggingCategory::CategoryFilter> previous{ nullptr };
+    bool filterInstalled = false; ///< Whether categoryFilter() is part of Qt's filter chain.
+    std::atomic<bool> any{ false }; ///< Whether anything is captured (the handler's fast path).
+};
+
+/// @brief The process-wide capture state.
+CaptureState &capture()
+{
+    static CaptureState s;
+    return s;
+}
+
+/// @brief Our category filter: the previous filter decides, then captured categories are turned on.
+void categoryFilter(QLoggingCategory *category)
+{
+    if (const QLoggingCategory::CategoryFilter previous = capture().previous.load())
+        previous(category);
+    const QByteArray name(category->categoryName());
+    const QMutexLocker lock(&capture().mutex);
+    const auto it = capture().captured.constFind(name);
+    if (it == capture().captured.cend())
+        return;
+    capture().applicationEnabled.insert(name,
+                                        { category->isDebugEnabled(), category->isInfoEnabled(),
+                                          category->isWarningEnabled(),
+                                          category->isCriticalEnabled() });
+    // Only while a source is listening: nothing would record the messages otherwise.
+    if (!state().listening.load())
+        return;
+    const int lowest = rank(it.value());
+    const std::array<QtMsgType, 4> types{ QtDebugMsg, QtInfoMsg, QtWarningMsg, QtCriticalMsg };
+    for (const QtMsgType type : types) {
+        if (rank(type) >= lowest)
+            category->setEnabled(type, true);
+    }
+}
+
+/// @brief Runs the filter chain again over every category, so a change in what is captured applies.
+///
+/// Qt has no call for that, but installing a filter applies it to every existing
+/// category. If a filter was installed after ours, it is put back on top (it
+/// chains to ours, and installing it applies the whole chain).
+void applyCaptureFilter()
+{
+    {
+        const QMutexLocker lock(&capture().mutex);
+        if (capture().captured.isEmpty())
+            return;
+    }
+    // Not under our mutex: installFilter() calls categoryFilter() for every category.
+    static QMutex installMutex;
+    const QMutexLocker lock(&installMutex);
+    const QLoggingCategory::CategoryFilter old = QLoggingCategory::installFilter(categoryFilter);
+    bool first = false;
+    {
+        const QMutexLocker captureLock(&capture().mutex);
+        first = !capture().filterInstalled;
+        capture().filterInstalled = true;
+    }
+    if (first) {
+        capture().previous = old;
+        QLoggingCategory::installFilter(categoryFilter); // again, now that previous is set
+    } else if (old != categoryFilter) {
+        QLoggingCategory::installFilter(old);
+    }
+}
+
+/// @brief Whether a message of @p type in @p category should reach the previous handler.
+///
+/// Messages of a captured category reach it only at levels the application's own rules enable.
+bool forwardToApplication(QtMsgType type, const char *category)
+{
+    if (type == QtFatalMsg || !capture().any.load() || !category)
+        return true;
+    const QMutexLocker lock(&capture().mutex);
+    const auto it = capture().applicationEnabled.constFind(QByteArray(category));
+    if (it == capture().applicationEnabled.cend())
+        return true;
+    return it.value().at(static_cast<std::size_t>(rank(type)));
 }
 
 /// @brief Maps a Qt message type to an MCP log level.
@@ -124,6 +242,8 @@ void messageHandler(QtMsgType type, const QMessageLogContext &context, const QSt
         post(eventFor(type, context, message));
         inHandler() = false;
     }
+    if (!forwardToApplication(type, context.category))
+        return;
     if (QtMessageHandler previous = state().previous.load())
         previous(type, context, message);
 }
@@ -135,6 +255,7 @@ bool claimInstance(LogEventSource *source)
     if (state().instance)
         return false;
     state().instance = source;
+    state().listening = true;
     return true;
 }
 
@@ -149,31 +270,49 @@ LogEventSource::LogEventSource(QObject *parent)
         qWarning("QtMcp: only one LogEventSource can be active at a time");
         return;
     }
-    const QMutexLocker lock(&state().mutex);
-    if (!state().installed) {
-        // Returns the default handler if no custom one was installed.
-        state().previous = qInstallMessageHandler(messageHandler);
-        state().installed = true;
+    {
+        const QMutexLocker lock(&state().mutex);
+        if (!state().installed) {
+            // Returns the default handler if no custom one was installed.
+            state().previous = qInstallMessageHandler(messageHandler);
+            state().installed = true;
+        }
+        // Otherwise our handler is still in the chain from an earlier source (see
+        // the destructor); installing it again would make the chain loop.
     }
-    // Otherwise our handler is still in the chain from an earlier source (see
-    // the destructor); installing it again would make the chain loop.
+    applyCaptureFilter(); // captured categories turn on now that something listens
 }
 
 LogEventSource::~LogEventSource()
 {
     if (!m_active)
         return;
-    const QMutexLocker lock(&state().mutex);
-    state().instance = nullptr;
-    // Put the previous handler back, but only if ours is still the current one.
-    // If something installed its own handler after us, that handler chains to
-    // ours: keep both, with ours passing messages through to the previous one.
-    const QtMessageHandler current = qInstallMessageHandler(state().previous.load());
-    if (current == messageHandler) {
-        state().installed = false;
-    } else {
-        qInstallMessageHandler(current);
+    {
+        const QMutexLocker lock(&state().mutex);
+        state().instance = nullptr;
+        state().listening = false;
+        // Put the previous handler back, but only if ours is still the current one.
+        // If something installed its own handler after us, that handler chains to
+        // ours: keep both, with ours passing messages through to the previous one.
+        const QtMessageHandler current = qInstallMessageHandler(state().previous.load());
+        if (current == messageHandler) {
+            state().installed = false;
+        } else {
+            qInstallMessageHandler(current);
+        }
     }
+    // Nothing records captured categories now: hand them back to the application's rules.
+    applyCaptureFilter();
+}
+
+void LogEventSource::captureCategory(const QByteArray &category, QtMsgType lowest)
+{
+    {
+        const QMutexLocker lock(&capture().mutex);
+        capture().captured.insert(category, lowest);
+        capture().any = true;
+    }
+    applyCaptureFilter();
 }
 
 } // namespace QtMcp

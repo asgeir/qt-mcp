@@ -2,9 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented (steps 1 and 2a; 2b and 3 deferred) |
 | **Created** | 2026-11-30 |
 | **Updated** | 2026-11-30 |
+| **Implemented in** | "Add signal traces and QML binding inspection" (2026-11-30) |
+| **Updates** | [0004](0004-gui-integrations-and-input.md) (`GuiIntegration::appInfo()`), [0005](0005-events.md) (`LogEventSource::captureCategory()`) |
 | **Related** | [0013](0013-models-state-and-layout.md) (`qml_eval`), [0005](0005-events.md) (the log source), [0011](0011-qml-windows.md), [0021](0021-signal-traces.md) (the QML profiler as part of a trace) |
 
 ## Summary
@@ -22,8 +24,9 @@ is bound, at no measurable cost and through a protocol unchanged from Qt
 6.8 to 6.12, but not where the binding is declared. Dependencies come
 later, if at all.
 
-Accepted on 2026-11-30: steps 1 and 2a, as settled under "Decisions". Step
-2b and step 3 are deferred.
+Accepted on 2026-11-30: steps 1 and 2a, as settled under "Decisions", and
+implemented the same day; see "Implementation notes" for the differences.
+Step 2b and step 3 are deferred.
 
 ## Motivation
 
@@ -292,19 +295,71 @@ Settled on 2026-11-30, after the proof of concept.
      whether the application's own rules had enabled it; that decides
      whether its messages reach the application's handler.
 
+## Implementation notes
+
+"Add signal traces and QML binding inspection" (2026-11-30):
+
+- **No "(bound at file:line)" in `object_inspect` for QML properties.**
+  `object_inspect` is a synchronous tool, and the debug service answers on
+  the main thread, later. So `object_inspect` marks only `BINDABLE`
+  properties `(bound)` (step 1), and points to `qml_binding`, an
+  asynchronous tool, for the rest. `qml_binding` lists the bound properties
+  (from the service and `QBindable` together), gives the object's file, line
+  and column, and with `property` answers for one. It doesn't say whether a
+  binding is a plain value, an expression or an alias: the service doesn't
+  tell them apart.
+- **Mapping objects** (the open question): the proof of concept fetched the
+  whole tree recursively from the root, so it didn't show that
+  `LIST_OBJECTS` lists only the *roots of component instances*, not every
+  object QML created. The lookup that works: find the nearest ancestor that
+  is a component root (the context object of its own context) and that the
+  listing names unambiguously by `objectName`, QML id and file; where
+  instances look the same (delegates), compare their simple property
+  values, or go one root up. Then walk down with non-recursive
+  `FETCH_OBJECT`s, by position among each object's children as the service
+  counts them (`QObject::children()` without `QQmlContext`s), checking each
+  step's `objectName`. A recursive fetch is avoided because it makes the
+  service create deferred objects. Ids found are cached per object.
+- **Before Qt 6.12, delegates are out of reach.** Qt 6.8 to 6.11's
+  `LIST_OBJECTS` lists only components created in an engine's root
+  context; "QtQml: Collect objects from all contexts for debugger" (Qt
+  6.12.0) changed that. A `Repeater`'s delegates are created in child
+  contexts and have no QObject parent, so with older Qt they can't be found;
+  `qml_binding` then covers `BINDABLE` properties only and says why. Found by
+  running the tests against Qt 6.8 in the Docker image; on 6.12 they all
+  passed.
+- **Queries made during the handshake wait for it**, so a `qml_binding` call
+  right after startup doesn't fail.
+- **Qt prints `QML Debugger: Connecting to socket ...`** once at startup, with
+  `qDebug()`, from the connector's thread. Without a message handler
+  installed before QtMcp starts the connector, it can't be kept out of the
+  console.
+- **`app_info`** reports `qmlBindingInspection` through a new hook,
+  `GuiIntegration::appInfo()` (every integration is asked).
+- **`QTMCP_QML_DEBUG`** turns it off with `0`, `off`, `false` or `no`.
+- **`captureCategory()`** (decision 3): the filter turns captured categories
+  on only while a `LogEventSource` is active, and re-applies itself when one
+  starts or stops, by installing itself again (Qt has no other way). The
+  flags it reads are atomics, because it can run while the thread holds the
+  log handler's mutex. Writing its test exposed an older test that cut the
+  log handler out of Qt's chain (see [reviewing.md](../guide/reviewing.md#problems-we-have-actually-hit)).
+
 ## Open questions
 
-1. **Mapping objects** (to settle with a test while implementing, not a
-   design question). Find an object in the engine service's tree by its
-   path of child indexes from the root object, as described under the proof
-   of concept. Test it with objects created after loading (delegates,
-   `Loader`), and with the tree changing between the query and the answer.
-   If the path turns out to be unreliable, the fallback is to match on the
-   object's location, id and class, which the service also reports.
+1. *(Settled; see "Implementation notes".)*
 
 ## References
 
-- `src/quick/qmltools.cpp` (`qml_eval`), `src/quick/quickintegration.cpp`
-  (`qmlSourceLines`, the QML file and id in `object_inspect`)
-- `src/core/` log event source ([0005](0005-events.md))
+- `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp`: the client and the lookup
+- `src/quick/qmlbindingtools.cpp`: `qml_binding`
+- `src/quick/quickintegration.cpp`: starting it, capturing
+  `qt.qml.binding.removal`, `appInfo()`; `qmlSourceLines`, the QML file and id
+  in `object_inspect`
+- `src/core/introspectiontools.cpp`: the `(bound)` mark
+- `src/core/logeventsource.cpp`: `captureCategory()` ([0005](0005-events.md))
+- `tests/gui/test_bindings.cpp`, `tests/core/test_events.cpp`
+  (`CapturesCategoriesForItselfOnly`), `tests/core/test_introspection.cpp`
+  (`InspectMarksBindings`)
+- [using.md, "Is it still bound?"](../guide/using.md#is-it-still-bound-qml_binding),
+  [architecture.md, "The QML debug client"](../guide/architecture.md#the-qml-debug-client-qmldebugclientcpp)
 - [using.md, "QML state: `qml_eval`"](../guide/using.md#qml-state-qml_eval)

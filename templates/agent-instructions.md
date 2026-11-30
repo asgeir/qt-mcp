@@ -35,7 +35,10 @@ How to check a change:
    explains a widget that is cut off or covered, `list_actions` lists the
    menu commands): `object_inspect`
    for state, `model_read` for tables and lists, `events_wait` for log
-   lines, `signal_watch` before acting to confirm a signal fired, and
+   lines, `signal_watch` before acting to confirm a signal fired,
+   `signal_trace` before acting (and `signal_trace_stop` after) to see
+   everything that fired, `qml_binding` when a QML property stopped
+   following its binding, and
    `state_snapshot` / `state_diff` to see everything an action changed.
    `mouse_click` reports which objects received the press; read it. Wait
    with `wait_until` or `events_wait`, never with `sleep`.

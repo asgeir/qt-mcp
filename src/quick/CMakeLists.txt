@@ -5,6 +5,9 @@ qt_add_library(QtMcpQuick ${QTMCP_LIBRARY_TYPE}
     quickintegration.cpp
     qmlwindowtools.cpp
     qmltools.cpp
+    qmlbindingtools.cpp
+    qmldebugclient_p.h
+    qmldebugclient.cpp
 )
 add_library(QtMcp::Quick ALIAS QtMcpQuick)
 

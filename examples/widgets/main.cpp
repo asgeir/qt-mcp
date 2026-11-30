@@ -143,7 +143,7 @@ int main(int argc, char **argv)
     QtMcp::installWidgetsIntegration();
     QtMcp::installStandardTools(mcp);
 #ifdef QTMCP_DEMO_QML_WINDOWS
-    QtMcp::installQmlTools(mcp); // qml_eval, ui_open_qml, ui_close
+    QtMcp::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
 #endif
     if (!mcp.listenFromEnvironment()) {
         if (const quint16 port = parser.value(portOption).toUShort())

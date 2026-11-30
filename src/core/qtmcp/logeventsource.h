@@ -33,6 +33,22 @@ public:
     /// @brief Whether this instance installed the message handler.
     bool isActive() const { return m_active; }
 
+    /// @brief Turns on @p category, at @p lowest and above, for QtMcp's log capture only.
+    ///
+    /// Its messages become events like any other, but they reach the
+    /// application's previous message handler (the console, usually) only at
+    /// the levels the application's own logging rules enable. So QtMcp can
+    /// listen to a category that is off by default, such as
+    /// "qt.qml.binding.removal", without changing the application's output.
+    ///
+    /// It works through a category filter (QLoggingCategory::installFilter())
+    /// that asks the previous filter first, so the application's rules
+    /// (QT_LOGGING_RULES, qtlogging.ini, setFilterRules()) and its own filter
+    /// stay in force. The category is only turned on while a LogEventSource is
+    /// active. Process-wide; calling it again for the same category changes
+    /// @p lowest.
+    static void captureCategory(const QByteArray &category, QtMsgType lowest = QtDebugMsg);
+
 private:
     bool m_active = false; ///< Whether this instance owns the message handler.
 };

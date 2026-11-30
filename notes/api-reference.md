@@ -33,7 +33,7 @@ else, such as `server_p.h`, is internal and may change without notice.
 | `qtmcp/widgetsintegration.h` | QtMcp::Widgets | QtMcp::installWidgetsIntegration() |
 | `qtmcp/quickintegration.h` | QtMcp::Quick | QtMcp::installQuickIntegration() |
 | `qtmcp/qmlwindowtools.h` | QtMcp::Quick | QtMcp::installQmlWindowTools(): ui_open_qml, ui_close |
-| `qtmcp/qmltools.h` | QtMcp::Quick | QtMcp::installQmlTools() (qml_eval and the window tools), QtMcp::installQmlEvalTool() |
+| `qtmcp/qmltools.h` | QtMcp::Quick | QtMcp::installQmlTools() (qml_eval, qml_binding and the window tools), QtMcp::installQmlEvalTool(), QtMcp::installQmlBindingTool() |
 
 ## The shortest working example
 

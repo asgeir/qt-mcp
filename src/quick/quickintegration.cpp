@@ -4,7 +4,10 @@
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/quickintegration.h>
 
+#include <qtmcp/logeventsource.h>
 #include <qtmcp/objecttree.h>
+
+#include "qmldebugclient_p.h"
 
 #include <algorithm>
 
@@ -427,6 +430,12 @@ public:
             collectMovingFlickables(qw->contentItem(), &moving);
         return moving;
     }
+
+    QJsonObject appInfo() override
+    {
+        // Whether qml_binding can see the bindings of properties declared in QML.
+        return { { QStringLiteral("qmlBindingInspection"), QmlDebug::status() } };
+    }
 };
 
 /// @brief object_inspect's extra line for objects declared in QML: their file and id.
@@ -448,6 +457,12 @@ void installQuickIntegration()
 {
     Gui::registerIntegration(std::make_unique<QuickIntegration>());
     ObjectTree::addInspectProvider(QStringLiteral("quick"), qmlSourceLines);
+    // Design 0022: QML debugging with only the engine debug service, so
+    // qml_binding can see which QML properties are bound. Before any QML engine.
+    QmlDebug::start();
+    // Bindings broken by assignments, with where they were declared and broken:
+    // as events, without changing the application's own log output.
+    LogEventSource::captureCategory("qt.qml.binding.removal", QtInfoMsg);
 }
 
 } // namespace QtMcp

@@ -1,7 +1,9 @@
 /// @file signaltools.cpp
 /// @brief The signal_watch / signal_unwatch tools: signal emissions as events.
+///        Also the argument capture they share with signal_trace (signaltrace.cpp).
 
 #include "server_p.h"
+#include "signalcapture_p.h"
 
 #include <qtmcp/eventsource.h>
 #include <qtmcp/introspectiontools.h>
@@ -18,6 +20,53 @@
 namespace QtMcp {
 
 using namespace ObjectTree;
+
+namespace SignalCapture {
+
+QVariantList arguments(const QMetaMethod &signal, void *const *argv)
+{
+    QVariantList args;
+    for (int i = 0; i < signal.parameterCount(); ++i) {
+        const QMetaType type = signal.parameterMetaType(i);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): Qt's argv convention, i + 1 <= parameterCount
+        const void *arg = argv[i + 1];
+        if (!type.isValid()) {
+            args << QStringLiteral("<%1>").arg(QString::fromLatin1(signal.parameterTypeName(i)));
+        } else if (type.flags() & QMetaType::PointerToQObject) {
+            // Kept as a guarded pointer: by the time it is described, the object may be gone.
+            args << QVariant::fromValue(QPointer<QObject>(*static_cast<QObject *const *>(arg)));
+        } else {
+            args << QVariant(type, arg);
+        }
+    }
+    return args;
+}
+
+QJsonArray toJson(const QVariantList &args, QStringList *texts)
+{
+    QJsonArray values;
+    for (const QVariant &arg : args) {
+        QJsonValue v;
+        if (arg.metaType() == QMetaType::fromType<QPointer<QObject>>()) {
+            QObject *o = arg.value<QPointer<QObject>>().data();
+            v = o ? variantToJson(QVariant::fromValue(o)) : QJsonValue::Null;
+        } else {
+            v = variantToJson(arg);
+        }
+        values.append(v);
+        if (texts)
+            *texts << jsonText(v);
+    }
+    return values;
+}
+
+bool &recording()
+{
+    thread_local bool flag = false;
+    return flag;
+}
+
+} // namespace SignalCapture
 
 namespace {
 
@@ -82,24 +131,10 @@ private:
     void record(void **argv)
     {
         // Watching the event machinery's own signals would otherwise recurse.
-        if (s_recording)
+        const SignalCapture::Guard guard;
+        if (!guard.active())
             return;
-        s_recording = true;
-        QVariantList args;
-        for (int i = 0; i < m_signal.parameterCount(); ++i) {
-            const QMetaType type = m_signal.parameterMetaType(i);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): Qt's argv convention, i + 1 <= parameterCount
-            const void *arg = argv[i + 1];
-            if (!type.isValid()) {
-                args << QStringLiteral("<%1>").arg(
-                        QString::fromLatin1(m_signal.parameterTypeName(i)));
-            } else if (type.flags() & QMetaType::PointerToQObject) {
-                // Kept as a guarded pointer: by the time it is described, the object may be gone.
-                args << QVariant::fromValue(QPointer<QObject>(*static_cast<QObject *const *>(arg)));
-            } else {
-                args << QVariant(type, arg);
-            }
-        }
+        const QVariantList args = SignalCapture::arguments(m_signal, argv);
         if (QThread::currentThread() == thread()) {
             emitRecorded(args);
         } else {
@@ -108,25 +143,14 @@ private:
             QMetaObject::invokeMethod(
                     this, [this, args] { emitRecorded(args); }, Qt::QueuedConnection);
         }
-        s_recording = false;
     }
 
     /// @brief Emits the event for one emission whose arguments record() captured.
     void emitRecorded(const QVariantList &args)
     {
-        QJsonArray values;
+        const SignalCapture::Guard guard;
         QStringList texts;
-        for (const QVariant &arg : args) {
-            QJsonValue v;
-            if (arg.metaType() == QMetaType::fromType<QPointer<QObject>>()) {
-                QObject *o = arg.value<QPointer<QObject>>().data();
-                v = o ? variantToJson(QVariant::fromValue(o)) : QJsonValue::Null;
-            } else {
-                v = variantToJson(arg);
-            }
-            values.append(v);
-            texts << jsonText(v);
-        }
+        const QJsonArray values = SignalCapture::toJson(args, &texts);
         const QString name = QString::fromLatin1(m_signal.name());
         m_events->emitEvent(
                 LogLevel::Info,
@@ -138,8 +162,6 @@ private:
                   { QStringLiteral("arguments"), values } });
     }
 
-    static inline thread_local bool s_recording =
-            false; ///< Set while this thread records an emission.
     int m_watch; ///< Watch id.
     QMetaMethod m_signal; ///< The watched signal.
     EventSource *m_events; ///< Where emissions go (this object's parent).
@@ -337,8 +359,9 @@ void installSignalTools(Server &server)
     watch.title = QStringLiteral("Watch a signal");
     watch.description = QStringLiteral("Record every emission of a signal of an object as an event "
                                        "(source 'signals'), with its arguments, "
-                                       "e.g. to check that clicking a button emits clicked(), or "
-                                       "to see which signals fire and in what order. "
+                                       "e.g. to check that clicking a button emits clicked(). "
+                                       "To find out which signals fire, without naming them "
+                                       "first, use signal_trace. "
                                        "Returns a watch id and lastSequence: act (mouse_click, "
                                        "key_press, ...), then call events_wait with "
                                        "sources=['signals'] and that sinceSequence. The watch "
@@ -372,6 +395,8 @@ void installSignalTools(Server &server)
     });
     server.addTool(unwatch,
                    [watches](const QJsonObject &args) { return signalUnwatch(watches, args); });
+
+    installSignalTraceTools(server, events);
 }
 
 } // namespace QtMcp

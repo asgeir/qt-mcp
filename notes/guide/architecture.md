@@ -63,7 +63,7 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts |
 | `src/core/localtransport.cpp` | The local socket transport |
 | `src/core/qtmcp/eventsource.h`, `eventsource.cpp` | `EventSource` |
-| `src/core/qtmcp/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler |
+| `src/core/qtmcp/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler, and the category filter behind `captureCategory()` |
 | `src/core/events.cpp` | The event ring buffer, `events_read`, `events_wait`, `events://` resources, `Server::addEventSource` |
 | `src/core/qtmcp/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
 | `src/core/qtmcp/schema.h` | `QtMcp::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
@@ -72,7 +72,8 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/qtmcp/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
 | `src/core/qtmcp/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
 | `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `qtmcp_wordlist_p.h`; `tools/qtmcp-run` reads the same file |
-| `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`) |
+| `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
+| `src/core/signaltrace.cpp` | `signal_trace`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `window_resize`, `screenshot`, `object_at`, `object_layout`, `installStandardTools()` |
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
@@ -81,6 +82,8 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
 | `src/quick/qtmcp/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
+| `src/quick/qmlbindingtools.cpp` | `qml_binding` (design 0022) |
+| `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: QtMcp's own client of Qt's QML engine debug service, in the same process (design 0022) |
 | `src/quick/qtmcp/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML |
 | `tools/bridge/main.cpp` | `qtmcp-bridge` |
 | `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `qtmcp-bridge` in it with `docker exec` |
@@ -441,9 +444,19 @@ singleton. Its state lives in `state()` in `logeventsource.cpp`.
   deadlock.
 - A thread-local `inHandler()` flag stops recursion if something logs while
   an event is being built.
-- The previous handler is always called afterwards, so console output keeps
+- The previous handler is called afterwards, so console output keeps
   working, and it is reinstalled when the source is destroyed.
 - A second instance is inactive (`isActive()` is false) and does nothing.
+- **Categories for QtMcp only** (`captureCategory()`): a category filter
+  (`QLoggingCategory::installFilter()`) asks the previous filter first,
+  records whether the application's rules enabled each level of a captured
+  category, then turns the levels QtMcp wants on, but only while a source is
+  active. The handler doesn't pass a captured category's message on at a
+  level the application's rules left off. Qt has no call to re-run the
+  filters, but installing a filter applies it to every category, so
+  `applyCaptureFilter()` installs ours again (and puts back a filter that
+  was installed after it). Flags the filter reads are atomics: it can run
+  while this thread holds the handler's mutex.
 
 ### Signal watches (`signaltools.cpp`)
 
@@ -476,6 +489,36 @@ arguments. The connection is direct, so the arguments are converted to JSON
   event machinery itself emits.
 - `installSignalTools()` returns early if the tools exist already, because
   `installStandardTools()` may be called more than once.
+
+### Signal traces (`signaltrace.cpp`)
+
+`signal_trace` connects every signal of every object in a subtree, so it
+can't afford a watcher object per signal. Each traced object gets one
+`TraceHandler`, whose meta-object is built at runtime (`SlotMetaObject`):
+one slot per traced signal, named after it, so the method index that
+`qt_metacall()` receives says which signal fired, from any thread.
+
+- **The tables** are moc's layout at revision 12 (Qt 6.8's moc), which later
+  Qt versions must keep reading. The slots take no arguments: Qt accepts a
+  slot with fewer arguments than its signal, and a direct connection still
+  hands `qt_metacall()` the signal's `argv`. The class's own metatype entry
+  is null; Qt looks it up by name and finds nothing, as it does for other
+  dynamic meta-objects.
+- **They are never freed**, and are shared by every handler with the same
+  slot names: Qt 6.8 assumes a meta-object's strings stay put
+  (`QMetaMethod::name()` points into them; only later versions know the
+  `AllocatedMetaObject` flag).
+- **Following new objects:** each handler filters its object's events, and
+  a `ChildAdded` (or a `childrenChanged` signal, which is how a `QQuickItem`
+  announces visual children) schedules a rescan of that object's children
+  once the event loop runs, after the new child's constructor.
+- **Counting** happens on the main thread, like `signal_watch`'s events:
+  an emission from a worker thread copies its arguments there and posts the
+  rest. Traces share `signal_watch`'s `SignalCapture` helpers and its
+  recursion guard.
+- A trace ends on its timer, on `signal_trace_stop`, or with its root. It
+  then deletes its handlers later (never during an emission), emits its
+  summary as an event, and the registry keeps the last 8 summaries.
 
 ## The object tree
 
@@ -621,7 +664,7 @@ the windows made with it.
 
 
 Besides grabbing, geometry, children and hit-testing, an integration can
-answer six more questions. Each one has a "not handled" default:
+answer seven more questions. Each one has a "not handled" default:
 - **`model(view)`:** the item model a view shows.
   - Widgets: `QAbstractItemView::model()` and `QComboBox::model()`.
   - Quick: the view's `model` property, if it holds a C++ model.
@@ -653,6 +696,10 @@ answer six more questions. Each one has a "not handled" default:
   the input tools wait for. Every integration is asked.
   - Widgets: active `QScroller`s.
   - Quick: visible `Flickable`s whose `moving` is true.
+- **`appInfo()`:** fields an integration adds to `app_info`'s answer. Every
+  integration is asked.
+  - Quick: `qmlBindingInspection`, whether `qml_binding` can see QML
+    bindings, and why not.
 
 A new toolkit integration should implement them where it can.
 
@@ -660,6 +707,39 @@ A new toolkit integration should implement them where it can.
 `ObjectTree::addInspectProvider()`: providers add lines to its output. The
 Quick integration uses it to say which QML file, and which id, an object
 comes from.
+
+### The QML debug client (`qmldebugclient.cpp`)
+
+`qml_binding` needs to know which properties declared in QML are bound, and
+only QtQml knows. Rather than its private headers, QtMcp asks Qt's QML
+engine debug service, the one Qt Creator's QML inspector uses (design 0022):
+
+- **Starting:** `installQuickIntegration()` opens a `QLocalServer`, turns QML
+  debugging on without Qt's warning, allows only the `QmlDebugger` service,
+  and asks Qt to connect its debug connector to that socket
+  (`QQmlDebuggingEnabler::connectToLocalDebugger()`). The service only learns
+  of engines created after this. The server accepts one connection and
+  closes.
+- **The protocol** is spoken directly, since Qt's client classes are
+  private: little-endian length-prefixed packets of `QDataStream`s, a
+  handshake in Qt 4.7's stream format that agrees on the stream version, then
+  service messages (a type, a query id, arguments). Queries made during the
+  handshake wait for it.
+- **Finding an object:** the service names objects by ids of its own, and
+  its `LIST_OBJECTS` lists only the roots of component instances (an object
+  that is its own context's `contextObject()`). `Lookup` finds the nearest
+  such ancestor the listing names unambiguously by `objectName`, QML id and
+  file (comparing simple property values when instances look the same),
+  then walks down with non-recursive `FETCH_OBJECT`s, by position among
+  each object's children as the service counts them (`QObject::children()`
+  without `QQmlContext`s). A recursive fetch would make the service create
+  deferred objects. Ids found are cached per object.
+- **Before Qt 6.12**, `LIST_OBJECTS` covers only components created in an
+  engine's root context, so objects reachable only through child contexts,
+  such as `Repeater` delegates (which have no QObject parent), can't be
+  found; the error says so.
+- Everything runs on the main thread. The service answers on the main
+  thread too, so the tool is asynchronous.
 ## Rules the code relies on
 
 Keep these true when you change the code. Reviewers check them

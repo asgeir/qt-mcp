@@ -71,6 +71,7 @@ if(TARGET QtMcpWidgets AND TARGET QtMcpQuick)
         gui/test_models.cpp
         gui/test_layout.cpp
         gui/test_overflow.cpp
+        gui/test_bindings.cpp
     )
     target_link_libraries(qtmcp_gui_tests PRIVATE QtMcp::Widgets QtMcp::Quick Qt6::Qml)
 endif()

@@ -44,7 +44,8 @@ you want to reach everything:
 | `qml_eval` | Run any JavaScript in a QML object's context, with assignments |
 | `model_read`, `state_snapshot` | Read every row of every model, and every property of every object: documents, customer data, credentials held in properties |
 | `ui_open_qml` | Run any QML the client writes, with access to any object it names: the same power as `object_invoke` |
-| `signal_watch` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
+| `signal_watch`, `signal_trace` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
+| `installQuickIntegration()` | Turns on Qt's QML debugging (the engine debug service), connected to QtMcp |
 | `events_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |
 
 A debugger has no access control either, and you would not ship one attached
