@@ -8,6 +8,7 @@
 #include <qtmcp/objecttree.h>
 
 #include "qmldebugclient_p.h"
+#include "qmltemplates_p.h"
 
 #include <algorithm>
 
@@ -433,8 +434,15 @@ public:
 
     QJsonObject appInfo() override
     {
-        // Whether qml_binding can see the bindings of properties declared in QML.
-        return { { QStringLiteral("qmlBindingInspection"), QmlDebug::status() } };
+        // Whether qml_binding can see the bindings of properties declared in QML, and
+        // where ui_open_qml's template libraries and trust file are (design 0023).
+        const QmlTemplates::Locations where = QmlTemplates::locate();
+        return { { QStringLiteral("qmlBindingInspection"), QmlDebug::status() },
+                 { QStringLiteral("qmlLibraries"),
+                   QJsonObject{ { QStringLiteral("project"), where.project },
+                                { QStringLiteral("projectFoundBy"), where.projectFoundBy },
+                                { QStringLiteral("user"), where.user },
+                                { QStringLiteral("trustFile"), where.trustFile } } } };
     }
 };
 

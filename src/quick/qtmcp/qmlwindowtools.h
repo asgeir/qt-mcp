@@ -3,12 +3,14 @@
 /// @file qmlwindowtools.h
 /// @brief The ui_open_qml / ui_close tools: windows written in QML by the client.
 
+#include <qtmcp/qmltemplatetrust.h>
 #include <qtmcp/qtmcp_quick_export.h>
 #include <qtmcp/server.h>
 
 namespace QtMcp {
 
-/// @brief Registers ui_open_qml and ui_close on @p server.
+/// @brief Registers ui_open_qml, ui_close and the template library tools
+///        (qml_templates, qml_template_save, qml_template_delete) on @p server.
 ///
 /// ui_open_qml lets a client (typically an AI agent) open a window of its own
 /// inside the application, written in QML, to visualize what is happening:
@@ -22,8 +24,16 @@ namespace QtMcp {
 /// depend on the application's engines. Works in Qt Widgets applications as
 /// well, as long as they link QtMcp::Quick.
 ///
+/// Windows can also be saved as named templates, in the project library
+/// (`.qtmcp/qml/` in the checkout) or the user library (`~/.config/qtmcp/qml/`),
+/// and opened again by name. A template opens only if the user trusts its
+/// files' content: see QmlTemplateTrust and design 0023.
+///
 /// This executes client-supplied code with the application's privileges, like
 /// object_invoke: install it in debug builds only.
-QTMCP_QUICK_EXPORT void installQmlWindowTools(Server &server);
+///
+/// @return The object that lets the application ask its user to trust a
+///         template (owned by @p server). Calling it again returns the same one.
+QTMCP_QUICK_EXPORT QmlTemplateTrust *installQmlWindowTools(Server &server);
 
 } // namespace QtMcp

@@ -28,6 +28,7 @@ support are marked as untested.
 - [What the agent can do](#what-the-agent-can-do)
 - [Fixing and verifying](#fixing-and-verifying)
 - [Other ways to connect](#other-ways-to-connect)
+- [Saved QML windows](#saved-qml-windows)
 - [Troubleshooting](#troubleshooting)
 - [Limitations](#limitations)
 - [How this is tested](#how-this-is-tested)
@@ -225,6 +226,23 @@ even create the socket: listening fails with
 `QLocalServer::listen: Unknown error 22` (`EINVAL`), because the shared folder
 doesn't support Unix sockets. Use `docker exec` instead. Docker Desktop on
 Windows is likely the same, but wasn't tested.
+
+## Saved QML windows
+
+The application in the container looks for its QML template libraries
+(see [using.md](using.md#saved-windows-templates)) and its trust file
+inside the container. To share them with the host:
+
+- mount the checkout's `.qtmcp/qml/` (it usually comes with the source mount)
+  and set `QTMCP_QML_LIBRARY` to where it is in the container, if the build
+  isn't inside the checkout there;
+- bind-mount your trust file, `~/.config/qtmcp/trust.json`, and set
+  `QTMCP_TRUST_FILE` to its path in the container, so that what you trust
+  with `qtmcp-run trust` on the host is what the application sees.
+
+The agent saves templates through `qml_template_save`, so it doesn't need
+to reach the container's filesystem. (Not yet checked by
+`tests/docker_test.py`.)
 
 ## Troubleshooting
 

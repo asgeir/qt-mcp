@@ -103,6 +103,7 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 | `signal_watch` / `signal_unwatch` | record each emission of a signal (with its arguments) as an event |
 | `signal_trace` / `signal_trace_stop` | record every signal a subtree emits while you act, without naming them, and summarize what fired |
 | `ui_open_qml` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (QtMcp::Quick, `installQmlTools()`) |
+| `qml_templates` / `qml_template_save` / `qml_template_delete` | keep such windows as named templates in the project or the user's library, and open them again by name once the user trusts them |
 | `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
 | `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |
 | `type_text` | type a string into the focused (or given) object |

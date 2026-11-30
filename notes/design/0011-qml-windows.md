@@ -7,6 +7,7 @@
 | **Updated** | 2026-11-29 |
 | **Implemented in** | "Add ui_open_qml / ui_close and the packet-lag walkthrough" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0004](0004-gui-integrations-and-input.md) |
+| **Updated by** | [0023](0023-qml-template-library.md) |
 | **Related** | [0005](0005-events.md), [0009](0009-signal-watches.md), [0013](0013-models-state-and-layout.md) (`qml_eval`, installed together) |
 
 ## Summary

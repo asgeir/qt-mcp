@@ -84,7 +84,8 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/quick/qtmcp/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
 | `src/quick/qmlbindingtools.cpp` | `qml_binding` (design 0022) |
 | `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: QtMcp's own client of Qt's QML engine debug service, in the same process (design 0022) |
-| `src/quick/qtmcp/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML |
+| `src/quick/qtmcp/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML; `qml_templates`, `qml_template_save`, `qml_template_delete` (design 0023) |
+| `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `qtmcp/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
 | `tools/bridge/main.cpp` | `qtmcp-bridge` |
 | `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `qtmcp-bridge` in it with `docker exec` |
 | `tools/mcpcall.py` | A command-line MCP client for calling tools by hand (Python, standard library only) |
@@ -654,6 +655,19 @@ the windows made with it.
   non-primary window, so `quitOnLastWindowClosed` ignores it.
   `WindowDoesNotAcceptFocus` is set, and if the platform activates it
   anyway, the application's window is activated again.
+- **Templates** (design 0023) are loaded with `loadUrl()` from their file,
+  so `import "components"` resolves in their library. `LibraryGuard`, a
+  `QQmlAbstractUrlInterceptor` on the engine, hashes every file the engine
+  loads from a library directory and looks it up in the trust store. An
+  untrusted file is redirected to a path that doesn't exist (a local path,
+  so the load fails at once rather than going asynchronous) and recorded;
+  `ui_open_qml` then reports the recorded files instead of the QML error.
+  The template itself is checked before the engine sees it. Because a
+  refused file hides what it imports, a trust request can lead to another,
+  for the components it imports (at most eight per call). The component
+  cache is cleared before each load, so a changed file is read and checked
+  again. `ui_open_qml` is an async tool, so it can wait for
+  `QmlTemplateTrust::trustRequested` to be answered.
 - **Marking.** A dynamic property, `qtmcpCreatedWindow`, marks the window.
   `list_windows` reports it, and `defaultWindow()` in `guiintegration.cpp`
   skips it, so input and screenshots without a `window` argument still go to

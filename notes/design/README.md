@@ -35,6 +35,7 @@ supersedes it.
 | [0020](0020-scrolling-views-and-popup-windows.md) | Waiting for scrolling views, and popups outside screenshots | Implemented | 2026-11-30 |
 | [0021](0021-signal-traces.md) | Signal traces | Implemented | 2026-11-30 |
 | [0022](0022-qml-binding-inspection.md) | Inspecting QML bindings | Implemented (steps 1, 2a) | 2026-11-30 |
+| [0023](0023-qml-template-library.md) | A library of QML windows, and trusting it | Implemented | 2026-11-30 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

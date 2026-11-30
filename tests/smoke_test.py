@@ -130,6 +130,7 @@ def main():
     run_reconnect(env)
     run_launcher()
     run_instances()
+    run_templates()
     print(f"\n{'PASSED' if failures == 0 else f'{failures} FAILURE(S)'}")
     return 1 if failures else 0
 
@@ -486,6 +487,49 @@ def run_launcher():
         finally:
             status, out = run("stop")
         check("stopped" in out or "not running" in out, "stop")
+
+
+def run_templates():
+    """QML templates (design 0023): refused until `qtmcp-run trust`, then opened by name."""
+    print("QML templates and trust")
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    port = PORT + 3
+    with tempfile.TemporaryDirectory() as work:
+        library = os.path.join(work, ".qtmcp", "qml")
+        os.makedirs(library)
+        with open(os.path.join(library, "hello.qml"), "w") as f:
+            f.write("// qtmcp-template\n// description: Says hello.\nimport QtQuick\n"
+                    "Window { width: 120; height: 40; Text { text: 'hello' } }\n")
+        config = {"run": [os.path.abspath(os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"))],
+                  "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": LOCAL + "-templates", "http": port}
+        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
+            json.dump(config, f)
+        env = dict(os.environ, QTMCP_URL=f"http://127.0.0.1:{port}/mcp",
+                   XDG_CONFIG_HOME=os.path.join(work, "config"))
+        for name in ("QTMCP_HTTP", "QTMCP_LOCAL", "QTMCP_QML_LIBRARY", "QTMCP_TRUST_FILE"):
+            env.pop(name, None)
+
+        def run(*args, tool=None):
+            command = ([sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool
+                       else [sys.executable, os.path.join(root, "tools/qtmcp-run"), *args])
+            p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
+            return p.returncode, p.stdout + p.stderr
+
+        try:
+            status, out = run("start", "--no-build")
+            check(status == 0, f"the demo starts in a checkout with a QML library: {out.strip()[-200:]}")
+            status, out = run("qml_templates", tool=True)
+            check("hello (project, not trusted here: new): Says hello." in out,
+                  f"qml_templates finds the project library above the working directory: {out[:300]}")
+            status, out = run("ui_open_qml", '{"template": "hello"}', tool=True)
+            check(status != 0 and "qtmcp-run trust hello" in out, f"an untrusted template is refused: {out[:300]}")
+            status, out = run("trust", "hello")
+            check(status == 0 and "trusted" in out, f"qtmcp-run trust: {out.strip()}")
+            status, out = run("ui_open_qml", '{"template": "hello"}', tool=True)
+            check(status == 0 and "Opened" in out, f"it opens once trusted: {out[:300]}")
+        finally:
+            run("stop")
 
 
 def run_instances():

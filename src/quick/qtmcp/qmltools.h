@@ -30,6 +30,7 @@ QTMCP_QUICK_EXPORT void installQmlEvalTool(Server &server);
 QTMCP_QUICK_EXPORT void installQmlBindingTool(Server &server);
 
 /// @brief Registers qml_eval, qml_binding and the QML window tools (installQmlWindowTools()).
-QTMCP_QUICK_EXPORT void installQmlTools(Server &server);
+/// @return What installQmlWindowTools() returns.
+QTMCP_QUICK_EXPORT QmlTemplateTrust *installQmlTools(Server &server);
 
 } // namespace QtMcp

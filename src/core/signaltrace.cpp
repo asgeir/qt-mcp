@@ -75,11 +75,11 @@ public:
         const QByteArray key = names.join(',');
         const QMutexLocker lock(&mutex);
         auto it = cache.constFind(key);
-        if (it == cache.cend())
-            it = cache.insert(
-                    key,
-                    new SlotMetaObject(
-                            names)); // NOLINT(cppcoreguidelines-owning-memory): kept for the life of the process
+        if (it == cache.cend()) {
+            // Kept for the life of the process.
+            it = cache.insert(key,
+                              new SlotMetaObject(names)); // NOLINT(cppcoreguidelines-owning-memory)
+        }
         return &it.value()->m_meta;
     }
 

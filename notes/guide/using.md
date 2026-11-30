@@ -332,7 +332,8 @@ be used (not yet tested with QtMcp): choose the "Streamable HTTP" transport and 
 ## The built-in tools
 
 `installStandardTools()` registers all of these except `qml_eval`,
-`qml_binding`, `ui_open_qml` and `ui_close`, which need Qt Quick (see below). Each tool's
+`qml_binding`, `ui_open_qml`, `ui_close` and the `qml_template*` tools, which
+need Qt Quick (see below). Each tool's
 description and argument schema are sent to the client, so an AI agent can
 read how to use them.
 
@@ -361,6 +362,7 @@ read how to use them.
 | Is this property still bound, or did an assignment break its binding? | `qml_binding`; `events_read` with `contains: "qt.qml.binding.removal"` for where it broke |
 | Did the UI freeze? | `events_read {"sources": ["stalls"]}` |
 | How can I watch something live? | `ui_open_qml`: a window of your own, bound to the objects |
+| Is there a debugging window for this already? | `qml_templates`, then `ui_open_qml {"template": ...}` |
 
 | Tool | Purpose |
 |------|---------|
@@ -396,6 +398,9 @@ read how to use them.
 | `type_text` | Type a string |
 | `ui_open_qml` | Open a window of the agent's own, written in QML and bound to live application objects (QtMcp::Quick; see [below](#windows-the-agent-writes-in-qml)) |
 | `ui_close` | Close such a window |
+| `qml_templates` | List the saved QML windows and components, or read one (see [below](#saved-windows-templates)) |
+| `qml_template_save` | Save a QML window as a named template, or a component templates share |
+| `qml_template_delete` | Delete a saved template or component |
 | `events_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
 | `events_wait` | Wait until a matching event happens |
 
@@ -403,8 +408,8 @@ You can also install subsets: `installWindowTools()`, `installInputTools()`
 (both in `<qtmcp/guitools.h>`) and `installIntrospectionTools()`
 (`<qtmcp/introspectiontools.h>`, which includes `installSignalTools()`).
 
-`qml_eval`, `qml_binding`, `ui_open_qml` and `ui_close` are not part of
-`installStandardTools()`, because they need Qt Quick. Install them with
+`qml_eval`, `qml_binding`, `ui_open_qml`, `ui_close` and the `qml_template*`
+tools are not part of `installStandardTools()`, because they need Qt Quick. Install them with
 `installQmlTools(server)` from `<qtmcp/qmltools.h>` (link `QtMcp::Quick`).
 That works in Qt Widgets applications too.
 
@@ -796,6 +801,114 @@ the QML and passes in your objects by spec:
 the agent plots the age of every network packet as the application handles
 it, which shows a timing bug at a glance.
 
+### Saved windows: templates
+
+A window worth keeping can be saved under a name and opened again later, in
+another session, with `ui_open_qml {"template": "frame-times"}`. Ask the agent
+for "a reusable window that shows ..." and it saves one with
+`qml_template_save`; `qml_templates` lists what there is.
+
+| Library | Where | For |
+|---------|-------|-----|
+| Project | `.qtmcp/qml/` in your checkout. Commit it. | Windows bound to your application's object names |
+| User | `~/.config/qtmcp/qml/` (`$XDG_CONFIG_HOME`; `%LOCALAPPDATA%\qtmcp\qml` on Windows) | Windows that suit any application: an event log, a signal monitor |
+
+The application finds the project library by looking for `.qtmcp/qml/` above
+its executable, then above its working directory; failing that, it uses
+`.qtmcp/qml/` in the first directory above them with `.qtmcp`,
+`.qtmcp-run.json` or `.git`. `QTMCP_QML_LIBRARY` names it directly, for a
+build outside the checkout or an application in a container. `app_info`'s
+`qmlLibraries` and `qml_templates` say what was found. A project template
+hides a user template of the same name.
+
+A template is a `.qml` file with a comment header:
+
+```qml
+// qtmcp-template
+// description: Frame times of a window, as a scrolling graph with a 16 ms line.
+// object: window = QQuickWindow
+// object: player? = objectName:player
+// written-for: viewer
+import QtQuick
+import "components"
+
+Window { ... }
+```
+
+- `description` is required: it is what `qml_templates` shows.
+- `object: <name> = <spec>` gives the default for an object the template
+  needs. `ui_open_qml`'s `objects` replaces it by name. With `?` it is
+  optional: null, and named in the reply, when the spec finds nothing. A
+  required object that isn't found is an error that says the default may be
+  out of date.
+- `written-for` names the application it was written for. Opened in another,
+  the reply says so.
+
+**Components** are plain QML files in the library's `components/`
+directory, named after their type (`components/Plot.qml`), with no header.
+Templates in the same library use them after `import "components"`, so a
+`Dashboard` or a `Plot` can be written once and reused by many windows. Save
+one with `qml_template_save {"component": true, "name": "Plot", ...}`.
+
+Several windows at once, a "debugging suite", are several `ui_open_qml`
+calls, one per template.
+
+#### Trusting templates
+
+A template is QML that stays on disk and runs later, maybe in another
+session or another project. So a template opens only if you trust the
+content of each file it loads, the template and its components:
+
+- **What an agent saves** with `qml_template_save` is trusted in this
+  checkout only, so it can open it straight away.
+- **Anything else** (a file that arrived with a `git pull` or a clone, a file
+  changed since you trusted it, a file an agent wrote without the tool, a
+  user template saved while working in another project) is refused, and the
+  reply names each file and the command to run:
+
+  ```bash
+  python3 third_party/qt-mcp/tools/qtmcp-run trust frame-times components/Plot.qml
+  ```
+
+  Read the files first. Trust follows the content: change one byte and the
+  file needs trust again. Content you trusted is trusted in every checkout.
+  `qtmcp-run trust --list` shows what is trusted and whether the files still
+  match, `--revoke NAME` removes it, `--all` trusts the whole project
+  library (for a repository you have reviewed), and `--user` works on the
+  user library.
+
+The trust file is `~/.config/qtmcp/trust.json`, or `QTMCP_TRUST_FILE`. For an
+application in a container, bind-mount your trust file into it and point
+`QTMCP_TRUST_FILE` at it, so what you trust on the host is what the
+application sees.
+
+**Asking inside the application.** Instead of the command, your application
+can ask its user when a template isn't trusted. `installQmlTools()` and
+`installQmlWindowTools()` return a `QmlTemplateTrust`; connect to its
+`trustRequested` signal, show the files (`TrustRequest::files()` has each
+one's path, reason and source), and answer with `grant()` or `deny()`.
+`ui_open_qml` waits up to two minutes for the answer.
+
+```cpp
+auto *trust = QtMcp::installQmlTools(mcp);
+QObject::connect(trust, &QtMcp::QmlTemplateTrust::trustRequested, &window,
+                 [&window](const QtMcp::TrustRequest &request) {
+    QStringList lines;
+    for (const QtMcp::TrustFile &f : request.files())
+        lines << f.path + " (" + f.reason + ")";
+    const auto answer = QMessageBox::question(&window, "Trust this QML?", lines.join('\n'));
+    answer == QMessageBox::Yes ? request.grant() : request.deny();
+});
+```
+
+**What trust protects against, and what not.** It keeps QML that nobody
+chose to run from running by habit: a template that changed in a pull, or one
+saved while an agent was working on something else. It is not a boundary
+against the agent itself, which could run `qtmcp-run trust`, click "Trust" in
+your dialog, or pass any QML to `ui_open_qml` as text. If you don't trust
+the agent, run it somewhere isolated, such as a devcontainer. Like the rest
+of the QML window tools, templates are for debug builds only.
+
 ### Object specs
 
 Tools that act on an object take an *object spec*:
@@ -1085,6 +1198,9 @@ What you should do:
   engine debug service, connected to a local socket that only your user can
   open and that QtMcp closes once Qt has connected. It gives nothing beyond
   what `qml_eval` already gives; set `QTMCP_QML_DEBUG=0` to turn it off.
+- Saved QML templates open only once you trust their content (see [Trusting
+  templates](#trusting-templates)). Read a template before you trust it,
+  especially one that arrived with a pull.
 
 ## Troubleshooting
 

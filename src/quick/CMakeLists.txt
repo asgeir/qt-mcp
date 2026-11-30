@@ -2,9 +2,12 @@ qt_add_library(QtMcpQuick ${QTMCP_LIBRARY_TYPE}
     qtmcp/quickintegration.h
     qtmcp/qmlwindowtools.h
     qtmcp/qmltools.h
+    qtmcp/qmltemplatetrust.h
     quickintegration.cpp
     qmlwindowtools.cpp
     qmltools.cpp
+    qmltemplates_p.h
+    qmltemplates.cpp
     qmlbindingtools.cpp
     qmldebugclient_p.h
     qmldebugclient.cpp

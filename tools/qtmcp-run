@@ -8,6 +8,10 @@
     qtmcp-run log [-n N] the last N lines (default 50) of the application's output
     qtmcp-run endpoint   this checkout's endpoints (no application needed)
     qtmcp-run bridge     run qtmcp-bridge --reconnect on this checkout's socket, for .mcp.json
+    qtmcp-run trust NAME...       trust these QML templates or components (read them first)
+    qtmcp-run trust --all         trust every file in the project's QML library
+    qtmcp-run trust --list        what is trusted, and whether the files still match
+    qtmcp-run trust --revoke NAME...
 
 Options:
     --config PATH   configuration file (default: .qtmcp-run.json in this directory or a parent)
@@ -52,6 +56,15 @@ them. A copy started from an IDE doesn't read it.
 Output is kept short, for agents: one line per step, and the end of the build
 or application output only when something failed. Full output is kept in
 .qtmcp-run/ next to the configuration (add it to .gitignore).
+
+`trust` is for ui_open_qml's QML templates (design 0023): a template opens
+only if the user trusts its files' content. NAME is a template's name
+(frame-times), a component's (Plot, or components/Plot.qml). The project library
+is .qtmcp/qml/ in this checkout, or QTMCP_QML_LIBRARY; --user uses the user
+library (~/.config/qtmcp/qml/) instead. The trust file is ~/.config/qtmcp/trust.json,
+or QTMCP_TRUST_FILE, from this shell's environment: not the configuration's
+"env", which may name paths inside a container. Trusted content is trusted in
+every checkout.
 
 Exit status: 0 on success, 1 if the application failed to start or become
 ready, 2 if the build failed, 3 for a configuration error.
@@ -645,14 +658,167 @@ def bridge(config, paths, extra):
     sys.exit(subprocess.run(command).returncode)
 
 
+# --- trust (design 0023) ----------------------------------------------------
+
+TRUST_SUFFIXES = (".qml", ".js", ".mjs")
+
+
+def config_dir():
+    """QtMcp's configuration directory, as the application finds it (qmltemplates.cpp)."""
+    if os.name == "nt":
+        return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "qtmcp")
+    xdg = os.environ.get("XDG_CONFIG_HOME", "")
+    base = xdg if os.path.isabs(xdg) else os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "qtmcp")
+
+
+def project_library():
+    """The project library: QTMCP_QML_LIBRARY, or .qtmcp/qml in this checkout, or None."""
+    explicit = os.environ.get("QTMCP_QML_LIBRARY")
+    if explicit:
+        return os.path.abspath(explicit)
+    for marks in ([os.path.join(".qtmcp", "qml")], [".qtmcp", CONFIG_NAME, ".git"]):
+        here = os.getcwd()
+        while True:
+            if any(os.path.exists(os.path.join(here, m)) for m in marks):
+                return os.path.join(here, ".qtmcp", "qml")
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
+    return None
+
+
+def trust_file():
+    return os.path.abspath(os.environ.get("QTMCP_TRUST_FILE") or os.path.join(config_dir(), "trust.json"))
+
+
+def read_trust(path):
+    if not os.path.exists(path):
+        return []
+    store = read_json(path)
+    files = store.get("files", [])
+    if not isinstance(files, list):
+        fail(f"{path}: not a trust file QtMcp wrote")
+    return files
+
+
+def write_trust(path, files):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".trust-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "files": files}, f, indent=4)
+        f.write("\n")
+    os.replace(temporary, path)
+
+
+def file_sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def library_name(library, path):
+    """How the application names a file of library: a template's name, or its relative path."""
+    relative = os.path.relpath(path, library).replace(os.sep, "/")
+    return relative[:-4] if "/" not in relative and relative.endswith(".qml") else relative
+
+
+def library_files(library, names):
+    """The files names refer to in library: template names, component names or relative paths."""
+    files = []
+    for name in names:
+        if "/" in name:
+            relative = name
+        elif name[:1].isupper():
+            relative = f"components/{name}.qml"
+        else:
+            relative = f"{name}.qml"
+        path = os.path.join(library, *relative.split("/"))
+        if not os.path.isfile(path):
+            fail(f"no {relative} in {library}")
+        files.append(path)
+    return files
+
+
+def all_library_files(library):
+    found = []
+    for directory, _, names in os.walk(library):
+        found += [os.path.join(directory, n) for n in sorted(names) if n.endswith(TRUST_SUFFIXES) or n == "qmldir"]
+    return found
+
+
+def trust(args):
+    store_path = trust_file()
+    files = read_trust(store_path)
+    if args.list:
+        trust_list(files, store_path)
+        return
+    library = os.path.join(config_dir(), "qml") if args.user else project_library()
+    if library is None:
+        fail("no project library: no .qtmcp, .qtmcp-run.json or .git here or above; set QTMCP_QML_LIBRARY")
+    which = "user" if args.user else "project"
+    if args.revoke:
+        if not args.names:
+            fail("name the files to revoke")
+        gone = {canonical(p) for p in library_files(library, args.names)}
+        kept = [e for e in files if e.get("path") not in gone]
+        write_trust(store_path, kept)
+        print(f"revoked {len(files) - len(kept)} entr{'y' if len(files) - len(kept) == 1 else 'ies'}")
+        return
+    if args.all:
+        paths = all_library_files(library)
+        if not paths:
+            fail(f"no QML files in {library}")
+    elif args.names:
+        paths = library_files(library, args.names)
+    else:
+        fail("name the templates or components to trust, or use --all or --list")
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for path in paths:
+        digest = file_sha256(path)
+        if not any(e.get("sha256") == digest and e.get("where") == "everywhere" for e in files):
+            files.append({"sha256": digest, "where": "everywhere", "how": "user", "date": now,
+                          "path": canonical(path), "name": library_name(library, path)})
+        print(f"trusted {path} ({which} library, sha256 {digest[:12]})")
+    write_trust(store_path, files)
+
+
+def trust_list(files, store_path):
+    print(f"trust file: {store_path}")
+    if not files:
+        print("nothing is trusted")
+        return
+    for e in files:
+        path = e.get("path", "")
+        if not os.path.isfile(path):
+            state = "file gone"
+        elif file_sha256(path) == e.get("sha256"):
+            state = "matches"
+        else:
+            state = "file changed since"
+        where = e.get("where")
+        where = "everywhere" if where == "everywhere" else f"in {where}"
+        print(f"{e.get('name')}: {path}, trusted {where} ({e.get('how')}, {e.get('date')}), {state}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["start", "restart", "stop", "status", "log", "endpoint", "bridge"])
+    parser.add_argument("command", choices=["start", "restart", "stop", "status", "log", "endpoint", "bridge", "trust"])
+    parser.add_argument("names", nargs="*", help="for 'trust': templates or components")
+    parser.add_argument("--user", action="store_true", help="for 'trust': the user library")
+    parser.add_argument("--all", action="store_true", help="for 'trust': every file in the library")
+    parser.add_argument("--list", action="store_true", help="for 'trust': show what is trusted")
+    parser.add_argument("--revoke", action="store_true", help="for 'trust': stop trusting the named files")
     parser.add_argument("--config")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("-n", type=int, default=50, help="lines for 'log'")
     parser.add_argument("--hold", help="for 'bridge': passed on to qtmcp-bridge --hold")
     args = parser.parse_args()
+    if args.command == "trust":
+        trust(args)
+        return
+    if args.names:
+        parser.error(f"'{args.command}' takes no names")
 
     config_path = find_config(args.config)
     config = load_config(config_path)

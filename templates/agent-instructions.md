@@ -40,6 +40,11 @@ How to check a change:
    everything that fired, `qml_binding` when a QML property stopped
    following its binding, and
    `state_snapshot` / `state_diff` to see everything an action changed.
+   To watch something live, look at `qml_templates` for a saved window
+   before writing a new one with `ui_open_qml`. When I ask for something
+   reusable, save it with `qml_template_save`, with a description. If a
+   template is refused as untrusted, show me the command the reply gives;
+   don't run it yourself.
    `mouse_click` reports which objects received the press; read it. Wait
    with `wait_until` or `events_wait`, never with `sleep`.
 4. Check layout changes yourself: `window_resize` to try other window sizes,

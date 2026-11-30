@@ -178,13 +178,13 @@ void installQmlEvalTool(Server &server)
     server.addTool(def, qmlEval);
 }
 
-void installQmlTools(Server &server)
+QmlTemplateTrust *installQmlTools(Server &server)
 {
     if (!server.hasTool(QStringLiteral("qml_eval")))
         installQmlEvalTool(server);
     if (!server.hasTool(QStringLiteral("qml_binding")))
         installQmlBindingTool(server);
-    installQmlWindowTools(server);
+    return installQmlWindowTools(server);
 }
 
 } // namespace QtMcp
