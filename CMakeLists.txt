@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(QtMcp
-    VERSION 0.4.0
+    VERSION 0.4.1
     DESCRIPTION "Embeddable Model Context Protocol server for Qt applications"
     LANGUAGES CXX)
 
