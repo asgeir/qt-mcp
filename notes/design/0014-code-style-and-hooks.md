@@ -6,6 +6,7 @@
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-30 |
 | **Implemented in** | "Format the code base in the Qt project's style" (2026-11-29), "Add git hooks and a mise development environment" (2026-11-29) |
+| **Updated by** | [0024](0024-continuous-integration.md) |
 | **Related** | [0010](0010-agent-loop.md) |
 
 ## Summary

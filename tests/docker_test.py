@@ -14,7 +14,8 @@ notes/guide/containers.md against real containers:
   * HTTP published on the host's loopback, with a bearer token
   * a bridge running as the wrong user gets a clear error
 
-Skips (exit 0) when Docker isn't available. Uses only the standard library.
+Skips (exit 0) when Docker isn't available, or fails if QTMCP_REQUIRE_TOOLS is
+set (as in CI). Uses only the standard library.
 """
 
 import base64
@@ -198,6 +199,9 @@ def test_wrong_user():
 
 def main():
     if not shutil.which("docker") or docker("info").returncode != 0:
+        if os.environ.get("QTMCP_REQUIRE_TOOLS"):
+            print("FAILED: Docker is not available (QTMCP_REQUIRE_TOOLS is set)")
+            return 1
         print("SKIPPED: Docker is not available")
         return 0
     if "--no-build" not in sys.argv:

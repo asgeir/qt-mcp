@@ -24,6 +24,8 @@ pre-commit checks what is being committed:
 Environment:
     QTMCP_BUILD_DIR   the build directory to use (default: build); configured
                       as a Debug build with Ninja if it doesn't exist
+    QTMCP_REQUIRE_TOOLS  if set, lint fails when clang-tidy or Doxygen wasn't found
+                      when configuring, instead of skipping that check (as CI does)
     CLANG_FORMAT      the clang-format to use (default: the one on PATH, as
                       pinned by mise.toml, or Homebrew's LLVM)
 
@@ -212,6 +214,8 @@ def cmake_target(name, label, crash_retries=0):
         if result.returncode == 0:
             return done(start, True, f"(retried {attempt}x after crashes)" if attempt else "")
         if "unknown target" in output:
+            if os.environ.get("QTMCP_REQUIRE_TOOLS"):
+                return done(start, False, f"no '{name}' target: its tool wasn't found when configuring")
             return done(start, True, f"skipped: no '{name}' target (its tool wasn't found when configuring)")
         if re.search(r"(warning|error):", output):
             break  # a real finding: don't retry

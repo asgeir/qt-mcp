@@ -121,6 +121,30 @@ The slower checks are not in the hooks, so run them yourself when they
 apply: coverage, the [sanitizers](#sanitizers), the [fuzzers](#fuzzing)
 (`mise run fuzz`) and the Docker test (`mise run docker-test`).
 
+### Continuous integration
+
+[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every push
+to any branch and every pull request. It catches what the hooks can't: other
+platforms, other Qt versions, and pushes or pull requests made without the
+hooks.
+
+| Job | Runs | Where |
+|-----|------|-------|
+| test | `tools/check.py test`, then the smoke test again with `QTMCP_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.18) | Linux with Qt 6.12 and Clang 23 |
+| docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
+
+- **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
+  Doxygen when CMake didn't find them, and the Docker test skips without
+  Docker. CI sets `QTMCP_REQUIRE_TOOLS=1`, which turns those skips into
+  failures, so a broken install can't pass as green.
+- **Not in CI:** coverage, the sanitizers and the fuzzers. Run them yourself
+  when they apply, as below.
+- **Changing a tool version:** update `mise.toml` and the `env` block at the
+  top of `ci.yml` together.
+
+Design: [0024](../design/0024-continuous-integration.md).
+
 ## Build
 
 ```bash

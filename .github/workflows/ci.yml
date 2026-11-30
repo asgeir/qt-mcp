@@ -1,0 +1,152 @@
+# QtMcp's continuous integration. See notes/design/0024-continuous-integration.md
+# for what runs where, and why.
+#
+#   test    build, unit tests and the smoke test (also with QTMCP_THREADED=1) on
+#           Linux, macOS and Windows
+#   lint    formatting, clang-tidy, Doxygen and the documentation links, with the
+#           tool versions the pre-push hook uses
+#   docker  Debian's packaged Qt 6.8, and the container workflows (tests/docker_test.py)
+
+name: CI
+
+# Every branch pushed here runs, so a branch is checked before it is merged or
+# has a pull request. Pull requests from forks run through pull_request.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+env:
+  # Matches mise.toml and the pre-push hook.
+  PYTHON_VERSION: "3.13"
+  NINJA_VERSION: "1.13.*"
+  CLANG_FORMAT_VERSION: "23.1.5"
+  LLVM_VERSION: "23"
+  DOXYGEN_VERSION: "1.18.0"
+  # The newest Qt; the test matrix also covers the minimum, 6.8.
+  QT_LATEST: "6.12.*"
+
+jobs:
+  test:
+    name: test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, Qt 6.8, GCC
+            os: ubuntu-24.04
+            qt: "6.8.*"
+          - name: macOS, Qt 6.12, Apple Clang
+            os: macos-15
+            qt: "6.12.*"
+          - name: Windows, Qt 6.8, MSVC
+            os: windows-2025
+            qt: "6.8.*"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Ninja
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ matrix.qt }}
+          cache: true
+
+      - name: Point CMake at Qt
+        shell: bash
+        run: echo "CMAKE_PREFIX_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build, unit tests and smoke test
+        run: python tools/check.py test
+
+      - name: Smoke test with QTMCP_THREADED=1
+        env:
+          QTMCP_THREADED: "1"
+        run: python tests/smoke_test.py build
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CC: clang-23
+      CXX: clang++-23
+      # A missing clang-tidy or Doxygen fails the job instead of being skipped.
+      QTMCP_REQUIRE_TOOLS: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Ninja and clang-format
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}" "clang-format==${{ env.CLANG_FORMAT_VERSION }}"
+
+      - name: Check formatting
+        run: python tools/check.py format-check
+
+      - name: Install LLVM ${{ env.LLVM_VERSION }}
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh "$LLVM_VERSION"
+          sudo apt-get install -y "clang-tidy-$LLVM_VERSION"
+
+      - name: Install Doxygen ${{ env.DOXYGEN_VERSION }}
+        run: |
+          tag="Release_${DOXYGEN_VERSION//./_}"
+          wget -q "https://github.com/doxygen/doxygen/releases/download/$tag/doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz"
+          tar xzf "doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz" -C "$RUNNER_TEMP"
+          echo "DOXYGEN_EXECUTABLE=$RUNNER_TEMP/doxygen-$DOXYGEN_VERSION/bin/doxygen" >> "$GITHUB_ENV"
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_LATEST }}
+          cache: true
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DQTMCP_CLANG_TIDY=/usr/bin/clang-tidy-$LLVM_VERSION
+          -DQTMCP_RUN_CLANG_TIDY=/usr/bin/run-clang-tidy-$LLVM_VERSION
+          -DDOXYGEN_EXECUTABLE="$DOXYGEN_EXECUTABLE"
+
+      # clang-tidy needs the files moc and the QML tooling generate.
+      - name: Build
+        run: cmake --build build
+
+      - name: clang-tidy, Doxygen and links
+        run: python tools/check.py lint
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build in Debian's Qt 6.8, and test the container workflows
+        env:
+          QTMCP_REQUIRE_TOOLS: "1"
+        run: python tests/docker_test.py

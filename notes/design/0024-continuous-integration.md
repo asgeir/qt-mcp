@@ -1,0 +1,127 @@
+# 0024: Continuous integration
+
+| | |
+|---|---|
+| **Status** | Accepted: the workflow is written, and hasn't run on GitHub yet |
+| **Created** | 2026-11-30 |
+| **Updated** | 2026-11-30 |
+| **Updates** | [0014](0014-code-style-and-hooks.md) |
+| **Related** | [0006](0006-containers.md), [0007](0007-limits-hardening-fuzzing.md) |
+
+## Summary
+
+A GitHub Actions workflow, `.github/workflows/ci.yml`, runs on every push to
+any branch and every pull request. It has three jobs:
+- **test:** builds QtMcp and runs the unit tests and the smoke test on Linux,
+  macOS and Windows.
+- **lint:** runs the pre-push hook's static checks, with the same tool
+  versions.
+- **docker:** runs the existing Docker test.
+
+## Motivation
+
+The git hooks from [0014](0014-code-style-and-hooks.md) check every commit and
+push, but only on the machine that makes them:
+- **One platform.** The hooks have only ever run on macOS with Homebrew's Qt.
+  Input goes through `qt_handleMouseEvent` and `qt_handleKeyEvent`, which
+  aren't documented API. Local sockets are named pipes on Windows. The docs
+  name Linux and Windows, but nothing ran there except the Docker test, which
+  someone has to remember to run.
+- **One Qt version.** The minimum is 6.8, and development happens on the
+  newest Qt (6.12). A use of an API newer than 6.8 would only show up in the
+  Docker test.
+- **Only with the hooks.** A `--no-verify` push, or a pull request from a
+  contributor who never installed the hooks, isn't checked at all.
+
+**Goals:** every push and pull request is built and tested on the three
+desktop platforms, on both the minimum and the newest Qt, and checked by the
+same static analysis the hooks run.
+
+**Non-goals:**
+- Replacing the hooks. They stay the first line, because they're faster.
+- Coverage, sanitizers and fuzzing in CI. See [Decisions](#decisions).
+- Building release packages. QtMcp has no install rules yet.
+
+## Design
+
+**Triggers:** pushes to any branch, pull requests, and by hand
+(`workflow_dispatch`). Running on every branch checks a branch before it has
+a pull request, and pull requests from forks run through `pull_request`. A
+pull request from a branch in this repository runs twice, once for each
+trigger, which is the price of that. A newer push to a branch cancels its
+running checks. Pushes to master always finish. The workflow can only read the
+repository.
+
+**test**, a matrix. It runs `tools/check.py test` (build, ctest, smoke
+test), then the smoke test again with `QTMCP_THREADED=1`, exactly as the
+pre-push hook does.
+
+| Runner | Qt | Compiler | Why |
+|--------|----|----------|-----|
+| ubuntu-24.04 | 6.8 | GCC 13 | The minimum Qt, on the most common server platform |
+| macos-15 | 6.12 | Apple Clang | The newest Qt, as the developers use it |
+| windows-2025 | 6.8 | MSVC 2022 | The platform nothing checked before |
+
+Qt comes from `jurplel/install-qt-action`, which uses the official Qt
+binaries and caches them between runs.
+
+**lint**, on Linux with Qt 6.12 and Clang 23:
+- the format check, with clang-format 23.1.5 from PyPI, as mise installs it;
+- the link check;
+- clang-tidy 23 from apt.llvm.org;
+- Doxygen 1.18.0, the official binary.
+
+These are the versions the hooks use, because clang-format, clang-tidy and
+Doxygen all report differently from one version to the next. The versions sit
+in the workflow's `env` block, next to a comment saying they must match
+`mise.toml`. clang-tidy runs with Clang as the compiler, so the compile
+database has flags clang-tidy understands.
+
+**docker** runs `tests/docker_test.py`. It builds against Debian's packaged
+Qt 6.8 (a different build of Qt from the official binaries) and tests the
+container workflows from [0006](0006-containers.md).
+
+**No silent skips.** Locally, `check.py lint` skips clang-tidy or Doxygen if
+CMake didn't find them, and the Docker test skips without Docker. Those skips
+are right on a developer's machine, and wrong in CI, where a broken install
+step would then pass as green. With `QTMCP_REQUIRE_TOOLS=1`, which CI sets,
+they fail instead.
+
+## Alternatives considered
+
+- **Qt from the system package managers** (apt, Homebrew, vcpkg): Ubuntu
+  24.04 packages Qt 6.4, below the minimum. Homebrew only has the newest
+  version. install-qt-action gives any version on every platform the same
+  way. Debian's own build is still covered, by the Docker job.
+- **Running `check.py pre-push` in every job:** it would run clang-tidy and
+  Doxygen three times, with tools that aren't installed on every runner, and
+  differ by platform. One lint job, with pinned versions, is enough: these
+  checks read the source, and the source is the same everywhere.
+- **Running the whole matrix on both 6.8 and 6.12:** six jobs instead of
+  three, for little more coverage. The Qt version and the platform rarely
+  interact. Each Qt version runs on at least one platform, and Linux gets
+  both (6.8 in test and docker, 6.12 in lint).
+- **mise in CI** (`jdx/mise-action`): it would install CMake, Ninja, Python
+  and clang-format from `mise.toml`, so the versions couldn't drift. But it
+  covers neither Qt nor LLVM, and it puts one more tool between the
+  workflow and the commands. This is worth revisiting if the versions do
+  drift.
+
+## Decisions
+
+- **Coverage, sanitizers and fuzzing stay out of CI for now.** Coverage
+  needs a threshold to enforce before it means anything in CI. The
+  sanitizers need an instrumented build per sanitizer. Fuzzing needs a time
+  budget, and a way to keep the corpus. Each is worth a job later. Until
+  then, [developing.md](../guide/developing.md#before-you-ask-for-review)
+  says when to run them by hand.
+- **Strict warnings stay GCC and Clang only.** `QtMcpWarnings.cmake` has no
+  MSVC set, so the Windows job builds with MSVC's defaults. An MSVC set
+  (`/W4 /WX`) can be a follow-up, once the Windows job is green.
+
+## References
+
+- [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
+- [tools/check.py](../../tools/check.py) (`QTMCP_REQUIRE_TOOLS`)
+- [tests/docker_test.py](../../tests/docker_test.py)
+- [developing.md, "Continuous integration"](../guide/developing.md#continuous-integration)
