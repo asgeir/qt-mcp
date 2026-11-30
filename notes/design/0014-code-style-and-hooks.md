@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
-| **Updated** | 2026-11-29 |
+| **Updated** | 2026-11-30 |
 | **Implemented in** | "Format the code base in the Qt project's style" (2026-11-29), "Add git hooks and a mise development environment" (2026-11-29) |
 | **Related** | [0010](0010-agent-loop.md) |
 
@@ -35,7 +35,8 @@
   - Formatted with clang-format 23.1.5.
 - **pre-commit**, about 20 s:
   - the *staged* C++ files are formatted (the staged content, not the
-    working copy);
+    working copy). A file that isn't is formatted and staged again, unless
+    it also has unstaged changes (see the implementation notes);
   - staged Python files compile;
   - documentation links resolve, if Markdown is staged;
   - build, unit tests and smoke test, if code is staged.
@@ -75,6 +76,14 @@
   real warning fails at once.
 - **clang-format 23.1.5 from PyPI,** as mise installs it, formats exactly
   like Homebrew's LLVM 23.1.5. That was checked on the whole code base.
+- **The pre-commit hook formats staged files itself** since "Format staged
+  C++ files in the pre-commit hook" (2026-11-30). It used to stop the
+  commit and ask for `mise run format`, which skips files git doesn't track
+  yet, so a new file meant formatting it by hand or adding it first. Now a
+  file whose working copy matches its staged content is formatted and staged
+  again. A partly staged file still stops the commit: formatting it would
+  put the unstaged changes into the commit. Only staged files are touched,
+  so scratch files that are never added are never formatted or checked.
 
 ## References
 

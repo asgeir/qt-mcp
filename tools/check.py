@@ -14,7 +14,9 @@ Commands:
     hooks         install the git hooks (git config core.hooksPath .githooks)
 
 pre-commit checks what is being committed:
-    - staged C++ files are formatted (their staged content, not the working copy)
+    - staged C++ files are formatted (their staged content, not the working copy).
+      A file that isn't is formatted and staged again, unless it has unstaged
+      changes too; then the commit stops
     - staged Python files compile
     - if Markdown is staged, the documentation links resolve
     - if code or build files are staged: build, unit tests, smoke test
@@ -96,16 +98,48 @@ def tracked_cpp():
     return [f for f in git("ls-files").splitlines() if f.endswith(CPP)]
 
 
-def unformatted(exe, files, staged):
-    """The files whose content (staged, or in the working tree) clang-format would change."""
+def unformatted(exe, files):
+    """The files whose working-tree content clang-format would change."""
     bad = []
     for f in files:
-        content = git("show", f":{f}", input=b"") if staged else (ROOT / f).read_bytes()
+        content = (ROOT / f).read_bytes()
         formatted = subprocess.run([exe, f"--assume-filename={f}"], cwd=ROOT, input=content,
                                    capture_output=True, check=True).stdout
         if formatted != content:
             bad.append(f)
     return bad
+
+
+def format_staged(files):
+    """Formats the staged C++ files that need it, and stages the result.
+
+    Only a file whose working copy is the same as its staged content is
+    rewritten: in a partly staged file, the unstaged changes would end up in
+    the commit. Such a file fails the check, as before.
+    """
+    start = step("clang-format: formatting staged C++ files")
+    exe = clang_format()
+    fixed, partial = [], []
+    for f in files:
+        content = git("show", f":{f}", input=b"")
+        formatted = subprocess.run([exe, f"--assume-filename={f}"], cwd=ROOT, input=content,
+                                   capture_output=True, check=True).stdout
+        if formatted == content:
+            continue
+        path = ROOT / f
+        if not path.is_file() or path.read_bytes() != content:
+            partial.append(f)
+            continue
+        path.write_bytes(formatted)
+        git("add", "--", f)
+        fixed.append(f)
+    for f in fixed:
+        print(f"    formatted and staged: {f}")
+    for f in partial:
+        print(f"    not formatted, and partly staged: {f}")
+    if partial:
+        print("    Format it (`mise run format`), check the result, and stage it again.")
+    return done(start, not partial)
 
 
 def format_all():
@@ -116,10 +150,10 @@ def format_all():
     return done(start, note=f"{len(files)} files")
 
 
-def format_check(files=None, staged=False):
-    start = step("clang-format: checking " + ("staged C++ files" if staged else "every C++ file"))
+def format_check():
+    start = step("clang-format: checking every C++ file")
     exe = clang_format()
-    bad = unformatted(exe, tracked_cpp() if files is None else files, staged)
+    bad = unformatted(exe, tracked_cpp())
     for f in bad:
         print(f"    not formatted: {f}")
     if bad:
@@ -221,7 +255,7 @@ def pre_commit():
     ok = True
     cpp = [f for f in staged if f.endswith(CPP)]
     if cpp:
-        ok = format_check(cpp, staged=True) and ok
+        ok = format_staged(cpp) and ok
     python = [f for f in staged if f.endswith(".py") or f in ("tools/qtmcp-run",)]
     if python:
         ok = python_compiles(python) and ok
