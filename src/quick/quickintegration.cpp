@@ -6,6 +6,8 @@
 
 #include <qtmcp/objecttree.h>
 
+#include <algorithm>
+
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaMethod>
@@ -18,12 +20,24 @@ namespace QtMcp {
 
 namespace {
 
+/// @brief @p parent's child items in paint order: by z, then in childItems() order.
+///
+/// childItems() alone is not paint order: a control's background has z -1 but is
+/// often its last child, so it would look as if it were drawn over the content.
+QList<QQuickItem *> paintOrder(const QQuickItem *parent)
+{
+    QList<QQuickItem *> kids = parent->childItems();
+    std::stable_sort(kids.begin(), kids.end(),
+                     [](const QQuickItem *a, const QQuickItem *b) { return a->z() < b->z(); });
+    return kids;
+}
+
 /// Topmost visible item containing `scenePos`, depth first in paint order.
 QQuickItem *deepestItemAt(QQuickItem *item, const QPointF &scenePos)
 {
     if (!item->isVisible() || item->opacity() <= 0)
         return nullptr;
-    const auto kids = item->childItems();
+    const auto kids = paintOrder(item);
     for (auto it = kids.crbegin(); it != kids.crend(); ++it) {
         if (QQuickItem *hit = deepestItemAt(*it, scenePos))
             return hit;
@@ -117,14 +131,14 @@ QJsonArray itemsAbove(const QQuickItem *item)
     if (!parent)
         return above;
     const QRectF mine = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-    const auto siblings = parent->childItems(); // paint order: z, then declaration order
+    const auto siblings = paintOrder(parent);
     bool after = false;
     for (const QQuickItem *s : siblings) {
         if (s == item) {
             after = true;
             continue;
         }
-        if ((after || s->z() > item->z()) && s->isVisible() && s->opacity() > 0
+        if (after && s->isVisible() && s->opacity() > 0
             && s->mapRectToScene(QRectF(0, 0, s->width(), s->height())).intersects(mine)) {
             above.append(ObjectTree::describe(s));
         }

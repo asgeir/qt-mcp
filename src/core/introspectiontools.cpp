@@ -85,8 +85,11 @@ public:
                 m_lines.last() += QStringLiteral(" [+%1 children]").arg(kids.size());
             return;
         }
+        // With className, depth counts printed levels: QML trees are deep, and the
+        // objects searched for are often well below the default depth.
+        const int childDepth = print ? depth + 1 : depth;
         for (QObject *child : kids)
-            visit(child, depth + 1, print ? indent + 1 : indent);
+            visit(child, childDepth, print ? indent + 1 : indent);
     }
 
     /// @brief The printed tree, with notes about truncation and hidden objects.
@@ -208,7 +211,9 @@ void installObjectTree(Server &server)
               Schema::property("string",
                                QStringLiteral("Object spec of the subtree root (optional).")) },
             { QStringLiteral("depth"),
-              Schema::property("integer", QStringLiteral("Maximum depth (default 8).")) },
+              Schema::property("integer",
+                               QStringLiteral("Maximum depth (default 8). With className, only "
+                                              "matching objects count.")) },
             { QStringLiteral("maxNodes"),
               Schema::property("integer",
                                QStringLiteral("Maximum number of lines (default 500).")) },

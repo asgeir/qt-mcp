@@ -583,7 +583,9 @@ To test the menus themselves, click through them with the mouse tools.
 closed menus with actions first, for example:
 `@0x... QMenu title="&File" (hidden): 3 object(s), 3 QAction`. A `className`
 search such as `{"className": "QAction"}` looks inside hidden subtrees
-unless you pass `visibleOnly: true`.
+unless you pass `visibleOnly: true`. In such a search, `depth` counts only
+the matching objects, so it finds a match however deep it is, as QML items
+often are.
 
 ### Windows the agent writes in QML
 

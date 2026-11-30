@@ -100,6 +100,24 @@ TEST_F(IntrospectionTest, HiddenSubtreesBeyondTheListAreCounted)
     EXPECT_TRUE(tree.contains(QStringLiteral("3 more"))) << tree.toStdString();
 }
 
+TEST_F(IntrospectionTest, ClassSearchDepthCountsOnlyMatches)
+{
+    // A match twenty plain QObjects down, as deep as a QML item often is.
+    QObject *parent = root;
+    for (int i = 0; i < 20; ++i)
+        parent = new QObject(parent);
+    new TestObject(parent, QStringLiteral("deepMatch"));
+    const QString t =
+            text(QStringLiteral("object_tree"),
+                 { { QStringLiteral("root"), QStringLiteral("iroot") },
+                   { QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("#deepMatch"))) << t.toStdString();
+    // Without className the default depth still applies.
+    EXPECT_FALSE(text(QStringLiteral("object_tree"),
+                      { { QStringLiteral("root"), QStringLiteral("iroot") } })
+                         .contains(QStringLiteral("#deepMatch")));
+}
+
 TEST_F(IntrospectionTest, Tree)
 {
     QString t = text(QStringLiteral("object_tree"), { });

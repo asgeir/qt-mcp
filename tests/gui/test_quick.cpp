@@ -5,6 +5,9 @@
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/objecttree.h>
 
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+
 using namespace QtMcp;
 using namespace QtMcpTest;
 
@@ -48,6 +51,45 @@ TEST_F(GuiTest, QuickGeometryAndHitTest)
     EXPECT_NE(empty, quick->findChild<QObject *>(QStringLiteral("transparent")));
     EXPECT_EQ(Gui::objectAt(quick.get(), QPointF(-5, -5)), quick.get());
     EXPECT_EQ(Gui::objectAt(form->windowHandle(), QPointF(1, 1)), form.get()); // not a Quick window
+}
+
+TEST_F(GuiTest, QuickHitTestFollowsPaintOrder)
+{
+    // A Pane's background (z -1) comes after its content item in childItems(),
+    // but is drawn below it: the hit-test must find the button, not the background.
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        Window {
+            width: 200; height: 120; visible: true
+            Pane {
+                objectName: "panel"; anchors.fill: parent
+                Button { objectName: "save"; text: "Save..." }
+            }
+        })",
+                      QUrl());
+    const std::unique_ptr<QObject> win(component.create());
+    auto *qw = qobject_cast<QQuickWindow *>(win.get());
+    ASSERT_TRUE(qw) << component.errorString().toStdString();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(qw));
+    auto *save = win->findChild<QQuickItem *>(QStringLiteral("save"));
+    ASSERT_NE(save, nullptr);
+    const QPointF centre = save->mapToScene(QPointF(save->width() / 2, save->height() / 2));
+    const QObject *hit = Gui::objectAt(qw, centre);
+    bool inSave = false;
+    for (const QObject *o = hit; o && !inSave; o = o->parent())
+        inSave = o == save;
+    EXPECT_TRUE(inSave) << ObjectTree::describe(hit).toStdString();
+
+    // Nor is the background listed as stacked above the panel's content.
+    const auto *panel = win->findChild<QQuickItem *>(QStringLiteral("panel"));
+    auto *content = panel->property("contentItem").value<QQuickItem *>();
+    ASSERT_NE(content, nullptr);
+    const auto info = Gui::layoutInfo(content);
+    ASSERT_TRUE(info);
+    EXPECT_TRUE(info->value(QStringLiteral("itemsAbove")).toArray().isEmpty())
+            << QJsonDocument(*info).toJson().toStdString();
 }
 
 TEST_F(GuiTest, QuickScreenshot)

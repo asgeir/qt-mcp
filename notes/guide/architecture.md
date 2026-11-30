@@ -578,6 +578,9 @@ mapping whenever it is not 1:1.
   tree node for its window.
 - **Quick:** `QQuickWindow::grabWindow()`, `mapRectToScene()`, a depth-first
   search of visible items for hit-testing, and `childItems()` as children.
+  The hit-test and `itemsAbove` take children in paint order (by `z`, then
+  `childItems()` order), not `childItems()` order alone: a control's
+  background has `z` -1 but is often its last child.
 
 ### QML windows (`qmlwindowtools.cpp`)
 
