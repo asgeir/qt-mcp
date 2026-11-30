@@ -1,37 +1,51 @@
 # QtMcp
 
 An embeddable [Model Context Protocol](https://modelcontextprotocol.io) server
-for Qt 6.8+ applications, meant as a drop-in debugging aid: an AI agent (or
-any MCP client) can look at your running app, inspect its objects, drive it
-with synthetic input and read its log.
+for Qt 6.8+ applications. Link it into your app, and an AI agent (or any MCP
+client) can work with the running program the way you would in a debugger:
+look at what is really there, poke at it, and check what happened.
 
-The core depends only on QtCore and QtNetwork. It speaks JSON-RPC through
-`QJsonDocument` over `QTcpServer` (MCP Streamable HTTP) and `QLocalServer`
-(newline-delimited JSON). The GUI tools sit in separate libraries.
+## Why
 
-| Target           | Depends on        | Provides |
-|------------------|-------------------|----------|
-| `QtMcp::Core`    | Core, Network     | `Server`, transports, tool/resource API, event sources, `LogEventSource`, QObject introspection tools |
-| `QtMcp::Gui`     | + Gui             | window listing, screenshots, mouse/keyboard injection |
-| `QtMcp::Widgets` | + Widgets         | `QWidget::grab()` screenshots, widget geometry and hit-testing |
-| `QtMcp::Quick`   | + Quick           | `QQuickWindow::grabWindow()`, item geometry, the visual item tree |
-| `qtmcp-bridge`   | Core, Network     | stdio ⇄ `QLocalSocket`, for stdio-only MCP clients |
+Without it, an agent working on a Qt app can read the source and look at
+screenshots, and has to guess the rest. With QtMcp, it can ask the app:
 
-**Documentation:** this README is a quick overview. The full guides live in
-[notes/](notes/README.md):
-[using the library](notes/guide/using.md),
-[how it works](notes/guide/architecture.md),
-[developing and testing](notes/guide/developing.md), and
-[reviewing changes](notes/guide/reviewing.md), plus
-[letting an agent build, restart and check your app](notes/guide/agent-loop.md)
-(with VS Code and CLion templates),
-[applications in Docker containers](notes/guide/containers.md) and
-[an MCP interface in release builds](notes/guide/release.md). To see what it can do, follow
-[the walkthrough](notes/examples/invisible-overlay.md), which diagnoses a real
-UI bug step by step, and [the packet-lag walkthrough](notes/examples/packet-lag.md),
-where the agent draws its own QML window inside the app to find a network
-timing bug. [The widgets-to-QML walkthrough](notes/examples/widgets-to-qml.md)
-has the agent port a Qt Widgets window to Qt Quick while the app runs.
+- **It sees objects, not pixels.** The QObject, widget and Quick item trees,
+  property values, QML bindings, layouts and the data in item models, all
+  read from the live process. A widget that is invisible on screen but
+  catches every click shows up as what it is.
+- **It finds out what really happened.** Clicks and key presses report which
+  object received them, and say so when the target didn't. `state_diff`
+  shows what an action changed, `signal_trace` which signals fired, and
+  `events_wait` waits for the app's own log line. The agent checks its work
+  instead of assuming it.
+- **It can try a fix before editing code.** Setting properties and calling
+  slots in the running app tests a theory in seconds.
+- **It can build its own tools inside your app.** `ui_open_qml` opens a QML
+  window bound to live objects (a plot, a probe, a draft of a new screen),
+  and hot-reloads it as the agent edits.
+- **It takes a few lines to add.** It stays switched off unless a `QTMCP_*`
+  environment variable is set, and the core needs only QtCore and QtNetwork.
+
+## See it in action
+
+Each walkthrough is a real session against an example app in this repository,
+with real tool output:
+
+- [**The button that stopped working**](notes/examples/invisible-overlay.md):
+  diagnosing a UI bug that is hard to find by reading code or looking at the
+  screen, step by step.
+- [**The alarm that wouldn't clear**](notes/examples/packet-lag.md): the agent
+  draws its own chart inside the app to find a network timing bug.
+- [**From widgets to QML**](notes/examples/widgets-to-qml.md): the agent ports
+  a Qt Widgets window to Qt Quick while the app runs, hot-reloading as it goes.
+
+![A bar chart the agent drew inside the running app, showing how old each network packet was when the app handled it](notes/examples/images/packet-lag-02-age.png)
+
+*A window the agent wrote in QML during the packet-lag walkthrough: how old
+each packet was when the app handled it. Packets that should take a
+millisecond take 8 to 14 seconds, and the delay grows after each pressure
+spike (red).*
 
 ## Drop it in
 
@@ -78,6 +92,34 @@ connection working when the app restarts):
 QTMCP_LOCAL=myapp-mcp ./myapp &
 claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 ```
+
+## Libraries
+
+The core speaks JSON-RPC through `QJsonDocument` over `QTcpServer` (MCP
+Streamable HTTP) and `QLocalServer` (newline-delimited JSON). The GUI tools
+sit in separate libraries, so you link only what your app already uses.
+
+| Target           | Depends on        | Provides |
+|------------------|-------------------|----------|
+| `QtMcp::Core`    | Core, Network     | `Server`, transports, tool/resource API, event sources, `LogEventSource`, QObject introspection tools |
+| `QtMcp::Gui`     | + Gui             | window listing, screenshots, mouse/keyboard injection |
+| `QtMcp::Widgets` | + Widgets         | `QWidget::grab()` screenshots, widget geometry and hit-testing |
+| `QtMcp::Quick`   | + Quick           | `QQuickWindow::grabWindow()`, item geometry, the visual item tree |
+| `qtmcp-bridge`   | Core, Network     | stdio ⇄ `QLocalSocket`, for stdio-only MCP clients |
+
+## Documentation
+
+This README is a quick overview. The full guides live in
+[notes/](notes/README.md):
+
+- [Using the library](notes/guide/using.md)
+- [How it works](notes/guide/architecture.md)
+- [Letting an agent build, restart and check your app](notes/guide/agent-loop.md)
+  (with VS Code and CLion templates)
+- [Applications in Docker containers](notes/guide/containers.md)
+- [An MCP interface in release builds](notes/guide/release.md)
+- [Developing and testing](notes/guide/developing.md) and
+  [reviewing changes](notes/guide/reviewing.md), for working on QtMcp itself
 
 ## Built-in tools
 
