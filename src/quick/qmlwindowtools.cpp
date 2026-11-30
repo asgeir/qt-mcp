@@ -2,6 +2,7 @@
 /// @brief The ui_open_qml / ui_close tools, and the QML template library tools (design 0023).
 
 #include "qmltemplates_p.h"
+#include "quickintegration_p.h"
 
 #include <qtmcp/eventsource.h>
 #include <qtmcp/guiintegration.h>
@@ -1143,6 +1144,9 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
         return server.findChild<QmlTemplateTrust *>(QStringLiteral("qtmcpTemplateTrust"),
                                                     Qt::FindDirectChildrenOnly);
     }
+    // The windows are Qt Quick even in a Qt Widgets application, and mouse_click
+    // {"object": ...}, object_layout and the like need Quick's item geometry.
+    installQuickGuiIntegration();
     auto *windows = new QmlWindows(&server);
     addOpenTool(server, windows);
     addLibraryTools(server, windows);

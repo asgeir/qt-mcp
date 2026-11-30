@@ -500,7 +500,7 @@ def run_templates():
         os.makedirs(library)
         with open(os.path.join(library, "hello.qml"), "w") as f:
             f.write("// qtmcp-template\n// description: Says hello.\nimport QtQuick\n"
-                    "Window { width: 120; height: 40; Text { text: 'hello' } }\n")
+                    "Window { width: 120; height: 40; Text { objectName: 'greeting'; text: 'hello' } }\n")
         config = {"run": [os.path.abspath(os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"))],
                   "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": LOCAL + "-templates", "http": port}
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
@@ -528,6 +528,10 @@ def run_templates():
             check(status == 0 and "trusted" in out, f"qtmcp-run trust: {out.strip()}")
             status, out = run("ui_open_qml", '{"template": "hello"}', tool=True)
             check(status == 0 and "Opened" in out, f"it opens once trusted: {out[:300]}")
+            # A Qt Widgets application: ui_open_qml brings the Qt Quick item geometry along.
+            status, out = run("mouse_click", '{"window": "hello", "object": "greeting"}', tool=True)
+            check(status == 0 and "Clicked" in out,
+                  f"an item in the QML window can be clicked by object in a widgets application: {out[:300]}")
         finally:
             run("stop")
 

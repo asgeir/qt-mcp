@@ -799,7 +799,10 @@ the QML and passes in your objects by spec:
 
 [The packet-lag walkthrough](../examples/packet-lag.md) shows it in use:
 the agent plots the age of every network packet as the application handles
-it, which shows a timing bug at a glance.
+it, which shows a timing bug at a glance. In [the widgets-to-QML
+walkthrough](../examples/widgets-to-qml.md) the agent writes a Qt Quick
+version of a widgets window, bound to the same objects, and saves it as a
+template.
 
 ### Saved windows: templates
 

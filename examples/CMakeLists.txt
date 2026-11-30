@@ -9,5 +9,6 @@ if(TARGET QtMcpQuick)
     endif()
     if(TARGET QtMcpWidgets)
         add_subdirectory(pump-monitor) # uses ui_open_qml, so it needs both
+        add_subdirectory(parts-bin) # the same
     endif()
 endif()

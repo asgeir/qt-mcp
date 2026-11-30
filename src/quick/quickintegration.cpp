@@ -8,6 +8,7 @@
 #include <qtmcp/objecttree.h>
 
 #include "qmldebugclient_p.h"
+#include "quickintegration_p.h"
 #include "qmltemplates_p.h"
 
 #include <algorithm>
@@ -461,10 +462,15 @@ QStringList qmlSourceLines(const QObject *object)
 
 } // namespace
 
-void installQuickIntegration()
+void installQuickGuiIntegration()
 {
     Gui::registerIntegration(std::make_unique<QuickIntegration>());
     ObjectTree::addInspectProvider(QStringLiteral("quick"), qmlSourceLines);
+}
+
+void installQuickIntegration()
+{
+    installQuickGuiIntegration();
     // Design 0022: QML debugging with only the engine debug service, so
     // qml_binding can see which QML properties are bound. Before any QML engine.
     QmlDebug::start();

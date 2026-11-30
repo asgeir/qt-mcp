@@ -92,7 +92,7 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `tools/qtmcp-run` | Builds, (re)starts and stops an application for an agent, and waits until QtMcp listens (see [agent-loop.md](agent-loop.md)) |
 | `templates/` | Files for users to copy: `.qtmcp-run.json`, VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests QtMcp, runs `acme-orders` |
-| `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. |
+| `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.qtmcp/qml/` holds that walkthrough's finished QML port. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |

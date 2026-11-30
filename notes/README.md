@@ -26,6 +26,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Find out *why* something is designed the way it is, or propose a change | [design/README.md](design/README.md): numbered design documents, RFC style |
 | See what QtMcp can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
 | See an agent visualize live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
+| See an agent port a Qt Widgets window to QML, against the running application | [examples/widgets-to-qml.md](examples/widgets-to-qml.md) |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
 | Look up a class or function                                | [api-reference.md](api-reference.md), then the generated reference: `cmake --build build --target docs` and open `build/docs/html/index.html` |
 
@@ -77,6 +78,7 @@ notes/
 └── examples/
     ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working
     ├── packet-lag.md          walkthrough: a network timing bug, found with an agent-made QML window
+    ├── widgets-to-qml.md      walkthrough: a widgets window ported to QML while it runs, and saved as a template
     └── images/                screenshots used by the walkthroughs
 ```
 

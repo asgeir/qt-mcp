@@ -22,7 +22,9 @@ namespace QtMcp {
 ///
 /// The QML runs in an engine of its own, so the windows' lifetime doesn't
 /// depend on the application's engines. Works in Qt Widgets applications as
-/// well, as long as they link QtMcp::Quick.
+/// well, as long as they link QtMcp::Quick: it registers the Qt Quick part of
+/// installQuickIntegration() (item geometry, hit-testing, the item tree) so the
+/// other tools work on the windows' items, but not QML debugging.
 ///
 /// Windows can also be saved as named templates, in the project library
 /// (`.qtmcp/qml/` in the checkout) or the user library (`~/.config/qtmcp/qml/`),

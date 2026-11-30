@@ -1,0 +1,6 @@
+{
+  "build": ["cmake", "--build", "../../build", "--target", "parts-bin"],
+  "run": ["../../build/examples/parts-bin/parts-bin"],
+  "local": "parts-bin-mcp",
+  "http": 8799
+}

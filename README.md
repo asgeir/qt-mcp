@@ -30,7 +30,8 @@ The core depends only on QtCore and QtNetwork. It speaks JSON-RPC through
 [the walkthrough](notes/examples/invisible-overlay.md), which diagnoses a real
 UI bug step by step, and [the packet-lag walkthrough](notes/examples/packet-lag.md),
 where the agent draws its own QML window inside the app to find a network
-timing bug.
+timing bug. [The widgets-to-QML walkthrough](notes/examples/widgets-to-qml.md)
+has the agent port a Qt Widgets window to Qt Quick while the app runs.
 
 ## Drop it in
 
