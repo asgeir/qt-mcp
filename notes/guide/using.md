@@ -57,9 +57,14 @@ Or fetch it at configure time:
 include(FetchContent)
 FetchContent_Declare(qtmcp
     GIT_REPOSITORY https://github.com/asgeir/qt-mcp.git
-    GIT_TAG        master)
+    GIT_TAG        v0.1.0)
 FetchContent_MakeAvailable(qtmcp)
 ```
+
+Pin a release tag, as here, or a commit hash. `master` would fetch whatever
+is newest when each machine first configures, so two machines, or a machine
+and CI, could build different versions of QtMcp. For the same reason, pin a
+submodule to a tagged commit.
 
 When QtMcp is not the top-level project, its examples and tests are not built.
 
