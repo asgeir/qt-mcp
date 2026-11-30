@@ -297,5 +297,13 @@ QList<OpenPopup> openPopups(QObject *root)
     return all;
 }
 
+QObjectList movingViews(QWindow *window)
+{
+    QObjectList all;
+    for (const auto &i : integrations())
+        all << i->movingViews(window);
+    return all;
+}
+
 } // namespace Gui
 } // namespace QtMcp

@@ -14,6 +14,8 @@
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QRasterWindow>
+#include <QtWidgets/QAbstractItemView>
+#include <QtWidgets/QComboBox>
 
 using namespace QtMcp;
 using namespace QtMcpTest;
@@ -121,6 +123,32 @@ TEST_F(GuiTest, ScreenshotOfWindow)
     EXPECT_EQ(mime, QStringLiteral("image/png"));
     EXPECT_EQ(img.size(), form->size());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Image pixels are window coordinates")));
+}
+
+TEST_F(GuiTest, ScreenshotNamesPopupsInTheirOwnWindow)
+{
+    auto *combo = new QComboBox(form.get());
+    combo->setObjectName(QStringLiteral("combo"));
+    combo->addItems({ QStringLiteral("Default"), QStringLiteral("Harder") });
+    combo->show();
+    const QString closed =
+            resultText(call(QStringLiteral("screenshot"),
+                            { { QStringLiteral("window"), QStringLiteral("form") } }));
+    EXPECT_FALSE(closed.contains(QStringLiteral("Not in this image"))) << closed.toStdString();
+
+    combo->showPopup();
+    QWidget *popupList = combo->view()->window();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(popupList));
+    const QString open = resultText(call(QStringLiteral("screenshot"),
+                                         { { QStringLiteral("window"), QStringLiteral("form") } }));
+    const QString id = ObjectTree::idFor(popupList->windowHandle());
+    EXPECT_TRUE(open.contains(QStringLiteral("Not in this image: an open popup of ")
+                              + ObjectTree::describeBrief(combo)))
+            << open.toStdString();
+    EXPECT_TRUE(open.contains(QStringLiteral("window \"%1\"").arg(id))) << open.toStdString();
+    EXPECT_FALSE(imageOf(call(QStringLiteral("screenshot"), { { QStringLiteral("window"), id } }))
+                         .isNull());
+    combo->hidePopup();
 }
 
 TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)

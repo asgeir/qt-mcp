@@ -206,3 +206,86 @@ TEST_F(GuiTest, QmlEvalAndSourceLines)
     EXPECT_TRUE(inspected.contains(QStringLiteral("qml: qrc:/test/EvalTest.qml, id: inner")))
             << inspected.toStdString();
 }
+
+/// @brief A Flickable filling the Quick window, over a MouseArea that counts clicks.
+class FlickTest : public GuiTest
+{
+protected:
+    /// @brief Adds the Flickable to the Quick window.
+    void SetUp() override
+    {
+        GuiTest::SetUp();
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\n"
+                          "Flickable { objectName: 'flick'; width: 300; height: 200\n"
+                          "  contentHeight: 4000\n"
+                          "  MouseArea { objectName: 'pad'; width: 300; height: 4000\n"
+                          "    property int clicks: 0; onClicked: clicks++ } }",
+                          QUrl());
+        item.reset(qobject_cast<QQuickItem *>(component.create()));
+        ASSERT_NE(item, nullptr) << component.errorString().toStdString();
+        item->setParentItem(quick->contentItem());
+        pad = item->findChild<QObject *>(QStringLiteral("pad"));
+    }
+
+    /// @brief Destroys the Flickable before the window.
+    void TearDown() override
+    {
+        item.reset();
+        GuiTest::TearDown();
+    }
+
+    /// @brief Scrolls the Flickable down by @p notches, with @p settleMs.
+    QString scroll(int notches, int settleMs)
+    {
+        return text(QStringLiteral("mouse_scroll"),
+                    { { QStringLiteral("object"), QStringLiteral("flick") },
+                      { QStringLiteral("deltaY"), notches },
+                      { QStringLiteral("settleMs"), settleMs } });
+    }
+
+    /// @brief Clicks the middle of the Quick window.
+    QString click()
+    {
+        return text(QStringLiteral("mouse_click"),
+                    { { QStringLiteral("window"), QStringLiteral("Quick Window") },
+                      { QStringLiteral("x"), 150 },
+                      { QStringLiteral("y"), 100 } });
+    }
+
+    std::unique_ptr<QQuickItem> item; ///< The Flickable.
+    QObject *pad = nullptr; ///< The MouseArea in it.
+};
+
+TEST_F(FlickTest, InputWaitsForScrollingToStop)
+{
+    const QString scrolled = scroll(3, 100);
+    EXPECT_FALSE(item->property("moving").toBool()) << scrolled.toStdString();
+    EXPECT_GT(item->property("contentY").toDouble(), 0) << scrolled.toStdString();
+    EXPECT_FALSE(scrolled.contains(QStringLiteral("Still scrolling"))) << scrolled.toStdString();
+
+    // The view is still, so the press reaches the MouseArea.
+    const QString clicked = click();
+    EXPECT_EQ(pad->property("clicks").toInt(), 1) << clicked.toStdString();
+    EXPECT_FALSE(clicked.contains(QStringLiteral("while it was scrolling")))
+            << clicked.toStdString();
+}
+
+TEST_F(FlickTest, SaysWhenAPressOnlyStoppedTheView)
+{
+    // settleMs 0 replies at once, while the view is still moving, and says so.
+    const QString scrolled = scroll(3, 0);
+    if (!item->property("moving").toBool())
+        GTEST_SKIP() << "This Qt doesn't animate wheel scrolling";
+    const QString flick = ObjectTree::describeBrief(item.get());
+    EXPECT_TRUE(scrolled.contains(QStringLiteral("Still scrolling: ") + flick))
+            << scrolled.toStdString();
+
+    const QString stopped = click();
+    EXPECT_TRUE(stopped.contains(QStringLiteral("The press landed on ") + flick))
+            << stopped.toStdString();
+    EXPECT_EQ(pad->property("clicks").toInt(), 0) << stopped.toStdString();
+
+    const QString clicked = click();
+    EXPECT_EQ(pad->property("clicks").toInt(), 1) << clicked.toStdString();
+}

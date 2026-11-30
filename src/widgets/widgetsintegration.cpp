@@ -15,6 +15,7 @@
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QLayout>
 #include <QtWidgets/QScrollArea>
+#include <QtWidgets/QScroller>
 #include <QtWidgets/QWidget>
 
 namespace QtMcp {
@@ -253,11 +254,27 @@ public:
             const QScreen *screen = top->screen();
             if (!screen)
                 continue;
-            popups << OpenPopup{ top, opener, QRectF(top->frameGeometry()),
+            popups << OpenPopup{ top,
+                                 opener,
+                                 QRectF(top->frameGeometry()),
                                  QRectF(screen->availableGeometry()),
-                                 QStringLiteral("the screen") };
+                                 QStringLiteral("the screen"),
+                                 top->windowHandle() };
         }
         return popups;
+    }
+
+    QObjectList movingViews(QWindow *window) override
+    {
+        // Kinetic scrolling (QScroller); plain widget views don't scroll on their own.
+        QObjectList moving;
+        const auto scrollers = QScroller::activeScrollers();
+        for (const QScroller *s : scrollers) {
+            const auto *w = qobject_cast<const QWidget *>(s->target());
+            if (w && s->state() != QScroller::Inactive && w->window()->windowHandle() == window)
+                moving << s->target();
+        }
+        return moving;
     }
 };
 

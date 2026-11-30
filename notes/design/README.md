@@ -32,6 +32,7 @@ supersedes it.
 | [0017](0017-overflow-search.md) | Finding items that overflow | Implemented | 2026-11-30 |
 | [0018](0018-endpoints-per-checkout.md) | An endpoint for each checkout | Implemented | 2026-11-30 |
 | [0019](0019-avoiding-port-clashes.md) | Avoiding port clashes between checkouts | Implemented | 2026-11-30 |
+| [0020](0020-scrolling-views-and-popup-windows.md) | Waiting for scrolling views, and popups outside screenshots | Implemented | 2026-11-30 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

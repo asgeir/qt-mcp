@@ -42,6 +42,9 @@ struct OpenPopup
     QRectF rect; ///< Where it is, in global coordinates.
     QRectF bounds; ///< What it must stay inside, in global coordinates.
     QString boundsName; ///< What the bounds are, e.g. "the window" or "the screen".
+    /// @brief The popup's own window, if it has one; nullptr if it is drawn in its
+    ///        opener's window (so a screenshot of that window shows it).
+    QWindow *window = nullptr;
 };
 
 /// @brief Hooks that let a UI toolkit built on QtGui (Qt Widgets, Qt Quick or
@@ -148,6 +151,16 @@ public:
         Q_UNUSED(root);
         return { };
     }
+    /// @brief The views in @p window still scrolling on their own: a flick, kinetic
+    ///        scrolling, or an animated wheel scroll. Every integration is asked.
+    ///
+    /// A press on a moving view stops it instead of reaching what is under it,
+    /// so the input tools wait for these to stop before they reply.
+    virtual QObjectList movingViews(QWindow *window)
+    {
+        Q_UNUSED(window);
+        return { };
+    }
 };
 
 /// @brief Window lookup, grabbing and geometry, dispatched to the registered
@@ -194,6 +207,9 @@ QTMCP_GUI_EXPORT std::optional<QJsonObject> layoutInfo(QObject *object);
 QTMCP_GUI_EXPORT OverflowFacts overflowFacts(QObject *object);
 /// @brief The open popups below @p root, from every integration (see GuiIntegration::openPopups()).
 QTMCP_GUI_EXPORT QList<OpenPopup> openPopups(QObject *root);
+/// @brief The views in @p window still scrolling, from every integration
+///        (see GuiIntegration::movingViews()).
+QTMCP_GUI_EXPORT QObjectList movingViews(QWindow *window);
 
 } // namespace Gui
 } // namespace QtMcp

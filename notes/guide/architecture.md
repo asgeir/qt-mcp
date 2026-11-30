@@ -556,6 +556,10 @@ mapping whenever it is not 1:1.
   (100 ms by default) so the application can react, then builds its reply,
   e.g. what is now under the pointer or what has focus. Windows can close
   during that wait, so the reply code uses `QPointer` and checks it.
+- After `settleMs`, `finishWhenStill()` also waits, up to 3 s, until no view
+  is scrolling on its own (`GuiIntegration::movingViews()`): a press on a
+  moving Qt Quick `Flickable` only stops it. `mouse_click` notes a press
+  that landed on one (design 0020).
 - **The delivery report.** While a tool injects events, a `DeliveryRecorder`
   on the stack is installed as an *application event filter*. Those see
   every event `QCoreApplication::notify()` delivers in the main thread,
@@ -617,7 +621,7 @@ the windows made with it.
 
 
 Besides grabbing, geometry, children and hit-testing, an integration can
-answer five more questions. Each one has a "not handled" default:
+answer six more questions. Each one has a "not handled" default:
 - **`model(view)`:** the item model a view shows.
   - Widgets: `QAbstractItemView::model()` and `QComboBox::model()`.
   - Quick: the view's `model` property, if it holds a C++ model.
@@ -643,6 +647,12 @@ answer five more questions. Each one has a "not handled" default:
     widget is below the root; bounds: the screen's available area.
   - Quick: visible `Popup`s whose `parent` item is below the root; bounds:
     the window, or the screen for a popup in a window of its own.
+  - `OpenPopup::window` is the popup's own window, if it has one;
+    `screenshot` names those, since its image doesn't show them.
+- **`movingViews(window)`:** the views still scrolling on their own, which
+  the input tools wait for. Every integration is asked.
+  - Widgets: active `QScroller`s.
+  - Quick: visible `Flickable`s whose `moving` is true.
 
 A new toolkit integration should implement them where it can.
 

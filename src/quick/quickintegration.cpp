@@ -281,12 +281,25 @@ QList<OpenPopup> quickPopups(QObject *root)
         } else if (const QScreen *screen = popupItem->window()->screen()) {
             p.bounds = screen->availableGeometry();
             p.boundsName = QStringLiteral("the screen");
+            p.window = popupItem->window();
         } else {
             continue;
         }
         popups << p;
     }
     return popups;
+}
+
+/// @brief Adds the Flickables (ListView, ScrollView, ...) at or below @p item that are moving.
+void collectMovingFlickables(QQuickItem *item, QObjectList *out)
+{
+    if (!item->isVisible())
+        return;
+    if (item->inherits("QQuickFlickable") && item->property("moving").toBool())
+        out->append(item);
+    const auto children = item->childItems();
+    for (QQuickItem *child : children)
+        collectMovingFlickables(child, out);
 }
 
 /// @brief GuiIntegration for QQuickWindow and QQuickItem.
@@ -406,6 +419,14 @@ public:
     }
 
     QList<OpenPopup> openPopups(QObject *root) override { return quickPopups(root); }
+
+    QObjectList movingViews(QWindow *window) override
+    {
+        QObjectList moving;
+        if (const auto *qw = qobject_cast<const QQuickWindow *>(window))
+            collectMovingFlickables(qw->contentItem(), &moving);
+        return moving;
+    }
 };
 
 /// @brief object_inspect's extra line for objects declared in QML: their file and id.

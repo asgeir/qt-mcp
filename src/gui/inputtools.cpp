@@ -47,6 +47,10 @@ namespace {
 
 /// @brief Default time the application gets to react before a tool replies.
 constexpr int kDefaultSettleMs = 100;
+/// @brief Longest a tool waits, after settleMs, for scrolling views to stop.
+constexpr int kMaxScrollWaitMs = 3000;
+/// @brief How often a tool checks whether views are still scrolling.
+constexpr int kScrollPollMs = 16;
 
 /// @brief Largest wheel movement mouse_scroll accepts, in notches per axis.
 constexpr double kMaxScrollNotches = 1000;
@@ -92,8 +96,11 @@ QJsonObject settleProperty()
     return Schema::property(
             "integer",
             QStringLiteral("Milliseconds to let the application process the input before "
-                           "replying (default %1).")
-                    .arg(kDefaultSettleMs));
+                           "replying (default %1). After it, the tool also waits (up to %2 ms) "
+                           "for scrolling views to stop, since a press on a moving view only "
+                           "stops it. 0 replies at once.")
+                    .arg(kDefaultSettleMs)
+                    .arg(kMaxScrollWaitMs));
 }
 
 /// @brief Schema of the modifiers argument.
@@ -527,17 +534,88 @@ QString pointText(const Target &t)
     return QStringLiteral("(%1, %2) in %3").arg(t.pos.x()).arg(t.pos.y()).arg(windowText(t.window));
 }
 
-/// @brief Finishes @p call after its settleMs, with the text @p summary returns at that point.
+/// @brief The views still scrolling on their own, in every visible window.
+QObjectList movingViews()
+{
+    QObjectList all;
+    const auto windows = Gui::visibleWindows();
+    for (QWindow *w : windows)
+        all << Gui::movingViews(w);
+    return all;
+}
+
+/// @brief "a, b and 2 more" for the first views of @p views.
+QString describeViews(const QObjectList &views)
+{
+    QStringList names;
+    for (const QObject *v : views.mid(0, 3))
+        names << describeBrief(v);
+    if (views.size() > 3)
+        names << QStringLiteral("%1 more").arg(views.size() - 3);
+    return names.join(QStringLiteral(", "));
+}
+
+/// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started.
+void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
+                     const QElapsedTimer &waited, int maxWaitMs)
+{
+    const QObjectList moving = movingViews();
+    if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
+        QTimer::singleShot(kScrollPollMs, call.context(), [call, summary, waited, maxWaitMs] {
+            finishWhenStill(call, summary, waited, maxWaitMs);
+        });
+        return;
+    }
+    QString text = summary();
+    if (!moving.isEmpty()) {
+        text += QStringLiteral("\nStill scrolling: %1. A press on a moving view stops it "
+                               "instead of reaching what is under it; wait, or press twice.")
+                        .arg(describeViews(moving));
+    } else if (waited.elapsed() >= kScrollPollMs) {
+        text += QStringLiteral("\nWaited %1 ms for scrolling to stop.").arg(waited.elapsed());
+    }
+    call.finish(ToolResult::text(text));
+}
+
+/// @brief Finishes @p call after its settleMs and once scrolling views have stopped,
+///        with the text @p summary returns at that point.
 ///
 /// The summary is computed after the wait, so it reports the application's
 /// state after it reacted (and must cope with windows that closed meanwhile).
+/// With settleMs 0 the tool replies at once, and only reports views still scrolling.
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary)
 {
     const int settle = qBound(
             0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
-    QTimer::singleShot(settle, call.context(), [call, summary = std::move(summary)] {
-        call.finish(ToolResult::text(summary()));
+    const int maxWait = settle == 0 ? 0 : kMaxScrollWaitMs;
+    if (settle == 0) {
+        QElapsedTimer waited;
+        waited.start();
+        finishWhenStill(call, summary, waited, maxWait);
+        return;
+    }
+    QTimer::singleShot(settle, call.context(), [call, summary = std::move(summary), maxWait] {
+        QElapsedTimer waited;
+        waited.start();
+        finishWhenStill(call, summary, waited, maxWait);
     });
+}
+
+/// @brief A note if the press at @p t lands on a view that is still scrolling, which
+///        takes the press to stop itself; empty otherwise. Call before pressing.
+QString movingViewNote(const Target &t)
+{
+    const QObjectList moving = Gui::movingViews(t.window);
+    for (QObject *view : moving) {
+        QWindow *w = nullptr;
+        QRectF rect;
+        if (Gui::objectGeometry(view, &w, &rect) && w == t.window && rect.contains(t.pos)) {
+            return QStringLiteral("\nThe press landed on %1 while it was scrolling, which stops "
+                                  "it instead of passing the press on: press again.")
+                    .arg(describeBrief(view));
+        }
+    }
+    return { };
 }
 
 /// @brief "Focus: <object>" for the current focus object.
@@ -570,6 +648,7 @@ void mouseClick(const ToolCall &call)
 
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods, dblInterval + 1);
+    const QString scrolling = movingViewNote(*target);
     QString delivery;
     {
         const DeliveryRecorder recorder(target->object);
@@ -577,7 +656,7 @@ void mouseClick(const ToolCall &call)
             mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
             mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
         }
-        delivery = recorder.report() + missedTargetNote(recorder, *target);
+        delivery = recorder.report() + missedTargetNote(recorder, *target) + scrolling;
     }
     nextTimestamp(dblInterval + 1); // never merge with the next click
 

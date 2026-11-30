@@ -280,6 +280,22 @@ QByteArray encodeImage(QImage image, bool jpeg, int quality)
     return bytes;
 }
 
+/// @brief A line per open popup of @p window that has its own window, so a
+///        screenshot of @p window doesn't show it (a combo box's list, a menu).
+QString popupWindowsNote(QWindow *window)
+{
+    QString note;
+    const QList<OpenPopup> popups = Gui::openPopups(window);
+    for (const OpenPopup &p : popups) {
+        if (!p.window || p.window == window)
+            continue;
+        note += QStringLiteral("\nNot in this image: an open popup of %1, in its own window; "
+                               "capture it with window \"%2\".")
+                        .arg(describeBrief(p.opener), ObjectTree::idFor(p.window));
+    }
+    return note;
+}
+
 /// @brief The screenshot tool.
 ToolResult screenshot(const QJsonObject &args)
 {
@@ -315,7 +331,8 @@ ToolResult screenshot(const QJsonObject &args)
                              .arg(capture->what)
                              .arg(image.width())
                              .arg(image.height())
-                             .arg(mapping));
+                             .arg(mapping)
+                     + popupWindowsNote(capture->window));
 }
 
 /// @brief Registers screenshot.
@@ -327,7 +344,8 @@ void installScreenshot(Server &server)
     def.description = QStringLiteral(
             "Capture a window (default: the focused or main window) or a single object "
             "(widget / Qt Quick item) as an image. Rendered by the application itself, so it works "
-            "for occluded windows.");
+            "for occluded windows. Popups in their own window (a widget combo box's list, menus) "
+            "are not in the image; the reply names their windows.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
               Schema::property("string",

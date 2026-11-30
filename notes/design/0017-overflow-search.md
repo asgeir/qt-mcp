@@ -7,6 +7,7 @@
 | **Updated** | 2026-11-30 |
 | **Implemented in** | "Add layout_overflow: what sticks out of a panel, and why" (2026-11-30) |
 | **Updates** | [0013](0013-models-state-and-layout.md) |
+| **Updated by** | [0020](0020-scrolling-views-and-popup-windows.md) (`OpenPopup::window`) |
 | **Related** | [0003](0003-object-tree.md), [0004](0004-gui-integrations-and-input.md) |
 
 ## Summary

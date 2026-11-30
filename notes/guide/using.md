@@ -752,7 +752,13 @@ rather than a crash.
    `object_inspect` or `screenshot` for the details.
 
 Input tools wait 100 ms by default (`settleMs`) before replying, so the
-application has time to react and repaint.
+application has time to react and repaint. Then they wait for views that are
+still scrolling, such as a Qt Quick `Flickable` after `mouse_scroll`, to stop:
+a press on a moving view only stops it. `settleMs: 0` replies at once.
+
+A screenshot shows one window. Popups in a window of their own, such as a
+Qt Widgets combo box's list or menu, aren't in it; the reply names their
+windows so you can capture them too.
 
 ## The application log and other events
 
