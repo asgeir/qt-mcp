@@ -285,21 +285,22 @@ Settled on 2026-11-30, after the proof of concept.
      for it.
    - Adding the rule must keep the application's own rules (from
      `QT_LOGGING_RULES`, `qtlogging.ini` and `setFilterRules`), not replace
-     them.
+     them. Qt can't read the current rules back, so it isn't a rule: a
+     category filter (`QLoggingCategory::installFilter`) enables the
+     category, and passes every other category on to the previous filter.
+     Before enabling it, the filter asks the previous filter, which says
+     whether the application's own rules had enabled it; that decides
+     whether its messages reach the application's handler.
 
 ## Open questions
 
-1. **Mapping objects.** Find an object in the engine service's tree by its
+1. **Mapping objects** (to settle with a test while implementing, not a
+   design question). Find an object in the engine service's tree by its
    path of child indexes from the root object, as described under the proof
    of concept. Test it with objects created after loading (delegates,
-   `Loader`), and decide what happens when the tree changes between the
-   query and the answer.
-2. **Setting a rule for QtMcp only.** Qt has no API to read the current
-   filter rules back, so the log source can't simply append to them. Find
-   how to add a rule without losing the application's: a category filter
-   (`QLoggingCategory::installFilter`) that turns the category on and
-   calls the previous filter for every other category is the likely
-   answer.
+   `Loader`), and with the tree changing between the query and the answer.
+   If the path turns out to be unreliable, the fallback is to match on the
+   object's location, id and class, which the service also reports.
 
 ## References
 
