@@ -117,6 +117,10 @@ Don't:
   variables are inherited by every child process, can be set by launchers and
   scripts the user never looks at, and leave no trace in the UI. Call
   `listenLocal()` or `listenHttp()` yourself when the user's setting says so.
+  This includes the `{instance}` placeholder for several checkouts
+  ([agent-loop.md](agent-loop.md#several-checkouts)): it exists only in
+  `listenFromEnvironment()`, and it is a development convenience, not a way
+  to name a release build's endpoint.
 - **Don't start the interface on a different code path from the one users
   get.** For example, don't turn it on automatically because a debugger or
   CI variable is present.

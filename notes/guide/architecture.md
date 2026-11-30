@@ -70,6 +70,8 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/qtmcp/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
 | `src/core/statetools.cpp` | `wait_until`, `state_snapshot`, `state_diff` (`installStateTools()`) |
 | `src/core/qtmcp/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
+| `src/core/qtmcp/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
+| `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `qtmcp_wordlist_p.h`; `tools/qtmcp-run` reads the same file |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`) |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `window_resize`, `screenshot`, `object_at`, `object_layout`, `installStandardTools()` |

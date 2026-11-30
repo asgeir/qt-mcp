@@ -6,6 +6,7 @@
 
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/guitools.h>
+#include <qtmcp/instance.h>
 #include <qtmcp/introspectiontools.h>
 #include <qtmcp/logeventsource.h>
 #include <qtmcp/objecttree.h>
@@ -13,6 +14,8 @@
 #include <qtmcp/stalleventsource.h>
 
 #include <QtCore/QBuffer>
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaEnum>
@@ -83,8 +86,19 @@ QJsonObject windowJson(QWindow *w)
 
 // --- app_info ------------------------------------------------------------
 
+/// @brief The endpoints @p server listens on, so a client can tell which copy it reached.
+QJsonObject endpointsJson(const Server &server)
+{
+    QJsonObject endpoints;
+    if (server.isListeningLocal())
+        endpoints.insert(QStringLiteral("local"), server.localServerName());
+    if (server.isListeningHttp())
+        endpoints.insert(QStringLiteral("http"), server.httpUrl().toString());
+    return endpoints;
+}
+
 /// @brief The app_info tool.
-ToolResult appInfo(const QJsonObject & /*args*/)
+ToolResult appInfo(const Server &server)
 {
     QJsonArray screens;
     for (const QScreen *s : QGuiApplication::screens()) {
@@ -102,6 +116,12 @@ ToolResult appInfo(const QJsonObject & /*args*/)
         { QStringLiteral("platform"), QGuiApplication::platformName() },
         { QStringLiteral("applicationState"), enumKey(QGuiApplication::applicationState()) },
         { QStringLiteral("arguments"), QJsonArray::fromStringList(QCoreApplication::arguments()) },
+        // Which build this is, for telling the copies of several checkouts apart (design 0018).
+        { QStringLiteral("executable"),
+          QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath() },
+        { QStringLiteral("workingDirectory"), QDir::currentPath() },
+        { QStringLiteral("instance"), instanceKey() },
+        { QStringLiteral("endpoints"), endpointsJson(server) },
         { QStringLiteral("screens"), screens },
     };
     if (QWindow *w = QGuiApplication::focusWindow())
@@ -117,11 +137,14 @@ void installAppInfo(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("app_info");
     def.title = QStringLiteral("Application info");
-    def.description = QStringLiteral("Application name/version, process id, Qt version, platform, "
-                                     "screens, focus window and focused object.");
+    def.description = QStringLiteral(
+            "Application name/version, process id, Qt version, platform, screens, focus window "
+            "and focused object. Also which build this is: the executable's path, the working "
+            "directory, the instance key and the endpoints it listens on. With several "
+            "checkouts, check that the executable is in yours.");
     def.inputSchema = Schema::object({ });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    server.addTool(def, appInfo);
+    server.addTool(def, [&server](const QJsonObject & /*args*/) { return appInfo(server); });
 }
 
 // --- list_windows --------------------------------------------------------

@@ -13,15 +13,16 @@ application before saying they work.
   application is ready. On a build error it prints the end of the build
   output and exits with status 2. Run it after every change you want to try.
 - **Talk to it through the `myapp` MCP tools.** They are connected through
-  `qtmcp-bridge --reconnect`, so they survive restarts. Each tool describes
+  `qtmcp-run bridge` (`qtmcp-bridge --reconnect` on this checkout's socket),
+  so they survive restarts. Each tool describes
   itself; read the descriptions, because there is usually a tool that checks
   what you want without asking me. A call that fails with "closed the
   connection before answering" was cut off by a restart; send it again.
 - **Only if those tools aren't connected,** use
-  `python3 third_party/qt-mcp/tools/mcpcall.py <tool> '<json>'` with
-  `QTMCP_URL=http://127.0.0.1:8765/mcp`. Run `mcpcall.py describe` first to
-  read every tool's description and arguments. Screenshots are saved as PNG
-  files you can open.
+  `python3 third_party/qt-mcp/tools/mcpcall.py <tool> '<json>'`. It finds
+  this checkout's copy by itself (`qtmcp-run endpoint` shows where). Run
+  `mcpcall.py describe` first to read every tool's description and
+  arguments. Screenshots are saved as PNG files you can open.
 - **Its output:** `python3 third_party/qt-mcp/tools/qtmcp-run log -n 100`.
   `events_read` and `events_wait` give you the same Qt log, filterable.
 - **Stop it** when you are done: `qtmcp-run stop`.
@@ -45,7 +46,11 @@ How to check a change:
 5. Say what you verified and how. If something could not be checked, say so,
    and say which tool was missing.
 
-If `qtmcp-run` reports that something else is already listening, I am
-probably running the application from my IDE, perhaps in the debugger. Don't
-stop it; ask me. If tool calls time out, the application may be paused at a
+Each checkout (each git worktree) has its own socket and port, so agents in
+other worktrees don't get in your way. `app_info` gives the `executable` you
+are talking to: if it isn't in this checkout, stop and tell me.
+
+If `qtmcp-run` reports that something else is already listening, it says
+what. If it is this checkout's build, I am probably running it from my IDE,
+perhaps in the debugger. Don't stop it; ask me. If tool calls time out, the application may be paused at a
 breakpoint.

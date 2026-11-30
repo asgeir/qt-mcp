@@ -140,6 +140,12 @@ public:
     /// - `QTMCP_LOCAL`: local socket name
     /// - `QTMCP_TOKEN`: bearer token for HTTP
     ///
+    /// For development setups with several checkouts, `{instance}` in
+    /// `QTMCP_LOCAL` is replaced by instanceKey(), e.g. `myapp-mcp-{instance}`,
+    /// and in `QTMCP_HTTP`, `{instance}` or `{instance:<low>-<high>}` by a port
+    /// from that range (default 8765-9764) chosen by the key. A release build
+    /// shouldn't call this function at all (see release.md).
+    ///
     /// @return Whether at least one listener was started.
     bool listenFromEnvironment();
 

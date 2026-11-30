@@ -1,14 +1,16 @@
 <!-- Copy this .run folder into your project. CLion lists it under Run | Edit
      Configurations. Replace "myapp" with your CMake project and target names.
      It runs (or debugs) your application with QtMcp listening, so an agent can
-     connect to the copy you are running. -->
+     connect to the copy you are running. {instance} gives each checkout its
+     own socket and port, the same ones qtmcp-run uses (development only; see
+     QtMcp's release.md). -->
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="myapp (QtMcp on)" type="CMakeRunConfiguration" factoryName="Application"
                  PASS_PARENT_ENVS_2="true" PROJECT_NAME="myapp" TARGET_NAME="myapp"
                  RUN_TARGET_PROJECT_NAME="myapp" RUN_TARGET_NAME="myapp">
     <envs>
-      <env name="QTMCP_LOCAL" value="myapp-mcp" />
-      <env name="QTMCP_HTTP" value="8765" />
+      <env name="QTMCP_LOCAL" value="myapp-mcp-{instance}" />
+      <env name="QTMCP_HTTP" value="{instance}" />
     </envs>
     <method v="2">
       <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />

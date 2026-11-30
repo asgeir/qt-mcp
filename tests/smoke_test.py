@@ -129,6 +129,7 @@ def main():
         demo.wait(5)
     run_reconnect(env)
     run_launcher()
+    run_instances()
     print(f"\n{'PASSED' if failures == 0 else f'{failures} FAILURE(S)'}")
     return 1 if failures else 0
 
@@ -486,6 +487,103 @@ def run_launcher():
             status, out = run("stop")
         check("stopped" in out or "not running" in out, "stop")
 
+
+def run_instances():
+    """Design 0018: an endpoint for each checkout, from {instance} in one configuration."""
+    print("qtmcp-run with {instance}")
+    import shutil
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    launcher = [sys.executable, os.path.join(root, "tools/qtmcp-run")]
+    demo = os.path.abspath(os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"))
+    with tempfile.TemporaryDirectory() as work:
+        config = {"run": [demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
+                  "local": f"qtmcp-smoke-{os.getpid()}-{{instance}}", "http": "{instance:21000-21999}",
+                  "bridge": os.path.abspath(os.path.join(BUILD, "tools/bridge/qtmcp-bridge"))}
+        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
+            json.dump(config, f)
+        env = {k: v for k, v in os.environ.items() if k not in ("QTMCP_URL", "QTMCP_HTTP", "QTMCP_LOCAL")}
+
+        def run(*args, tool=False, **kwargs):
+            command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
+            p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60, **kwargs)
+            return p.returncode, p.stdout + p.stderr
+
+        status, out = run("endpoint")
+        fields = dict(line.split(": ", 1) for line in out.strip().splitlines() if ": " in line)
+        key = fields.get("instance", "")
+        check(status == 0 and len(key.split("-")) == 3 and fields.get("local", "").endswith(key)
+              and fields.get("url", "").startswith("http://127.0.0.1:21"), f"endpoint resolves {{instance}}: {out.strip()}")
+
+        def app_info():
+            status, out = run("app_info", tool=True)  # no QTMCP_URL: from .qtmcp-run/endpoint.json
+            try:
+                return json.loads(out)
+            except ValueError:
+                return {"error": out}
+
+        try:
+            status, out = run("start", "--no-build")
+            check(status == 0 and f"ready: local socket {fields.get('local')}" in out, f"start: {out.strip()}")
+            info = app_info()
+            # The application and qtmcp-run compute the key independently: they must agree.
+            check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
+            check(info.get("executable") == os.path.realpath(demo), "app_info names the executable")
+            check(info.get("endpoints", {}).get("http") == fields.get("url"), "app_info names its endpoints")
+
+            # qtmcp-run bridge reaches the same copy, through the local socket.
+            bridge = subprocess.Popen([*launcher, "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            try:
+                for message in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                 "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                            "clientInfo": {"name": "smoke", "version": "1"}}},
+                                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                 "params": {"name": "app_info", "arguments": {}}}):
+                    bridge.stdin.write(json.dumps(message) + "\n")
+                bridge.stdin.flush()
+                reply = {}
+                deadline = time.time() + 15
+                while time.time() < deadline:
+                    line = bridge.stdout.readline()
+                    if not line:
+                        break
+                    reply = json.loads(line)
+                    if reply.get("id") == 2:
+                        break
+                bridged = reply.get("result", {}).get("structuredContent", {})
+                check(bridged.get("instance") == key, "qtmcp-run bridge reaches this checkout's copy")
+            finally:
+                bridge.stdin.close()
+                bridge.terminate()
+                bridge.wait(5)
+
+            # The endpoint taken: by this checkout's build, then by another build.
+            run("stop")
+            for name, exe, expect in (("this checkout's build", demo, ": this checkout's build, already running"),
+                                      ("another build", os.path.join(work, "other-demo"), "other-demo (pid")):
+                if exe != demo:
+                    shutil.copy2(demo, exe)
+                other = subprocess.Popen([exe], env=dict(env, QT_QPA_PLATFORM="offscreen", QTMCP_LOCAL=fields["local"]),
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    import socket
+                    path = os.path.join(tempfile.gettempdir(), fields["local"])
+                    deadline = time.time() + 15
+                    listening = False
+                    while time.time() < deadline and not listening and other.poll() is None:
+                        with socket.socket(socket.AF_UNIX) as probe:
+                            listening = probe.connect_ex(path) == 0
+                        time.sleep(0.1)
+                    check(listening, f"{name} listens on the checkout's socket")
+                    status, out = run("start", "--no-build")
+                    check(status == 1 and expect in out, f"says what holds the endpoint ({name}): {out.strip()}")
+                finally:
+                    other.terminate()
+                    other.wait(5)
+        finally:
+            run("stop")
 
 if __name__ == "__main__":
     sys.exit(main())

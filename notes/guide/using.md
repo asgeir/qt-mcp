@@ -175,6 +175,17 @@ The two demo applications are complete examples:
 
 It returns `true` if at least one listener started.
 
+**Several checkouts.** In a development setup with several checkouts of the
+same project, such as git worktrees, `{instance}` gives each its own
+endpoints from the same settings: `QTMCP_LOCAL=myapp-mcp-{instance}` becomes
+`myapp-mcp-amber-falcon-tide`, three words from a hash of the executable's
+path (`QtMcp::instanceKey()`), and `QTMCP_HTTP={instance}` a port from 8765
+to 9764 chosen by it (`{instance:9000-9099}` for another range). `qtmcp-run`
+and the IDE templates use it; see
+[agent-loop.md](agent-loop.md#several-checkouts). Like the rest of
+`listenFromEnvironment()`, it is for development builds only: see
+[release.md](release.md).
+
 **Threads.** By default, QtMcp runs on the thread that owns the `Server`. So
 when that thread is blocked (a long computation, a synchronous call, a
 deadlock), clients get no answer at all. Call
@@ -342,7 +353,7 @@ read how to use them.
 
 | Tool | Purpose |
 |------|---------|
-| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object |
+| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object; which build it is (executable, working directory, instance key, endpoints) |
 | `list_windows` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `screenshot` | An image of a window, or of one widget or Qt Quick item |

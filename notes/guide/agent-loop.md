@@ -50,6 +50,9 @@ work for either. Only one copy can listen at a time:
 - the IDE templates below stop the agent's copy before you launch yours;
 - `qtmcp-run` refuses to start while another copy is listening.
 
+Another checkout, such as a second git worktree with an agent of its own,
+gets a socket and port of its own: see [Several checkouts](#several-checkouts).
+
 ## Set up once
 
 ### 1. Make debug builds listen when asked
@@ -77,8 +80,8 @@ Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
   "build": ["cmake", "--build", "build", "--target", "myapp"],
   "run": ["build/myapp"],
   "env": {},
-  "local": "myapp-mcp",
-  "http": 8765,
+  "local": "myapp-mcp-{instance}",
+  "http": "{instance}",
   "readyTimeout": 30
 }
 ```
@@ -88,8 +91,10 @@ Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
 | `build` | Command that builds the application. Optional. Use the build directory your IDE uses: CLion's default is `cmake-build-debug`, VS Code's CMake Tools uses `build`. |
 | `run` | The program and its arguments. Paths are relative to the file. |
 | `env` | Extra environment variables, e.g. `QT_LOGGING_RULES`, or `QT_QPA_PLATFORM: offscreen` to keep windows off your screen. |
-| `local` | Local socket name; sets `QTMCP_LOCAL`. |
-| `http` | Port; sets `QTMCP_HTTP` (localhost only). |
+| `local` | Local socket name; sets `QTMCP_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
+| `http` | Port; sets `QTMCP_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 8765 to 9764; `"{instance:9000-9099}"` picks from another range. |
+| `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. |
+| `bridge` | The path of `qtmcp-bridge`, for `qtmcp-run bridge`. Optional: by default, QtMcp's `build/tools/bridge`, then `PATH`. |
 | `readyTimeout` | Seconds to wait for the listeners (default 30). |
 
 Add `.qtmcp-run/` to your `.gitignore`: it holds the process id and the logs.
@@ -103,10 +108,11 @@ python3 third_party/qt-mcp/tools/qtmcp-run restart
 ```
 built in 4.2 s
 started pid 63104
-ready: local socket myapp-mcp, http://127.0.0.1:8765/mcp
+ready: local socket myapp-mcp-amber-falcon-tide, http://127.0.0.1:9318/mcp
 ```
 
-The other commands are `stop`, `status` and `log -n 100`. `qtmcp-run` only
+The other commands are `stop`, `status`, `log -n 100`, `endpoint` (this
+checkout's endpoints, with no application needed) and `bridge` (step 3). `qtmcp-run` only
 ever stops the process it started itself. It records the process's start
 time next to its id, so an id that the system later gives to another process
 (after a crash or a reboot) is never mistaken for the application. Output is kept
@@ -135,12 +141,22 @@ could have checked. The bridge also needs no HTTP. Put this in
 {
   "mcpServers": {
     "myapp": {
-      "command": "third_party/qt-mcp/build/tools/bridge/qtmcp-bridge",
-      "args": ["--reconnect", "myapp-mcp"]
+      "command": "python3",
+      "args": ["third_party/qt-mcp/tools/qtmcp-run", "bridge"]
     }
   }
 }
 ```
+
+`qtmcp-run bridge` runs `qtmcp-bridge --reconnect` on this checkout's socket
+name, from `.qtmcp-run.json`, so the same `.mcp.json` works in every
+checkout. (With a fixed name, you can run the bridge directly instead:
+`"command": "third_party/qt-mcp/build/tools/bridge/qtmcp-bridge"`,
+`"args": ["--reconnect", "myapp-mcp"]`.)
+
+Claude Code reads `.mcp.json` when a session starts, from the folder it
+starts in. A worktree on a branch that doesn't have the file yet has no
+`myapp` tools until it is merged in; `mcpcall.py` works there meanwhile.
 
 `--reconnect` keeps the bridge running when the application exits, so the
 agent's MCP connection survives restarts:
@@ -167,9 +183,12 @@ server, or whose MCP client refuses it. The agent runs
 [tools/mcpcall.py](../../tools/mcpcall.py) like any other command:
 
 ```bash
-export QTMCP_URL=http://127.0.0.1:8765/mcp
 python3 third_party/qt-mcp/tools/mcpcall.py mouse_click '{"object": "saveButton"}'
 ```
+
+It finds the application by itself: `qtmcp-run` writes this checkout's
+endpoints to `.qtmcp-run/endpoint.json`, and `mcpcall.py` reads the nearest
+one. `QTMCP_URL` or `--url` still take precedence.
 
 - It survives restarts: when the application restarts, `mcpcall.py`
   notices the old session is gone and starts a new one.
@@ -215,7 +234,9 @@ Copy [templates/vscode/](../../templates/vscode/) into your project's
   (`${command:cmake.launchTargetPath}`); without that extension, put the
   path in instead.
 
-Change `third_party/qt-mcp`, `myapp-mcp` and `8765` to match your project.
+Change `third_party/qt-mcp` and `myapp-mcp` to match your project. The
+`{instance}` placeholders stay: they give each checkout the same socket and
+port as `qtmcp-run` does.
 On Windows the tasks run `python` instead of `python3`.
 
 ## CLion
@@ -234,7 +255,7 @@ appear under *Run → Edit Configurations*:
 
 If CLion doesn't load a file, set the configuration up by hand: in your
 existing configuration, set *Environment variables* to
-`QTMCP_LOCAL=myapp-mcp;QTMCP_HTTP=8765`. Then add a Shell Script
+`QTMCP_LOCAL=myapp-mcp-{instance};QTMCP_HTTP={instance}`. Then add a Shell Script
 configuration that runs `python3 third_party/qt-mcp/tools/qtmcp-run restart`
 in the project directory.
 
@@ -260,12 +281,49 @@ the setup above, it can work through it like this, without you:
 [The walkthrough](../examples/invisible-overlay.md) shows this kind of
 investigation in full, with real output.
 
+## Several checkouts
+
+If you work in several checkouts of the project at once, such as git
+worktrees with an agent in each, each one needs a socket and port of its
+own. Otherwise one agent finds another's copy listening, or worse, drives it
+without noticing. `{instance}` does this with one configuration, committed
+once:
+
+- **The instance key** is three words, such as `amber-falcon-tide`, from a
+  hash of the application's executable path. Each checkout builds its own
+  executable, so each has its own key. The application computes it
+  (`QtMcp::instanceKey()`), and so do `qtmcp-run` and its `bridge`, so they
+  all arrive at the same endpoint without being told.
+- **`QTMCP_LOCAL=myapp-mcp-{instance}`** becomes
+  `myapp-mcp-amber-falcon-tide`.
+- **`QTMCP_HTTP={instance}`** becomes a port from 8765 to 9764 chosen by the
+  key, and `{instance:9000-9099}` one from that range. A host can come
+  first: `0.0.0.0:{instance}`.
+- **`app_info`** gives the `executable`, the `workingDirectory`, the
+  `instance` and the `endpoints`, so an agent can check that it is talking to
+  its own checkout's copy.
+
+Socket names won't collide in practice. Ports can: with five checkouts,
+about one time in a hundred two of them get the same port. `qtmcp-run` then
+says which build holds it, and another range for one checkout settles it.
+
+**For development builds only.** `{instance}` belongs to
+`listenFromEnvironment()`, which a release build never calls: see
+[release.md](release.md). Nothing here changes that.
+[Design 0018](../design/0018-endpoints-per-checkout.md) has the details.
+
 ## Things that go wrong
 
 **"something else is already listening".** Another copy holds the socket
-name or port: usually one you started from the IDE. Stop it, or have the
-agent connect to it instead (way B). Agents should ask before stopping it;
-the instructions template says so.
+name or port, and `qtmcp-run` says which, from that copy's `app_info`:
+- *this checkout's build:* usually one you started from the IDE. Stop it, or
+  have the agent connect to it instead (way B). Agents should ask before
+  stopping it; the instructions template says so.
+- *another build:* another checkout's copy holds the endpoint. With fixed
+  names, use `{instance}` ([Several checkouts](#several-checkouts)). With
+  `{instance}`, two checkouts got the same port, which is unlikely but
+  possible: give one of them another range, such as
+  `"http": "{instance:9800-9899}"`.
 
 **Tool calls time out.** The application is probably paused in the
 debugger, at a breakpoint or after a crash. Its event loop isn't running,

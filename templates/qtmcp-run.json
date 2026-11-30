@@ -2,7 +2,7 @@
   "build": ["cmake", "--build", "build", "--target", "myapp"],
   "run": ["build/myapp"],
   "env": {},
-  "local": "myapp-mcp",
-  "http": 8765,
+  "local": "myapp-mcp-{instance}",
+  "http": "{instance}",
   "readyTimeout": 30
 }

@@ -4,10 +4,13 @@
 #include "guifixture.h"
 
 #include <qtmcp/guiintegration.h>
+#include <qtmcp/instance.h>
 #include <qtmcp/logeventsource.h>
 #include <qtmcp/objecttree.h>
 
 #include <QtCore/QBuffer>
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QRasterWindow>
@@ -63,6 +66,13 @@ TEST_F(GuiTest, AppInfo)
     EXPECT_EQ(info.value(QStringLiteral("platform")).toString(), QGuiApplication::platformName());
     EXPECT_FALSE(info.value(QStringLiteral("screens")).toArray().isEmpty());
     EXPECT_TRUE(info.contains(QStringLiteral("focusObject")));
+    // Which build this is (design 0018).
+    EXPECT_EQ(info.value(QStringLiteral("executable")).toString(),
+              QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath());
+    EXPECT_EQ(info.value(QStringLiteral("workingDirectory")).toString(), QDir::currentPath());
+    EXPECT_EQ(info.value(QStringLiteral("instance")).toString(), instanceKey());
+    EXPECT_EQ(info.value(QStringLiteral("endpoints")).toObject().value(QStringLiteral("local")),
+              server.localServerName());
 }
 
 TEST_F(GuiTest, ListWindows)

@@ -1,6 +1,7 @@
 /// @file server.cpp
 /// @brief Server, ServerPrivate dispatch, JSON-RPC helpers and ToolCall.
 
+#include "instance_p.h"
 #include "server_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -1111,7 +1112,16 @@ bool Server::listenFromEnvironment()
     bool any = false;
     const QString token = qEnvironmentVariable("QTMCP_TOKEN");
 
-    const QString http = qEnvironmentVariable("QTMCP_HTTP").trimmed();
+    // {instance} gives each checkout an endpoint of its own (design 0018).
+    QString http = qEnvironmentVariable("QTMCP_HTTP").trimmed();
+    if (QString error; !http.isEmpty()) {
+        if (const auto expanded = Instance::expandHttp(http, &error)) {
+            http = *expanded;
+        } else {
+            qWarning("QtMcp: %s in QTMCP_HTTP: %s", qPrintable(error), qPrintable(http));
+            http.clear();
+        }
+    }
     if (!http.isEmpty()) {
         QHostAddress host(QHostAddress::LocalHost);
         QString portPart = http;
@@ -1141,7 +1151,7 @@ bool Server::listenFromEnvironment()
         }
     }
 
-    const QString local = qEnvironmentVariable("QTMCP_LOCAL").trimmed();
+    const QString local = Instance::expandLocal(qEnvironmentVariable("QTMCP_LOCAL").trimmed());
     if (!local.isEmpty() && listenLocal(local))
         any = true;
 

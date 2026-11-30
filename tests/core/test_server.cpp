@@ -1,10 +1,14 @@
 // Protocol dispatch, registries and Server API, exercised through the local
 // socket transport.
 
+#include <qtmcp/instance.h>
 #include <qtmcp/server.h>
 
+#include "instance_p.h"
 #include "testsupport.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QFileInfo>
 #include <QtNetwork/QTcpServer>
 
 #include <gtest/gtest.h>
@@ -606,6 +610,60 @@ TEST(ServerEnvironment, InvalidValues)
         Server s;
         EXPECT_TRUE(s.listenFromEnvironment());
     }
+}
+
+TEST(ServerEnvironment, InstanceKeysAreThreeWordsFromThePath)
+{
+    // Fixed vectors: tools/qtmcp-run computes the same (the smoke test checks the two agree).
+    EXPECT_EQ(instanceKeyFor(QStringLiteral("/work/viewer-a/build/viewer")),
+              QStringLiteral("onion-candy-reason"));
+    EXPECT_EQ(instanceKeyFor(QStringLiteral("/work/viewer-b/build/viewer")),
+              QStringLiteral("cash-mom-hen"));
+    EXPECT_EQ(instanceKeyFor(QString()), QStringLiteral("surface-snack-wine"));
+    EXPECT_EQ(instanceKeyFor(QStringLiteral("/\u00fcn\u00efcode/app")),
+              QStringLiteral("letter-smoke-bronze")); // UTF-8
+    EXPECT_EQ(Instance::keyBits(QStringLiteral("/work/viewer-a/build/viewer")), 5193094552U);
+    EXPECT_EQ(
+            instanceKey(),
+            instanceKeyFor(QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath()));
+}
+
+TEST(ServerEnvironment, InstancePlaceholders)
+{
+    const QString key = instanceKey();
+    const quint64 bits = Instance::keyBits(
+            QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath());
+    EXPECT_EQ(Instance::expandLocal(QStringLiteral("app-{instance}")),
+              QStringLiteral("app-") + key);
+    EXPECT_EQ(Instance::expandLocal(QStringLiteral("fixed")), QStringLiteral("fixed"));
+
+    QString error;
+    EXPECT_EQ(Instance::expandHttp(QStringLiteral("8123"), &error), QStringLiteral("8123"));
+    EXPECT_EQ(Instance::expandHttp(QStringLiteral("{instance}"), &error),
+              QString::number(Instance::kDefaultPortLow + bits % 1000));
+    EXPECT_EQ(Instance::expandHttp(QStringLiteral("0.0.0.0:{instance:20000-20009}"), &error),
+              QStringLiteral("0.0.0.0:") + QString::number(20000 + bits % 10));
+    EXPECT_EQ(Instance::expandHttp(QStringLiteral("{instance:30000-30000}"), &error),
+              QStringLiteral("30000"));
+    for (const QString &bad :
+         { QStringLiteral("{instance:0-10}"), QStringLiteral("{instance:9000-8000}"),
+           QStringLiteral("{instance:60000-70000}") }) {
+        EXPECT_FALSE(Instance::expandHttp(bad, &error)) << bad.toStdString();
+        EXPECT_TRUE(error.contains(QStringLiteral("invalid port range"))) << error.toStdString();
+    }
+}
+
+TEST(ServerEnvironment, InstanceInTheEnvironment)
+{
+    const QString n = uniqueName(QStringLiteral("env-{instance}"));
+    const EnvGuard l("QTMCP_LOCAL", n.toUtf8());
+    const EnvGuard h("QTMCP_HTTP", "{instance:9000-8000}"); // invalid: reported, HTTP not started
+    Server s;
+    ASSERT_TRUE(s.listenFromEnvironment());
+    EXPECT_FALSE(s.isListeningHttp());
+    EXPECT_TRUE(s.localServerName().contains(n.section(QStringLiteral("{instance}"), 0, 0)
+                                             + instanceKey()))
+            << s.localServerName().toStdString();
 }
 
 TEST(ServerEnvironment, LocalSocket)

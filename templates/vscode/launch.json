@@ -4,6 +4,9 @@
 // qtmcp-run started, because only one process can hold the socket name.
 // The program comes from the CMake Tools extension; replace it with a path if
 // you don't use that extension.
+// {instance} gives each checkout its own socket and port, the same ones
+// qtmcp-run uses, so several worktrees don't clash (development only; see
+// QtMcp's release.md).
 {
   "version": "0.2.0",
   "configurations": [
@@ -14,8 +17,8 @@
       "program": "${command:cmake.launchTargetPath}",
       "cwd": "${workspaceFolder}",
       "environment": [
-        { "name": "QTMCP_LOCAL", "value": "myapp-mcp" },
-        { "name": "QTMCP_HTTP", "value": "8765" }
+        { "name": "QTMCP_LOCAL", "value": "myapp-mcp-{instance}" },
+        { "name": "QTMCP_HTTP", "value": "{instance}" }
       ],
       "MIMode": "gdb",
       "osx": { "MIMode": "lldb" },
@@ -27,7 +30,7 @@
       "request": "launch",
       "program": "${command:cmake.launchTargetPath}",
       "cwd": "${workspaceFolder}",
-      "env": { "QTMCP_LOCAL": "myapp-mcp", "QTMCP_HTTP": "8765" },
+      "env": { "QTMCP_LOCAL": "myapp-mcp-{instance}", "QTMCP_HTTP": "{instance}" },
       "preLaunchTask": "QtMcp: stop app for agent"
     }
   ]

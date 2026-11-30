@@ -9,7 +9,9 @@ Usage:
     mcpcall.py reset                         forget the session (start a new one)
 
 Options (before the command):
-    --url URL       server endpoint (default: $QTMCP_URL or http://127.0.0.1:8765/mcp)
+    --url URL       server endpoint (default: $QTMCP_URL, else the "url" in the nearest
+                    .qtmcp-run/endpoint.json, which qtmcp-run writes, else
+                    http://127.0.0.1:8765/mcp)
     --image PATH    where to save images in the result (default: mcpcall-<n>.png)
     --token TOKEN   bearer token, if the server requires one (default: $QTMCP_TOKEN)
 
@@ -138,9 +140,30 @@ def describe(tool):
     return "\n".join(lines)
 
 
+def endpoint_url():
+    """The "url" of the nearest .qtmcp-run/endpoint.json, from here upwards, or None.
+
+    qtmcp-run writes it with this checkout's endpoints, so with several
+    checkouts, each one's mcpcall.py reaches its own application.
+    """
+    here = os.getcwd()
+    while True:
+        try:
+            with open(os.path.join(here, ".qtmcp-run", "endpoint.json"), encoding="utf-8") as f:
+                url = json.load(f).get("url")
+            if url:
+                return url
+        except (OSError, ValueError, AttributeError):
+            pass
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+
+
 def main():
     args = sys.argv[1:]
-    url = os.environ.get("QTMCP_URL", "http://127.0.0.1:8765/mcp")
+    url = os.environ.get("QTMCP_URL") or endpoint_url() or "http://127.0.0.1:8765/mcp"
     image = None
     while args and args[0].startswith("--"):
         option = args.pop(0)
