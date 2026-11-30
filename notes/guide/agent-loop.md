@@ -119,25 +119,17 @@ when something fails, and the exit status says what happened:
 
 ### 3. Choose how the agent connects
 
-There are two ways. They differ in what happens on a restart.
+There are two ways. Use the bridge unless the agent can't add an MCP server.
+Both survive restarts.
 
-**From its shell with `mcpcall.py`.** The agent runs
-[tools/mcpcall.py](../../tools/mcpcall.py) like any other command:
-
-```bash
-export QTMCP_URL=http://127.0.0.1:8765/mcp
-python3 third_party/qt-mcp/tools/mcpcall.py mouse_click '{"object": "saveButton"}'
-```
-
-- **It survives restarts:** when the application restarts, `mcpcall.py`
-  notices the old session is gone and starts a new one.
-- It needs nothing in the agent's MCP configuration.
-- It uses HTTP on localhost. That is the agent's *shell* making the request,
-  so it works even with agents whose MCP client refuses HTTP servers.
-
-**As an MCP server through `qtmcp-bridge --reconnect`.** The tools appear
-among the agent's own tools, which some agents use more readily, and it
-needs no HTTP. Put this in `.mcp.json`:
+**As an MCP server through `qtmcp-bridge --reconnect` (recommended).** The
+tools appear among the agent's own tools, with their descriptions and
+argument schemas. That matters more than it seems: an agent picks the tools
+it can see. With `mcpcall.py`, it only learns what there is if it runs
+`mcpcall.py list` and reads the output. Without that, it tends to stick to
+the few tools it already knows, and to ask you to check by hand what a tool
+could have checked. The bridge also needs no HTTP. Put this in
+`.mcp.json`:
 
 ```json
 {
@@ -170,8 +162,24 @@ Without `--reconnect` (just `--wait`), the bridge exits when the application
 does, and someone has to reconnect the MCP server (in Claude Code, `/mcp`).
 Agents usually can't do that themselves.
 
+**From its shell with `mcpcall.py`,** for agents that can't add an MCP
+server, or whose MCP client refuses it. The agent runs
+[tools/mcpcall.py](../../tools/mcpcall.py) like any other command:
+
+```bash
+export QTMCP_URL=http://127.0.0.1:8765/mcp
+python3 third_party/qt-mcp/tools/mcpcall.py mouse_click '{"object": "saveButton"}'
+```
+
+- It survives restarts: when the application restarts, `mcpcall.py`
+  notices the old session is gone and starts a new one.
+- It needs nothing in the agent's MCP configuration.
+- It uses HTTP on localhost. That is the agent's *shell* making the request,
+  so it works even with agents whose MCP client refuses HTTP servers.
+
 Either route works for both ways of running the application. You can set up
-both: the agent uses whichever is connected.
+both: the template in the next step tells the agent to use the MCP tools and
+to fall back on `mcpcall.py` only when they aren't connected.
 
 ### 4. Tell the agent
 
@@ -236,7 +244,7 @@ You ask the agent to fix "the Save button does nothing after an import". With
 the setup above, it can work through it like this, without you:
 
 1. `qtmcp-run restart`, which prints `ready`.
-2. Reproduce with `mcpcall.py`: import a file, then call `signal_watch` on
+2. Reproduce with the tools: import a file, then call `signal_watch` on
    `saveButton`'s `clicked`, then `mouse_click` on `saveButton`. The click
    reply's delivery report shows the press went to an overlay, and the
    `signals` events show `clicked()` never fired. `object_layout` on the

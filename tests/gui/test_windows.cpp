@@ -293,3 +293,47 @@ TEST(GuiStandalone, NonNativeDialogsOnRequest)
     qunsetenv("QTMCP_NON_NATIVE_DIALOGS");
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, before);
 }
+
+TEST_F(GuiTest, WindowResizeResizesWidgetsAndQuickWindows)
+{
+    // A widget window goes through the widget, so its layout follows.
+    QString t = text(QStringLiteral("window_resize"),
+                     { { QStringLiteral("window"), QStringLiteral("Form Window") },
+                       { QStringLiteral("width"), 400 },
+                       { QStringLiteral("height"), 500 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("320x480 -> 400x500"))) << t.toStdString();
+    EXPECT_EQ(form->size(), QSize(400, 500));
+    EXPECT_EQ(edit->width(),
+              form->contentsRect().width() - form->layout()->contentsMargins().left()
+                      - form->layout()->contentsMargins().right());
+
+    // Only the width given: the height stays.
+    t = text(QStringLiteral("window_resize"),
+             { { QStringLiteral("window"), QStringLiteral("quickWin") },
+               { QStringLiteral("width"), 250 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("300x200 -> 250x200"))) << t.toStdString();
+    EXPECT_EQ(quick->size(), QSize(250, 200));
+    EXPECT_EQ(quick->contentItem()->width(), 250);
+}
+
+TEST_F(GuiTest, WindowResizeSaysWhyItGotAnotherSize)
+{
+    form->setMinimumSize(300, 300);
+    const QString t = text(QStringLiteral("window_resize"),
+                           { { QStringLiteral("window"), QStringLiteral("Form Window") },
+                             { QStringLiteral("width"), 100 },
+                             { QStringLiteral("height"), 100 },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(
+            t.contains(QStringLiteral("asked for 100x100: smaller than its minimum size 300x300")))
+            << t.toStdString();
+
+    EXPECT_TRUE(fails(QStringLiteral("window_resize"),
+                      { { QStringLiteral("window"), QStringLiteral("Form Window") } }));
+    EXPECT_TRUE(fails(QStringLiteral("window_resize"),
+                      { { QStringLiteral("window"), QStringLiteral("Form Window") },
+                        { QStringLiteral("width"), 0 } }));
+    EXPECT_TRUE(fails(QStringLiteral("window_resize"),
+                      { { QStringLiteral("window"), QStringLiteral("no such window") },
+                        { QStringLiteral("width"), 100 } }));
+}

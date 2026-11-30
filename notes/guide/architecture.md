@@ -72,7 +72,7 @@ Public headers are in `src/<library>/qtmcp/` and are included as
 | `src/core/qtmcp/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`) |
 | `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
-| `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `screenshot`, `object_at`, `installStandardTools()` |
+| `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `window_resize`, `screenshot`, `object_at`, `object_layout`, `installStandardTools()` |
 | `src/gui/actiontools.cpp` | `list_actions`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |

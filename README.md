@@ -84,6 +84,7 @@ claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
 |------|--------------|
 | `app_info` | name, version, pid, Qt version, platform, screens, focus |
 | `list_windows` | top-level windows: id, class, title, geometry, focus |
+| `window_resize` | resize a window and wait for its layouts to settle |
 | `screenshot` | PNG/JPEG of a window or a single widget/item, at logical resolution so image pixels are window coordinates |
 | `object_at` | hit-test a window coordinate |
 | `object_tree` | indented QObject / widget / Quick item tree; names the hidden subtrees it skips (closed menus first) |

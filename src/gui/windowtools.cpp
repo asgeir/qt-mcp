@@ -1,5 +1,6 @@
 /// @file windowtools.cpp
-/// @brief The app_info, list_windows, screenshot and object_at tools, and installStandardTools().
+/// @brief The app_info, list_windows, window_resize, screenshot, object_at and object_layout
+///        tools, and installStandardTools().
 
 #include <qtmcp/guiintegration.h>
 #include <qtmcp/guitools.h>
@@ -13,9 +14,13 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaEnum>
+#include <QtCore/QPointer>
+#include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
+
+#include <utility>
 
 namespace QtMcp {
 
@@ -307,6 +312,192 @@ void installScreenshot(Server &server)
     server.addTool(def, screenshot);
 }
 
+// --- window_resize ---------------------------------------------------------
+
+/// @brief How often window_resize checks whether the new size has arrived, in milliseconds.
+constexpr int kResizePollMs = 20;
+/// @brief How long window_resize waits for the new size, in milliseconds.
+constexpr int kResizeWaitMs = 2000;
+/// @brief A size that hasn't changed for this long is final, even if it isn't the one asked
+///        for (a minimum size, say), in milliseconds.
+constexpr int kResizeStableMs = 100;
+/// @brief Default time to let layouts settle after a resize, in milliseconds.
+constexpr int kDefaultResizeSettleMs = 100;
+
+/// @brief "WxH".
+QString sizeText(const QSize &s)
+{
+    return QStringLiteral("%1x%2").arg(s.width()).arg(s.height());
+}
+
+/// @brief Why @p window may not have the size @p asked, as notes.
+QStringList resizeNotes(const QWindow *window, const QObject *object, const QSize &asked)
+{
+    QStringList notes;
+    if (window->windowStates() & (Qt::WindowMaximized | Qt::WindowFullScreen))
+        notes << QStringLiteral("the window is maximized or full screen");
+    // A widget's limits are its own properties; a QWindow's are on the window.
+    const QSize minimum = object && object->property("minimumSize").isValid()
+            ? object->property("minimumSize").toSize()
+            : window->minimumSize();
+    const QSize maximum = object && object->property("maximumSize").isValid()
+            ? object->property("maximumSize").toSize()
+            : window->maximumSize();
+    if (asked.width() < minimum.width() || asked.height() < minimum.height())
+        notes << QStringLiteral("smaller than its minimum size %1").arg(sizeText(minimum));
+    if (asked.width() > maximum.width() || asked.height() > maximum.height())
+        notes << QStringLiteral("larger than its maximum size %1").arg(sizeText(maximum));
+    if (const QScreen *screen = window->screen()) {
+        const QSize available = screen->availableSize();
+        if (asked.width() > available.width() || asked.height() > available.height()) {
+            notes << QStringLiteral("larger than the screen's available area %1")
+                             .arg(sizeText(available));
+        }
+    }
+    return notes;
+}
+
+/// @brief The reply to window_resize: the size before and after, and why it differs from @p asked.
+QString resizeReply(QWindow *window, const QObject *object, const QSize &before, const QSize &asked)
+{
+    const QSize now = window->size();
+    QString text = QStringLiteral("%1: %2 -> %3")
+                           .arg(Gui::describeWindow(window), sizeText(before), sizeText(now));
+    if (now == asked)
+        return text;
+    text += QStringLiteral("\nNote: asked for %1").arg(sizeText(asked));
+    const QStringList notes = resizeNotes(window, object, asked);
+    if (notes.isEmpty())
+        return text + QStringLiteral(" (the window system may not allow it)");
+    return text + QStringLiteral(": ") + notes.join(QStringLiteral("; "));
+}
+
+/// @brief One window_resize call waiting for its window to take the new size.
+///
+/// Polls until the window has the size asked for, or a size that has stayed
+/// the same for kResizeStableMs (limits can give another one), or until
+/// kResizeWaitMs; then waits settleMs for layouts and replies. Deletes itself.
+class ResizeWait : public QObject
+{
+public:
+    /// @brief Starts waiting; parented to the call's context.
+    ResizeWait(ToolCall call, QWindow *window, QObject *object, QSize before, QSize asked,
+               int settleMs)
+        : QObject(call.context()),
+          m_call(std::move(call)),
+          m_window(window),
+          m_object(object),
+          m_before(before),
+          m_asked(asked),
+          m_last(before),
+          m_settleMs(settleMs)
+    {
+        connect(&m_timer, &QTimer::timeout, this, &ResizeWait::poll);
+        m_timer.start(kResizePollMs);
+    }
+
+private:
+    /// @brief Checks the size; once it is final, waits for layouts and replies.
+    void poll()
+    {
+        if (!m_window) {
+            m_call.fail(QStringLiteral("The window closed while it was being resized."));
+            deleteLater();
+            return;
+        }
+        m_waited += kResizePollMs;
+        const QSize now = m_window->size();
+        m_stable = now == m_last ? m_stable + kResizePollMs : 0;
+        m_last = now;
+        const bool settledElsewhere = now != m_before && m_stable >= kResizeStableMs;
+        if (now != m_asked && !settledElsewhere && m_waited < kResizeWaitMs)
+            return;
+        m_timer.stop();
+        // Layouts and Qt Quick's polish run on later passes of the event loop.
+        QTimer::singleShot(m_settleMs, this, [this] {
+            if (m_window) {
+                m_call.finish(ToolResult::text(resizeReply(m_window, m_object, m_before, m_asked)));
+            } else {
+                m_call.fail(QStringLiteral("The window closed while it was being resized."));
+            }
+            deleteLater();
+        });
+    }
+
+    ToolCall m_call; ///< The call to answer.
+    QPointer<QWindow> m_window; ///< The window being resized.
+    QPointer<QObject> m_object; ///< Its widget or other object, if any.
+    QSize m_before; ///< Its size before.
+    QSize m_asked; ///< The size asked for.
+    QSize m_last; ///< The size at the last poll.
+    int m_settleMs; ///< Time to let layouts settle once the size is final.
+    int m_waited = 0; ///< Time waited so far.
+    int m_stable = 0; ///< How long the size has stayed m_last.
+    QTimer m_timer; ///< The poll timer.
+};
+
+/// @brief The window_resize tool: resize, wait for the size to arrive, then let layouts settle.
+void windowResize(const ToolCall &call)
+{
+    const QJsonObject args = call.arguments();
+    QString error;
+    QWindow *window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), &error);
+    if (!window) {
+        call.fail(error);
+        return;
+    }
+    if (!args.contains(QStringLiteral("width")) && !args.contains(QStringLiteral("height"))) {
+        call.fail(QStringLiteral("Give width, height or both."));
+        return;
+    }
+    const QSize before = window->size();
+    const QSize asked(args.value(QStringLiteral("width")).toInt(before.width()),
+                      args.value(QStringLiteral("height")).toInt(before.height()));
+    if (asked.width() <= 0 || asked.height() <= 0) {
+        call.fail(QStringLiteral("width and height must be positive."));
+        return;
+    }
+    // A widget's window must be resized through the widget, or the widget
+    // keeps its old geometry; QWidget has a writable size property, QWindow doesn't.
+    QObject *object = Gui::objectForWindow(window);
+    if (!object || !object->setProperty("size", asked))
+        window->resize(asked);
+    const int settle =
+            qBound(0, args.value(QStringLiteral("settleMs")).toInt(kDefaultResizeSettleMs), 10000);
+    new ResizeWait(call, window, object, before, asked, settle);
+}
+
+/// @brief Registers window_resize.
+void installWindowResize(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("window_resize");
+    def.title = QStringLiteral("Resize window");
+    def.description = QStringLiteral(
+            "Resize a top-level window, wait until it has the new size and its layouts have "
+            "settled, and reply with the size before and after. Use it to check how the UI "
+            "behaves at other sizes: then object_layout, screenshot, or a state_snapshot taken "
+            "before and state_diff after to see what moved.");
+    def.inputSchema = Schema::object({
+            { QStringLiteral("window"),
+              Schema::property("string",
+                               QStringLiteral("Window id, title or objectName (default: "
+                                              "focused/main window).")) },
+            { QStringLiteral("width"),
+              Schema::property("integer",
+                               QStringLiteral("New width in logical pixels (default: as now).")) },
+            { QStringLiteral("height"),
+              Schema::property("integer",
+                               QStringLiteral("New height in logical pixels (default: as now).")) },
+            { QStringLiteral("settleMs"),
+              Schema::property("integer",
+                               QStringLiteral("Milliseconds to let layouts settle after the "
+                                              "resize (default %1).")
+                                       .arg(kDefaultResizeSettleMs)) },
+    });
+    server.addAsyncTool(def, windowResize);
+}
+
 // --- object_at -----------------------------------------------------------
 
 /// @brief The object_at tool.
@@ -448,6 +639,7 @@ void installWindowTools(Server &server)
             "content corner) or an object spec, which targets the object's center."));
     installAppInfo(server);
     installListWindows(server);
+    installWindowResize(server);
     installScreenshot(server);
     installObjectAt(server);
     installObjectLayout(server);

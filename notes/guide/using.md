@@ -272,8 +272,10 @@ templates for VS Code, CLion and your `CLAUDE.md` / `AGENTS.md`.
 
 ### Trying it by hand
 
-The quickest way is `tools/mcpcall.py`, a small client in this repository that
-keeps a session between calls:
+For you, at a terminal, the quickest way is `tools/mcpcall.py`, a small
+client in this repository that keeps a session between calls. (For a coding
+agent, connect the tools as an MCP server instead, so it sees them with
+their descriptions: see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects).)
 
 ```bash
 export QTMCP_URL=http://127.0.0.1:8765/mcp
@@ -325,6 +327,8 @@ read how to use them.
 | Where is that row on screen? | `model_locate`, then `mouse_click` |
 | What is at this point? | `object_at` |
 | Why is it that size, cut off, or covered? | `object_layout` |
+| How does it look at another window size? | `window_resize`, then `screenshot` or `object_layout` |
+| Did anything move or resize when I did that? | `state_snapshot` before, `state_diff` after: look for changed `x`, `y`, `width`, `height` |
 | Where did my click or key press go? | The reply of `mouse_click`, `key_press`, ... (its "Delivered to" lines) |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `events_wait` |
 | Is the application frozen, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `events_read` on `stalls` afterwards |
@@ -338,6 +342,7 @@ read how to use them.
 |------|---------|
 | `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object |
 | `list_windows` | Top-level windows with id, class, title, geometry, visibility and focus |
+| `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `screenshot` | An image of a window, or of one widget or Qt Quick item |
 | `object_at` | What object is at a window coordinate |
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end |

@@ -12,14 +12,15 @@ application before saying they work.
   It builds, replaces the copy it started before, and waits until the
   application is ready. On a build error it prints the end of the build
   output and exits with status 2. Run it after every change you want to try.
-- **Talk to it:** `python3 third_party/qt-mcp/tools/mcpcall.py <tool> '<json>'`
-  with `QTMCP_URL=http://127.0.0.1:8765/mcp`. `mcpcall.py list` lists the
-  tools; each one describes itself. A new session is started by itself after
-  a restart. Screenshots are saved as PNG files you can open.
-- **Or as MCP tools:** if the `myapp` MCP server is connected (through
-  `qtmcp-bridge --reconnect`), its tools work the same and survive restarts.
-  A call that fails with "closed the connection before answering" was cut off
-  by a restart; send it again.
+- **Talk to it through the `myapp` MCP tools.** They are connected through
+  `qtmcp-bridge --reconnect`, so they survive restarts. Each tool describes
+  itself; read the descriptions, because there is usually a tool that checks
+  what you want without asking me. A call that fails with "closed the
+  connection before answering" was cut off by a restart; send it again.
+- **Only if those tools aren't connected,** use
+  `python3 third_party/qt-mcp/tools/mcpcall.py <tool> '<json>'` with
+  `QTMCP_URL=http://127.0.0.1:8765/mcp`. Run `mcpcall.py list` first to read
+  the tools' descriptions. Screenshots are saved as PNG files you can open.
 - **Its output:** `python3 third_party/qt-mcp/tools/qtmcp-run log -n 100`.
   `events_read` and `events_wait` give you the same Qt log, filterable.
 - **Stop it** when you are done: `qtmcp-run stop`.
@@ -36,7 +37,11 @@ How to check a change:
    `state_snapshot` / `state_diff` to see everything an action changed.
    `mouse_click` reports which objects received the press; read it. Wait
    with `wait_until` or `events_wait`, never with `sleep`.
-4. Say what you verified and how. If something could not be checked, say so.
+4. Check layout changes yourself: `window_resize` to try other window sizes,
+   and `state_snapshot` before an action and `state_diff` after it to see
+   whether anything moved (changed `x`, `y`, `width` or `height`).
+5. Say what you verified and how. If something could not be checked, say so,
+   and say which tool was missing.
 
 If `qtmcp-run` reports that something else is already listening, I am
 probably running the application from my IDE, perhaps in the debugger. Don't
