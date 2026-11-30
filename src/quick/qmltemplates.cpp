@@ -85,17 +85,22 @@ constexpr qsizetype kMaxNameLength = 64;
 /// @brief The "where" of a grant that applies in every checkout.
 constexpr QStringView kEverywhere = u"everywhere";
 
-/// @brief QtMcp's configuration directory: `$XDG_CONFIG_HOME/qtmcp` or
-///        `~/.config/qtmcp` (Linux and macOS alike), `%LOCALAPPDATA%/qtmcp` on Windows.
+/// @brief QtMcp's configuration directory: `$XDG_CONFIG_HOME/qtmcp` if that is set to an
+///        absolute path (on every platform), otherwise `~/.config/qtmcp` (Linux and macOS
+///        alike) or `%LOCALAPPDATA%/qtmcp` (Windows).
 QString configDirectory()
 {
-#ifdef Q_OS_WIN
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-#else
     const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
-    const QString base =
-            QDir::isAbsolutePath(xdg) ? xdg : QDir::homePath() + QStringLiteral("/.config");
+    QString base;
+    if (QDir::isAbsolutePath(xdg)) {
+        base = xdg;
+    } else {
+#ifdef Q_OS_WIN
+        base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+#else
+        base = QDir::homePath() + QStringLiteral("/.config");
 #endif
+    }
     return QDir::cleanPath(base + QStringLiteral("/qtmcp"));
 }
 

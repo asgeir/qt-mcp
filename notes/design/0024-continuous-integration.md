@@ -122,6 +122,14 @@ they fail instead.
   That lets anyone see why a run failed from its summary page, including a
   contributor looking at their pull request. Same commit.
 
+- **The first Windows run found the QML template tests sharing state.** The
+  configuration directory ignored `XDG_CONFIG_HOME` on Windows, so tests
+  that point it at a temporary directory used the real
+  `%LOCALAPPDATA%\qtmcp` instead. In parallel they overwrote each other's
+  templates and trust files. `XDG_CONFIG_HOME` now applies on every platform
+  when it's set ([0023](0023-qml-template-library.md)). Fixed in "Fix the QML
+  template tests on Windows" (2026-11-30).
+
 ## Decisions
 
 - **Coverage, sanitizers and fuzzing stay out of CI for now.** Coverage

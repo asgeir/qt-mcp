@@ -332,6 +332,11 @@ differs from the design above:
   `~/.config/qtmcp`, on Linux and macOS alike, and `%LOCALAPPDATA%/qtmcp` on
   Windows. `GenericConfigLocation` would have been `~/Library/Preferences` on
   macOS, which neither the design's `~/.config` nor `qtmcp-run` expected.
+  Since "Fix the QML template tests on Windows" (2026-11-30),
+  `$XDG_CONFIG_HOME` also wins on Windows when it is set to an absolute path.
+  Without it, the tests' temporary configuration was ignored on Windows, so
+  tests running in parallel shared the user's real library and trust file,
+  and failed at random. CI's first Windows run found this ([0024](0024-continuous-integration.md)).
 - **Finding the project library** has a second step. Without a `.qtmcp/qml/`
   above the executable or the working directory, the first directory above
   them with `.qtmcp`, `.qtmcp-run.json` or `.git` is the checkout, and its

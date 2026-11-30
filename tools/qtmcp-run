@@ -665,10 +665,13 @@ TRUST_SUFFIXES = (".qml", ".js", ".mjs")
 
 def config_dir():
     """QtMcp's configuration directory, as the application finds it (qmltemplates.cpp)."""
-    if os.name == "nt":
-        return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "qtmcp")
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
-    base = xdg if os.path.isabs(xdg) else os.path.join(os.path.expanduser("~"), ".config")
+    if os.path.isabs(xdg):
+        base = xdg
+    elif os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+    else:
+        base = os.path.join(os.path.expanduser("~"), ".config")
     return os.path.join(base, "qtmcp")
 
 

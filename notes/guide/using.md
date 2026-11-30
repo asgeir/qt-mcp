@@ -814,7 +814,7 @@ for "a reusable window that shows ..." and it saves one with
 | Library | Where | For |
 |---------|-------|-----|
 | Project | `.qtmcp/qml/` in your checkout. Commit it. | Windows bound to your application's object names |
-| User | `~/.config/qtmcp/qml/` (`$XDG_CONFIG_HOME`; `%LOCALAPPDATA%\qtmcp\qml` on Windows) | Windows that suit any application: an event log, a signal monitor |
+| User | `~/.config/qtmcp/qml/` (`%LOCALAPPDATA%\qtmcp\qml` on Windows; `$XDG_CONFIG_HOME/qtmcp/qml` on any platform when that is set) | Windows that suit any application: an event log, a signal monitor |
 
 The application finds the project library by looking for `.qtmcp/qml/` above
 its executable, then above its working directory; failing that, it uses
