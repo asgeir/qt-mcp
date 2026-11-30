@@ -343,8 +343,8 @@ void ToolCall::onCancelled(std::function<void()> callback) const
 // ServerPrivate
 // ---------------------------------------------------------------------------
 
-ServerPrivate::ServerPrivate(Server *q)
-    : q(q), homeLink(std::make_shared<HomeLink>(q)), ioLink(homeLink)
+ServerPrivate::ServerPrivate(Server *server)
+    : q(server), homeLink(std::make_shared<HomeLink>(server)), ioLink(homeLink)
 {
     if (qEnvironmentVariableIntValue("QTMCP_THREADED") != 0)
         threading = ServerThreading::WorkerThread;
@@ -641,10 +641,10 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
 void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &params,
                                       const ReplyFunction &reply)
 {
-    const auto catalog = currentCatalog();
-    if (const auto r = catalog->threadSafeResources.constFind(
+    const auto snapshot = currentCatalog();
+    if (const auto r = snapshot->threadSafeResources.constFind(
                 params.value(QStringLiteral("uri")).toString());
-        r != catalog->threadSafeResources.cend()) {
+        r != snapshot->threadSafeResources.cend()) {
         // Read right here, on the sessions' thread, whatever the server's thread is doing.
         reply(resourceResponse(id, r->first, r->second(r->first.uri)));
         return;

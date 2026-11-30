@@ -46,6 +46,10 @@ public:
     /// @brief Creates the bridge as a child of @p parent.
     explicit QmlEventBridge(QObject *parent) : QObject(parent) { }
 
+    // The event() signal would otherwise hide QObject::event(QEvent *)
+    // (-Woverloaded-virtual); QML's onEvent handler needs the signal's name.
+    using QObject::event;
+
     /// @brief Starts re-emitting the events of every source in @p sources not followed yet.
     void follow(const QList<EventSource *> &sources)
     {

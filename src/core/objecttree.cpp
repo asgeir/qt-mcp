@@ -430,6 +430,18 @@ std::optional<QJsonValue> geometryToJson(const QVariant &v)
     }
 }
 
+/// @brief @p value as QMetaEnum takes it: quint64 since Qt 6.9, int before.
+///
+/// Converting a negative value to quint64 sign-extends it, which Qt 6.9 expects.
+auto metaEnumValue(int value)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    return static_cast<quint64>(value);
+#else
+    return value;
+#endif
+}
+
 /// @brief An enum or flags value as its key name(s), or its number if it has no key.
 QJsonValue enumToJson(const QVariant &v)
 {
@@ -439,8 +451,8 @@ QJsonValue enumToJson(const QVariant &v)
         value = v.toInt();
     if (const auto e = metaEnumFor(type)) {
         if (e->isFlag())
-            return QString::fromLatin1(e->valueToKeys(value));
-        if (const char *key = e->valueToKey(value))
+            return QString::fromLatin1(e->valueToKeys(metaEnumValue(value)));
+        if (const char *key = e->valueToKey(metaEnumValue(value)))
             return QString::fromLatin1(key);
     }
     return value;

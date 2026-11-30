@@ -145,7 +145,7 @@ public:
                 m_target,
                 [fn = std::move(fn)] {
                     {
-                        const std::scoped_lock handOver(handOverMutex());
+                        const std::scoped_lock waitForSender(handOverMutex());
                     }
                     fn();
                 },
@@ -346,7 +346,7 @@ class ServerPrivate
 {
 public:
     /// @brief Sets defaults from the application and wires the coalescing timers.
-    explicit ServerPrivate(Server *q);
+    explicit ServerPrivate(Server *server);
     /// @brief Destroys the implementation.
     ~ServerPrivate();
 

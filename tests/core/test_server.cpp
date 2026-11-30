@@ -271,9 +271,9 @@ TEST_F(ServerTest, SchemaValidation)
 
 TEST_F(ServerTest, UnknownArgumentsAndAdditionalProperties)
 {
-    const auto add = [&](const QString &name, const QJsonObject &schema) {
+    const auto add = [&](const QString &toolName, const QJsonObject &schema) {
         ToolDefinition def;
-        def.name = name;
+        def.name = toolName;
         def.inputSchema = schema;
         server.addTool(def,
                        [](const QJsonObject &) { return ToolResult::text(QStringLiteral("ok")); });
@@ -515,11 +515,13 @@ TEST(ServerHttp, UrlAndListenFailure)
     EXPECT_EQ(any.httpUrl().host(), QStringLiteral("127.0.0.1"));
 
     Server v6;
-    if (v6.listenHttp(QHostAddress::AnyIPv6))
+    if (v6.listenHttp(QHostAddress::AnyIPv6)) {
         EXPECT_EQ(v6.httpUrl().host(), QStringLiteral("::1"));
+    }
     Server v6local;
-    if (v6local.listenHttp(QHostAddress::LocalHostIPv6))
+    if (v6local.listenHttp(QHostAddress::LocalHostIPv6)) {
         EXPECT_EQ(v6local.httpUrl().host(), QStringLiteral("::1"));
+    }
 }
 
 namespace {

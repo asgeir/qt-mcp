@@ -140,12 +140,34 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `QTMCP_BUILD_BRIDGE` | ON | Build `qtmcp-bridge` |
 | `QTMCP_BUILD_EXAMPLES` | ON when top-level | Build the demos |
 | `QTMCP_BUILD_TESTS` | ON when top-level | Build the unit tests |
+| `QTMCP_STRICT_WARNINGS` | ON when top-level | Build QtMcp's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
 | `QTMCP_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
 | `BUILD_SHARED_LIBS` | OFF | Build shared instead of static libraries |
 
 Use a separate build directory for each configuration, for example `build`
 for everyday work and `build-cov` for coverage. All `build*/` directories are
 ignored by git.
+
+### Warnings
+
+QtMcp builds with a strict set of warnings, as errors, set in
+[cmake/QtMcpWarnings.cmake](../../cmake/QtMcpWarnings.cmake): `-Wall -Wextra
+-Wpedantic`, `-Wshadow`, `-Woverloaded-virtual`, `-Wold-style-cast`,
+`-Wconversion -Wsign-conversion` and more, for GCC and Clang. The reason:
+an application that adds QtMcp with FetchContent compiles QtMcp's sources
+with its *own* flags, and many applications turn warnings into errors. A
+warning QtMcp lets through can break someone else's build.
+
+- It applies to every target in this repository (libraries, bridge, examples,
+  tests), but not to googletest.
+- It is off when QtMcp is a subproject (`QTMCP_STRICT_WARNINGS` defaults to
+  `PROJECT_IS_TOP_LEVEL`), so a new warning in a newer compiler can't break a
+  consumer's build.
+- To build once without `-Werror`, for example while trying something out:
+  `cmake --build build --compile-no-warning-as-error`.
+- Fix warnings rather than silencing them. When Qt's API differs between
+  versions (`QMetaEnum` takes `quint64` since Qt 6.9 and `int` before),
+  convert to the type the version expects, as `metaEnumValue()` does.
 
 ## Run the demos
 

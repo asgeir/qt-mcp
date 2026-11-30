@@ -190,6 +190,10 @@ These are the most common source of crashes in asynchronous Qt code.
 - [ ] New source files are listed in the target's `CMakeLists.txt`, and
       headers with `Q_OBJECT` are listed too, so moc runs on them.
 - [ ] Core still links only `Qt6::Core` and `Qt6::Network`.
+- [ ] The build has no new warnings, and no new `-Wno-...` or `#pragma`
+      that turns one off. Applications that add QtMcp with FetchContent
+      compile its sources with their own flags, often with warnings as
+      errors (see [developing.md, "Warnings"](developing.md#warnings)).
 
 ### Tool design
 
@@ -262,6 +266,7 @@ Real bugs found in this codebase. Each is the kind of thing to look for.
 | `qtmcp-run` said "ready" when the application had failed to listen: another copy held the socket name, and the readiness probe connected to *that* copy. | "Something answers" was taken to mean "our process answers". | When checking that a service is up, make sure it is *yours*: check before starting that nothing else answers, and read the service's own errors. |
 | A test helper wrote to a local after its scope ended: a `QTcpSocket` was declared before the variable its `disconnected` lambda set, so the socket's destructor (which emits `disconnected`) ran after that variable was gone. | Only the address sanitizer can see it. | Declare objects whose destructors emit signals *after* everything their connections touch. Run the [address sanitizer](developing.md#sanitizers). |
 | `object_at` in Qt Quick returned a `Pane`'s background instead of the button on it, and `itemsAbove` listed the background as above the content: both took `childItems()` order as paint order, but a control's background has `z` -1 and is often its last child. | The tests used plain `Rectangle`s, which have no backgrounds, not QtQuick.Controls. | Test Qt Quick code against Controls too. Paint order is `z` first, then `childItems()` order. |
+| An application that builds with `-Woverloaded-virtual` as an error couldn't add QtMcp with FetchContent: the QML event bridge's `event` signal hid `QObject::event(QEvent *)`. | QtMcp was built with the compiler's default warnings, and the application's flags also apply to QtMcp's sources. | Builds use a strict warning set as errors now. Don't name a signal or function after a virtual of the base class. |
 | `object_tree` with `className` found nothing in a QML window: the default `depth` of 8 also limited the levels walked between matches, and QML items are deeper than that. | The tests' object trees were shallow. | When a filter changes what is printed, check that the limits still mean what the description says. |
 
 ## Writing review comments

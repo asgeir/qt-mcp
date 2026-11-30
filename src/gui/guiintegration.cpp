@@ -189,13 +189,13 @@ QWindow *windowByName(const QString &s, const QList<QWindow *> &visible)
         return firstWindow(QGuiApplication::allWindows(),
                            [&s](const QWindow *w) { return ObjectTree::idFor(w) == s; });
     }
-    if (QWindow *w = firstWindow(visible, [&s](const QWindow *w) {
-            return w->title().compare(s, Qt::CaseInsensitive) == 0;
+    if (QWindow *w = firstWindow(visible, [&s](const QWindow *c) {
+            return c->title().compare(s, Qt::CaseInsensitive) == 0;
         }))
         return w;
-    if (QWindow *w = firstWindow(visible, [&s](QWindow *w) {
-            const QObject *o = objectForWindow(w);
-            return w->objectName() == s || (o && o->objectName() == s);
+    if (QWindow *w = firstWindow(visible, [&s](QWindow *c) {
+            const QObject *o = objectForWindow(c);
+            return c->objectName() == s || (o && o->objectName() == s);
         }))
         return w;
     return firstWindow(visible, [&s](const QWindow *w) {

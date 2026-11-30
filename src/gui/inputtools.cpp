@@ -714,7 +714,7 @@ void mouseScroll(const ToolCall &call)
     mouse(w, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
     QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle, pointer().buttons,
                    mods, Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedByApplication);
-    ev.setTimestamp(static_cast<ulong>(nextTimestamp()));
+    ev.setTimestamp(static_cast<quint64>(nextTimestamp()));
     QString delivery;
     {
         const DeliveryRecorder recorder(target->object);
@@ -859,7 +859,7 @@ std::optional<QKeySequence> parseKeys(const QString &keys)
         return std::nullopt;
     for (int i = 0; i < seq.count(); ++i) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
-        if (seq[i].key() == Qt::Key_unknown)
+        if (seq[static_cast<uint>(i)].key() == Qt::Key_unknown)
             return std::nullopt;
     }
     return seq;
@@ -871,7 +871,7 @@ void pressSequence(const QPointer<QWindow> &w, const QKeySequence &seq, int repe
     for (int r = 0; r < repeat && w; ++r) {
         for (int i = 0; i < seq.count() && w; ++i) {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
-            const QKeyCombination kc = seq[i];
+            const QKeyCombination kc = seq[static_cast<uint>(i)];
             const int key = static_cast<int>(kc.key());
             keyClick(w, key, kc.keyboardModifiers(), textForKey(key, kc.keyboardModifiers()));
         }

@@ -173,7 +173,7 @@ public:
 private:
     friend class ServerPrivate;
     /// @brief Wraps the shared call state (created by the server).
-    explicit ToolCall(std::shared_ptr<ToolCallPrivate> d) : d(std::move(d)) { }
+    explicit ToolCall(std::shared_ptr<ToolCallPrivate> state) : d(std::move(state)) { }
     std::shared_ptr<ToolCallPrivate> d; ///< Shared call state.
 };
 

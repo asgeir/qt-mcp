@@ -282,7 +282,7 @@ void whileBlocked(const QString &name, int blockMs, int afterMs,
     });
     while (!ready)
         QThread::msleep(5);
-    QThread::msleep(blockMs);
+    QThread::msleep(static_cast<unsigned long>(blockMs));
     QElapsedTimer t;
     t.start();
     while (t.elapsed() < afterMs)

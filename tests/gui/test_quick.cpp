@@ -100,8 +100,8 @@ TEST_F(GuiTest, QmlTypesMatchByTheirQmlName)
     // with a number that changes from run to run.
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto write = [&dir](const QString &name, const QByteArray &text) {
-        QFile f(dir.filePath(name));
+    const auto write = [&dir](const QString &fileName, const QByteArray &text) {
+        QFile f(dir.filePath(fileName));
         ASSERT_TRUE(f.open(QIODevice::WriteOnly));
         f.write(text);
     };

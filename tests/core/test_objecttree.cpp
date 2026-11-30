@@ -155,8 +155,10 @@ TEST(VariantToJson, EnumsFlagsAndObjects)
     EXPECT_EQ(variantToJson(QVariant::fromValue(TestObject::Busy)).toString(),
               QStringLiteral("Busy"));
     // An enum value without a key is reported as its number.
-    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): deliberately out of range
-    EXPECT_EQ(variantToJson(QVariant::fromValue(static_cast<TestObject::Mode>(17))).toInt(), 17);
+    // Made from the int's bytes: compilers reject casting a constant out of the enum's range.
+    const int noKey = 17;
+    EXPECT_EQ(variantToJson(QVariant(QMetaType::fromType<TestObject::Mode>(), &noKey)).toInt(),
+              noKey);
     EXPECT_EQ(variantToJson(
                       QVariant::fromValue(TestObject::Options(TestObject::Fast | TestObject::Safe)))
                       .toString(),

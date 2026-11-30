@@ -123,8 +123,8 @@ void HttpTransport::onNewConnection()
         m_connections.insert(socket, conn);
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] { onReadyRead(socket); });
         connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
-            const auto conn = m_connections.take(socket);
-            if (conn && conn->streaming) {
+            const auto closed = m_connections.take(socket);
+            if (closed && closed->streaming) {
                 for (auto it = m_streams.begin(); it != m_streams.end();) {
                     if (it.value() == socket || !it.value()) {
                         if (const SessionPtr s = d->sessions.value(it.key()))

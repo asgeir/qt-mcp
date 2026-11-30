@@ -45,12 +45,24 @@ QJsonObject rectJson(const QRectF &r)
                         { QStringLiteral("height"), r.height() } };
 }
 
+/// @brief @p value as QMetaEnum takes it: quint64 since Qt 6.9, int before.
+///
+/// Converting a negative value to quint64 sign-extends it, which Qt 6.9 expects.
+auto metaEnumValue(int value)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    return static_cast<quint64>(value);
+#else
+    return value;
+#endif
+}
+
 /// @brief The key name of a Q_ENUM value (or its number).
 template <typename E>
 QString enumKey(E value)
 {
     const QMetaEnum me = QMetaEnum::fromType<E>();
-    const char *key = me.valueToKey(static_cast<int>(value));
+    const char *key = me.valueToKey(metaEnumValue(static_cast<int>(value)));
     return key ? QString::fromLatin1(key) : QString::number(static_cast<int>(value));
 }
 

@@ -33,11 +33,11 @@ protected:
         table->setHorizontalHeaderLabels(
                 { QStringLiteral("Name"), QStringLiteral("Qty"), QStringLiteral("Note") });
         for (int r = 0; r < 100; ++r) {
-            auto *name = new QStandardItem(QStringLiteral("row %1").arg(r));
-            name->setCheckable(true);
-            name->setCheckState(r % 2 ? Qt::Checked : Qt::Unchecked);
-            name->setToolTip(QStringLiteral("tip %1").arg(r));
-            table->setItem(r, 0, name);
+            auto *nameItem = new QStandardItem(QStringLiteral("row %1").arg(r));
+            nameItem->setCheckable(true);
+            nameItem->setCheckState(r % 2 ? Qt::Checked : Qt::Unchecked);
+            nameItem->setToolTip(QStringLiteral("tip %1").arg(r));
+            table->setItem(r, 0, nameItem);
             table->setItem(r, 1, new QStandardItem(QString::number(r * 10)));
             table->setItem(r, 2,
                            new QStandardItem(r == 42 ? QStringLiteral("the answer") : QString()));
@@ -221,7 +221,7 @@ TEST_F(ModelTest, LocateScrollsAndClicks)
 
 TEST_F(GuiTest, QuickViewsWithCppModels)
 {
-    QStringListModel list(
+    QStringListModel names(
             { QStringLiteral("alpha"), QStringLiteral("beta"), QStringLiteral("gamma") });
     QStandardItemModel grid(2, 2);
     grid.setItemRoleNames({ { Qt::DisplayRole, "display" }, { Qt::UserRole + 1, "price" } });
@@ -246,7 +246,7 @@ TEST_F(GuiTest, QuickViewsWithCppModels)
     item->setParentItem(quick->contentItem());
     auto *qlist = item->findChild<QObject *>(QStringLiteral("qlist"));
     auto *qtable = item->findChild<QObject *>(QStringLiteral("qtable"));
-    qlist->setProperty("model", QVariant::fromValue<QObject *>(&list));
+    qlist->setProperty("model", QVariant::fromValue<QObject *>(&names));
     qtable->setProperty("model", QVariant::fromValue<QObject *>(&grid));
     QTest::qWait(50); // let the views create their delegates
 

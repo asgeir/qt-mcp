@@ -65,14 +65,14 @@ TEST_F(ActionTest, ListsActionsInClosedMenus)
 
     const QJsonObject r = call(QStringLiteral("list_actions"),
                                { { QStringLiteral("text"), QStringLiteral("undo") } });
-    const QJsonArray list = r.value(QStringLiteral("structuredContent"))
-                                    .toObject()
-                                    .value(QStringLiteral("actions"))
-                                    .toArray();
-    ASSERT_EQ(list.size(), 1);
-    EXPECT_EQ(list.at(0).toObject().value(QStringLiteral("shortcut")).toString(),
+    const QJsonArray undoActions = r.value(QStringLiteral("structuredContent"))
+                                           .toObject()
+                                           .value(QStringLiteral("actions"))
+                                           .toArray();
+    ASSERT_EQ(undoActions.size(), 1);
+    EXPECT_EQ(undoActions.at(0).toObject().value(QStringLiteral("shortcut")).toString(),
               QStringLiteral("Ctrl+Z"));
-    EXPECT_EQ(list.at(0).toObject().value(QStringLiteral("id")).toString(),
+    EXPECT_EQ(undoActions.at(0).toObject().value(QStringLiteral("id")).toString(),
               ObjectTree::idFor(undo));
 }
 
