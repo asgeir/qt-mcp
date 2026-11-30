@@ -68,6 +68,14 @@ QTMCP_CORE_EXPORT QObject *find(const QString &spec, QString *errorMessage = nul
 /// @brief Whether @p object is reachable from the roots (and therefore safe to use).
 QTMCP_CORE_EXPORT bool contains(const QObject *object);
 
+/// @brief Whether @p object is of class @p className or inherits it.
+///
+/// Like QObject::inherits(), but a QML type also matches by the name it has
+/// in QML: Qt names the class of a type written in QML `ControlPanel_QMLTYPE_11`
+/// (or `ControlPanel_QML_3`), with a number that changes from run to run, and
+/// "ControlPanel" matches it.
+QTMCP_CORE_EXPORT bool isOfClass(const QObject *object, QStringView className);
+
 /// @brief One-line summary: `@id Class#name text="..." (hidden) (disabled)`.
 QTMCP_CORE_EXPORT QString describe(const QObject *object);
 

@@ -16,6 +16,7 @@
 #include <QtCore/QSize>
 #include <QtCore/QUrl>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <cmath>
@@ -145,6 +146,39 @@ bool contains(const QObject *object)
 
 namespace {
 
+/// @brief @p name without the `_QMLTYPE_<n>` or `_QML_<n>` suffix Qt gives a QML type's class.
+QLatin1StringView withoutQmlSuffix(QLatin1StringView name)
+{
+    for (const QLatin1StringView marker :
+         { QLatin1StringView("_QMLTYPE_"), QLatin1StringView("_QML_") }) {
+        const qsizetype at = name.lastIndexOf(marker);
+        if (at <= 0)
+            continue;
+        const QLatin1StringView digits = name.sliced(at + marker.size());
+        if (!digits.isEmpty() && std::all_of(digits.begin(), digits.end(), [](char c) {
+                return c >= '0' && c <= '9';
+            }))
+            return name.first(at);
+    }
+    return name;
+}
+
+} // namespace
+
+bool isOfClass(const QObject *object, QStringView className)
+{
+    if (!object || className.isEmpty())
+        return false;
+    for (const QMetaObject *mo = object->metaObject(); mo; mo = mo->superClass()) {
+        const QLatin1StringView name(mo->className());
+        if (className == name || className == withoutQmlSuffix(name))
+            return true;
+    }
+    return false;
+}
+
+namespace {
+
 /// @brief One parsed segment of an object spec.
 struct Segment
 {
@@ -192,10 +226,9 @@ std::optional<Segment> parseSegment(const QString &text, QString *error)
 /// @brief Whether @p o matches @p s (ignoring mnemonic ampersands in property values).
 bool matches(const QObject *o, const Segment &s)
 {
-    if (!s.bare.isEmpty() && o->objectName() != s.bare
-        && !o->inherits(s.bare.toLatin1().constData()))
+    if (!s.bare.isEmpty() && o->objectName() != s.bare && !isOfClass(o, s.bare))
         return false;
-    if (!s.className.isEmpty() && !o->inherits(s.className.toLatin1().constData()))
+    if (!s.className.isEmpty() && !isOfClass(o, s.className))
         return false;
     if (!s.objectName.isEmpty() && o->objectName() != s.objectName)
         return false;

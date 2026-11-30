@@ -25,7 +25,8 @@ namespace {
 
 /// @brief Object-spec syntax, appended to tool descriptions.
 constexpr QLatin1StringView kObjectSpecHelp(
-        "Object spec: an id like '@0x7f..' from object_tree, an objectName or class name, "
+        "Object spec: an id like '@0x7f..' from object_tree, an objectName or class name (a "
+        "type written in QML matches by its QML name, e.g. 'ControlPanel'), "
         "'Class#objectName', 'Class[property=value]' (e.g. 'QPushButton[text=OK]'), or a "
         "'/'-separated "
         "path of those where each part is searched below the previous one.");
@@ -61,7 +62,7 @@ public:
     explicit TreePrinter(const QJsonObject &args)
         : m_maxDepth(qBound(0, args.value(QStringLiteral("depth")).toInt(8), 64)),
           m_maxNodes(qBound(1, args.value(QStringLiteral("maxNodes")).toInt(500), 20000)),
-          m_className(args.value(QStringLiteral("className")).toString().toLatin1()),
+          m_className(args.value(QStringLiteral("className")).toString()),
           m_visibleOnly(args.value(QStringLiteral("visibleOnly")).toBool(m_className.isEmpty()))
     {
     }
@@ -76,7 +77,7 @@ public:
             noteHidden(o);
             return;
         }
-        const bool print = m_className.isEmpty() || o->inherits(m_className.constData());
+        const bool print = m_className.isEmpty() || isOfClass(o, m_className);
         if (print && !addLine(o, indent))
             return;
         const QObjectList kids = children(o);
@@ -167,7 +168,7 @@ private:
 
     int m_maxDepth; ///< Deepest level printed.
     int m_maxNodes; ///< Most lines printed.
-    QByteArray m_className; ///< Only print objects inheriting this (empty: all).
+    QString m_className; ///< Only print objects of this class or inheriting it (empty: all).
     bool m_visibleOnly; ///< Skip hidden subtrees.
     QStringList m_lines; ///< Output so far.
     QSet<QObject *> m_seen; ///< Visited objects (guards against cycles in custom trees).
@@ -226,7 +227,8 @@ void installObjectTree(Server &server)
             { QStringLiteral("className"),
               Schema::property(
                       "string",
-                      QStringLiteral("Only print objects inheriting this class, e.g. 'QAction' "
+                      QStringLiteral("Only print objects of this class or inheriting it, e.g. "
+                                     "'QAction', or a QML type written in QML, e.g. 'ControlPanel' "
                                      "(their ancestors are still traversed, "
                                      "including hidden ones unless visibleOnly is true).")) },
     });

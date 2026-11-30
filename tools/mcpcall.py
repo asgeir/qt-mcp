@@ -2,7 +2,9 @@
 """mcpcall: call MCP tools on a QtMcp HTTP server from the command line.
 
 Usage:
-    mcpcall.py list                          list the server's tools
+    mcpcall.py list                          list the server's tools, one line each
+    mcpcall.py describe [<tool> ...]         each tool's full description and arguments
+                                             (every tool if none is named)
     mcpcall.py <tool> ['<json arguments>']   call a tool and print its result
     mcpcall.py reset                         forget the session (start a new one)
 
@@ -29,6 +31,7 @@ import http.client
 import json
 import os
 import sys
+import textwrap
 import urllib.parse
 
 
@@ -103,6 +106,38 @@ def request(url, method, params):
     return body["result"]
 
 
+def first_sentence(text):
+    """The first sentence of a tool description, for list."""
+    text = " ".join(text.split())
+    end = text.find(". ")
+    return text if end < 0 else text[:end + 1]
+
+
+def describe(tool):
+    """A tool's name, title, description and arguments, as describe prints them."""
+    lines = [tool["name"] + (f": {tool['title']}" if tool.get("title") else "")]
+    lines += textwrap.wrap(" ".join(tool.get("description", "").split()), 78,
+                           initial_indent="  ", subsequent_indent="  ")
+    schema = tool.get("inputSchema", {})
+    required = set(schema.get("required", []))
+    properties = schema.get("properties", {})
+    if properties:
+        lines.append("  Arguments:")
+    for name, prop in sorted(properties.items(), key=lambda p: p[0] not in required):
+        kind = prop.get("type", "")
+        if "enum" in prop:
+            kind = " | ".join(json.dumps(v) for v in prop["enum"])
+        elif kind == "array" and "items" in prop:
+            items = prop["items"]
+            kind = "array of " + (" | ".join(json.dumps(v) for v in items["enum"])
+                                  if "enum" in items else items.get("type", "values"))
+        head = f"    {name} ({kind}{', required' if name in required else ''})"
+        text = " ".join(prop.get("description", "").split())
+        lines += textwrap.wrap(f"{head}: {text}" if text else head, 78,
+                               subsequent_indent="        ")
+    return "\n".join(lines)
+
+
 def main():
     args = sys.argv[1:]
     url = os.environ.get("QTMCP_URL", "http://127.0.0.1:8765/mcp")
@@ -129,7 +164,16 @@ def main():
             return
         if command == "list":
             for tool in request(url, "tools/list", {})["tools"]:
-                print(f"{tool['name']:22} {tool.get('title', '')}")
+                print(f"{tool['name']:22} {first_sentence(tool.get('description', ''))}")
+            print("\n`mcpcall.py describe <tool>` gives a tool's full description and arguments.")
+            return
+        if command == "describe":
+            tools = request(url, "tools/list", {})["tools"]
+            wanted = args[1:]
+            unknown = [n for n in wanted if n not in {t["name"] for t in tools}]
+            if unknown:
+                sys.exit(f"mcpcall: no such tool: {', '.join(unknown)} (see `mcpcall.py list`)")
+            print("\n\n".join(describe(t) for t in tools if not wanted or t["name"] in wanted))
             return
         arguments = json.loads(args[1]) if len(args) > 1 else {}
         result = request(url, "tools/call", {"name": command, "arguments": arguments})

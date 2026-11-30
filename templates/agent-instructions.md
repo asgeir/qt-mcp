@@ -19,8 +19,9 @@ application before saying they work.
   connection before answering" was cut off by a restart; send it again.
 - **Only if those tools aren't connected,** use
   `python3 third_party/qt-mcp/tools/mcpcall.py <tool> '<json>'` with
-  `QTMCP_URL=http://127.0.0.1:8765/mcp`. Run `mcpcall.py list` first to read
-  the tools' descriptions. Screenshots are saved as PNG files you can open.
+  `QTMCP_URL=http://127.0.0.1:8765/mcp`. Run `mcpcall.py describe` first to
+  read every tool's description and arguments. Screenshots are saved as PNG
+  files you can open.
 - **Its output:** `python3 third_party/qt-mcp/tools/qtmcp-run log -n 100`.
   `events_read` and `events_wait` give you the same Qt log, filterable.
 - **Stop it** when you are done: `qtmcp-run stop`.

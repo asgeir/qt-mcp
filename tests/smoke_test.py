@@ -448,6 +448,14 @@ def run_launcher():
             check(status == 0 and "ready:" in out, f"start waits until ready: {out.strip().splitlines()[-1:]}")
             status, out = run("app_info", tool=True)
             check(status == 0 and "qtmcp-widgets-demo" in out, "mcpcall.py talks to it")
+            status, out = run("list", tool=True)
+            check(status == 0 and "window_resize" in out and "Resize a top-level window" in out,
+                  "mcpcall.py list gives each tool's first sentence")
+            status, out = run("describe", "window_resize", tool=True)
+            check(status == 0 and "Arguments:" in out and "settleMs (integer)" in out
+                  and "object_layout" in out, f"mcpcall.py describe gives the arguments: {out[:200]}")
+            status, out = run("describe", "no_such_tool", tool=True)
+            check(status != 0 and "no such tool" in out, "mcpcall.py describe names an unknown tool")
             status, out = run("restart")
             check(status == 0 and "ready:" in out, "restart")
             status, out = run("app_info", tool=True)

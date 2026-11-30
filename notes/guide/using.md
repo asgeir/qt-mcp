@@ -279,7 +279,8 @@ their descriptions: see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-con
 
 ```bash
 export QTMCP_URL=http://127.0.0.1:8765/mcp
-python3 tools/mcpcall.py list
+python3 tools/mcpcall.py list                                        # one line per tool
+python3 tools/mcpcall.py describe object_layout                      # its description and arguments
 python3 tools/mcpcall.py screenshot                                  # saves mcpcall-1.png
 python3 tools/mcpcall.py mouse_click '{"object": "QPushButton[text=OK]"}'
 ```
@@ -688,6 +689,7 @@ Tools that act on an object take an *object spec*:
 | `saveButton` | The first object whose `objectName` *or* class name is `saveButton` |
 | `#saveButton` | The first object whose `objectName` is `saveButton` |
 | `QPushButton` | The first object that inherits `QPushButton` |
+| `ControlPanel` | The first object of a type written in QML (`ControlPanel.qml`). Qt names its class `ControlPanel_QMLTYPE_11`, with a number that changes from run to run; the QML name matches it. Built-in QML types go by their C++ class: `QQuickFlow` for `Flow`. |
 | `QPushButton#save` | Class and objectName together |
 | `QPushButton[text=Save]` | Class plus a property value. `&` mnemonics are ignored, so `Save` matches `&Save`. |
 | `[text=Save]` | Any object with that property value |

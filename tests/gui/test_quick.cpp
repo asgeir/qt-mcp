@@ -6,7 +6,9 @@
 #include <qtmcp/objecttree.h>
 
 #include <QtCore/QJsonArray>
+#include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QTemporaryDir>
 
 using namespace QtMcp;
 using namespace QtMcpTest;
@@ -90,6 +92,41 @@ TEST_F(GuiTest, QuickHitTestFollowsPaintOrder)
     ASSERT_TRUE(info);
     EXPECT_TRUE(info->value(QStringLiteral("itemsAbove")).toArray().isEmpty())
             << QJsonDocument(*info).toJson().toStdString();
+}
+
+TEST_F(GuiTest, QmlTypesMatchByTheirQmlName)
+{
+    // Qt names the class of a type written in QML "ControlPanel_QMLTYPE_<n>",
+    // with a number that changes from run to run.
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto write = [&dir](const QString &name, const QByteArray &text) {
+        QFile f(dir.filePath(name));
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(text);
+    };
+    write(QStringLiteral("ControlPanel.qml"),
+          "import QtQuick\nRectangle { width: 50; height: 50; property int speed: 3 }\n");
+    write(QStringLiteral("Main.qml"),
+          "import QtQuick\nWindow { objectName: \"panelWin\"; width: 100; height: 100; "
+          "visible: true; ControlPanel { objectName: \"panel\" } }\n");
+    QQmlComponent component(&engine, QUrl::fromLocalFile(dir.filePath(QStringLiteral("Main.qml"))));
+    const std::unique_ptr<QObject> win(component.create());
+    ASSERT_TRUE(win) << component.errorString().toStdString();
+    auto *panel = win->findChild<QObject *>(QStringLiteral("panel"));
+    ASSERT_NE(panel, nullptr);
+    ASSERT_TRUE(QByteArray(panel->metaObject()->className()).startsWith("ControlPanel_QML"))
+            << panel->metaObject()->className();
+
+    EXPECT_TRUE(ObjectTree::isOfClass(panel, u"ControlPanel"));
+    EXPECT_TRUE(ObjectTree::isOfClass(panel, u"QQuickRectangle")); // and what it inherits
+    EXPECT_FALSE(ObjectTree::isOfClass(panel, u"Control"));
+    EXPECT_FALSE(ObjectTree::isOfClass(panel, u"ControlPanel_QML"));
+    EXPECT_EQ(ObjectTree::find(QStringLiteral("panelWin/ControlPanel")), panel);
+    EXPECT_EQ(ObjectTree::find(QStringLiteral("ControlPanel[speed=3]")), panel);
+    const QString t = text(QStringLiteral("object_tree"),
+                           { { QStringLiteral("className"), QStringLiteral("ControlPanel") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("#panel"))) << t.toStdString();
 }
 
 TEST_F(GuiTest, QuickScreenshot)

@@ -126,7 +126,7 @@ Both survive restarts.
 tools appear among the agent's own tools, with their descriptions and
 argument schemas. That matters more than it seems: an agent picks the tools
 it can see. With `mcpcall.py`, it only learns what there is if it runs
-`mcpcall.py list` and reads the output. Without that, it tends to stick to
+`mcpcall.py describe` and reads the output. Without that, it tends to stick to
 the few tools it already knows, and to ask you to check by hand what a tool
 could have checked. The bridge also needs no HTTP. Put this in
 `.mcp.json`:
