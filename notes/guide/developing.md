@@ -138,6 +138,9 @@ hooks.
   Doxygen when CMake didn't find them, and the Docker test skips without
   Docker. CI sets `QTMCP_REQUIRE_TOOLS=1`, which turns those skips into
   failures, so a broken install can't pass as green.
+- **Why a job failed** is on the run's summary page: `check.py` also prints a
+  failing step's output as an error annotation there. The full logs need a
+  GitHub sign-in.
 - **Not in CI:** coverage, the sanitizers and the fuzzers. Run them yourself
   when they apply, as below.
 - **Changing a tool version:** update `mise.toml` and the `env` block at the

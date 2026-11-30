@@ -76,38 +76,39 @@ protected:
         restore("QTMCP_TRUST_FILE", m_savedTrust);
     }
 
-    /// @brief Uses the project library of checkout @p name.
-    void useProject(const QString &name)
+    /// @brief Uses the project library of checkout @p checkout.
+    void useProject(const QString &checkout)
     {
-        const QString dir = tmp.filePath(name + QStringLiteral("/.qtmcp/qml"));
+        const QString dir = tmp.filePath(checkout + QStringLiteral("/.qtmcp/qml"));
         QDir().mkpath(dir);
         qputenv("QTMCP_QML_LIBRARY", dir.toUtf8());
     }
 
-    /// @brief The project library of checkout @p name.
-    QString projectDir(const QString &name = QStringLiteral("a")) const
+    /// @brief The project library of checkout @p checkout.
+    QString projectDir(const QString &checkout = QStringLiteral("a")) const
     {
-        return tmp.filePath(name + QStringLiteral("/.qtmcp/qml"));
+        return tmp.filePath(checkout + QStringLiteral("/.qtmcp/qml"));
     }
     /// @brief The user library.
     QString userDir() const { return tmp.filePath(QStringLiteral("config/qtmcp/qml")); }
     /// @brief The trust file.
     QString trustFile() const { return tmp.filePath(QStringLiteral("config/qtmcp/trust.json")); }
 
-    /// @brief Saves @p qml as @p name, with extra arguments.
-    QJsonObject save(const QString &name, const QString &qml, const QJsonObject &extra = { })
+    /// @brief Saves @p qml as template @p templateName, with extra arguments.
+    QJsonObject save(const QString &templateName, const QString &qml,
+                     const QJsonObject &extra = { })
     {
         QJsonObject args = extra;
-        args.insert(QStringLiteral("name"), name);
+        args.insert(QStringLiteral("name"), templateName);
         args.insert(QStringLiteral("qml"), qml);
         return call(QStringLiteral("qml_template_save"), args);
     }
 
-    /// @brief Opens template @p name, with extra arguments.
-    QJsonObject open(const QString &name, const QJsonObject &extra = { })
+    /// @brief Opens template @p templateName, with extra arguments.
+    QJsonObject open(const QString &templateName, const QJsonObject &extra = { })
     {
         QJsonObject args = extra;
-        args.insert(QStringLiteral("template"), name);
+        args.insert(QStringLiteral("template"), templateName);
         return call(QStringLiteral("ui_open_qml"), args);
     }
 

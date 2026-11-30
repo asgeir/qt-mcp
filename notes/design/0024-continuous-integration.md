@@ -107,6 +107,21 @@ they fail instead.
   workflow and the commands. This is worth revisiting if the versions do
   drift.
 
+## Implementation notes
+
+- **The first run found a real problem on Linux.** GCC's `-Wshadow` reports a
+  function parameter that has the same name as a member of a base class.
+  Clang doesn't. Four helpers in `test_qmltemplates.cpp` took a `name`
+  parameter, which shadowed `GuiTest::name`, so the build broke on GCC with
+  `-Werror`. This had been the case since the template library was added, and
+  nobody ran the Docker test in between. Fixed in "Fix the GCC build, and
+  show CI failures without signing in" (2026-11-30).
+- **GitHub shows a run's logs only to signed-in users,** even for a public
+  repository. Annotations are public, so `check.py` now also prints a failing
+  step's output as an `::error` annotation when it runs on GitHub Actions.
+  That lets anyone see why a run failed from its summary page, including a
+  contributor looking at their pull request. Same commit.
+
 ## Decisions
 
 - **Coverage, sanitizers and fuzzing stay out of CI for now.** Coverage

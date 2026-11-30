@@ -7,6 +7,7 @@ Commands:
     format        format every tracked C++ file in place (Qt style, .clang-format)
     format-check  fail if any tracked C++ file isn't formatted
     test          build, then the unit tests and the end-to-end smoke test
+    smoke-threaded  the smoke test with QTMCP_THREADED=1 (after test)
     lint          clang-tidy, Doxygen and the documentation link check
     pre-commit    what the pre-commit hook runs (see below)
     pre-push      what the pre-push hook runs: format-check, test, the smoke test
@@ -24,6 +25,8 @@ pre-commit checks what is being committed:
 Environment:
     QTMCP_BUILD_DIR   the build directory to use (default: build); configured
                       as a Debug build with Ninja if it doesn't exist
+    GITHUB_ACTIONS    when "true" (as GitHub sets it), a failing step's output is also
+                      printed as an error annotation, readable without signing in
     QTMCP_REQUIRE_TOOLS  if set, lint fails when clang-tidy or Doxygen wasn't found
                       when configuring, instead of skipping that check (as CI does)
     CLANG_FORMAT      the clang-format to use (default: the one on PATH, as
@@ -54,9 +57,24 @@ def git(*args, input=None):
     return subprocess.run(["git", *args], cwd=ROOT, input=input, capture_output=True, text=text, check=True).stdout
 
 
+CURRENT_STEP = ""
+
+
 def step(name):
+    global CURRENT_STEP
+    CURRENT_STEP = name
     print(f"--- {name}", flush=True)
     return time.monotonic()
+
+
+def show_failure(lines):
+    """Prints the end of a failed command's output; on GitHub Actions, also as an error annotation,
+    which the run's summary page shows without signing in (its logs need a sign-in)."""
+    print("\n".join("    " + line for line in lines))
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        text = "\n".join(lines).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        title = CURRENT_STEP.replace("%", "%25").replace(",", "%2C").replace(":", "%3A")
+        print(f"::error title={title}::{text}", flush=True)
 
 
 def done(start, ok=True, note=""):
@@ -68,8 +86,7 @@ def run(command, tail=40):
     """Runs command in the repository; prints the end of its output if it fails. Returns success."""
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     if result.returncode != 0:
-        output = (result.stdout + result.stderr).splitlines()
-        print("\n".join("    " + line for line in output[-tail:]))
+        show_failure((result.stdout + result.stderr).splitlines()[-tail:])
     return result.returncode == 0
 
 
@@ -190,7 +207,7 @@ def smoke_test(threaded=False):
     command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
     if result.returncode != 0:
-        print("\n".join("    " + line for line in (result.stdout + result.stderr).splitlines()[-40:]))
+        show_failure((result.stdout + result.stderr).splitlines()[-40:])
     return done(start, result.returncode == 0)
 
 
@@ -220,7 +237,7 @@ def cmake_target(name, label, crash_retries=0):
         if re.search(r"(warning|error):", output):
             break  # a real finding: don't retry
         # Otherwise it crashed without a word: try again, if retries are left.
-    print("\n".join("    " + line for line in output.splitlines()[-40:]))
+    show_failure(output.splitlines()[-40:])
     return done(start, False)
 
 
@@ -289,6 +306,7 @@ def install_hooks():
 
 def main():
     commands = {"format": format_all, "format-check": format_check, "test": test, "lint": lint,
+                "smoke-threaded": lambda: smoke_test(threaded=True),
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         print(__doc__)

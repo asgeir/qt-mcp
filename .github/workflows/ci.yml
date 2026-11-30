@@ -78,9 +78,7 @@ jobs:
         run: python tools/check.py test
 
       - name: Smoke test with QTMCP_THREADED=1
-        env:
-          QTMCP_THREADED: "1"
-        run: python tests/smoke_test.py build
+        run: python tools/check.py smoke-threaded
 
   lint:
     runs-on: ubuntu-24.04
