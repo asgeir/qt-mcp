@@ -92,12 +92,17 @@ Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
 | `run` | The program and its arguments. Paths are relative to the file. |
 | `env` | Extra environment variables, e.g. `QT_LOGGING_RULES`, or `QT_QPA_PLATFORM: offscreen` to keep windows off your screen. |
 | `local` | Local socket name; sets `QTMCP_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
-| `http` | Port; sets `QTMCP_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 8765 to 9764; `"{instance:9000-9099}"` picks from another range. |
-| `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. |
+| `http` | Port; sets `QTMCP_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
+| `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `qtmcp-run` runs the binary inside it. |
 | `bridge` | The path of `qtmcp-bridge`, for `qtmcp-run bridge`. Optional: by default, QtMcp's `build/tools/bridge`, then `PATH`. |
 | `readyTimeout` | Seconds to wait for the listeners (default 30). |
 
-Add `.qtmcp-run/` to your `.gitignore`: it holds the process id and the logs.
+Add `.qtmcp-run/` and `.qtmcp-run.local.json` to your `.gitignore`. The
+directory holds the process id, the logs and `endpoint.json`. The file is
+optional and holds this machine's settings: its keys replace those of
+`.qtmcp-run.json`, and its `env` adds to the shared one. Use it for what
+differs per machine, such as `QT_QPA_PLATFORM` or another port range. A copy
+started from the IDE doesn't read it.
 
 Then try it:
 
@@ -296,16 +301,29 @@ once:
   all arrive at the same endpoint without being told.
 - **`QTMCP_LOCAL=myapp-mcp-{instance}`** becomes
   `myapp-mcp-amber-falcon-tide`.
-- **`QTMCP_HTTP={instance}`** becomes a port from 8765 to 9764 chosen by the
-  key, and `{instance:9000-9099}` one from that range. A host can come
-  first: `0.0.0.0:{instance}`.
+- **`QTMCP_HTTP={instance}`** becomes a port from 28600 to 29599 chosen by
+  the key, and `{instance:9000-9099}` one from that range. A host can come
+  first: `0.0.0.0:{instance}`. If the port is taken, the application takes
+  the next free one in the range, and `qtmcp-run` asks it which, so
+  `endpoint.json` has the port it really got.
 - **`app_info`** gives the `executable`, the `workingDirectory`, the
   `instance` and the `endpoints`, so an agent can check that it is talking to
   its own checkout's copy.
 
-Socket names won't collide in practice. Ports can: with five checkouts,
-about one time in a hundred two of them get the same port. `qtmcp-run` then
-says which build holds it, and another range for one checkout settles it.
+Socket names won't collide in practice. Ports can, about one time in a
+hundred with five checkouts, and then the second copy simply takes the next
+port ([design 0019](../design/0019-avoiding-port-clashes.md)). `mcpcall.py`
+checks, when it starts a session, that the copy at the URL in
+`endpoint.json` is this checkout's build, and says so if it isn't: a copy
+started from the IDE may since have taken another port. `qtmcp-run endpoint`
+then finds the right one.
+
+**Spelling and bundles.** The key comes from the executable's path as the
+system reports it, so `qtmcp-run` uses the same: on macOS, the spelling the
+disk has, whatever capitals `.qtmcp-run.json` uses, and for an `.app` bundle,
+the binary inside it, which it then runs directly so that it gets the
+environment. Run the bundle, not `open`, which starts it through Launch
+Services.
 
 **For development builds only.** `{instance}` belongs to
 `listenFromEnvironment()`, which a release build never calls: see
@@ -321,9 +339,8 @@ name or port, and `qtmcp-run` says which, from that copy's `app_info`:
   stopping it; the instructions template says so.
 - *another build:* another checkout's copy holds the endpoint. With fixed
   names, use `{instance}` ([Several checkouts](#several-checkouts)). With
-  `{instance}`, two checkouts got the same port, which is unlikely but
-  possible: give one of them another range, such as
-  `"http": "{instance:9800-9899}"`.
+  `{instance}`, a taken port isn't a problem: the application takes the
+  next one.
 
 **Tool calls time out.** The application is probably paused in the
 debugger, at a breakpoint or after a crash. Its event loop isn't running,

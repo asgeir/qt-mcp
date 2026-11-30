@@ -59,6 +59,7 @@ def write_private(path, text):
 
 
 TOKEN = os.environ.get("QTMCP_TOKEN", "")
+EXPECTED_EXECUTABLE = None  # with a URL from endpoint.json: the build it belongs to
 
 
 def post(url, message, session=None):
@@ -87,8 +88,25 @@ def new_session(url):
     if status != 200 or not session:
         sys.exit(f"mcpcall: initialize failed (HTTP {status}): {body}")
     post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
+    if EXPECTED_EXECUTABLE:
+        check_executable(url, session)
     write_private(session_file(url), session)
     return session
+
+
+def check_executable(url, session):
+    """Stops if the server at url, found through endpoint.json, is another build's copy.
+
+    The URL was right when qtmcp-run wrote it, but a copy started since may have
+    taken another port, and another checkout's copy this one (design 0019).
+    """
+    status, _, body = post(url, {"jsonrpc": "2.0", "id": 0, "method": "tools/call",
+                                 "params": {"name": "app_info", "arguments": {}}}, session)
+    info = ((body or {}).get("result") or {}).get("structuredContent") if isinstance(body, dict) else None
+    found = (info or {}).get("executable")
+    if status == 200 and found and found != EXPECTED_EXECUTABLE:
+        sys.exit(f"mcpcall: {url} is {found}, not this checkout's {EXPECTED_EXECUTABLE}. "
+                 "Run `qtmcp-run endpoint` to find this checkout's copy.")
 
 
 def request(url, method, params):
@@ -141,7 +159,7 @@ def describe(tool):
 
 
 def endpoint_url():
-    """The "url" of the nearest .qtmcp-run/endpoint.json, from here upwards, or None.
+    """The "url" and "executable" of the nearest .qtmcp-run/endpoint.json, from here upwards.
 
     qtmcp-run writes it with this checkout's endpoints, so with several
     checkouts, each one's mcpcall.py reaches its own application.
@@ -150,20 +168,24 @@ def endpoint_url():
     while True:
         try:
             with open(os.path.join(here, ".qtmcp-run", "endpoint.json"), encoding="utf-8") as f:
-                url = json.load(f).get("url")
-            if url:
-                return url
+                record = json.load(f)
+            if record.get("url"):
+                return record["url"], record.get("executable")
         except (OSError, ValueError, AttributeError):
             pass
         parent = os.path.dirname(here)
         if parent == here:
-            return None
+            return None, None
         here = parent
 
 
 def main():
     args = sys.argv[1:]
-    url = os.environ.get("QTMCP_URL") or endpoint_url() or "http://127.0.0.1:8765/mcp"
+    url = os.environ.get("QTMCP_URL")
+    if not url:
+        global EXPECTED_EXECUTABLE
+        url, EXPECTED_EXECUTABLE = endpoint_url()
+        url = url or "http://127.0.0.1:8765/mcp"
     image = None
     while args and args[0].startswith("--"):
         option = args.pop(0)

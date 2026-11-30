@@ -1107,50 +1107,81 @@ QString Server::localServerName() const
     return name;
 }
 
+namespace {
+
+/// @brief Where a QTMCP_HTTP value asks to listen: `<port>`, `<host>:<port>`, with
+///        `{instance}` in place of the port (designs 0018 and 0019).
+struct HttpSetting
+{
+    QHostAddress host{ QHostAddress::LocalHost }; ///< Address to bind.
+    quint16 port = 0; ///< Port to bind.
+};
+
+/// @brief The host part of a QTMCP_HTTP value (127.0.0.1, with a warning, if it is invalid).
+QHostAddress httpHost(QString hostPart)
+{
+    if (hostPart.startsWith(QLatin1Char('[')) && hostPart.endsWith(QLatin1Char(']')))
+        hostPart = hostPart.mid(1, hostPart.size() - 2);
+    if (hostPart == QLatin1StringView("localhost"))
+        return { QHostAddress::LocalHost };
+    if (QHostAddress parsed; parsed.setAddress(hostPart))
+        return parsed;
+    qWarning("QtMcp: invalid host in QTMCP_HTTP: %s (using 127.0.0.1)", qPrintable(hostPart));
+    return { QHostAddress::LocalHost };
+}
+
+/// @brief Parses QTMCP_HTTP's @p value, warning about what is wrong with it.
+///
+/// With `{instance}`, the port is the first free one of its range from the
+/// key's choice on, so two checkouts whose keys pick the same port don't clash
+/// (design 0019).
+std::optional<HttpSetting> httpSetting(const QString &value)
+{
+    QString error;
+    const auto range = Instance::portRange(value, &error);
+    if (!error.isEmpty()) {
+        qWarning("QtMcp: %s in QTMCP_HTTP: %s", qPrintable(error), qPrintable(value));
+        return std::nullopt;
+    }
+    HttpSetting setting;
+    const QString expanded = range ? Instance::expandHttp(value, &error).value_or(value) : value;
+    QString portPart = expanded;
+    if (const qsizetype colon = expanded.lastIndexOf(QLatin1Char(':')); colon >= 0) {
+        setting.host = httpHost(expanded.left(colon));
+        portPart = expanded.mid(colon + 1);
+    }
+    bool ok = false;
+    const uint port = portPart.toUInt(&ok);
+    if (!ok || port > 65535) {
+        qWarning("QtMcp: invalid port in QTMCP_HTTP: %s", qPrintable(value));
+        return std::nullopt;
+    }
+    setting.port = static_cast<quint16>(port);
+    if (range) {
+        setting.port = Instance::freePort(setting.host, *range);
+        if (setting.port == 0) {
+            qWarning("QtMcp: cannot listen: no free port in %u-%u for QTMCP_HTTP: %s", range->low,
+                     range->high, qPrintable(value));
+            return std::nullopt;
+        }
+    }
+    return setting;
+}
+
+} // namespace
+
 bool Server::listenFromEnvironment()
 {
     bool any = false;
-    const QString token = qEnvironmentVariable("QTMCP_TOKEN");
+    const QString http = qEnvironmentVariable("QTMCP_HTTP").trimmed();
+    if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http);
+        setting && listenHttp(setting->host, setting->port)) {
+        if (const QString token = qEnvironmentVariable("QTMCP_TOKEN"); !token.isEmpty())
+            setHttpAuthToken(token);
+        any = true;
+    }
 
     // {instance} gives each checkout an endpoint of its own (design 0018).
-    QString http = qEnvironmentVariable("QTMCP_HTTP").trimmed();
-    if (QString error; !http.isEmpty()) {
-        if (const auto expanded = Instance::expandHttp(http, &error)) {
-            http = *expanded;
-        } else {
-            qWarning("QtMcp: %s in QTMCP_HTTP: %s", qPrintable(error), qPrintable(http));
-            http.clear();
-        }
-    }
-    if (!http.isEmpty()) {
-        QHostAddress host(QHostAddress::LocalHost);
-        QString portPart = http;
-        const qsizetype colon = http.lastIndexOf(QLatin1Char(':'));
-        if (colon >= 0) {
-            QString hostPart = http.left(colon);
-            if (hostPart.startsWith(QLatin1Char('[')) && hostPart.endsWith(QLatin1Char(']')))
-                hostPart = hostPart.mid(1, hostPart.size() - 2);
-            if (hostPart == QLatin1StringView("localhost")) {
-                host = QHostAddress(QHostAddress::LocalHost);
-            } else if (QHostAddress parsed; parsed.setAddress(hostPart)) {
-                host = std::move(parsed);
-            } else {
-                qWarning("QtMcp: invalid host in QTMCP_HTTP: %s (using 127.0.0.1)",
-                         qPrintable(hostPart));
-            }
-            portPart = http.mid(colon + 1);
-        }
-        bool ok = false;
-        const uint port = portPart.toUInt(&ok);
-        if (!ok || port > 65535) {
-            qWarning("QtMcp: invalid port in QTMCP_HTTP: %s", qPrintable(http));
-        } else if (listenHttp(host, static_cast<quint16>(port))) {
-            if (!token.isEmpty())
-                setHttpAuthToken(token);
-            any = true;
-        }
-    }
-
     const QString local = Instance::expandLocal(qEnvironmentVariable("QTMCP_LOCAL").trimmed());
     if (!local.isEmpty() && listenLocal(local))
         any = true;

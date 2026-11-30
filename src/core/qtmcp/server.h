@@ -143,7 +143,8 @@ public:
     /// For development setups with several checkouts, `{instance}` in
     /// `QTMCP_LOCAL` is replaced by instanceKey(), e.g. `myapp-mcp-{instance}`,
     /// and in `QTMCP_HTTP`, `{instance}` or `{instance:<low>-<high>}` by a port
-    /// from that range (default 8765-9764) chosen by the key. A release build
+    /// from that range (default 28600-29599) chosen by the key, or the next
+    /// free one after it if that one is taken. A release build
     /// shouldn't call this function at all (see release.md).
     ///
     /// @return Whether at least one listener was started.

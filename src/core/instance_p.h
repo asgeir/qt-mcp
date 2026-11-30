@@ -4,15 +4,25 @@
 /// @brief Private: the `{instance}` placeholder in QTMCP_LOCAL and QTMCP_HTTP (design 0018).
 
 #include <QtCore/QString>
+#include <QtNetwork/QHostAddress>
 
 #include <optional>
 
 namespace QtMcp::Instance {
 
-/// @brief The first port of the default `{instance}` range.
-constexpr quint16 kDefaultPortLow = 8765;
+/// @brief The first port of the default `{instance}` range (design 0019: away from
+///        common development ports, below the ephemeral and NodePort ranges).
+constexpr quint16 kDefaultPortLow = 28600;
 /// @brief The last port of the default `{instance}` range.
-constexpr quint16 kDefaultPortHigh = 9764;
+constexpr quint16 kDefaultPortHigh = 29599;
+
+/// @brief The ports `{instance}` in a QTMCP_HTTP value may use, and the first choice.
+struct PortRange
+{
+    quint16 low = kDefaultPortLow; ///< First port of the range.
+    quint16 high = kDefaultPortHigh; ///< Last port of the range.
+    quint16 first = kDefaultPortLow; ///< The key's choice, tried first.
+};
 
 /// @brief The 33-bit number behind the instance key of @p path.
 quint64 keyBits(const QString &path);
@@ -20,7 +30,18 @@ quint64 keyBits(const QString &path);
 /// @brief @p value with `{instance}` replaced by the instance key.
 QString expandLocal(const QString &value);
 
-/// @brief @p value with `{instance}` or `{instance:<low>-<high>}` replaced by a port.
+/// @brief The range of `{instance}` or `{instance:<low>-<high>}` in @p value.
+/// @return The range, or std::nullopt: with @p error empty if there is no placeholder,
+///         set if the range is invalid.
+std::optional<PortRange> portRange(const QString &value, QString *error);
+
+/// @brief The first port of @p range, from its first choice on and wrapping around, that
+///        @p host can listen on right now, or 0 if none. Tested quietly, with a throwaway
+///        QTcpServer, so taken ports print nothing (design 0019).
+quint16 freePort(const QHostAddress &host, const PortRange &range);
+
+/// @brief @p value with `{instance}` or `{instance:<low>-<high>}` replaced by the key's
+///        first-choice port.
 /// @return The expanded value, or std::nullopt with @p error set if the range is invalid.
 std::optional<QString> expandHttp(const QString &value, QString *error);
 

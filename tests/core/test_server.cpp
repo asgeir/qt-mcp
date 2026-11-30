@@ -666,6 +666,36 @@ TEST(ServerEnvironment, InstanceInTheEnvironment)
             << s.localServerName().toStdString();
 }
 
+TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
+{
+    // Design 0019: with {instance}, a taken port means the next one, not a failure.
+    QString error;
+    const auto range = Instance::portRange(QStringLiteral("{instance:41000-41009}"), &error);
+    ASSERT_TRUE(range) << error.toStdString();
+    QTcpServer holder;
+    ASSERT_TRUE(holder.listen(QHostAddress::LocalHost, range->first));
+    const quint16 next = range->first == range->high ? range->low : range->first + 1;
+    EXPECT_EQ(Instance::freePort(QHostAddress::LocalHost, *range), next);
+    {
+        const EnvGuard h("QTMCP_HTTP", "{instance:41000-41009}");
+        const EnvGuard l("QTMCP_LOCAL", QByteArray());
+        Server s;
+        ASSERT_TRUE(s.listenFromEnvironment());
+        EXPECT_EQ(s.httpPort(), next);
+    }
+    // A range with no free port: one warning, no listener.
+    const QByteArray only = "{instance:" + QByteArray::number(range->first) + '-'
+            + QByteArray::number(range->first) + '}';
+    const EnvGuard h("QTMCP_HTTP", only);
+    const EnvGuard l("QTMCP_LOCAL", QByteArray());
+    Server s;
+    EXPECT_FALSE(s.listenFromEnvironment());
+    // A fixed port that is taken still fails, as before.
+    const EnvGuard fixed("QTMCP_HTTP", QByteArray::number(range->first));
+    Server t;
+    EXPECT_FALSE(t.listenFromEnvironment());
+}
+
 TEST(ServerEnvironment, LocalSocket)
 {
     const QString n = uniqueName(QStringLiteral("env"));

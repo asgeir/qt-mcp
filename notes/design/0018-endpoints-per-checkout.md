@@ -7,6 +7,7 @@
 | **Updated** | 2026-11-30 |
 | **Implemented in** | "Give each checkout its own endpoint with {instance}" (2026-11-30) |
 | **Updates** | [0010](0010-agent-loop.md) |
+| **Updated by** | [0019](0019-avoiding-port-clashes.md) (taken ports, the default range) |
 | **Related** | [0002](0002-core-server.md), [0006](0006-containers.md) |
 
 ## Summary
@@ -289,6 +290,18 @@ All in "Give each checkout its own endpoint with {instance}" (2026-11-30):
   HTTP never answers, so it now reads them while it waits, and stops at the
   first one.
 - **`qtmcp-run bridge --hold`** passes `--hold` on to the bridge.
+- **After feedback, in "Avoid port clashes between checkouts, and fix two
+  key mismatches" (2026-11-30):**
+  - *Ports:* [0019](0019-avoiding-port-clashes.md) replaces "clashes are
+    reported" with "the next free port is taken", and moves the default
+    range to 28600-29599, away from 8888, 9000 and 9090.
+  - *Spelling:* `os.path.realpath()` keeps the capitals a path was written
+    with, while Qt gives the disk's spelling, so on a case-insensitive disk
+    a `run[0]` written with other capitals gave another key. `qtmcp-run`
+    now asks macOS for the disk's spelling (`F_GETPATH`).
+  - *Bundles:* the design said to set `"executable"` for an `.app` bundle.
+    `qtmcp-run` now finds the binary itself, from the bundle's
+    `CFBundleExecutable`, and runs that binary, so it gets the environment.
 - **The smoke test waited for a socket *file*,** which a copy stopped with
   SIGTERM leaves behind, so the next case raced. It waits for a connection
   instead.

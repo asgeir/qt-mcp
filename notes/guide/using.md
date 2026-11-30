@@ -184,8 +184,9 @@ It returns `true` if at least one listener started.
 same project, such as git worktrees, `{instance}` gives each its own
 endpoints from the same settings: `QTMCP_LOCAL=myapp-mcp-{instance}` becomes
 `myapp-mcp-amber-falcon-tide`, three words from a hash of the executable's
-path (`QtMcp::instanceKey()`), and `QTMCP_HTTP={instance}` a port from 8765
-to 9764 chosen by it (`{instance:9000-9099}` for another range). `qtmcp-run`
+path (`QtMcp::instanceKey()`), and `QTMCP_HTTP={instance}` a port from 28600
+to 29599 chosen by it, or the next free one if that is taken
+(`{instance:9000-9099}` for another range). `qtmcp-run`
 and the IDE templates use it; see
 [agent-loop.md](agent-loop.md#several-checkouts). Like the rest of
 `listenFromEnvironment()`, it is for development builds only: see

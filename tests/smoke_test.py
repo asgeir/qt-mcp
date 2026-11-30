@@ -522,14 +522,28 @@ def run_instances():
             except ValueError:
                 return {"error": out}
 
+        # Design 0019: another program holds the first-choice port; the application takes the next.
+        import re
+        import socket
+        first = int(re.search(r":(\d+)/mcp", fields.get("url", ":0/mcp")).group(1))
+        holder = socket.socket()
+        holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        holder.bind(("127.0.0.1", first))
+        holder.listen()
         try:
             status, out = run("start", "--no-build")
-            check(status == 0 and f"ready: local socket {fields.get('local')}" in out, f"start: {out.strip()}")
+            check(status == 0 and f"ready: local socket {fields.get('local')}" in out
+                  and f":{first}/mcp" not in out, f"start takes the next port when the first is taken: {out.strip()}")
+            with open(os.path.join(work, ".qtmcp-run", "endpoint.json")) as f:
+                recorded = json.load(f).get("url", "")
+            fields["url"] = recorded
             info = app_info()
             # The application and qtmcp-run compute the key independently: they must agree.
             check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
             check(info.get("executable") == os.path.realpath(demo), "app_info names the executable")
-            check(info.get("endpoints", {}).get("http") == fields.get("url"), "app_info names its endpoints")
+            check(info.get("endpoints", {}).get("http") == recorded and recorded.endswith(f":{first + 1}/mcp"),
+                  f"endpoint.json has the port the application took: {recorded}")
+            holder.close()
 
             # qtmcp-run bridge reaches the same copy, through the local socket.
             bridge = subprocess.Popen([*launcher, "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
@@ -583,7 +597,81 @@ def run_instances():
                     other.terminate()
                     other.wait(5)
         finally:
+            holder.close()
             run("stop")
+    run_instance_details(root, launcher, demo)
+
+
+def run_instance_details(root, launcher, demo):
+    """Designs 0018 and 0019: mcpcall.py checks the build; case, bundles and the local file."""
+    print("qtmcp-run details")
+    import shutil
+    import tempfile
+    env = {k: v for k, v in os.environ.items() if k not in ("QTMCP_URL", "QTMCP_HTTP", "QTMCP_LOCAL")}
+
+    def run(work, *args, tool=False):
+        command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
+        p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
+        return p.returncode, p.stdout + p.stderr
+
+    def write(work, name, value):
+        with open(os.path.join(work, name), "w") as f:
+            json.dump(value, f)
+
+    def fields_of(out):
+        return dict(line.split(": ", 1) for line in out.strip().splitlines() if ": " in line)
+
+    with tempfile.TemporaryDirectory() as work:
+        os.makedirs(os.path.join(work, ".qtmcp-run"))
+        write(work, ".qtmcp-run.json", {"run": [demo], "local": f"qtmcp-details-{os.getpid()}-{{instance}}",
+                                        "http": "{instance:23000-23999}"})
+        key = fields_of(run(work, "endpoint")[1]).get("instance")
+
+        # .qtmcp-run.local.json replaces keys, and adds to "env".
+        write(work, ".qtmcp-run.local.json", {"http": "{instance:24000-24099}", "env": {"A": "1"}})
+        out = run(work, "endpoint")[1]
+        check(":24" in fields_of(out).get("url", ""), f".qtmcp-run.local.json replaces a key: {out.strip()}")
+        os.remove(os.path.join(work, ".qtmcp-run.local.json"))
+
+        # A path written with other capitals gives the same key on a case-insensitive disk.
+        upper = demo.replace("/examples/", "/EXAMPLES/")
+        if os.path.exists(upper):
+            write(work, ".qtmcp-run.json", {"run": [upper], "local": "x-{instance}"})
+            out = run(work, "endpoint")[1]
+            check(fields_of(out).get("instance") == key, f"the disk's spelling of the path counts: {out.strip()}")
+
+        # mcpcall.py refuses a URL from endpoint.json that another build holds.
+        other = os.path.join(work, "other-demo")
+        shutil.copy2(demo, other)
+        port = PORT + 7
+        proc = subprocess.Popen([other], env=dict(env, QT_QPA_PLATFORM="offscreen", QTMCP_HTTP=str(port)),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            wait_for_port(port, proc)
+            write(work, ".qtmcp-run/endpoint.json", {"url": f"http://127.0.0.1:{port}/mcp",
+                                                     "executable": os.path.realpath(demo)})
+            status, out = run(work, "app_info", tool=True)
+            check(status != 0 and "not this checkout's" in out, f"mcpcall.py names another build's copy: {out.strip()}")
+        finally:
+            proc.terminate()
+            proc.wait(5)
+
+    # An application bundle is run, and hashed, as the binary inside it.
+    with tempfile.TemporaryDirectory() as work:
+        import plistlib
+        macos = os.path.join(work, "Fake.app", "Contents", "MacOS")
+        os.makedirs(macos)
+        shutil.copy2(demo, os.path.join(macos, "fakedemo"))
+        with open(os.path.join(work, "Fake.app", "Contents", "Info.plist"), "wb") as f:
+            plistlib.dump({"CFBundleExecutable": "fakedemo"}, f)
+        write(work, ".qtmcp-run.json", {"run": ["Fake.app"], "env": {"QT_QPA_PLATFORM": "offscreen"},
+                                        "local": f"qtmcp-bundle-{os.getpid()}-{{instance}}"})
+        try:
+            # "ready" means the binary listened on the socket name qtmcp-run computed for it.
+            status, out = run(work, "start", "--no-build")
+            check(status == 0 and "ready:" in out, f"a bundle starts as its binary, with the same key: {out.strip()}")
+        finally:
+            run(work, "stop")
 
 if __name__ == "__main__":
     sys.exit(main())

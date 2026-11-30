@@ -10,6 +10,7 @@
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QFileInfo>
 #include <QtCore/QRegularExpression>
+#include <QtNetwork/QTcpServer>
 
 namespace QtMcp {
 
@@ -30,12 +31,23 @@ QString expandLocal(const QString &value)
     return out.replace(QStringLiteral("{instance}"), instanceKey());
 }
 
-std::optional<QString> expandHttp(const QString &value, QString *error)
+namespace {
+
+/// @brief `{instance}` or `{instance:<low>-<high>}`.
+const QRegularExpression &placeholder()
 {
     static const QRegularExpression re(QStringLiteral(R"(\{instance(?::(\d+)-(\d+))?\})"));
-    const QRegularExpressionMatch m = re.match(value);
+    return re;
+}
+
+} // namespace
+
+std::optional<PortRange> portRange(const QString &value, QString *error)
+{
+    error->clear();
+    const QRegularExpressionMatch m = placeholder().match(value);
     if (!m.hasMatch())
-        return value;
+        return std::nullopt;
     uint low = kDefaultPortLow;
     uint high = kDefaultPortHigh;
     if (m.hasCaptured(1)) {
@@ -47,9 +59,30 @@ std::optional<QString> expandHttp(const QString &value, QString *error)
         }
     }
     const QString path = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
-    const quint64 port = low + keyBits(path) % (quint64{ high } - low + 1);
+    const quint64 first = low + keyBits(path) % (quint64{ high } - low + 1);
+    return PortRange{ static_cast<quint16>(low), static_cast<quint16>(high),
+                      static_cast<quint16>(first) };
+}
+
+quint16 freePort(const QHostAddress &host, const PortRange &range)
+{
+    const uint size = uint{ range.high } - range.low + 1;
+    for (uint i = 0; i < size; ++i) {
+        const auto port = static_cast<quint16>(range.low + (range.first - range.low + i) % size);
+        QTcpServer probe;
+        if (probe.listen(host, port))
+            return port; // closed again when probe goes; listenHttp() takes it next
+    }
+    return 0;
+}
+
+std::optional<QString> expandHttp(const QString &value, QString *error)
+{
+    const auto range = portRange(value, error);
+    if (!range)
+        return error->isEmpty() ? std::optional<QString>(value) : std::nullopt;
     QString out = value;
-    return out.replace(m.capturedStart(), m.capturedLength(), QString::number(port));
+    return out.replace(placeholder(), QString::number(range->first));
 }
 
 } // namespace Instance
