@@ -138,8 +138,11 @@ hooks.
 
 - **Two more workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
   runs longer chaos tests under AddressSanitizer every night, and
-  [docs.yml](../../.github/workflows/docs.yml) publishes the API
-  documentation to GitHub Pages when a release is published. Both can also
+  [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
+  website, <https://asgeir.github.io/sonde/>, when a release is published: the
+  README, the guides, the walkthroughs and the changelog (laid out for Jekyll
+  by `tools/site.py`), and the API reference under `api/`. The design
+  documents stay on GitHub. Both can also
   be run by hand from the Actions tab.
 - **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
   Doxygen when CMake didn't find them, and the Docker test skips without
@@ -591,7 +594,7 @@ cmake --build build --target docs
 
 This runs Doxygen with the [Doxyfile](../../Doxyfile) configuration and writes
 HTML to `build/docs/html/index.html`. Each published release also puts
-them on GitHub Pages, with the release's version ([docs.yml](../../.github/workflows/docs.yml)). **Every class, function, member variable
+them on the website, under [api/](https://asgeir.github.io/sonde/api/), with the release's version ([docs.yml](../../.github/workflows/docs.yml)). **Every class, function, member variable
 and enum value must have a doc comment**, including private and internal ones.
 Any undocumented entity, or a malformed comment, fails the target. Test case
 bodies (`TEST`, `TEST_F`) are exempt; fixtures and helpers in test files are not.

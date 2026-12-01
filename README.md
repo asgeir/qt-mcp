@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/asgeir/sonde/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/asgeir/sonde/actions/workflows/ci.yml?query=branch%3Amaster)
 [![Latest release](https://img.shields.io/github/v/tag/asgeir/sonde?label=release&sort=semver)](https://github.com/asgeir/sonde/tags)
+[![Docs](https://img.shields.io/badge/docs-website-informational)](https://asgeir.github.io/sonde/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Qt 6.8+](https://img.shields.io/badge/Qt-6.8%2B-41cd52)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599c)

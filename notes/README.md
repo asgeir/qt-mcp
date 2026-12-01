@@ -28,7 +28,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | See an agent visualize live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
 | See an agent port a Qt Widgets window to QML, against the running application | [examples/widgets-to-qml.md](examples/widgets-to-qml.md) |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
-| Look up a class or function                                | [api-reference.md](api-reference.md), then the generated reference: `cmake --build build --target docs` and open `build/docs/html/index.html` |
+| Look up a class or function                                | [api-reference.md](api-reference.md), then the [API reference](https://asgeir.github.io/sonde/api/) for the latest release, or generate it: `cmake --build build --target docs` and open `build/docs/html/index.html` |
 
 ### Suggested reading order by role
 
