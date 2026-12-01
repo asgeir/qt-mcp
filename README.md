@@ -1,5 +1,11 @@
 # QtMcp
 
+[![CI](https://github.com/asgeir/qt-mcp/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/asgeir/qt-mcp/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Latest release](https://img.shields.io/github/v/tag/asgeir/qt-mcp?label=release&sort=semver)](https://github.com/asgeir/qt-mcp/tags)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Qt 6.8+](https://img.shields.io/badge/Qt-6.8%2B-41cd52)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-00599c)
+
 An embeddable [Model Context Protocol](https://modelcontextprotocol.io) server
 for Qt 6.8+ applications. Link it into your app, and an AI agent (or any MCP
 client) can work with the running program the way you would in a debugger:
