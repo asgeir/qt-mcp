@@ -16,6 +16,7 @@ option(SONDE_BUILD_BRIDGE   "Build sonde-bridge (stdio <-> QLocalSocket)" ON)
 option(SONDE_BUILD_EXAMPLES "Build the example applications" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_BUILD_TESTS    "Build the GoogleTest unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_COVERAGE       "Instrument for source-based code coverage (Clang) and add a 'coverage' target" OFF)
+option(SONDE_BUILD_CHAOS    "Build the chaos test (design 0029; it runs only in its container, tests/chaos/run.py)" OFF)
 option(SONDE_BUILD_FUZZERS  "Build libFuzzer targets (Clang with libFuzzer; see tests/fuzz)" OFF)
 option(SONDE_STRICT_WARNINGS "Build Sonde's own targets with strict warnings, as errors" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_INSTALL        "Add install rules and the CMake package (off when Sonde is part of another build)" ${PROJECT_IS_TOP_LEVEL})
@@ -73,6 +74,10 @@ endif()
 
 if(SONDE_BUILD_FUZZERS)
     add_subdirectory(tests/fuzz)
+endif()
+
+if(SONDE_BUILD_CHAOS AND TARGET SondeWidgets AND TARGET SondeQuick)
+    add_subdirectory(tests/chaos)
 endif()
 
 sonde_add_tooling_targets()

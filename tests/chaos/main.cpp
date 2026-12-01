@@ -1,0 +1,1072 @@
+// The chaos test (design 0029): random changes to a running application while random tool
+// calls, cancellations and disconnections hit its Sonde server, with invariants checked after
+// every step. Runs only in the disposable container tests/chaos/run.py starts.
+//
+//     sonde_chaos_tests [--seed N] [--steps N] [--force]
+//
+// SONDE_CHAOS_SEED and SONDE_CHAOS_STEPS set the same. SONDE_THREADED=1 puts the server's
+// transports on a worker thread, as for the other tests.
+
+#include <sonde/guitools.h>
+#include <sonde/qmltools.h>
+#include <sonde/quickintegration.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QThread>
+#include <QtGui/QStandardItemModel>
+#include <QtGui/QWindow>
+#include <QtNetwork/QLocalSocket>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickView>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QListView>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QTableView>
+#include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QWidget>
+
+#include <algorithm>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <utility>
+#include <memory>
+#include <random>
+#include <vector>
+
+namespace {
+
+/// @brief How long a request may go unanswered before it counts as lost.
+constexpr qint64 kResponseTimeoutMs = 20000;
+/// @brief Lines of the operation log printed on a failure.
+constexpr std::size_t kLogLines = 200;
+
+/// @brief The seeded source of every random choice.
+class Random
+{
+public:
+    /// @brief Seeds it with @p seed.
+    explicit Random(quint64 seed) : m_engine(seed) { }
+
+    /// @brief An integer in [@p low, @p high].
+    int between(int low, int high)
+    {
+        return std::uniform_int_distribution<int>(low, high)(m_engine);
+    }
+    /// @brief True with probability @p p.
+    bool chance(double p) { return std::bernoulli_distribution(p)(m_engine); }
+    /// @brief An element of @p list (which must not be empty).
+    template <typename T>
+    const T &pick(const QList<T> &list)
+    {
+        return list.at(between(0, static_cast<int>(list.size()) - 1));
+    }
+
+private:
+    std::mt19937_64 m_engine; ///< The generator.
+};
+
+/// @brief The last operations, for the failure report.
+class Log
+{
+public:
+    /// @brief Records one operation.
+    void add(int step, const QString &what, const QJsonValue &detail = { })
+    {
+        QJsonObject line{ { QStringLiteral("step"), step }, { QStringLiteral("op"), what } };
+        if (!detail.isUndefined())
+            line.insert(QStringLiteral("detail"), detail);
+        m_lines.push_back(QString::fromUtf8(QJsonDocument(line).toJson(QJsonDocument::Compact)));
+        if (m_lines.size() > kLogLines)
+            m_lines.pop_front();
+    }
+    /// @brief The recorded lines, oldest first.
+    const std::deque<QString> &lines() const { return m_lines; }
+
+private:
+    std::deque<QString> m_lines; ///< At most kLogLines.
+};
+
+/// @brief What went wrong, if anything: the first violation ends the run.
+struct Verdict
+{
+    QString violation; ///< Empty while all is well.
+    /// @brief Records @p what, unless something was recorded already.
+    void fail(const QString &what)
+    {
+        if (violation.isEmpty())
+            violation = what;
+    }
+};
+
+/// @brief One request in flight.
+struct Pending
+{
+    QString method; ///< JSON-RPC method.
+    QString tool; ///< For tools/call, the tool.
+    qint64 sentMs = 0; ///< When it was sent.
+    bool cancelled = false; ///< Whether a cancellation was sent for it.
+};
+
+/// @brief An MCP client on the local socket that checks what comes back (invariants 2 and 3).
+class Client : public QObject
+{
+public:
+    /// @brief Connects to @p name; responses go to @p verdict.
+    Client(const QString &name, Verdict *verdict, QElapsedTimer *clock)
+        : m_verdict(verdict), m_clock(clock)
+    {
+        connect(&m_socket, &QLocalSocket::readyRead, this, [this] { read(); });
+        m_socket.connectToServer(name);
+        m_socket.waitForConnected(3000);
+        send(QStringLiteral("initialize"),
+             { { QStringLiteral("protocolVersion"), QStringLiteral("2025-06-18") },
+               { QStringLiteral("capabilities"), QJsonObject() },
+               { QStringLiteral("clientInfo"),
+                 QJsonObject{ { QStringLiteral("name"), QStringLiteral("chaos") },
+                              { QStringLiteral("version"), QStringLiteral("1") } } } });
+        notify(QStringLiteral("notifications/initialized"));
+    }
+
+    /// @brief Whether it is still connected.
+    bool connected() const { return m_socket.state() == QLocalSocket::ConnectedState; }
+
+    /// @brief Sends a request; returns its id.
+    int send(const QString &method, const QJsonObject &params = { }, const QString &tool = { })
+    {
+        const int id = m_nextId++;
+        write({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                { QStringLiteral("id"), id },
+                { QStringLiteral("method"), method },
+                { QStringLiteral("params"), params } });
+        m_pending.insert(id, Pending{ method, tool, m_clock->elapsed(), false });
+        return id;
+    }
+
+    /// @brief Sends a notification.
+    void notify(const QString &method, const QJsonObject &params = { })
+    {
+        write({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                { QStringLiteral("method"), method },
+                { QStringLiteral("params"), params } });
+    }
+
+    /// @brief Cancels request @p id, if it is still pending.
+    void cancel(int id)
+    {
+        if (!m_pending.contains(id))
+            return;
+        m_pending[id].cancelled = true;
+        notify(QStringLiteral("notifications/cancelled"), { { QStringLiteral("requestId"), id } });
+    }
+
+    /// @brief Ids still waiting for an answer.
+    QList<int> pendingIds() const { return m_pending.keys(); }
+
+    /// @brief Fails the verdict for requests unanswered past the timeout (cancelled ones aside).
+    void checkTimeouts() const
+    {
+        for (auto it = m_pending.cbegin(); it != m_pending.cend(); ++it) {
+            if (!it->cancelled && m_clock->elapsed() - it->sentMs > kResponseTimeoutMs) {
+                m_verdict->fail(QStringLiteral("no response in %1 ms to %2 %3 (id %4)")
+                                        .arg(kResponseTimeoutMs)
+                                        .arg(it->method, it->tool)
+                                        .arg(it.key()));
+            }
+        }
+    }
+
+    /// @brief Whether everything not cancelled has been answered.
+    bool settled() const
+    {
+        for (const Pending &p : m_pending) {
+            if (!p.cancelled)
+                return false;
+        }
+        return true;
+    }
+
+    /// @brief Disconnects; its pending requests are forgotten (no answer is owed).
+    void disconnectNow()
+    {
+        m_pending.clear();
+        m_socket.disconnectFromServer();
+    }
+
+    /// @brief The texts of the last results, for harvesting ids and window titles.
+    QStringList takeTexts() { return std::exchange(m_texts, { }); }
+
+private:
+    /// @brief Writes one JSON line.
+    void write(const QJsonObject &message)
+    {
+        if (connected())
+            m_socket.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+    }
+
+    /// @brief Reads and checks responses.
+    void read()
+    {
+        m_buffer += m_socket.readAll();
+        qsizetype newline = 0;
+        while ((newline = m_buffer.indexOf('\n')) >= 0) {
+            const QByteArray line = m_buffer.left(newline);
+            m_buffer.remove(0, newline + 1);
+            if (!line.trimmed().isEmpty())
+                check(line);
+        }
+    }
+
+    /// @brief Checks one message from the server.
+    void check(const QByteArray &line)
+    {
+        QJsonParseError error{ };
+        const QJsonDocument doc = QJsonDocument::fromJson(line, &error);
+        if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+            m_verdict->fail(
+                    QStringLiteral("not a JSON object: %1").arg(QString::fromUtf8(line.left(200))));
+            return;
+        }
+        const QJsonObject m = doc.object();
+        if (!m.contains(QStringLiteral("id")))
+            return; // a notification
+        const int id = m.value(QStringLiteral("id")).toInt(-1);
+        if (!m_pending.contains(id)) {
+            m_verdict->fail(QStringLiteral("a response to id %1, which isn't pending (a second "
+                                           "response, or one never asked for)")
+                                    .arg(id));
+            return;
+        }
+        const Pending p = m_pending.take(id);
+        if (m.contains(QStringLiteral("error"))) {
+            // Only dispatch may refuse a tools/call; it never does for these arguments.
+            if (p.method == QLatin1StringView("tools/call")
+                || p.method == QLatin1StringView("initialize")) {
+                m_verdict->fail(QStringLiteral("a protocol error for %1 %2: %3")
+                                        .arg(p.method, p.tool,
+                                             QString::fromUtf8(QJsonDocument(m).toJson(
+                                                     QJsonDocument::Compact))));
+            }
+            return;
+        }
+        const QJsonObject result = m.value(QStringLiteral("result")).toObject();
+        if (p.method == QLatin1StringView("tools/call")) {
+            ++results;
+            if (result.value(QStringLiteral("isError")).toBool())
+                ++toolErrors;
+            if (!result.value(QStringLiteral("content")).isArray()) {
+                m_verdict->fail(
+                        QStringLiteral("a tools/call result without content, from %1").arg(p.tool));
+                return;
+            }
+            for (const auto &block : result.value(QStringLiteral("content")).toArray()) {
+                if (block.toObject().value(QStringLiteral("type")).toString()
+                    == QLatin1StringView("text"))
+                    m_texts.append(block.toObject().value(QStringLiteral("text")).toString());
+            }
+        }
+        if (p.method == QLatin1StringView("tools/list"))
+            tools = result.value(QStringLiteral("tools")).toArray();
+    }
+
+public:
+    QJsonArray tools; ///< The last tools/list result.
+    int results = 0; ///< tools/call results received.
+    int toolErrors = 0; ///< Of those, the ones with isError.
+
+private:
+    QLocalSocket m_socket; ///< The connection.
+    QByteArray m_buffer; ///< Unread input.
+    QHash<int, Pending> m_pending; ///< Requests awaiting an answer.
+    QStringList m_texts; ///< Text results not yet taken.
+    int m_nextId = 1; ///< Next request id.
+    Verdict *m_verdict; ///< Where violations go.
+    QElapsedTimer *m_clock; ///< The run's clock.
+};
+
+/// @brief QML for agent windows the driver opens.
+const QStringList kAgentQml{
+    QStringLiteral("import QtQuick\nRectangle { width: 120; height: 60; color: 'teal' }"),
+    QStringLiteral("import QtQuick\nItem { width: 100; height: 50; Text { text: 'chaos' } }"),
+    QStringLiteral(
+            "import QtQuick\nItem { Connections { target: sonde; function onEvent(e) {} } }"),
+    QStringLiteral("import QtQuick\nItem { width: 50; height: 50; Timer { interval: 5; running: "
+                   "true; repeat: true } }"),
+};
+
+/// @brief The application the tools look at, and the changes made to it (the mutator).
+class World
+{
+public:
+    /// @brief Builds the starting application.
+    explicit World(Random *random) : m_random(random)
+    {
+        m_main = new QWidget;
+        m_main->setObjectName(QStringLiteral("chaosMain"));
+        m_main->setWindowTitle(QStringLiteral("Chaos"));
+        m_layout = new QVBoxLayout(m_main);
+        for (int i = 0; i < 3; ++i)
+            m_models.append(newModel());
+        auto *list = new QListView;
+        list->setModel(m_models.first());
+        m_layout->addWidget(list);
+        m_views.append(list);
+        auto *table = new QTableView;
+        table->setModel(m_models.at(1));
+        m_layout->addWidget(table);
+        m_views.append(table);
+        m_main->resize(400, 400);
+        m_main->show();
+
+        m_quick = std::make_unique<QQuickView>();
+        m_quick->setTitle(QStringLiteral("Chaos Quick"));
+        m_quick->setResizeMode(QQuickView::SizeRootObjectToView);
+        auto *component = new QQmlComponent(m_quick->engine(), m_quick.get());
+        component->setData(QByteArrayLiteral("import QtQuick\nRectangle { objectName: 'quickRoot'; "
+                                             "width: 300; height: 300; ListView { objectName: "
+                                             "'quickList'; anchors.fill: parent; delegate: Text { "
+                                             "text: display } } }"),
+                           QUrl());
+        m_quick->setContent(QUrl(), component, component->create());
+        if (QQuickItem *root = m_quick->rootObject())
+            m_quickList = root->findChild<QObject *>(QStringLiteral("quickList"));
+        if (m_quickList)
+            m_quickList->setProperty("model", QVariant::fromValue<QObject *>(m_models.at(2)));
+        m_quick->show();
+    }
+
+    World(const World &) = delete;
+    World &operator=(const World &) = delete;
+
+    /// @brief Closes and destroys everything.
+    ~World()
+    {
+        for (const QPointer<QWidget> &w : std::as_const(m_windows))
+            delete w.data();
+        m_quick.reset();
+        delete m_main.data();
+        for (const QPointer<QStandardItemModel> &m : std::as_const(m_models))
+            delete m.data();
+    }
+
+    /// @brief Makes one random change, and says what it was.
+    QString mutate()
+    {
+        prune();
+        switch (m_random->between(0, 11)) {
+        case 0:
+            return addWidget();
+        case 1:
+            return removeWidget();
+        case 2:
+            return reparentWidget();
+        case 3:
+            return toggleVisible();
+        case 4:
+            return addRows();
+        case 5:
+            return removeRows();
+        case 6:
+            return resetModel();
+        case 7:
+            return swapModel();
+        case 8:
+            return addQuickItem();
+        case 9:
+            return removeQuickItem();
+        case 10:
+            return window();
+        default:
+            return stall();
+        }
+    }
+
+private:
+    /// @brief A model of a few rows.
+    QStandardItemModel *newModel()
+    {
+        auto *model = new QStandardItemModel(m_random->between(0, 8), 2);
+        for (int r = 0; r < model->rowCount(); ++r) {
+            for (int c = 0; c < 2; ++c)
+                model->setItem(r, c, new QStandardItem(QStringLiteral("%1,%2").arg(r).arg(c)));
+        }
+        return model;
+    }
+
+    /// @brief Drops pointers to objects the tools deleted.
+    void prune()
+    {
+        m_widgets.removeIf([](const QPointer<QWidget> &w) { return w.isNull(); });
+        m_windows.removeIf([](const QPointer<QWidget> &w) { return w.isNull(); });
+        m_items.removeIf([](const QPointer<QQuickItem> &i) { return i.isNull(); });
+        m_views.removeIf([](const QPointer<QAbstractItemView> &v) { return v.isNull(); });
+    }
+
+    /// @brief A container for a new widget: the main window or a dynamic window.
+    QWidget *container()
+    {
+        if (!m_windows.isEmpty() && m_random->chance(0.4))
+            return m_random->pick(m_windows);
+        return m_main;
+    }
+
+    QString addWidget()
+    {
+        QWidget *parent = container();
+        if (!parent)
+            return QStringLiteral("add widget: no container");
+        QWidget *w = nullptr;
+        switch (m_random->between(0, 2)) {
+        case 0:
+            w = new QPushButton(QStringLiteral("Button %1").arg(m_counter++), parent);
+            break;
+        case 1:
+            w = new QLineEdit(parent);
+            break;
+        default:
+            w = new QLabel(QStringLiteral("Label %1").arg(m_counter++), parent);
+        }
+        w->setObjectName(QStringLiteral("chaos%1").arg(m_counter++));
+        if (parent->layout())
+            parent->layout()->addWidget(w);
+        w->show();
+        m_widgets.append(w);
+        return QStringLiteral("add widget %1").arg(w->objectName());
+    }
+
+    QString removeWidget()
+    {
+        if (m_widgets.isEmpty())
+            return QStringLiteral("remove widget: none");
+        QWidget *w = m_random->pick(m_widgets);
+        const QString name = w->objectName();
+        if (m_random->chance(0.5))
+            delete w;
+        else
+            w->deleteLater();
+        return QStringLiteral("remove widget %1").arg(name);
+    }
+
+    QString reparentWidget()
+    {
+        QWidget *parent = container();
+        if (m_widgets.isEmpty() || !parent)
+            return QStringLiteral("reparent widget: none");
+        QWidget *w = m_random->pick(m_widgets);
+        w->setParent(parent);
+        w->show();
+        return QStringLiteral("reparent widget %1").arg(w->objectName());
+    }
+
+    QString toggleVisible()
+    {
+        if (m_widgets.isEmpty())
+            return QStringLiteral("toggle: none");
+        QWidget *w = m_random->pick(m_widgets);
+        w->setVisible(!w->isVisible());
+        return QStringLiteral("toggle %1").arg(w->objectName());
+    }
+
+    QStandardItemModel *someModel()
+    {
+        m_models.removeIf([](const QPointer<QStandardItemModel> &m) { return m.isNull(); });
+        return m_models.isEmpty() ? nullptr : m_random->pick(m_models).data();
+    }
+
+    QString addRows()
+    {
+        QStandardItemModel *m = someModel();
+        if (!m)
+            return QStringLiteral("add rows: no model");
+        const int count = m_random->between(1, 5);
+        const int at = m_random->between(0, m->rowCount());
+        for (int i = 0; i < count; ++i)
+            m->insertRow(at,
+                         { new QStandardItem(QStringLiteral("new")),
+                           new QStandardItem(QStringLiteral("row")) });
+        return QStringLiteral("add %1 rows at %2").arg(count).arg(at);
+    }
+
+    QString removeRows()
+    {
+        QStandardItemModel *m = someModel();
+        if (!m || m->rowCount() == 0)
+            return QStringLiteral("remove rows: none");
+        const int at = m_random->between(0, m->rowCount() - 1);
+        const int count = m_random->between(1, m->rowCount() - at);
+        m->removeRows(at, count);
+        return QStringLiteral("remove %1 rows at %2").arg(count).arg(at);
+    }
+
+    QString resetModel()
+    {
+        QStandardItemModel *m = someModel();
+        if (!m)
+            return QStringLiteral("reset: no model");
+        m->clear();
+        m->setColumnCount(2);
+        return QStringLiteral("reset a model");
+    }
+
+    QString swapModel()
+    {
+        QStandardItemModel *m = someModel();
+        if (!m)
+            return QStringLiteral("swap: no model");
+        if (m_quickList && m_random->chance(0.4)) {
+            m_quickList->setProperty("model", QVariant::fromValue<QObject *>(m));
+            return QStringLiteral("swap the Quick list's model");
+        }
+        if (m_views.isEmpty())
+            return QStringLiteral("swap: no view");
+        m_random->pick(m_views)->setModel(m);
+        return QStringLiteral("swap a view's model");
+    }
+
+    QString addQuickItem()
+    {
+        QQuickItem *root = m_quick ? m_quick->rootObject() : nullptr;
+        if (!root)
+            return QStringLiteral("add item: no root");
+        QQuickItem *parent = (!m_items.isEmpty() && m_random->chance(0.5))
+                ? m_random->pick(m_items).data()
+                : root;
+        QQmlComponent component(m_quick->engine());
+        component.setData(QByteArrayLiteral("import QtQuick\nRectangle { width: 20; height: 20; "
+                                            "MouseArea { anchors.fill: parent } }"),
+                          QUrl());
+        auto *item = qobject_cast<QQuickItem *>(component.create());
+        if (!item)
+            return QStringLiteral("add item: failed");
+        item->setObjectName(QStringLiteral("item%1").arg(m_counter++));
+        item->setParentItem(parent);
+        item->setParent(parent);
+        item->setPosition(QPointF(m_random->between(0, 250), m_random->between(0, 250)));
+        m_items.append(item);
+        return QStringLiteral("add item %1").arg(item->objectName());
+    }
+
+    QString removeQuickItem()
+    {
+        if (m_items.isEmpty())
+            return QStringLiteral("remove item: none");
+        QQuickItem *item = m_random->pick(m_items);
+        const QString name = item->objectName();
+        item->deleteLater();
+        return QStringLiteral("remove item %1").arg(name);
+    }
+
+    QString window()
+    {
+        if (!m_windows.isEmpty() && m_random->chance(0.5)) {
+            QWidget *w = m_random->pick(m_windows);
+            const QString title = w->windowTitle();
+            if (m_random->chance(0.5))
+                w->close();
+            else
+                delete w;
+            return QStringLiteral("close window %1").arg(title);
+        }
+        auto *w = new QWidget;
+        w->setWindowTitle(QStringLiteral("Window %1").arg(m_counter++));
+        w->setObjectName(QStringLiteral("window%1").arg(m_counter++));
+        new QVBoxLayout(w);
+        w->resize(m_random->between(50, 300), m_random->between(50, 300));
+        w->show();
+        m_windows.append(w);
+        return QStringLiteral("open window %1").arg(w->windowTitle());
+    }
+
+    QString stall()
+    {
+        const int ms = m_random->between(20, 300);
+        QThread::msleep(static_cast<unsigned long>(ms));
+        return QStringLiteral("stall %1 ms").arg(ms);
+    }
+
+    Random *m_random; ///< Choices.
+    QPointer<QWidget> m_main; ///< The main window.
+    QVBoxLayout *m_layout = nullptr; ///< Its layout.
+    std::unique_ptr<QQuickView> m_quick; ///< The Qt Quick window.
+    QPointer<QObject> m_quickList; ///< Its ListView.
+    QList<QPointer<QWidget>> m_widgets; ///< Widgets added.
+    QList<QPointer<QWidget>> m_windows; ///< Windows opened.
+    QList<QPointer<QQuickItem>> m_items; ///< Quick items added.
+    QList<QPointer<QStandardItemModel>> m_models; ///< Models.
+    QList<QPointer<QAbstractItemView>> m_views; ///< Widget item views.
+    int m_counter = 0; ///< For unique names.
+};
+
+/// @brief Arguments for a tool, drawn from its schema (design 0029, decision 1).
+class Arguments
+{
+public:
+    /// @brief Uses @p random, and draws objects and windows from @p ids and @p windows.
+    Arguments(Random *random, const QStringList *ids, const QStringList *windows)
+        : m_random(random), m_ids(ids), m_windows(windows)
+    {
+    }
+
+    /// @brief Arguments for @p tool.
+    QJsonObject forTool(const QJsonObject &tool)
+    {
+        const QJsonObject schema = tool.value(QStringLiteral("inputSchema")).toObject();
+        const QJsonObject properties = schema.value(QStringLiteral("properties")).toObject();
+        QStringList required;
+        for (const auto &r : schema.value(QStringLiteral("required")).toArray())
+            required.append(r.toString());
+        QJsonObject args;
+        for (auto it = properties.begin(); it != properties.end(); ++it) {
+            if (!required.contains(it.key()) && !m_random->chance(0.5))
+                continue;
+            args.insert(it.key(), value(it.key(), it.value().toObject()));
+        }
+        return args;
+    }
+
+private:
+    QJsonValue value(const QString &name, const QJsonObject &schema)
+    {
+        if (schema.contains(QStringLiteral("enum"))) {
+            const QJsonArray values = schema.value(QStringLiteral("enum")).toArray();
+            return values.at(m_random->between(0, static_cast<int>(values.size()) - 1));
+        }
+        const QString type = schema.value(QStringLiteral("type")).toString();
+        if (type == QLatin1StringView("integer"))
+            return integer(name);
+        if (type == QLatin1StringView("number"))
+            return m_random->between(0, 10) / 2.0;
+        if (type == QLatin1StringView("boolean"))
+            return m_random->chance(0.5);
+        if (type == QLatin1StringView("array")) {
+            QJsonArray items;
+            const QJsonObject item = schema.value(QStringLiteral("items")).toObject();
+            for (int i = m_random->between(0, 2); i > 0; --i)
+                items.append(value(name, item));
+            return items;
+        }
+        if (type == QLatin1StringView("object")) {
+            QJsonObject objects; // ui_open's objects, {name: object spec}
+            if (m_random->chance(0.6))
+                objects.insert(QStringLiteral("thing"), object());
+            return objects;
+        }
+        if (type.isEmpty()) // any JSON value (object_set's value)
+            return m_random->chance(0.5) ? QJsonValue(m_random->between(0, 100))
+                                         : QJsonValue(QStringLiteral("x"));
+        return string(name);
+    }
+
+    QJsonValue integer(const QString &name)
+    {
+        if (name == QLatin1StringView("x") || name == QLatin1StringView("y")
+            || name.startsWith(QLatin1StringView("to")))
+            return m_random->between(-10, 420);
+        if (name == QLatin1StringView("settleMs"))
+            return m_random->between(0, 100);
+        if (name == QLatin1StringView("durationMs"))
+            return m_random->between(50, 800);
+        if (name.endsWith(QLatin1StringView("Ms")))
+            return m_random->between(0, 300); // timeouts: keep tools quick
+        if (name == QLatin1StringView("width") || name == QLatin1StringView("height"))
+            return m_random->between(20, 600);
+        return m_random->between(0, 20);
+    }
+
+    QString object()
+    {
+        static const QStringList specs{
+            QStringLiteral("chaosMain"),        QStringLiteral("QPushButton"),
+            QStringLiteral("QLineEdit"),        QStringLiteral("quickList"),
+            QStringLiteral("QListView"),        QStringLiteral("QTableView"),
+            QStringLiteral("@0xdeadbeef"),      QStringLiteral("QWidget[windowTitle=Chaos]"),
+            QStringLiteral("chaosMain/QLabel"), QStringLiteral("nothing-like-it"),
+        };
+        if (!m_ids->isEmpty() && m_random->chance(0.6))
+            return m_random->pick(*m_ids);
+        return m_random->pick(specs);
+    }
+
+    QString string(const QString &name)
+    {
+        if (name == QLatin1StringView("object") || name == QLatin1StringView("root")
+            || name == QLatin1StringView("toObject") || name == QLatin1StringView("exists")
+            || name == QLatin1StringView("gone")) {
+            return object();
+        }
+        if (name == QLatin1StringView("window") || name == QLatin1StringView("replace")) {
+            if (!m_windows->isEmpty() && m_random->chance(0.7))
+                return m_random->pick(*m_windows);
+            return QStringLiteral("No Such Window");
+        }
+        if (name == QLatin1StringView("qml"))
+            return m_random->pick(kAgentQml);
+        if (name == QLatin1StringView("method")) {
+            static const QStringList methods{
+                QStringLiteral("update"), QStringLiteral("repaint"),    QStringLiteral("click"),
+                QStringLiteral("toggle"), QStringLiteral("clearFocus"), QStringLiteral("show"),
+                QStringLiteral("hide"),   QStringLiteral("close")
+            };
+            return m_random->pick(methods);
+        }
+        if (name == QLatin1StringView("expression")) {
+            static const QStringList expressions{
+                QStringLiteral("1 + 1"), QStringLiteral("objectName"), QStringLiteral("width * 2"),
+                QStringLiteral("count"), QStringLiteral("undefinedThing.x")
+            };
+            return m_random->pick(expressions);
+        }
+        if (name == QLatin1StringView("keys")) {
+            static const QStringList keys{ QStringLiteral("Return"), QStringLiteral("Tab"),
+                                           QStringLiteral("a"),      QStringLiteral("Ctrl+A"),
+                                           QStringLiteral("Escape"), QStringLiteral("Down") };
+            return m_random->pick(keys);
+        }
+        if (name == QLatin1StringView("property")) {
+            static const QStringList properties{
+                QStringLiteral("enabled"), QStringLiteral("visible"),    QStringLiteral("text"),
+                QStringLiteral("width"),   QStringLiteral("objectName"), QStringLiteral("nope")
+            };
+            return m_random->pick(properties);
+        }
+        if (name == QLatin1StringView("signal") || name == QLatin1StringView("signals"))
+            return m_random->chance(0.5) ? QStringLiteral("clicked") : QStringLiteral("destroyed");
+        static const QStringList words{ QStringLiteral("chaos"), QStringLiteral(""),
+                                        QStringLiteral("hello"), QStringLiteral("éß✓"),
+                                        QStringLiteral("x y z") };
+        return m_random->pick(words);
+    }
+
+    Random *m_random; ///< Choices.
+    const QStringList *m_ids; ///< Object ids seen in results.
+    const QStringList *m_windows; ///< Window ids and titles seen in results.
+};
+
+/// @brief Whether the driver may call @p tool: not the ones that write files into the libraries.
+bool callable(const QString &tool)
+{
+    return tool != QLatin1StringView("ui_template_save")
+            && tool != QLatin1StringView("ui_template_delete");
+}
+
+/// @brief One run: a world, a server, clients, and the steps.
+class Run
+{
+public:
+    /// @brief Prepares a run of @p steps steps from @p seed.
+    Run(quint64 seed, int steps)
+        : m_seed(seed), m_steps(steps), m_random(seed), m_args(&m_random, &m_ids, &m_windows)
+    {
+    }
+
+    /// @brief Runs it; returns whether every invariant held.
+    bool exec()
+    {
+        m_clock.start();
+        m_server = std::make_unique<Sonde::Server>();
+        Sonde::installStandardTools(*m_server);
+        Sonde::installQmlTools(*m_server);
+        m_name = QStringLiteral("sonde-chaos-%1-%2")
+                         .arg(QCoreApplication::applicationPid())
+                         .arg(m_seed);
+        if (!m_server->listenLocal(m_name)) {
+            std::fprintf(stderr, "cannot listen on %s\n", qPrintable(m_name));
+            return false;
+        }
+        m_world = std::make_unique<World>(&m_random);
+        connectClient();
+        const int listId = m_clients.front()->send(QStringLiteral("tools/list"));
+        settle([&] { return !m_clients.front()->pendingIds().contains(listId); }, 5000);
+        m_tools = m_clients.front()->tools;
+        if (m_tools.isEmpty()) {
+            m_verdict.fail(QStringLiteral("tools/list gave no tools"));
+            return report();
+        }
+
+        for (m_step = 1; m_step <= m_steps && m_verdict.violation.isEmpty(); ++m_step) {
+            if (m_random.chance(0.4)) {
+                m_log.add(m_step, QStringLiteral("mutate"), m_world->mutate());
+                ++m_mutations;
+            }
+            if (m_random.chance(0.85))
+                drive();
+            spin(m_random.between(0, 25));
+            harvest();
+            for (const auto &c : m_clients)
+                c->checkTimeouts();
+        }
+        finish();
+        return report();
+    }
+
+private:
+    void connectClient()
+    {
+        m_clients.push_back(std::make_unique<Client>(m_name, &m_verdict, &m_clock));
+        m_log.add(m_step, QStringLiteral("connect"));
+    }
+
+    Client *someClient()
+    {
+        // partition, not remove_if: the clients that went are still read below.
+        const auto gone = std::stable_partition(
+                m_clients.begin(), m_clients.end(),
+                [](const std::unique_ptr<Client> &c) { return c->connected(); });
+        for (auto it = gone; it != m_clients.end(); ++it) {
+            m_results += (*it)->results;
+            m_toolErrors += (*it)->toolErrors;
+        }
+        m_clients.erase(gone, m_clients.end());
+        if (m_clients.empty())
+            connectClient();
+        return m_clients
+                .at(static_cast<std::size_t>(
+                        m_random.between(0, static_cast<int>(m_clients.size()) - 1)))
+                .get();
+    }
+
+    /// @brief One client action (the driver).
+    void drive()
+    {
+        const int what = m_random.between(0, 19);
+        if (what == 0 && m_clients.size() < 4) {
+            connectClient();
+            return;
+        }
+        if (what == 1 && m_clients.size() > 1) {
+            Client *c = someClient();
+            m_log.add(m_step, QStringLiteral("disconnect"),
+                      static_cast<int>(c->pendingIds().size()));
+            c->disconnectNow();
+            ++m_disconnects;
+            return;
+        }
+        Client *c = someClient();
+        const QJsonObject tool =
+                m_tools.at(m_random.between(0, static_cast<int>(m_tools.size()) - 1)).toObject();
+        const QString name = tool.value(QStringLiteral("name")).toString();
+        if (!callable(name))
+            return;
+        const QJsonObject args = m_args.forTool(tool);
+        const int id = c->send(
+                QStringLiteral("tools/call"),
+                { { QStringLiteral("name"), name }, { QStringLiteral("arguments"), args } }, name);
+        m_log.add(m_step, QStringLiteral("call"),
+                  QJsonObject{ { QStringLiteral("tool"), name },
+                               { QStringLiteral("arguments"), args } });
+        ++m_calls;
+        if (what == 2 || (what == 3 && m_random.chance(0.5))) {
+            spin(m_random.between(0, 10));
+            c->cancel(id);
+            m_log.add(m_step, QStringLiteral("cancel"), name);
+            ++m_cancels;
+        }
+    }
+
+    /// @brief Collects object ids and window titles from results, for later arguments.
+    void harvest()
+    {
+        static const QRegularExpression idPattern(QStringLiteral("@0x[0-9a-f]+"));
+        static const QRegularExpression titlePattern(QStringLiteral("\"([^\"\\n]{1,40})\""));
+        for (const auto &c : m_clients) {
+            for (const QString &text : c->takeTexts()) {
+                for (auto m = idPattern.globalMatch(text); m.hasNext();)
+                    remember(&m_ids, m.next().captured(0));
+                if (text.contains(QLatin1StringView("windows"))
+                    || text.contains(QLatin1StringView("Window"))) {
+                    for (auto m = titlePattern.globalMatch(text); m.hasNext();)
+                        remember(&m_windows, m.next().captured(1));
+                }
+            }
+        }
+    }
+
+    static void remember(QStringList *list, const QString &value)
+    {
+        if (list->contains(value))
+            return;
+        list->append(value);
+        if (list->size() > 200)
+            list->removeFirst();
+    }
+
+    /// @brief Runs the event loop for @p ms milliseconds.
+    static void spin(int ms)
+    {
+        QElapsedTimer t;
+        t.start();
+        do {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        } while (t.elapsed() < ms);
+    }
+
+    /// @brief Runs the event loop until @p done holds, or @p timeoutMs passes.
+    static bool settle(const std::function<bool()> &done, int timeoutMs)
+    {
+        QElapsedTimer t;
+        t.start();
+        while (!done()) {
+            if (t.elapsed() > timeoutMs)
+                return false;
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+        return true;
+    }
+
+    /// @brief The end of the run: everything answered, nothing left behind (invariants 4, 5).
+    void finish()
+    {
+        if (!m_verdict.violation.isEmpty())
+            return;
+        m_log.add(m_step, QStringLiteral("finish"));
+        const bool answered = settle(
+                [&] {
+                    for (const auto &c : m_clients) {
+                        if (!c->settled())
+                            return false;
+                    }
+                    return true;
+                },
+                static_cast<int>(kResponseTimeoutMs));
+        if (!answered) {
+            for (const auto &c : m_clients)
+                c->checkTimeouts();
+            m_verdict.fail(QStringLiteral("requests still unanswered at the end"));
+            return;
+        }
+        Client *c = someClient();
+        m_calls += 2; // app_status and ui_close, below
+        const int statusId = c->send(QStringLiteral("tools/call"),
+                                     { { QStringLiteral("name"), QStringLiteral("app_status") } },
+                                     QStringLiteral("app_status"));
+        if (!settle([&] { return !c->pendingIds().contains(statusId); }, 5000))
+            m_verdict.fail(QStringLiteral("app_status didn't answer within 5 s at the end"));
+        const int closeId = c->send(
+                QStringLiteral("tools/call"),
+                { { QStringLiteral("name"), QStringLiteral("ui_close") },
+                  { QStringLiteral("arguments"), QJsonObject{ { QStringLiteral("all"), true } } } },
+                QStringLiteral("ui_close"));
+        settle([&] { return !c->pendingIds().contains(closeId); }, 5000);
+        for (QWindow *w : QGuiApplication::topLevelWindows()) {
+            if (w->property("sondeCreatedWindow").toBool() && w->isVisible())
+                m_verdict.fail(QStringLiteral("an agent window is still open after ui_close all"));
+        }
+        for (const auto &client : m_clients) {
+            m_results += client->results;
+            m_toolErrors += client->toolErrors;
+            client->disconnectNow();
+        }
+        m_clients.clear();
+        if (!settle([&] { return m_server->sessionCount() == 0; }, 5000))
+            m_verdict.fail(QStringLiteral("%1 sessions left after every client disconnected")
+                                   .arg(m_server->sessionCount()));
+    }
+
+    /// @brief Prints the outcome; on a failure, the seed and the log. Returns success.
+    bool report()
+    {
+        const bool threaded = qEnvironmentVariableIntValue("SONDE_THREADED") != 0;
+        if (m_verdict.violation.isEmpty()) {
+            std::printf(
+                    "seed %llu: %d steps, ok%s (%lld ms): %d calls (%d results, %d tool errors), "
+                    "%d cancelled, %d disconnects, %d changes to the application\n",
+                    static_cast<unsigned long long>(m_seed), m_steps, threaded ? " (threaded)" : "",
+                    static_cast<long long>(m_clock.elapsed()), m_calls, m_results, m_toolErrors,
+                    m_cancels, m_disconnects, m_mutations);
+            return true;
+        }
+        std::printf("seed %llu%s: FAILED at step %d: %s\n", static_cast<unsigned long long>(m_seed),
+                    threaded ? " (threaded)" : "", m_step, qPrintable(m_verdict.violation));
+        std::printf("Reproduce with SONDE_CHAOS_SEED=%llu SONDE_CHAOS_STEPS=%d%s. The last "
+                    "operations:\n",
+                    static_cast<unsigned long long>(m_seed), m_steps,
+                    threaded ? " SONDE_THREADED=1" : "");
+        for (const QString &line : m_log.lines())
+            std::printf("  %s\n", qPrintable(line));
+        const QString out = qEnvironmentVariable("SONDE_CHAOS_OUT");
+        if (!out.isEmpty()) {
+            QFile f(QStringLiteral("%1/chaos-%2%3.log")
+                            .arg(out)
+                            .arg(m_seed)
+                            .arg(threaded ? QStringLiteral("-threaded") : QString()));
+            if (f.open(QIODevice::WriteOnly)) {
+                f.write(m_verdict.violation.toUtf8() + '\n');
+                for (const QString &line : m_log.lines())
+                    f.write(line.toUtf8() + '\n');
+            }
+        }
+        return false;
+    }
+
+    quint64 m_seed; ///< This run's seed.
+    int m_steps; ///< How many steps.
+    int m_step = 0; ///< The current step.
+    Random m_random; ///< Every choice.
+    QStringList m_ids; ///< Object ids seen.
+    QStringList m_windows; ///< Window ids and titles seen.
+    Arguments m_args; ///< Tool arguments.
+    QElapsedTimer m_clock; ///< Since the start.
+    Verdict m_verdict; ///< The first violation.
+    Log m_log; ///< The last operations.
+    std::unique_ptr<Sonde::Server> m_server; ///< The server under test.
+    std::unique_ptr<World> m_world; ///< The application.
+    std::vector<std::unique_ptr<Client>> m_clients; ///< Connected clients.
+    QJsonArray m_tools; ///< The server's tools.
+    QString m_name; ///< The local socket name.
+    int m_calls = 0; ///< Tool calls sent.
+    int m_cancels = 0; ///< Cancellations sent.
+    int m_disconnects = 0; ///< Clients dropped with calls possibly in flight.
+    int m_mutations = 0; ///< Changes made to the application.
+    int m_results = 0; ///< Results from clients already gone.
+    int m_toolErrors = 0; ///< Tool errors from clients already gone.
+};
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    QStringList args = QCoreApplication::arguments().mid(1);
+    const bool force = args.removeAll(QStringLiteral("--force")) > 0;
+    if (!force && qEnvironmentVariable("SONDE_CHAOS_CONTAINER") != QLatin1StringView("1")) {
+        std::fprintf(stderr,
+                     "sonde_chaos_tests runs random actions nobody has read, so it runs only in "
+                     "the disposable container that tests/chaos/run.py starts (design 0029). "
+                     "Pass --force to run it here anyway.\n");
+        return 2;
+    }
+    quint64 seed = qEnvironmentVariable("SONDE_CHAOS_SEED").toULongLong();
+    int steps = qEnvironmentVariableIntValue("SONDE_CHAOS_STEPS");
+    for (qsizetype i = 0; i + 1 < args.size(); ++i) {
+        if (args.at(i) == QLatin1StringView("--seed"))
+            seed = args.at(i + 1).toULongLong();
+        if (args.at(i) == QLatin1StringView("--steps"))
+            steps = args.at(i + 1).toInt();
+    }
+    if (seed == 0)
+        seed = static_cast<quint64>(QDateTime::currentMSecsSinceEpoch())
+                ^ static_cast<quint64>(QCoreApplication::applicationPid());
+    if (steps <= 0)
+        steps = 300;
+    std::printf("seed %llu, %d steps\n", static_cast<unsigned long long>(seed), steps);
+    std::fflush(stdout);
+
+    Sonde::installWidgetsIntegration();
+    Sonde::installQuickIntegration();
+    Run run(seed, steps);
+    return run.exec() ? 0 : 1;
+}
