@@ -255,7 +255,12 @@ def check_migrate():
 
     with tempfile.TemporaryDirectory() as top:
         config = os.path.join(top, "config")
-        env = {k: v for k, v in os.environ.items() if k not in ("SONDE_QML_LIBRARY", "SONDE_TRUST_FILE")}
+        # Without git's GIT_* variables: a git hook (the pre-commit hook runs this test) sets
+        # GIT_DIR and others, and from a worktree they are absolute paths, so `git init` below,
+        # and the git that `sonde migrate` runs, would work on this repository instead of the
+        # temporary one. That once set core.bare in the repository's own configuration.
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("SONDE_QML_LIBRARY", "SONDE_TRUST_FILE") and not k.startswith("GIT_")}
         env["XDG_CONFIG_HOME"] = config
         work = os.path.join(top, "project")
         os.makedirs(os.path.join(work, ".qtmcp", "qml"))
@@ -268,8 +273,8 @@ def check_migrate():
                 f.write(text)
         git = shutil.which("git")
         if git:  # so that the configuration moves with git mv
-            subprocess.run(["git", "init", "-q"], cwd=work, check=True)
-            subprocess.run(["git", "add", ".qtmcp-run.json"], cwd=work, check=True)
+            subprocess.run(["git", "init", "-q"], cwd=work, env=env, check=True)
+            subprocess.run(["git", "add", ".qtmcp-run.json"], cwd=work, env=env, check=True)
         elsewhere = canonical(os.path.join(top, "elsewhere", ".qtmcp", "qml", "hello.qml"))
         grants = [{"sha256": "0" * 64, "where": "everywhere", "how": "user", "date": "2026-01-01T00:00:00Z",
                    "path": path, "name": "hello"}
