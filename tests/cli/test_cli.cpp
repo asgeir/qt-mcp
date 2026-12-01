@@ -7,9 +7,11 @@
 #include "describe.h"
 #include "endpoints.h"
 #include "instance_p.h"
+#include "migrate.h"
 #include "processes.h"
 #include "project.h"
 #include "run.h"
+#include "trust_p.h"
 #include "trustcommand.h"
 
 #include <sonde/instance.h>
@@ -401,4 +403,41 @@ TEST(Cli, LongUsageIsWrappedAsArgparseWrapsIt)
             "  socket              the socket\n")));
     if (!columns.isNull())
         qputenv("COLUMNS", columns);
+}
+
+TEST(Cli, MigrateMovesTheGrantsOfTheMovedLibrary)
+{
+    // The working directory as the temporary directory spells it, which may not be the
+    // canonical spelling grants record (/var on macOS is a link; Windows may give 8.3 names).
+    const QTemporaryDir tmp;
+    const QString work = tmp.filePath(QStringLiteral("project"));
+    writeFile(work + QStringLiteral("/.qtmcp-run.json"), R"({"run": ["app"], "local": "x"})");
+    writeFile(work + QStringLiteral("/.qtmcp/qml/hello.qml"), "Item {}\n");
+    const QString trustFile = tmp.filePath(QStringLiteral("trust.json"));
+    const Sonde::Trust::TrustStore store(trustFile);
+    QString error;
+    ASSERT_TRUE(store.trust(
+            { { QStringLiteral("hello"),
+                Sonde::Instance::canonicalPath(work + QStringLiteral("/.qtmcp/qml/hello.qml")),
+                Sonde::Trust::sha256("Item {}\n") } },
+            true, QString(), QStringLiteral("user"), &error))
+            << error.toStdString();
+
+    const QByteArray savedTrustFile = qgetenv("SONDE_TRUST_FILE");
+    qputenv("SONDE_TRUST_FILE", trustFile.toLocal8Bit());
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(work);
+    migrate(QString());
+    QDir::setCurrent(before);
+    if (savedTrustFile.isNull()) {
+        qunsetenv("SONDE_TRUST_FILE");
+    } else {
+        qputenv("SONDE_TRUST_FILE", savedTrustFile);
+    }
+
+    const auto entries = store.entries(&error);
+    ASSERT_TRUE(entries.has_value()) << error.toStdString();
+    ASSERT_EQ(entries->size(), 1);
+    EXPECT_EQ(entries->first().path,
+              Sonde::Instance::canonicalPath(work + QStringLiteral("/.sonde/qml/hello.qml")));
 }

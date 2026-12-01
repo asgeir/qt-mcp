@@ -250,6 +250,14 @@ QProcessEnvironment applicationEnvironment(const QJsonObject &config)
         env.insert(QStringLiteral("SONDE_LOCAL"), pyStr(config.value(QStringLiteral("local"))));
     if (config.contains(QStringLiteral("http")))
         env.insert(QStringLiteral("SONDE_HTTP"), pyStr(config.value(QStringLiteral("http"))));
+#ifdef Q_OS_WIN
+    // A Qt application on Windows writes its messages (qInfo(), Sonde's warnings) to stderr
+    // only if it has a console window; otherwise they go to the debugger, not app.log. When
+    // sonde has no console window itself, QProcess starts the application without one
+    // (CREATE_NO_WINDOW), where Python's subprocess gave it a console. So ask for stderr.
+    if (!env.contains(QStringLiteral("QT_FORCE_STDERR_LOGGING")))
+        env.insert(QStringLiteral("QT_FORCE_STDERR_LOGGING"), QStringLiteral("1"));
+#endif
     return env;
 }
 

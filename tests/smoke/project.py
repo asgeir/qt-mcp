@@ -170,6 +170,11 @@ def compare_trust(work, env):
 def compare_migrate():
     """Design 0030: the C++ sonde's `migrate` against the Python one's, on two copies of a
     project set up before 0.5, with a trust grant for each one's QML file."""
+    def canonical(path):
+        # As sonde records a grant's path: realpath() (which on Windows expands 8.3 short names
+        # such as RUNNER~1), with '/' as the separator, as Qt writes it.
+        return os.path.realpath(path).replace("\\", "/")
+
     with tempfile.TemporaryDirectory() as top:
         config = os.path.join(top, "config")
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_QML_LIBRARY", "SONDE_TRUST_FILE")}
@@ -190,18 +195,24 @@ def compare_migrate():
                 subprocess.run(["git", "init", "-q"], cwd=work, check=True)
                 subprocess.run(["git", "add", ".qtmcp-run.json"], cwd=work, check=True)
             grants.append({"sha256": "0" * 64, "where": "everywhere", "how": "user", "date": "2026-01-01T00:00:00Z",
-                           "path": os.path.realpath(os.path.join(work, ".qtmcp", "qml", "hello.qml")),
+                           "path": canonical(os.path.join(work, ".qtmcp", "qml", "hello.qml")),
                            "name": "hello"})
         os.makedirs(os.path.join(config, "sonde"))
         with open(os.path.join(config, "sonde", "trust.json"), "w") as f:
             json.dump({"version": 1, "files": grants}, f)
         python, cpp = (os.path.join(top, n) for n in ("python", "cpp"))
-        results = [subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+        # In the directory as realpath() spells it, as both_sondes() runs them.
+        results = [subprocess.run(command, cwd=os.path.realpath(cwd), env=env, capture_output=True, text=True,
+                                  timeout=60)
                    for command, cwd in (([sys.executable, os.path.join(ROOT, "tools/sonde"), "migrate"], python),
                                         ([program("sonde"), "migrate"], cpp))]
-        # The only difference: the note names each one's .gitignore.
-        outputs = [(p.returncode, p.stdout.replace(os.path.realpath(w), "<work>"), p.stderr)
-                   for p, w in zip(results, (python, cpp))]
+        # The only difference: the note names each one's .gitignore, in its project directory
+        # (spelled either way, in case).
+        def normalise(text, work):
+            for spelling in (os.path.realpath(work), os.path.abspath(work)):
+                text = text.replace(spelling, "<work>")
+            return text
+        outputs = [(p.returncode, normalise(p.stdout, w), p.stderr) for p, w in zip(results, (python, cpp))]
         check(outputs[0] == outputs[1] and "updated 1 trust grant(s)" in outputs[0][1],
               "the C++ sonde, migrate: as the Python one"
               + ("" if outputs[0] == outputs[1] else f": {outputs[0]!r} vs {outputs[1]!r}"))
@@ -217,7 +228,7 @@ def compare_migrate():
         check(tree(python) == tree(cpp), f"and leaves the same files: {sorted(tree(python))} vs {sorted(tree(cpp))}")
         with open(os.path.join(config, "sonde", "trust.json")) as f:
             paths = sorted(e["path"] for e in json.load(f)["files"])
-        check(paths == sorted(os.path.realpath(os.path.join(w, ".sonde", "qml", "hello.qml")) for w in (cpp, python)),
+        check(paths == sorted(canonical(os.path.join(w, ".sonde", "qml", "hello.qml")) for w in (cpp, python)),
               f"and points the trust grants at the moved files: {paths}")
         both_sondes(cpp, env, "migrate", what="migrate, with nothing left to migrate")
         with open(os.path.join(cpp, ".qtmcp-run.json"), "w") as f:
