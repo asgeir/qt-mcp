@@ -63,6 +63,8 @@ jobs:
 
       - uses: jurplel/install-qt-action@v4
         with:
+          # Use the Python above: by default it installs its own, newer one, first on PATH.
+          setup-python: false
           version: ${{ matrix.qt }}
           cache: true
 
@@ -124,6 +126,8 @@ jobs:
 
       - uses: jurplel/install-qt-action@v4
         with:
+          # Use the Python above: by default it installs its own, newer one, first on PATH.
+          setup-python: false
           version: ${{ env.QT_LATEST }}
           cache: true
 

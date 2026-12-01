@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted: the workflow is written, and hasn't run on GitHub yet |
+| **Status** | Implemented |
 | **Created** | 2026-11-30 |
-| **Updated** | 2026-11-30 |
+| **Updated** | 2026-12-01 |
+| **Implemented in** | "Add continuous integration on Linux, macOS and Windows" (2026-11-30), with the fixes in the implementation notes (2026-11-30 to 2026-12-01) |
 | **Updates** | [0014](0014-code-style-and-hooks.md) |
 | **Related** | [0006](0006-containers.md), [0007](0007-limits-hardening-fuzzing.md) |
 
@@ -159,6 +160,11 @@ they fail instead.
   same time with the same ports) and a Quick table view test. The first two
   are fixed. Rather than fail a whole run on a timing problem, `check.py` now
   reports a test that passes on rerun as a "Flaky tests" warning.
+- **install-qt-action installs its own Python** (3.15 at the time) and puts
+  it first on PATH, so the Windows jobs ran on that, not the pinned 3.13.
+  Its `setup-python: false` keeps the pinned one.
+- **The first green run** of all five jobs took about 7 minutes; the Windows
+  job is the slowest, mostly building.
 
 ## Decisions
 
