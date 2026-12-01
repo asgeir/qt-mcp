@@ -80,6 +80,14 @@ jobs:
       - name: Smoke test with QTMCP_THREADED=1
         run: python tools/check.py smoke-threaded
 
+      # What was built, and where: the build's own output is only shown when it fails.
+      - name: List the built programs
+        if: failure()
+        shell: bash
+        run: |
+          find build -type f \( -name '*.exe' -o -perm -u+x \) -not -path '*/CMakeFiles/*' | sort
+          ninja -C build -t targets all | grep -i demo || true
+
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
