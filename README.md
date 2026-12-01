@@ -87,6 +87,8 @@ mcp.listenFromEnvironment();            // does nothing unless SONDE_* variables
 | `SONDE_LOCAL` | local socket name, e.g. `myapp-mcp` |
 | `SONDE_TOKEN` | if set, HTTP requests need `Authorization: Bearer <token>` |
 
+The [guide](notes/guide/using.md#environment-variables) lists every variable Sonde reads.
+
 You can also call `listenHttp()` / `listenLocal()` directly.
 
 ## Connect a client

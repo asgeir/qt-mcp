@@ -219,6 +219,9 @@ The two demo applications are complete examples:
 
 It returns `true` if at least one listener started.
 
+Every other variable Sonde reads is listed in
+[Environment variables](#environment-variables).
+
 **Coming from QtMcp (0.4 or earlier)?** Its variables started with `QTMCP_`,
 and they are no longer read: use the `SONDE_` names. The
 [changelog](../../CHANGELOG.md#upgrading-from-04) lists every renamed thing.
@@ -1225,6 +1228,46 @@ destroy a source while another thread may still emit on it.
 The agent can then call `event_wait` with `sources: ["network"]` and
 `minLevel: "warning"`. Set the description before calling `addEventSource`,
 because it is copied into the tool descriptions at that point.
+
+## Environment variables
+
+Every environment variable Sonde reads, in one place. All of them are
+optional.
+
+**In the application** (read by the library):
+
+| Variable | Read by | Effect |
+|----------|---------|--------|
+| `SONDE_HTTP` | `listenFromEnvironment()` | Listen for HTTP on a port, or `host:port`; `{instance}` picks a port for this build ([Step 3](#step-3-switch-it-on)) |
+| `SONDE_LOCAL` | `listenFromEnvironment()` | Listen on a local socket with this name; may contain `{instance}` ([Step 3](#step-3-switch-it-on)) |
+| `SONDE_TOKEN` | `listenFromEnvironment()` | Require `Authorization: Bearer <token>` on HTTP requests ([Security](#security)) |
+| `SONDE_THREADED` | every `Server` | `1`: start in WorkerThread mode, as `setThreading(WorkerThread)` does ([Step 3](#step-3-switch-it-on)) |
+| `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](#native-dialogs)) |
+| `SONDE_QML_DEBUG` | `Sonde::Quick` | `0`, `off`, `false` or `no`: don't start the QML debug service `qml_binding` uses ([qml_binding](#is-it-still-bound-qml_binding)) |
+| `SONDE_QML_LIBRARY` | `Sonde::Quick` | The project's QML template library, instead of the `.sonde/qml/` found above the executable or working directory ([templates](#saved-windows-templates)) |
+| `SONDE_TRUST_FILE` | `Sonde::Quick` | The trust file, instead of `~/.config/sonde/trust.json` ([templates](#saved-windows-templates)) |
+
+**In the tools** (`sonde`, `sonde-bridge`):
+
+| Variable | Read by | Effect |
+|----------|---------|--------|
+| `SONDE_URL` | `sonde` calling tools (`call`, `tools`, `describe`) | The HTTP endpoint to call, instead of the one `.sonde/config.json` gives ([Trying it by hand](#trying-it-by-hand)) |
+| `SONDE_TOKEN` | `sonde` calling tools | The bearer token to send; `--token` takes precedence |
+| `SONDE_QML_LIBRARY`, `SONDE_TRUST_FILE` | `sonde trust` (and the trust file, `sonde migrate`) | As in the application, so `sonde` reads and writes where the application does |
+
+`sonde start` sets `SONDE_HTTP` and `SONDE_LOCAL` for the application from
+`.sonde/config.json` ([agent-loop.md](agent-loop.md)). `sonde-bridge` reads
+none: it takes the socket name as an argument.
+
+**Developing Sonde itself** (see [developing.md](developing.md)):
+
+| Variable | Read by | Effect |
+|----------|---------|--------|
+| `SONDE_BUILD_DIR` | `tools/check.py` | The build directory, instead of `build` |
+| `SONDE_REQUIRE_TOOLS` | `tools/check.py`, `tests/docker_test.py` | `1`: fail instead of skipping when clang-tidy, Doxygen or Docker is missing (CI sets it) |
+| `SONDE_THREADED` | the unit and smoke tests | `1`: run them in WorkerThread mode, as the `*.worker` tests do |
+| `SONDE_CHAOS_SEED`, `SONDE_CHAOS_STEPS` | the chaos test | The seed, and how many steps a run takes ([the chaos test](developing.md#the-chaos-test)) |
+| `SONDE_CHAOS_CONTAINER`, `SONDE_CHAOS_OUT` | the chaos test | Set by its image: the marker that it runs in its container, and where failure logs go |
 
 ## Security
 
