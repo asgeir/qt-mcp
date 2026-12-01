@@ -1,8 +1,8 @@
 // signal_watch / signal_unwatch.
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/server.h>
+#include <sonde/eventsource.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/server.h>
 
 #include "testobject.h"
 #include "testsupport.h"
@@ -13,12 +13,12 @@
 
 #include <thread>
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
@@ -425,7 +425,7 @@ TEST_F(TraceTest, HandlersHaveAWellFormedMetaObject)
         QList<const QObject *> found;
         for (const EventSource *s : server.eventSources()) {
             for (const QObject *o : s->findChildren<QObject *>()) {
-                if (qstrcmp(o->metaObject()->className(), "QtMcpSignalTrace") == 0)
+                if (qstrcmp(o->metaObject()->className(), "SondeSignalTrace") == 0)
                     found << o;
             }
         }

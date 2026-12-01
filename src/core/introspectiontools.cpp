@@ -3,9 +3,9 @@
 
 #include "server_p.h"
 
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -18,7 +18,7 @@
 #include <array>
 #include <cstddef>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -549,4 +549,4 @@ void installIntrospectionTools(Server &server)
     installStateTools(server);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

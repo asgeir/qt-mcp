@@ -1,7 +1,7 @@
 /// @file logeventsource.cpp
 /// @brief LogEventSource: Qt message handler that turns log output into events.
 
-#include <qtmcp/logeventsource.h>
+#include <sonde/logeventsource.h>
 
 #include <QtCore/QHash>
 #include <QtCore/QLoggingCategory>
@@ -12,7 +12,7 @@
 #include <array>
 #include <atomic>
 
-namespace QtMcp {
+namespace Sonde {
 
 namespace {
 
@@ -47,7 +47,7 @@ bool &inHandler()
     return flag;
 }
 
-// --- Categories captured for QtMcp only ---------------------------------
+// --- Categories captured for Sonde only ---------------------------------
 
 /// @brief Severity rank of a message type: debug 0, info 1, warning 2, critical 3, fatal 4.
 int rank(QtMsgType type)
@@ -267,7 +267,7 @@ LogEventSource::LogEventSource(QObject *parent)
     setDescription(QStringLiteral(
             "Qt log output (qDebug/qInfo/qWarning/qCritical, including categorized logging)"));
     if (!m_active) {
-        qWarning("QtMcp: only one LogEventSource can be active at a time");
+        qWarning("Sonde: only one LogEventSource can be active at a time");
         return;
     }
     {
@@ -315,4 +315,4 @@ void LogEventSource::captureCategory(const QByteArray &category, QtMsgType lowes
     applyCaptureFilter();
 }
 
-} // namespace QtMcp
+} // namespace Sonde

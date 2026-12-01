@@ -1,10 +1,10 @@
 /// @file widgetsintegration.cpp
 /// @brief GuiIntegration for Qt Widgets.
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/widgetsintegration.h>
+#include <sonde/guiintegration.h>
+#include <sonde/widgetsintegration.h>
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaEnum>
@@ -18,7 +18,7 @@
 #include <QtWidgets/QScroller>
 #include <QtWidgets/QWidget>
 
-namespace QtMcp {
+namespace Sonde {
 
 namespace {
 
@@ -285,4 +285,4 @@ void installWidgetsIntegration()
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
 }
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -1,8 +1,8 @@
 // wait_until / state_snapshot / state_diff.
 
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/server.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/objecttree.h>
+#include <sonde/server.h>
 
 #include "testobject.h"
 #include "testsupport.h"
@@ -12,8 +12,8 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 

@@ -19,7 +19,7 @@
 
 /// @brief Builders for tool argument schemas (JSON Schema subsets that the
 ///        server's argument check understands: type, enum, required).
-namespace QtMcp::Schema {
+namespace Sonde::Schema {
 
 /// @brief A property of a JSON @p type ("string", "integer", "number", "boolean", "array" or "object").
 inline QJsonObject property(const char *type, const QString &description)
@@ -65,4 +65,4 @@ inline QJsonObject object(const QJsonObject &properties, const QStringList &requ
     return s;
 }
 
-} // namespace QtMcp::Schema
+} // namespace Sonde::Schema

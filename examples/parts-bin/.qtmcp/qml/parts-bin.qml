@@ -1,4 +1,4 @@
-// qtmcp-template
+// sonde-template
 // description: Parts Bin's main window, ported to Qt Quick and bound to the live inventory.
 // object: inventory = inventory
 // written-for: parts-bin

@@ -13,7 +13,7 @@
 
 Clients name application objects with *object specs*: an id from an earlier
 answer, an `objectName`, a class, a property value, or a path of those.
-QtMcp resolves a spec by walking a tree of the application's objects,
+Sonde resolves a spec by walking a tree of the application's objects,
 which integrations extend. It never turns a client-supplied value into a
 pointer. The same tree feeds `object_tree`, `object_inspect` and every tool
 that takes an `object` argument.
@@ -23,7 +23,7 @@ that takes an `object` argument.
 An agent has to say *which* button, item or model it means, in a way that
 - is easy to write, from what it has seen ("the OK button");
 - is stable within a session (an id from `object_tree`);
-- can't crash the application. A client must never be able to make QtMcp
+- can't crash the application. A client must never be able to make Sonde
   dereference an arbitrary address.
 
 ## Design
@@ -88,7 +88,7 @@ An agent has to say *which* button, item or model it means, in a way that
 
 ## References
 
-- `src/core/qtmcp/objecttree.h`, `objecttree.cpp`,
+- `src/core/sonde/objecttree.h`, `objecttree.cpp`,
   `introspectiontools.cpp`
 - [using.md, "Object specs"](../guide/using.md#object-specs)
 - `tests/core/test_objecttree.cpp`, `test_introspection.cpp`

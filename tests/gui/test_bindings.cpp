@@ -2,14 +2,14 @@
 
 #include "guifixture.h"
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QLibraryInfo>
 #include <QtCore/QVersionNumber>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 

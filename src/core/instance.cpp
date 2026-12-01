@@ -2,9 +2,9 @@
 /// @brief The instance key and the `{instance}` placeholder (design 0018).
 
 #include "instance_p.h"
-#include "qtmcp_wordlist_p.h"
+#include "sonde_wordlist_p.h"
 
-#include <qtmcp/instance.h>
+#include <sonde/instance.h>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
@@ -25,7 +25,7 @@
 #  include <vector>
 #endif
 
-namespace QtMcp {
+namespace Sonde {
 
 namespace Instance {
 
@@ -167,4 +167,4 @@ QString instanceKey()
     return instanceKeyFor(Instance::executablePath());
 }
 
-} // namespace QtMcp
+} // namespace Sonde

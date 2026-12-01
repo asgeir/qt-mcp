@@ -1,12 +1,12 @@
-// QtMcp::Widgets integration specifics.
+// Sonde::Widgets integration specifics.
 
 #include "guifixture.h"
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/objecttree.h>
+#include <sonde/guiintegration.h>
+#include <sonde/objecttree.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 

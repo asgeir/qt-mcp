@@ -1,12 +1,12 @@
-# Using QtMcp in your application
+# Using Sonde in your application
 
-This guide shows how to add QtMcp to a Qt application, switch it on, connect
+This guide shows how to add Sonde to a Qt application, switch it on, connect
 an AI agent (or another MCP client) to it, and extend it with your own tools.
 It assumes you know basic Qt and CMake. It does not assume you know MCP.
 
 - [Key terms](#key-terms)
 - [Requirements](#requirements)
-- [Step 1: add QtMcp to your build](#step-1-add-qtmcp-to-your-build)
+- [Step 1: add Sonde to your build](#step-1-add-sonde-to-your-build)
 - [Step 2: create the server in your code](#step-2-create-the-server-in-your-code)
 - [Step 3: switch it on](#step-3-switch-it-on)
 - [Step 4: connect a client](#step-4-connect-a-client)
@@ -24,11 +24,11 @@ It assumes you know basic Qt and CMake. It does not assume you know MCP.
 | Term | Meaning |
 |------|---------|
 | **MCP** | The [Model Context Protocol](https://modelcontextprotocol.io), a standard way for AI applications to call functions ("tools") in other programs. Messages are [JSON-RPC 2.0](https://www.jsonrpc.org/specification): small JSON objects with a `method`, `params` and, for requests, an `id`. |
-| **Server** | The program that offers tools. Here that is *your Qt application*, through `QtMcp::Server`. |
+| **Server** | The program that offers tools. Here that is *your Qt application*, through `Sonde::Server`. |
 | **Client** | The program that calls the tools, for example Claude Code, Claude Desktop or the MCP Inspector. |
 | **Tool** | A named function the client can call with JSON arguments, such as `screenshot` or `mouse_click`. Each tool has a description and a JSON Schema for its arguments so the AI knows how to use it. |
 | **Resource** | Read-only data the client can fetch by URI, such as `events://log`. |
-| **Transport** | How the bytes travel. QtMcp supports HTTP (on a TCP port) and a local socket (a Unix domain socket, or a named pipe on Windows). |
+| **Transport** | How the bytes travel. Sonde supports HTTP (on a TCP port) and a local socket (a Unix domain socket, or a named pipe on Windows). |
 | **Session** | One connected client. Each local socket connection is one session; over HTTP, a session is identified by the `Mcp-Session-Id` header. |
 | **Object spec** | A short string that names an object in your application, for example `okButton` or `QPushButton[text=Save]`. See [Object specs](#object-specs). |
 
@@ -42,65 +42,65 @@ It assumes you know basic Qt and CMake. It does not assume you know MCP.
 > GCC, in the container built by `tests/docker_test.py`). The full test suite
 > passes on both. Versions in between should work but haven't been tested.
 
-## Step 1: add QtMcp to your build
+## Step 1: add Sonde to your build
 
-QtMcp is built as part of your own CMake project. Copy it into your source
+Sonde is built as part of your own CMake project. Copy it into your source
 tree (or add it as a git submodule) and use `add_subdirectory`:
 
 ```cmake
-add_subdirectory(third_party/qt-mcp)
+add_subdirectory(third_party/sonde)
 ```
 
 Or fetch it at configure time:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(qtmcp
-    GIT_REPOSITORY https://github.com/asgeir/qt-mcp.git
+FetchContent_Declare(sonde
+    GIT_REPOSITORY https://github.com/asgeir/sonde.git
     GIT_TAG        v0.4.1)
-FetchContent_MakeAvailable(qtmcp)
+FetchContent_MakeAvailable(sonde)
 ```
 
 Pin a release tag, as here, or a commit hash. `master` would fetch whatever
 is newest when each machine first configures, so two machines, or a machine
-and CI, could build different versions of QtMcp. For the same reason, pin a
+and CI, could build different versions of Sonde. For the same reason, pin a
 submodule to a tagged commit.
 
-When QtMcp is not the top-level project, its examples and tests are not built,
+When Sonde is not the top-level project, its examples and tests are not built,
 and it adds nothing to your own `cmake --install` or CPack package (unless you
-set `QTMCP_INSTALL=ON`), so a debug server can't end up in a release package by
+set `SONDE_INSTALL=ON`), so a debug server can't end up in a release package by
 accident.
 
-Or install QtMcp once, and find it like any other package:
+Or install Sonde once, and find it like any other package:
 
 ```bash
-cmake -S qt-mcp -B qt-mcp/build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build qt-mcp/build
-cmake --install qt-mcp/build --prefix ~/opt/qtmcp
+cmake -S sonde -B sonde/build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build sonde/build
+cmake --install sonde/build --prefix ~/opt/sonde
 ```
 
 ```cmake
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
-find_package(QtMcp 0.4 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
+find_package(Sonde 0.4 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
 ```
 
-Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/qtmcp`. Things to know:
+Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to know:
 
 - **The targets are the same** as with `add_subdirectory` or FetchContent
   (below), so the rest of your CMake doesn't change.
-- **Find Qt first.** QtMcp's package then finds the same Qt for its
-  components, and checks it is at least the version QtMcp was built with:
-  QtMcp built against Qt 6.12 can't be used with Qt 6.8.
+- **Find Qt first.** Sonde's package then finds the same Qt for its
+  components, and checks it is at least the version Sonde was built with:
+  Sonde built against Qt 6.12 can't be used with Qt 6.8.
 - **The version you ask for must match the minor version** (`0.4` finds
   0.4.x, not 0.5). Until 1.0, a minor release may change the API.
 - **On Windows, install a Debug and a Release build into the same prefix.**
   MSVC can't link a debug library into a release application, so Debug
-  libraries are named with a `d` (`QtMcpCored.lib`), as Qt's are, and CMake
+  libraries are named with a `d` (`SondeCored.lib`), as Qt's are, and CMake
   picks the one that matches your build. On Linux and macOS one build is
   enough.
-- **The install also has `qtmcp-bridge`, `qtmcp-run` and `mcpcall.py`** in
+- **The install also has `sonde-bridge`, `qtmcp-run` and `mcpcall.py`** in
   `bin/`, and the [agent-loop](agent-loop.md) templates in
-  `share/qtmcp/templates/`.
+  `share/sonde/templates/`.
 
 Design: [0025](../design/0025-installing-as-a-package.md).
 
@@ -108,13 +108,13 @@ Then link the library that matches your application:
 
 | Your application uses | Link | Header to include |
 |-----------------------|------|-------------------|
-| Qt Widgets            | `QtMcp::Widgets` | `<qtmcp/widgetsintegration.h>` |
-| Qt Quick / QML        | `QtMcp::Quick`   | `<qtmcp/quickintegration.h>` |
-| QtGui only (`QWindow`, `QRasterWindow`, ...) | `QtMcp::Gui` | `<qtmcp/guitools.h>` |
-| No GUI (a service or command-line tool) | `QtMcp::Core` | `<qtmcp/server.h>` |
+| Qt Widgets            | `Sonde::Widgets` | `<sonde/widgetsintegration.h>` |
+| Qt Quick / QML        | `Sonde::Quick`   | `<sonde/quickintegration.h>` |
+| QtGui only (`QWindow`, `QRasterWindow`, ...) | `Sonde::Gui` | `<sonde/guitools.h>` |
+| No GUI (a service or command-line tool) | `Sonde::Core` | `<sonde/server.h>` |
 
 ```cmake
-target_link_libraries(myapp PRIVATE QtMcp::Widgets)
+target_link_libraries(myapp PRIVATE Sonde::Widgets)
 ```
 
 Each library pulls in the ones below it: `Widgets` and `Quick` include `Gui`,
@@ -126,13 +126,13 @@ The libraries are static by default, so there is nothing extra to ship. Pass
 
 ### Only in debug builds
 
-Because QtMcp lets a client control your application, you will usually want it
+Because Sonde lets a client control your application, you will usually want it
 only in development builds. One way:
 
 ```cmake
-option(MYAPP_ENABLE_MCP "Embed the QtMcp debug server" OFF)
+option(MYAPP_ENABLE_MCP "Embed the Sonde debug server" OFF)
 if(MYAPP_ENABLE_MCP)
-    target_link_libraries(myapp PRIVATE QtMcp::Widgets)
+    target_link_libraries(myapp PRIVATE Sonde::Widgets)
     target_compile_definitions(myapp PRIVATE MYAPP_ENABLE_MCP)
 endif()
 ```
@@ -152,17 +152,17 @@ Create the server after the `QApplication` (or `QGuiApplication` /
 **Qt Widgets application:**
 
 ```cpp
-#include <qtmcp/guitools.h>
-#include <qtmcp/server.h>
-#include <qtmcp/widgetsintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
 
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
 
-    QtMcp::Server mcp;                    // must outlive the event loop
-    QtMcp::installWidgetsIntegration();   // teach the tools about QWidget
-    QtMcp::installStandardTools(mcp);     // all built-in tools + Qt log capture
+    Sonde::Server mcp;                    // must outlive the event loop
+    Sonde::installWidgetsIntegration();   // teach the tools about QWidget
+    Sonde::installStandardTools(mcp);     // all built-in tools + Qt log capture
     mcp.listenFromEnvironment();          // see step 3
 
     MainWindow window;
@@ -171,23 +171,23 @@ int main(int argc, char **argv)
 }
 ```
 
-**Qt Quick application:** the same, but include `<qtmcp/quickintegration.h>`
-and call `QtMcp::installQuickIntegration()` instead of
+**Qt Quick application:** the same, but include `<sonde/quickintegration.h>`
+and call `Sonde::installQuickIntegration()` instead of
 `installWidgetsIntegration()`. Call it before creating the QML engine (as in
 the order above): it turns on QML debugging for `qml_binding` (see
 [Is it still bound?](#is-it-still-bound-qml_binding)), and Qt's QML debugging
 only sees engines created after it.
 
-**Application without a GUI:** link `QtMcp::Core` and choose what to install:
+**Application without a GUI:** link `Sonde::Core` and choose what to install:
 
 ```cpp
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/logeventsource.h>
-#include <qtmcp/server.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/logeventsource.h>
+#include <sonde/server.h>
 
-QtMcp::Server mcp;
-QtMcp::installIntrospectionTools(mcp);           // object_tree, object_inspect, ...
-mcp.addEventSource(new QtMcp::LogEventSource);   // Qt log -> events_read / events_wait
+Sonde::Server mcp;
+Sonde::installIntrospectionTools(mcp);           // object_tree, object_inspect, ...
+mcp.addEventSource(new Sonde::LogEventSource);   // Qt log -> events_read / events_wait
 mcp.listenFromEnvironment();
 ```
 
@@ -213,17 +213,17 @@ The two demo applications are complete examples:
 
 | Variable | Example | Effect |
 |----------|---------|--------|
-| `QTMCP_HTTP`  | `8765` or `127.0.0.1:8765` | Listen for HTTP on that port. The endpoint is `http://127.0.0.1:8765/mcp`. |
-| `QTMCP_LOCAL` | `myapp-mcp` | Listen on a local socket with that name. |
-| `QTMCP_TOKEN` | `s3cret` | Require `Authorization: Bearer s3cret` on HTTP requests. |
+| `SONDE_HTTP`  | `8765` or `127.0.0.1:8765` | Listen for HTTP on that port. The endpoint is `http://127.0.0.1:8765/mcp`. |
+| `SONDE_LOCAL` | `myapp-mcp` | Listen on a local socket with that name. |
+| `SONDE_TOKEN` | `s3cret` | Require `Authorization: Bearer s3cret` on HTTP requests. |
 
 It returns `true` if at least one listener started.
 
 **Several checkouts.** In a development setup with several checkouts of the
 same project, such as git worktrees, `{instance}` gives each its own
-endpoints from the same settings: `QTMCP_LOCAL=myapp-mcp-{instance}` becomes
+endpoints from the same settings: `SONDE_LOCAL=myapp-mcp-{instance}` becomes
 `myapp-mcp-amber-falcon-tide`, three words from a hash of the executable's
-path (`QtMcp::instanceKey()`), and `QTMCP_HTTP={instance}` a port from 28600
+path (`Sonde::instanceKey()`), and `SONDE_HTTP={instance}` a port from 28600
 to 29599 chosen by it, or the next free one if that is taken
 (`{instance:9000-9099}` for another range). `qtmcp-run`
 and the IDE templates use it; see
@@ -231,12 +231,12 @@ and the IDE templates use it; see
 `listenFromEnvironment()`, it is for development builds only: see
 [release.md](release.md).
 
-**Threads.** By default, QtMcp runs on the thread that owns the `Server`. So
+**Threads.** By default, Sonde runs on the thread that owns the `Server`. So
 when that thread is blocked (a long computation, a synchronous call, a
 deadlock), clients get no answer at all. Call
-`mcp.setThreading(QtMcp::ServerThreading::WorkerThread)` before listening,
-or set `QTMCP_THREADED=1`, and the transports and the protocol move to a
-worker thread called "qtmcp-io":
+`mcp.setThreading(Sonde::ServerThreading::WorkerThread)` before listening,
+or set `SONDE_THREADED=1`, and the transports and the protocol move to a
+worker thread called "sonde-io":
 - `ping`, `initialize` and `tools/list` keep answering while your thread is
   blocked.
 - Tool handlers, resource readers and cancel callbacks still run on the
@@ -257,7 +257,7 @@ worker thread called "qtmcp-io":
 [Design 0015](../design/0015-threaded-transport.md) describes it.
 
 ```bash
-QTMCP_HTTP=8765 ./myapp
+SONDE_HTTP=8765 ./myapp
 ```
 
 You can also start listeners yourself, for example from command-line options:
@@ -277,7 +277,7 @@ the local socket name.
 ### Claude Code over HTTP
 
 ```bash
-QTMCP_HTTP=8765 ./myapp &
+SONDE_HTTP=8765 ./myapp &
 claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ```
 
@@ -290,12 +290,12 @@ ports or HTTP.
 ### Any client over the local socket
 
 Some clients only start servers as a child process and talk to them through
-stdin and stdout ("stdio"). `qtmcp-bridge`, built with QtMcp, connects that
+stdin and stdout ("stdio"). `sonde-bridge`, built with Sonde, connects that
 pipe to your application's local socket:
 
 ```bash
-QTMCP_LOCAL=myapp-mcp ./myapp &
-claude mcp add myapp -- /path/to/build/tools/bridge/qtmcp-bridge --wait myapp-mcp
+SONDE_LOCAL=myapp-mcp ./myapp &
+claude mcp add myapp -- /path/to/build/tools/bridge/sonde-bridge --wait myapp-mcp
 ```
 
 `--wait` makes the bridge keep retrying until the application is running.
@@ -315,7 +315,7 @@ equivalent entry is:
 ```json
 {
   "mcpServers": {
-    "myapp": { "command": "/path/to/qtmcp-bridge", "args": ["--wait", "myapp-mcp"] }
+    "myapp": { "command": "/path/to/sonde-bridge", "args": ["--wait", "myapp-mcp"] }
   }
 }
 ```
@@ -334,7 +334,7 @@ agent, connect the tools as an MCP server instead, so it sees them with
 their descriptions: see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects).)
 
 ```bash
-export QTMCP_URL=http://127.0.0.1:8765/mcp
+export SONDE_URL=http://127.0.0.1:8765/mcp
 python3 tools/mcpcall.py list                                        # one line per tool
 python3 tools/mcpcall.py describe object_layout                      # its description and arguments
 python3 tools/mcpcall.py screenshot                                  # saves mcpcall-1.png
@@ -363,7 +363,7 @@ curl -s -X POST http://127.0.0.1:8765/mcp \
 ```
 
 The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) can also
-be used (not yet tested with QtMcp): choose the "Streamable HTTP" transport and enter the URL.
+be used (not yet tested with Sonde): choose the "Streamable HTTP" transport and enter the URL.
 
 ## The built-in tools
 
@@ -420,8 +420,8 @@ read how to use them.
 | `wait_until` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
-| `qml_eval` | Evaluate a JavaScript expression in a QML object's context (QtMcp::Quick) |
-| `qml_binding` | Which properties of an object are bound now, and where it is declared (QtMcp::Quick) |
+| `qml_eval` | Evaluate a JavaScript expression in a QML object's context (Sonde::Quick) |
+| `qml_binding` | Which properties of an object are bound now, and where it is declared (Sonde::Quick) |
 | `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |
 | `signal_unwatch` | Stop a watch, or all of them |
 | `signal_trace` | Record every signal an object and the objects below it emit, for a few seconds, without naming them |
@@ -432,7 +432,7 @@ read how to use them.
 | `mouse_scroll` | Turn the mouse wheel |
 | `key_press` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C` |
 | `type_text` | Type a string |
-| `ui_open_qml` | Open a window of the agent's own, written in QML and bound to live application objects (QtMcp::Quick; see [below](#windows-the-agent-writes-in-qml)) |
+| `ui_open_qml` | Open a window of the agent's own, written in QML and bound to live application objects (Sonde::Quick; see [below](#windows-the-agent-writes-in-qml)) |
 | `ui_close` | Close such a window |
 | `qml_templates` | List the saved QML windows and components, or read one (see [below](#saved-windows-templates)) |
 | `qml_template_save` | Save a QML window as a named template, or a component templates share |
@@ -441,12 +441,12 @@ read how to use them.
 | `events_wait` | Wait until a matching event happens |
 
 You can also install subsets: `installWindowTools()`, `installInputTools()`
-(both in `<qtmcp/guitools.h>`) and `installIntrospectionTools()`
-(`<qtmcp/introspectiontools.h>`, which includes `installSignalTools()`).
+(both in `<sonde/guitools.h>`) and `installIntrospectionTools()`
+(`<sonde/introspectiontools.h>`, which includes `installSignalTools()`).
 
 `qml_eval`, `qml_binding`, `ui_open_qml`, `ui_close` and the `qml_template*`
 tools are not part of `installStandardTools()`, because they need Qt Quick. Install them with
-`installQmlTools(server)` from `<qtmcp/qmltools.h>` (link `QtMcp::Quick`).
+`installQmlTools(server)` from `<sonde/qmltools.h>` (link `Sonde::Quick`).
 That works in Qt Widgets applications too.
 
 ### Tables, lists and trees
@@ -612,7 +612,7 @@ Bound now (2 of 61 properties):
 ```
 
 Give `property` to ask about one. And when a binding is broken, Qt says so,
-with where the binding was declared and where it was assigned. QtMcp
+with where the binding was declared and where it was assigned. Sonde
 captures that, so read it with `events_read`:
 
 ```json
@@ -628,7 +628,7 @@ How it works, and what it needs:
 - Properties declared in QML, and C++ properties that aren't `BINDABLE`,
   are covered through Qt's QML debugging: `installQuickIntegration()` turns
   it on with only the engine debug service, connected to a local socket
-  QtMcp opens itself. It costs nothing measurable (it doesn't switch off the
+  Sonde opens itself. It costs nothing measurable (it doesn't switch off the
   JavaScript JIT, as Qt's JavaScript debugger does), and it needs no change
   to the application, but it needs Qt's `qmldbg_server`, `qmldbg_local` and
   `qmldbg_debugger` plugins, which a normal Qt installation has. Qt prints
@@ -639,7 +639,7 @@ How it works, and what it needs:
   engine's root context. Objects it can't reach from those, such as the
   delegates of a `Repeater` (which have no QObject parent), are covered for
   `BINDABLE` properties only, and the reply says why.
-- It is off when `QTMCP_QML_DEBUG=0` is set, and when the application was
+- It is off when `SONDE_QML_DEBUG=0` is set, and when the application was
   started with `-qmljsdebugger` (Qt Creator's QML debugger: a process can
   have only one QML debug connector). Then only `BINDABLE` C++ properties
   are covered (`QBindable`), and `app_info` says why in
@@ -647,7 +647,7 @@ How it works, and what it needs:
 - Qt keeps no binding's source text, so `qml_binding` can't show the
   expression: read it in the file, at the line it gives. The log message
   above gives the binding's own line.
-- QtMcp turns the `qt.qml.binding.removal` logging category on for itself
+- Sonde turns the `qt.qml.binding.removal` logging category on for itself
   only (`LogEventSource::captureCategory()`): its messages become events,
   but don't appear in your console unless your logging rules turn it on.
 
@@ -655,7 +655,7 @@ How it works, and what it needs:
 
 File and colour dialogs normally come from the platform. They are outside
 Qt, so the tools can't see or drive them, and an agent that opens one is
-stuck. Set `QTMCP_NON_NATIVE_DIALOGS=1` in the environment (debug builds),
+stuck. Set `SONDE_NON_NATIVE_DIALOGS=1` in the environment (debug builds),
 and `installStandardTools()` makes them Qt's own widget dialogs instead.
 
 ### Where did the input go?
@@ -811,8 +811,8 @@ the QML and passes in your objects by spec:
   "depends on non-bindable properties". Read such properties from a `Timer`
   instead: `Timer { interval: 200; running: true; repeat: true; onTriggered: t.text = label.text }`.
   Your own classes' `Q_PROPERTY`s with `NOTIFY` work directly.
-- `qtmcp` is always there: `Connections { target: qtmcp; function onEvent(e) {...} }`
-  receives every QtMcp event as it happens, as `{source, level, category,
+- `sonde` is always there: `Connections { target: sonde; function onEvent(e) {...} }`
+  receives every Sonde event as it happens, as `{source, level, category,
   message, data}`. That includes the Qt log and [signal watches](#did-the-signal-fire).
   Event sources added after the window opened are picked up within a second.
 - The window is an ordinary top-level window: `screenshot`, `object_tree`
@@ -822,12 +822,12 @@ the QML and passes in your objects by spec:
 - It doesn't take focus (pass `acceptFocus: true` for interactive controls),
   and it has your application's window as its transient parent, so it stays
   above it and never keeps the application running on its own.
-- When the user closes it, QtMcp forgets it, unless its QML refused the close
+- When the user closes it, Sonde forgets it, unless its QML refused the close
   (`onClosing: (close) => close.accepted = false`).
 - QML errors come back with line and column, and warnings while creating it
   are reported too. `replace` with a window id swaps in new QML, keeping the
   old window if the new QML doesn't compile.
-- The QML runs in an engine of QtMcp's own, not your application's, so it
+- The QML runs in an engine of Sonde's own, not your application's, so it
   doesn't see your engine's context properties. Your QML modules can still
   be imported. At most 16 windows are open at once.
 - An object that is destroyed turns into `null` in the QML, so write
@@ -850,12 +850,12 @@ for "a reusable window that shows ..." and it saves one with
 | Library | Where | For |
 |---------|-------|-----|
 | Project | `.qtmcp/qml/` in your checkout. Commit it. | Windows bound to your application's object names |
-| User | `~/.config/qtmcp/qml/` (`%LOCALAPPDATA%\qtmcp\qml` on Windows; `$XDG_CONFIG_HOME/qtmcp/qml` on any platform when that is set) | Windows that suit any application: an event log, a signal monitor |
+| User | `~/.config/sonde/qml/` (`%LOCALAPPDATA%\sonde\qml` on Windows; `$XDG_CONFIG_HOME/sonde/qml` on any platform when that is set) | Windows that suit any application: an event log, a signal monitor |
 
 The application finds the project library by looking for `.qtmcp/qml/` above
 its executable, then above its working directory; failing that, it uses
 `.qtmcp/qml/` in the first directory above them with `.qtmcp`,
-`.qtmcp-run.json` or `.git`. `QTMCP_QML_LIBRARY` names it directly, for a
+`.qtmcp-run.json` or `.git`. `SONDE_QML_LIBRARY` names it directly, for a
 build outside the checkout or an application in a container. `app_info`'s
 `qmlLibraries` and `qml_templates` say what was found. A project template
 hides a user template of the same name.
@@ -863,7 +863,7 @@ hides a user template of the same name.
 A template is a `.qml` file with a comment header:
 
 ```qml
-// qtmcp-template
+// sonde-template
 // description: Frame times of a window, as a scrolling graph with a 16 ms line.
 // object: window = QQuickWindow
 // object: player? = objectName:player
@@ -906,7 +906,7 @@ content of each file it loads, the template and its components:
   reply names each file and the command to run:
 
   ```bash
-  python3 third_party/qt-mcp/tools/qtmcp-run trust frame-times components/Plot.qml
+  python3 third_party/sonde/tools/qtmcp-run trust frame-times components/Plot.qml
   ```
 
   Read the files first. Trust follows the content: change one byte and the
@@ -916,9 +916,9 @@ content of each file it loads, the template and its components:
   library (for a repository you have reviewed), and `--user` works on the
   user library.
 
-The trust file is `~/.config/qtmcp/trust.json`, or `QTMCP_TRUST_FILE`. For an
+The trust file is `~/.config/sonde/trust.json`, or `SONDE_TRUST_FILE`. For an
 application in a container, bind-mount your trust file into it and point
-`QTMCP_TRUST_FILE` at it, so what you trust on the host is what the
+`SONDE_TRUST_FILE` at it, so what you trust on the host is what the
 application sees.
 
 **Asking inside the application.** Instead of the command, your application
@@ -929,11 +929,11 @@ one's path, reason and source), and answer with `grant()` or `deny()`.
 `ui_open_qml` waits up to two minutes for the answer.
 
 ```cpp
-auto *trust = QtMcp::installQmlTools(mcp);
-QObject::connect(trust, &QtMcp::QmlTemplateTrust::trustRequested, &window,
-                 [&window](const QtMcp::TrustRequest &request) {
+auto *trust = Sonde::installQmlTools(mcp);
+QObject::connect(trust, &Sonde::QmlTemplateTrust::trustRequested, &window,
+                 [&window](const Sonde::TrustRequest &request) {
     QStringList lines;
-    for (const QtMcp::TrustFile &f : request.files())
+    for (const Sonde::TrustFile &f : request.files())
         lines << f.path + " (" + f.reason + ")";
     const auto answer = QMessageBox::question(&window, "Trust this QML?", lines.join('\n'));
     answer == QMessageBox::Yes ? request.grant() : request.deny();
@@ -968,7 +968,7 @@ Searches go breadth-first from the top-level windows, so "first" means the
 match closest to the top. Giving your important widgets and QML items an
 `objectName` makes them much easier to target.
 
-An id is only accepted while that object still exists. QtMcp checks that the
+An id is only accepted while that object still exists. Sonde checks that the
 object is still in the tree before using it, so a stale id gives an error
 rather than a crash.
 
@@ -1017,13 +1017,13 @@ windows so you can capture them too.
 `installStandardTools()` also adds a `stalls` source. It reports each time
 the main thread was blocked for more than 250 ms, once it is running again,
 for example "The main thread was blocked for about 1840 ms". While it is
-blocked, QtMcp can't answer either, so these events are the record that the
+blocked, Sonde can't answer either, so these events are the record that the
 UI froze, and for how long. A process paused in a debugger, or a laptop that
 went to sleep, shows up as a stall too. While the application is in the
 background, the system may delay its timers on purpose (App Nap on macOS,
 timer coalescing), so stalls seen then are reported at `info` level, not
 `warning`, with `"background": true` and a note saying so. Use
-`StallEventSource` from `<qtmcp/stalleventsource.h>` on its own for another
+`StallEventSource` from `<sonde/stalleventsource.h>` on its own for another
 threshold, and `setBackgroundCheck()` to decide what "background" means.
 
 
@@ -1034,9 +1034,9 @@ not affected: messages are still passed to the previous handler.
 
 Which messages are captured follows the normal Qt logging rules. If a category
 is disabled, for example with `QT_LOGGING_RULES="myapp.net.debug=false"`, its
-messages never reach QtMcp either.
+messages never reach Sonde either.
 
-The exception is a category QtMcp turns on for itself, with
+The exception is a category Sonde turns on for itself, with
 `LogEventSource::captureCategory("some.category", QtInfoMsg)`: its messages
 become events, but reach your console only at the levels your own rules
 enable. `installQuickIntegration()` does this for `qt.qml.binding.removal`
@@ -1062,20 +1062,20 @@ anything surprising.
 The handler gets the arguments and returns a `ToolResult`:
 
 ```cpp
-QtMcp::ToolDefinition def;
+Sonde::ToolDefinition def;
 def.name = QStringLiteral("document_stats");
 def.title = QStringLiteral("Document statistics");
 def.description = QStringLiteral("Word and page count of the open document.");
-def.inputSchema = QtMcp::Schema::object({   // #include <qtmcp/schema.h>
-    {"includeHidden", QtMcp::Schema::property("boolean", "Count hidden text too (default false).")},
+def.inputSchema = Sonde::Schema::object({   // #include <sonde/schema.h>
+    {"includeHidden", Sonde::Schema::property("boolean", "Count hidden text too (default false).")},
 });
 def.annotations = QJsonObject{{"readOnlyHint", true}};
 
 mcp.addTool(def, [&doc](const QJsonObject &args) {
     if (!doc.isOpen())
-        return QtMcp::ToolResult::error(QStringLiteral("No document is open."));
+        return Sonde::ToolResult::error(QStringLiteral("No document is open."));
     const bool hidden = args.value(QStringLiteral("includeHidden")).toBool(false);
-    return QtMcp::ToolResult::structured({{"words", doc.wordCount(hidden)},
+    return Sonde::ToolResult::structured({{"words", doc.wordCount(hidden)},
                                           {"pages", doc.pageCount()}});
 });
 ```
@@ -1083,13 +1083,13 @@ mcp.addTool(def, [&doc](const QJsonObject &args) {
 Things to know:
 
 - **Schemas.** `inputSchema` is a JSON Schema object. The helpers in
-  `<qtmcp/schema.h>` build the common shapes: `Schema::object(properties,
+  `<sonde/schema.h>` build the common shapes: `Schema::object(properties,
   required)`, `Schema::property(type, description)`,
   `Schema::enumProperty(values, description)`,
   `Schema::arrayProperty(items, description)` and `Schema::anyProperty(description)`.
   A plain `QJsonObject` works just as well.
 
-- **Argument checking.** Before your handler runs, QtMcp checks the arguments
+- **Argument checking.** Before your handler runs, Sonde checks the arguments
   against the schema: an argument `properties` doesn't list is refused, then
   the `required` list and each property's `type` and `enum` are checked. To
   accept arguments you don't list, set `additionalProperties` to `true` (or to
@@ -1116,7 +1116,7 @@ after a timer, a network reply or a background job. The handler receives a
 `ToolCall` handle. Keep a copy and call `finish()` when you have the result:
 
 ```cpp
-mcp.addAsyncTool(renderDef, [&renderer](const QtMcp::ToolCall &call) {
+mcp.addAsyncTool(renderDef, [&renderer](const Sonde::ToolCall &call) {
     // call.context() is a QObject that lives until the call finishes, so this
     // connection is removed automatically afterwards.
     QObject::connect(&renderer, &Renderer::finished, call.context(), [call](const QImage &image) {
@@ -1124,7 +1124,7 @@ mcp.addAsyncTool(renderDef, [&renderer](const QtMcp::ToolCall &call) {
         QBuffer buffer(&png);
         buffer.open(QIODevice::WriteOnly);
         image.save(&buffer, "PNG");
-        call.finish(QtMcp::ToolResult::image(png, QStringLiteral("image/png")));
+        call.finish(Sonde::ToolResult::image(png, QStringLiteral("image/png")));
     });
     call.onCancelled([&renderer] { renderer.abort(); });
     call.reportProgress(0, 100);   // only sent if the client asked for progress
@@ -1154,7 +1154,7 @@ time a client reads the resource:
 mcp.addResource({QStringLiteral("app://settings"), QStringLiteral("settings"), {},
                  QStringLiteral("Current application settings"), QStringLiteral("application/json")},
                 [](const QString &) {
-                    return QtMcp::ResourceContents::fromText(settingsAsJson(), QStringLiteral("application/json"));
+                    return Sonde::ResourceContents::fromText(settingsAsJson(), QStringLiteral("application/json"));
                 });
 
 // When the data changes, tell subscribed clients:
@@ -1175,12 +1175,12 @@ agent to be able to read or wait for, such as network requests, database
 queries or state changes:
 
 ```cpp
-auto *net = new QtMcp::EventSource(QStringLiteral("network"));
+auto *net = new Sonde::EventSource(QStringLiteral("network"));
 net->setDescription(QStringLiteral("HTTP requests made by the app"));
 mcp.addEventSource(net);   // the server takes ownership
 
 // Anywhere, from any thread:
-net->emitEvent(QtMcp::LogLevel::Warning, QStringLiteral("Request timed out"),
+net->emitEvent(Sonde::LogLevel::Warning, QStringLiteral("Request timed out"),
                QStringLiteral("api"), {{"url", url.toString()}, {"ms", 30000}});
 ```
 
@@ -1196,20 +1196,20 @@ because it is copied into the tool descriptions at that point.
 
 ## Security
 
-QtMcp is a remote control for your process. `object_set_property` and
+Sonde is a remote control for your process. `object_set_property` and
 `object_invoke` can do anything your code can do, and the input tools can do
 anything a user can do. Treat an enabled server like an open debugger port.
 
-What QtMcp does to protect you:
+What Sonde does to protect you:
 
 - HTTP listens on `127.0.0.1` unless you choose another address.
 - HTTP requests from a web browser on another origin are refused (status 403).
   This stops a malicious web page from reaching your local server through DNS
   rebinding. Requests from `localhost` pages are allowed.
 - The local socket can only be opened by the user who started the application.
-- `QTMCP_TOKEN` or `setHttpAuthToken()` adds a bearer token to HTTP.
+- `SONDE_TOKEN` or `setHttpAuthToken()` adds a bearer token to HTTP.
 - Object ids are checked against the live object tree before use, so a client
-  cannot make QtMcp dereference an arbitrary address.
+  cannot make Sonde dereference an arbitrary address.
 - `ServerLimits` caps sessions, connections, request size, request time and
   concurrent tool calls, so a misbehaving client gets an error instead of
   exhausting the application. Change them with `setLimits()`:
@@ -1235,8 +1235,8 @@ What you should do:
   the application.
 - `installQuickIntegration()` turns on Qt's QML debugging with only the
   engine debug service, connected to a local socket that only your user can
-  open and that QtMcp closes once Qt has connected. It gives nothing beyond
-  what `qml_eval` already gives; set `QTMCP_QML_DEBUG=0` to turn it off.
+  open and that Sonde closes once Qt has connected. It gives nothing beyond
+  what `qml_eval` already gives; set `SONDE_QML_DEBUG=0` to turn it off.
 - Saved QML templates open only once you trust their content (see [Trusting
   templates](#trusting-templates)). Read a template before you trust it,
   especially one that arrived with a pull.
@@ -1244,7 +1244,7 @@ What you should do:
 ## Troubleshooting
 
 **The client can't connect.**
-Check that the application printed no QtMcp warning at startup. If you used
+Check that the application printed no Sonde warning at startup. If you used
 `listenFromEnvironment()`, check that the variable is set in the application's
 environment, not just in your shell. Test the endpoint with the curl commands
 above.
@@ -1287,7 +1287,7 @@ Keys go to the focused object of the target window. Pass `object` to
 `key_press` or `type_text` to focus a specific field first.
 
 **Screenshots fail for a plain `QWindow`.**
-Without a Widgets or Quick integration, QtMcp falls back to
+Without a Widgets or Quick integration, Sonde falls back to
 `QScreen::grabWindow()`. That needs screen-recording permission on macOS and
 cannot capture covered windows on some platforms.
 
@@ -1322,8 +1322,8 @@ Pass `ignore` for properties that change on their own (`geometry`,
 `cursorPosition`), or take the snapshot with `root` set to the part you
 care about.
 
-**Piping a script into `qtmcp-bridge`.**
-This works: `qtmcp-bridge myapp-mcp < requests.jsonl`. When stdin closes, the
+**Piping a script into `sonde-bridge`.**
+This works: `sonde-bridge myapp-mcp < requests.jsonl`. When stdin closes, the
 bridge delivers every request, waits for their responses (at most 30
 seconds), then exits.
 
@@ -1350,5 +1350,5 @@ seconds), then exits.
   given straight to a view's `model` can't be read; use `qml_eval`.
 - Snapshots stop at 2000 objects by default (10 000 at most); use `root` in
   big applications.
-- Without `QTMCP_NON_NATIVE_DIALOGS=1`, native file and colour dialogs can't
+- Without `SONDE_NON_NATIVE_DIALOGS=1`, native file and colour dialogs can't
   be seen or driven.

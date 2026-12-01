@@ -32,13 +32,13 @@ especially "Rules the code relies on".
 
 ## The problem
 
-All of QtMcp runs on one thread, the one that owns the `Server`, which in
+All of Sonde runs on one thread, the one that owns the `Server`, which in
 practice is the GUI thread. That keeps the code simple: no locks, and tool
 handlers may touch widgets, Qt Quick items and models directly.
 
 The price is paid exactly when an agent could help most. When the GUI thread
 is blocked (a long computation, a synchronous network call, a deadlock, a
-modal loop gone wrong), QtMcp can't read the sockets either:
+modal loop gone wrong), Sonde can't read the sockets either:
 
 - a client's request hangs until the client gives up, with no explanation;
 - `ping`, `initialize` and `tools/list` hang too, so the client can't even
@@ -62,7 +62,7 @@ Goals:
    blocked,** through a new `app_status` tool, while it is happening.
 4. **Tool handlers don't change.** Every existing handler, ours and every
    user's, keeps running on the GUI thread, with the same `ToolCall` API.
-5. **It is opt-in.** Without it, QtMcp behaves and performs exactly as today.
+5. **It is opt-in.** Without it, Sonde behaves and performs exactly as today.
 
 Non-goals:
 
@@ -77,7 +77,7 @@ Non-goals:
 ## The idea in one picture
 
 ```
- GUI thread (the Server's thread)            worker thread ("qtmcp-io")
+ GUI thread (the Server's thread)            worker thread ("sonde-io")
  --------------------------------            --------------------------
  Server object, registries                   HttpTransport, LocalTransport
  tool handlers, resource readers   <--post--  sessions, JSON-RPC dispatch
@@ -93,7 +93,7 @@ atomics and immutable snapshots. Neither side reaches into the other's state.
 ## Public API
 
 ```cpp
-// qtmcp/server.h
+// sonde/server.h
 enum class ServerThreading {
     GuiThread,   ///< Everything on the server's thread (today's behaviour, the default).
     WorkerThread ///< Transports and dispatch on a worker; tools still on the server's thread.
@@ -110,7 +110,7 @@ struct ServerLimits {
 };
 ```
 
-The default comes from the environment: with `QTMCP_THREADED=1` a new
+The default comes from the environment: with `SONDE_THREADED=1` a new
 `Server` starts in WorkerThread mode, unless `setThreading()` says
 otherwise. A developer can switch it on without rebuilding, and the test
 suite runs every test in both modes this way.
@@ -251,7 +251,7 @@ when it fires:
 
 ## Tools that may run on the worker
 
-Some tools never touch the application: they read QtMcp's own thread-safe
+Some tools never touch the application: they read Sonde's own thread-safe
 state. A new field marks them:
 
 ```cpp
@@ -293,7 +293,7 @@ Rule 1 in architecture.md ("one thread") becomes these:
 ## Starting and stopping
 
 - **Starting:** the first `listen*()` call in WorkerThread mode starts a
-  `QThread` called "qtmcp-io", and creates the transports on it. It then
+  `QThread` called "sonde-io", and creates the transports on it. It then
   waits for the listen result.
 - **Stopping** happens in `~Server`, `close()` or at application exit, on
   the GUI thread:
@@ -316,7 +316,7 @@ Rule 1 in architecture.md ("one thread") becomes these:
 ## Testing
 
 - **Both modes, everywhere:** the core and GUI test programs run twice under
-  ctest, once with `QTMCP_TEST_THREADING=worker`. The fixtures read it and
+  ctest, once with `SONDE_TEST_THREADING=worker`. The fixtures read it and
   call `setThreading()`. Every existing test becomes a test of the new mode.
 - **New tests:**
   - With the GUI thread blocked (a test tool that sleeps), `ping`,
@@ -338,7 +338,7 @@ Rule 1 in architecture.md ("one thread") becomes these:
 - **The fuzzers** drive `handleMessage` on one thread, as now. A second
   fuzz target sends messages through the worker while the GUI thread is
   busy.
-- **The smoke test** gains a run with `QTMCP_THREADED=1`.
+- **The smoke test** gains a run with `SONDE_THREADED=1`.
 
 ## Phases
 
@@ -450,7 +450,7 @@ were missing, and were added to the design above:
   table, with the thread each runs on.
 
 Two smaller decisions were made at the same time:
-- **`QTMCP_THREADED`** sets the constructor's default, not just
+- **`SONDE_THREADED`** sets the constructor's default, not just
   `listenFromEnvironment()`'s, so the test suite can run every test in both
   modes without changing the tests.
 - **`HomeLink` runs same-thread code inline even once cleared** (see
@@ -476,7 +476,7 @@ Phase 6 moved to [0016](0016-main-thread-stack-samples.md).
   TSan run in worker mode reported 811 warnings, all of this kind. The mutex
   is now taken on both sides, before and after the call, and TSan reports
   nothing, in either mode.
-- **`QTMCP_THREADED` as the constructor's default** let ctest run every test
+- **`SONDE_THREADED` as the constructor's default** let ctest run every test
   a second time in worker mode (suffix `.worker`), without changing a test:
   436 tests in all. They all passed before the new phase 3 tests were
   written. That says the tests rarely depend on timing, but it doesn't
@@ -490,7 +490,7 @@ Phase 6 moved to [0016](0016-main-thread-stack-samples.md).
   `LocalClient` drives its socket with an event loop, which such a thread
   doesn't have.
 - **The pre-push hook** runs the smoke test a second time with
-  `QTMCP_THREADED=1`.
+  `SONDE_THREADED=1`.
 
 **Phase 4** (the heartbeat, the start timeout and `app_status`):
 - **Expiring is one step, not "mark cancelled, then answer".** The design

@@ -1,0 +1,62 @@
+# The Sonde package (design 0025):
+#
+#     find_package(Sonde 0.5 REQUIRED COMPONENTS Widgets)
+#     target_link_libraries(myapp PRIVATE Sonde::Widgets)
+#
+# Components: Core, Gui, Widgets, Quick (those this install has). Each brings the ones it
+# depends on. Without COMPONENTS, all of them. Also defines Sonde::sonde-bridge, if
+# installed.
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+set(_sonde_installed "@SONDE_INSTALLED_COMPONENTS@")
+# Sonde may use API from the Qt it was built with: an older Qt would not link.
+set(_sonde_qt_version "@SONDE_QT_VERSION@")
+
+set(_sonde_deps_Core "")
+set(_sonde_deps_Gui Core)
+set(_sonde_deps_Widgets Gui Core)
+set(_sonde_deps_Quick Gui Core)
+set(_sonde_qt_Core Core Network)
+set(_sonde_qt_Gui Gui)
+set(_sonde_qt_Widgets Widgets)
+set(_sonde_qt_Quick Quick Qml)
+
+set(_sonde_wanted ${Sonde_FIND_COMPONENTS})
+if(NOT _sonde_wanted)
+    set(_sonde_wanted ${_sonde_installed})
+endif()
+
+set(_sonde_qt_modules)
+foreach(_sonde_component IN LISTS _sonde_wanted)
+    if(NOT _sonde_component IN_LIST _sonde_installed)
+        set(Sonde_${_sonde_component}_FOUND FALSE)
+        if(NOT DEFINED _sonde_deps_${_sonde_component})
+            set(_sonde_why "there is no such component (Core, Gui, Widgets, Quick)")
+        else()
+            set(_sonde_why "this install doesn't have it (it has: ${_sonde_installed})")
+        endif()
+        if(Sonde_FIND_REQUIRED_${_sonde_component})
+            set(Sonde_FOUND FALSE)
+            set(Sonde_NOT_FOUND_MESSAGE "Sonde component ${_sonde_component}: ${_sonde_why}")
+        endif()
+        continue()
+    endif()
+    set(Sonde_${_sonde_component}_FOUND TRUE)
+    foreach(_sonde_needed IN LISTS _sonde_component _sonde_deps_${_sonde_component})
+        list(APPEND _sonde_qt_modules ${_sonde_qt_${_sonde_needed}})
+    endforeach()
+endforeach()
+
+if(DEFINED Sonde_FOUND AND NOT Sonde_FOUND)
+    return()
+endif()
+
+list(REMOVE_DUPLICATES _sonde_qt_modules)
+find_dependency(Qt6 ${_sonde_qt_version} COMPONENTS ${_sonde_qt_modules})
+
+include("${CMAKE_CURRENT_LIST_DIR}/SondeTargets.cmake")
+
+check_required_components(Sonde)

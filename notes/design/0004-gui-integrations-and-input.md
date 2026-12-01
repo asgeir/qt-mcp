@@ -82,14 +82,14 @@ Non-goals:
 - **Later additions:**
   - delivery reports, saying which objects actually received the input
     ([0008](0008-input-delivery-reports.md));
-  - model and layout hooks, and `QTMCP_NON_NATIVE_DIALOGS`
+  - model and layout hooks, and `SONDE_NON_NATIVE_DIALOGS`
     ([0013](0013-models-state-and-layout.md));
   - agent-made windows that never become the default target of these
     tools ([0011](0011-qml-windows.md)).
 
 ## References
 
-- `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp`,
+- `src/gui/sonde/guiintegration.h`, `guiintegration.cpp`,
   `windowtools.cpp`, `inputtools.cpp`, `src/widgets/`, `src/quick/`
 - [using.md, "Coordinates and screenshots"](../guide/using.md#coordinates-and-screenshots)
 - `tests/gui/`

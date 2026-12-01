@@ -30,7 +30,7 @@ machine, isn't trivial for a person either.
 Goals:
 - the GUI thread's stack, as function names (or addresses where there are no
   symbols), taken while it is blocked;
-- Linux and macOS, the platforms QtMcp is developed and tested on (0015,
+- Linux and macOS, the platforms Sonde is developed and tested on (0015,
   "Decisions");
 - safe: taking a sample must never crash or corrupt the application, even if
   that means giving no sample.

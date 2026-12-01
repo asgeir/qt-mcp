@@ -15,8 +15,8 @@
 So that a coding agent can build, restart and check the application on its
 own, as often as it needs:
 - **`tools/qtmcp-run`** builds, replaces and stops a configured application,
-  and waits until QtMcp listens;
-- **`qtmcp-bridge --reconnect`** keeps an MCP client's connection working
+  and waits until Sonde listens;
+- **`sonde-bridge --reconnect`** keeps an MCP client's connection working
   across application restarts;
 - **templates** for VS Code, CLion, `.qtmcp-run.json` and the agent's
   instructions set it up.
@@ -34,14 +34,14 @@ steps where agents usually fail:
 
 - **`qtmcp-run start|restart|stop|status|log`** reads `.qtmcp-run.json`
   (build command, run command, environment, local socket name, HTTP port).
-  - It sets `QTMCP_LOCAL` and `QTMCP_HTTP`.
+  - It sets `SONDE_LOCAL` and `SONDE_HTTP`.
   - The output is short, for agents, and the exit status says what failed:
     0 success, 1 the application, 2 the build, 3 the configuration.
   - Its state (the pid and logs) is kept in `.qtmcp-run/`.
 - **Two ways for the agent to connect:**
   - `mcpcall.py` over HTTP, from the agent's shell. It starts a new session
     by itself on a 404, so restarts don't matter.
-  - An MCP server through `qtmcp-bridge --reconnect`.
+  - An MCP server through `sonde-bridge --reconnect`.
 - **`--reconnect`:** when the application goes away, the bridge keeps the
   client's side open:
   - it answers the requests left unanswered with a JSON-RPC error;
@@ -66,7 +66,7 @@ steps where agents usually fail:
 
 - **`qtmcp-run` said "ready" when another copy held the socket name.** Its
   readiness probe connected to *that* copy. It now refuses to start while
-  something else answers, and reports QtMcp's own listen errors from the
+  something else answers, and reports Sonde's own listen errors from the
   application's output.
 - **`--hold` was added** so the hold timeout could be tested in seconds
   rather than 15.

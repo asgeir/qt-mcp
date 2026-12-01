@@ -16,7 +16,7 @@
 application, written in QML and bound to live application objects. For
 example, it can plot how old each network packet is when the application
 handles it. `ui_close` closes one. They're installed with
-`installQmlTools()`, from `QtMcp::Quick`, which works in Widgets
+`installQmlTools()`, from `Sonde::Quick`, which works in Widgets
 applications too.
 
 ## Motivation
@@ -32,9 +32,9 @@ at a glance, and the agent can screenshot its own visualization. The
 - **`objects: {name: spec}`** makes application objects context properties,
   so the QML binds to their properties, reacts to their signals, or shows
   their models. An object that is destroyed becomes `null`.
-- **`qtmcp`:** always present. `onEvent(e)` receives every QtMcp event
+- **`sonde`:** always present. `onEvent(e)` receives every Sonde event
   ([0005](0005-events.md)).
-- **An engine of QtMcp's own,** not the application's, so the windows'
+- **An engine of Sonde's own,** not the application's, so the windows'
   lifetime doesn't depend on it. The application's QML modules can still be
   imported.
 - **Polite windows:**
@@ -75,12 +75,12 @@ at a glance, and the agent can screenshot its own visualization. The
 - **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29)**, from the review:
   - A window whose QML refused to close (`close.accepted = false`) was
     deleted anyway. It is now kept.
-  - Event sources added after a window opened never reached its `qtmcp`
+  - Event sources added after a window opened never reached its `sonde`
     object. They are now picked up within a second.
 
 ## References
 
-- `src/quick/qmlwindowtools.cpp`, `qtmcp/qmlwindowtools.h`, `qtmcp/qmltools.h`
+- `src/quick/qmlwindowtools.cpp`, `sonde/qmlwindowtools.h`, `sonde/qmltools.h`
 - [using.md, "Windows the agent writes in QML"](../guide/using.md#windows-the-agent-writes-in-qml),
   [packet-lag.md](../examples/packet-lag.md)
 - `tests/gui/test_qmlwindows.cpp`, `examples/pump-monitor/`

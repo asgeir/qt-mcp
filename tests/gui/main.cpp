@@ -10,7 +10,7 @@ int main(int argc, char **argv)
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
     const QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("qtmcp-gui-tests"));
+    QApplication::setApplicationName(QStringLiteral("sonde-gui-tests"));
     testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }

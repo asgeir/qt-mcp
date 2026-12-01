@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace QtMcp {
+namespace Sonde {
 
 LocalTransport::LocalTransport(ServerPrivate *server) : d(server), m_server(new QLocalServer(this))
 {
@@ -27,7 +27,7 @@ LocalTransport::~LocalTransport()
     const auto sockets = m_server->findChildren<QLocalSocket *>();
     for (QLocalSocket *socket : sockets) {
         socket->disconnect(this);
-        const QString id = socket->property("qtmcp_session").toString();
+        const QString id = socket->property("sonde_session").toString();
         d->endSession(id);
         socket->abort();
     }
@@ -36,7 +36,7 @@ LocalTransport::~LocalTransport()
 bool LocalTransport::listen(const QString &name)
 {
     if (name.isEmpty()) {
-        qWarning("QtMcp: empty local server name");
+        qWarning("Sonde: empty local server name");
         return false;
     }
     // QLocalServer with socket options binds in a private location and
@@ -46,7 +46,7 @@ bool LocalTransport::listen(const QString &name)
         QLocalSocket probe;
         probe.connectToServer(name);
         if (probe.waitForConnected(200)) {
-            qWarning("QtMcp: local server name '%s' is in use by another process",
+            qWarning("Sonde: local server name '%s' is in use by another process",
                      qPrintable(name));
             return false;
         }
@@ -59,7 +59,7 @@ bool LocalTransport::listen(const QString &name)
         if (m_server->listen(name))
             return true;
     }
-    qWarning("QtMcp: cannot listen on local socket '%s': %s", qPrintable(name),
+    qWarning("Sonde: cannot listen on local socket '%s': %s", qPrintable(name),
              qPrintable(m_server->errorString()));
     return false;
 }
@@ -105,7 +105,7 @@ void LocalTransport::onNewConnection()
         const auto conn = std::make_shared<Connection>();
         conn->socket = socket;
         conn->sessionId = session->id;
-        socket->setProperty("qtmcp_session", conn->sessionId);
+        socket->setProperty("sonde_session", conn->sessionId);
         d->sessions.value(conn->sessionId)->notify = [conn](const QJsonObject &message) {
             conn->write(QJsonDocument(message));
         };
@@ -132,7 +132,7 @@ void LocalTransport::onReadyRead(const std::shared_ptr<Connection> &conn)
     }
     conn->buffer.remove(0, start);
     if (conn->buffer.size() > d->limits.maxRequestBytes && conn->socket) {
-        qWarning("QtMcp: dropping oversized message on local socket");
+        qWarning("Sonde: dropping oversized message on local socket");
         conn->socket->abort();
     }
 }
@@ -186,4 +186,4 @@ void LocalTransport::handleBatch(const std::shared_ptr<Connection> &conn, const 
     }
 }
 
-} // namespace QtMcp
+} // namespace Sonde

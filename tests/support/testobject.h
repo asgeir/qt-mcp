@@ -11,7 +11,7 @@
 #include <QtCore/QUrl>
 #include <QtCore/QVariant>
 
-namespace QtMcpTest {
+namespace SondeTest {
 
 /// @brief Opaque value type with no JSON or string conversion.
 struct Opaque
@@ -47,7 +47,7 @@ public:
 struct Box
 {
     Q_GADGET
-    Q_PROPERTY(QtMcpTest::Coordinate corner MEMBER corner)
+    Q_PROPERTY(SondeTest::Coordinate corner MEMBER corner)
     Q_PROPERTY(double size MEMBER size)
 
 public:
@@ -125,11 +125,11 @@ public:
     /// @brief Invokable overloaded on argument type.
     Q_INVOKABLE QString describe(const QString &s) { return QStringLiteral("string:") + s; }
     /// @brief Invokable with an argument that JSON cannot express.
-    Q_INVOKABLE void takeOpaque(QtMcpTest::Opaque /*unused*/) { }
+    Q_INVOKABLE void takeOpaque(SondeTest::Opaque /*unused*/) { }
     /// @brief Invokable that returns a point.
     Q_INVOKABLE QPoint origin() const { return { 1, 2 }; }
     /// @brief Invokable taking a gadget: the sum of its latitude and longitude.
-    Q_INVOKABLE double sum(const QtMcpTest::Coordinate &c) const
+    Q_INVOKABLE double sum(const SondeTest::Coordinate &c) const
     {
         return c.latitude + c.longitude;
     }
@@ -149,7 +149,7 @@ public Q_SLOTS:
         Q_EMIT poked();
     }
     /// @brief Slot taking an enum.
-    void setMode(QtMcpTest::TestObject::Mode mode) { m_mode = mode; }
+    void setMode(SondeTest::TestObject::Mode mode) { m_mode = mode; }
 
 Q_SIGNALS:
     /// @brief Emitted by poke().
@@ -159,7 +159,7 @@ Q_SIGNALS:
     /// @brief Overload of pinged() without arguments.
     void pinged();
     /// @brief Emitted by tests, with an argument JSON can't express.
-    void sentOpaque(QtMcpTest::Opaque value);
+    void sentOpaque(SondeTest::Opaque value);
     /// @brief Emitted by tests; the default argument makes moc add a clone, nudged().
     void nudged(int amount = 1);
 
@@ -186,7 +186,7 @@ public:
     QStringList m_list; ///< Backing field.
 };
 
-} // namespace QtMcpTest
+} // namespace SondeTest
 
-Q_DECLARE_METATYPE(QtMcpTest::Opaque)
-Q_DECLARE_OPERATORS_FOR_FLAGS(QtMcpTest::TestObject::Options)
+Q_DECLARE_METATYPE(SondeTest::Opaque)
+Q_DECLARE_OPERATORS_FOR_FLAGS(SondeTest::TestObject::Options)

@@ -17,7 +17,7 @@
 #include <QtNetwork/QTcpSocket>
 #include <cstddef>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief How long a refused connection stays open after its 503, so the client can read it.
 static constexpr int kRefusedLingerMs = 200;
@@ -78,7 +78,7 @@ bool HttpTransport::listen(const QHostAddress &address, quint16 port, const QStr
 {
     m_path = path.startsWith(QLatin1Char('/')) ? path : QLatin1Char('/') + path;
     if (!m_server->listen(address, port)) {
-        qWarning("QtMcp: cannot listen on %s:%u: %s", qPrintable(address.toString()), port,
+        qWarning("Sonde: cannot listen on %s:%u: %s", qPrintable(address.toString()), port,
                  qPrintable(m_server->errorString()));
         return false;
     }
@@ -495,4 +495,4 @@ void HttpTransport::expireConnections()
     }
 }
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -1,11 +1,11 @@
 #pragma once
 
 /// @file logeventsource.h
-/// @brief QtMcp::LogEventSource, which turns Qt log output into events.
+/// @brief Sonde::LogEventSource, which turns Qt log output into events.
 
-#include <qtmcp/eventsource.h>
+#include <sonde/eventsource.h>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Captures Qt log output (qDebug, qInfo, qWarning, qCritical,
 ///        qCDebug, ...) as events named "log".
@@ -21,7 +21,7 @@ namespace QtMcp {
 /// QLoggingCategory::setFilterRules), since disabled categories never reach the
 /// message handler. Messages are queued to the source's thread, so they appear
 /// once the event loop runs.
-class QTMCP_CORE_EXPORT LogEventSource : public EventSource
+class SONDE_CORE_EXPORT LogEventSource : public EventSource
 {
     Q_OBJECT
 public:
@@ -33,11 +33,11 @@ public:
     /// @brief Whether this instance installed the message handler.
     bool isActive() const { return m_active; }
 
-    /// @brief Turns on @p category, at @p lowest and above, for QtMcp's log capture only.
+    /// @brief Turns on @p category, at @p lowest and above, for Sonde's log capture only.
     ///
     /// Its messages become events like any other, but they reach the
     /// application's previous message handler (the console, usually) only at
-    /// the levels the application's own logging rules enable. So QtMcp can
+    /// the levels the application's own logging rules enable. So Sonde can
     /// listen to a category that is off by default, such as
     /// "qt.qml.binding.removal", without changing the application's output.
     ///
@@ -53,4 +53,4 @@ private:
     bool m_active = false; ///< Whether this instance owns the message handler.
 };
 
-} // namespace QtMcp
+} // namespace Sonde

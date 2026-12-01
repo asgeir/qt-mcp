@@ -1,20 +1,22 @@
-# QtMcp
+# Sonde
 
-[![CI](https://github.com/asgeir/qt-mcp/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/asgeir/qt-mcp/actions/workflows/ci.yml?query=branch%3Amaster)
-[![Latest release](https://img.shields.io/github/v/tag/asgeir/qt-mcp?label=release&sort=semver)](https://github.com/asgeir/qt-mcp/tags)
+[![CI](https://github.com/asgeir/sonde/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/asgeir/sonde/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Latest release](https://img.shields.io/github/v/tag/asgeir/sonde?label=release&sort=semver)](https://github.com/asgeir/sonde/tags)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Qt 6.8+](https://img.shields.io/badge/Qt-6.8%2B-41cd52)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599c)
 
-An embeddable [Model Context Protocol](https://modelcontextprotocol.io) server
-for Qt 6.8+ applications. Link it into your app, and an AI agent (or any MCP
-client) can work with the running program the way you would in a debugger:
-look at what is really there, poke at it, and check what happened.
+**Sonde for Qt** is an embeddable [Model Context Protocol](https://modelcontextprotocol.io)
+server for Qt 6.8+ applications. Link it into your app, and an AI agent (or
+any MCP client) can work with the running program the way you would in a
+debugger: look at what is really there, poke at it, and check what happened.
+(A sonde is a probe sent into an environment to measure it. This project was
+called QtMcp until 0.5; see [design 0026](notes/design/0026-renaming-to-sonde.md).)
 
 ## Why
 
 Without it, an agent working on a Qt app can read the source and look at
-screenshots, and has to guess the rest. With QtMcp, it can ask the app:
+screenshots, and has to guess the rest. With Sonde, it can ask the app:
 
 - **It sees objects, not pixels.** The QObject, widget and Quick item trees,
   property values, QML bindings, layouts and the data in item models, all
@@ -30,7 +32,7 @@ screenshots, and has to guess the rest. With QtMcp, it can ask the app:
 - **It can build its own tools inside your app.** `ui_open_qml` opens a QML
   window bound to live objects (a plot, a probe, a draft of a new screen),
   and hot-reloads it as the agent edits.
-- **It takes a few lines to add.** It stays switched off unless a `QTMCP_*`
+- **It takes a few lines to add.** It stays switched off unless a `SONDE_*`
   environment variable is set, and the core needs only QtCore and QtNetwork.
 
 ## See it in action
@@ -56,29 +58,29 @@ spike (red).*
 ## Drop it in
 
 ```cmake
-add_subdirectory(qt-mcp)            # or FetchContent, or an installed QtMcp:
-# find_package(QtMcp 0.4 REQUIRED COMPONENTS Widgets)
-target_link_libraries(myapp PRIVATE QtMcp::Widgets)   # or QtMcp::Quick / QtMcp::Gui / QtMcp::Core
+add_subdirectory(sonde)            # or FetchContent, or an installed Sonde:
+# find_package(Sonde 0.4 REQUIRED COMPONENTS Widgets)
+target_link_libraries(myapp PRIVATE Sonde::Widgets)   # or Sonde::Quick / Sonde::Gui / Sonde::Core
 ```
 
 ```cpp
-#include <qtmcp/server.h>
-#include <qtmcp/guitools.h>
-#include <qtmcp/widgetsintegration.h>   // or quickintegration.h
+#include <sonde/server.h>
+#include <sonde/guitools.h>
+#include <sonde/widgetsintegration.h>   // or quickintegration.h
 
-QtMcp::Server mcp;
-QtMcp::installWidgetsIntegration();     // or installQuickIntegration()
-QtMcp::installStandardTools(mcp);       // log events + introspection + window + input tools
-mcp.listenFromEnvironment();            // does nothing unless QTMCP_* variables are set
+Sonde::Server mcp;
+Sonde::installWidgetsIntegration();     // or installQuickIntegration()
+Sonde::installStandardTools(mcp);       // log events + introspection + window + input tools
+mcp.listenFromEnvironment();            // does nothing unless SONDE_* variables are set
 ```
 
 `listenFromEnvironment()` keeps the server switched off in normal runs:
 
 | Variable      | Meaning |
 |---------------|---------|
-| `QTMCP_HTTP`  | `8765` or `127.0.0.1:8765`: Streamable HTTP endpoint at `/mcp` |
-| `QTMCP_LOCAL` | local socket name, e.g. `myapp-mcp` |
-| `QTMCP_TOKEN` | if set, HTTP requests need `Authorization: Bearer <token>` |
+| `SONDE_HTTP`  | `8765` or `127.0.0.1:8765`: Streamable HTTP endpoint at `/mcp` |
+| `SONDE_LOCAL` | local socket name, e.g. `myapp-mcp` |
+| `SONDE_TOKEN` | if set, HTTP requests need `Authorization: Bearer <token>` |
 
 You can also call `listenHttp()` / `listenLocal()` directly.
 
@@ -87,7 +89,7 @@ You can also call `listenHttp()` / `listenLocal()` directly.
 Claude Code, over HTTP:
 
 ```bash
-QTMCP_HTTP=8765 ./myapp &
+SONDE_HTTP=8765 ./myapp &
 claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ```
 
@@ -96,8 +98,8 @@ Any stdio client, over the local socket (`--wait` lets the client start before t
 connection working when the app restarts):
 
 ```bash
-QTMCP_LOCAL=myapp-mcp ./myapp &
-claude mcp add myapp -- /path/to/qtmcp-bridge --reconnect myapp-mcp
+SONDE_LOCAL=myapp-mcp ./myapp &
+claude mcp add myapp -- /path/to/sonde-bridge --reconnect myapp-mcp
 ```
 
 ## Libraries
@@ -108,11 +110,11 @@ sit in separate libraries, so you link only what your app already uses.
 
 | Target           | Depends on        | Provides |
 |------------------|-------------------|----------|
-| `QtMcp::Core`    | Core, Network     | `Server`, transports, tool/resource API, event sources, `LogEventSource`, QObject introspection tools |
-| `QtMcp::Gui`     | + Gui             | window listing, screenshots, mouse/keyboard injection |
-| `QtMcp::Widgets` | + Widgets         | `QWidget::grab()` screenshots, widget geometry and hit-testing |
-| `QtMcp::Quick`   | + Quick           | `QQuickWindow::grabWindow()`, item geometry, the visual item tree |
-| `qtmcp-bridge`   | Core, Network     | stdio ⇄ `QLocalSocket`, for stdio-only MCP clients |
+| `Sonde::Core`    | Core, Network     | `Server`, transports, tool/resource API, event sources, `LogEventSource`, QObject introspection tools |
+| `Sonde::Gui`     | + Gui             | window listing, screenshots, mouse/keyboard injection |
+| `Sonde::Widgets` | + Widgets         | `QWidget::grab()` screenshots, widget geometry and hit-testing |
+| `Sonde::Quick`   | + Quick           | `QQuickWindow::grabWindow()`, item geometry, the visual item tree |
+| `sonde-bridge`   | Core, Network     | stdio ⇄ `QLocalSocket`, for stdio-only MCP clients |
 
 ## Documentation
 
@@ -126,7 +128,7 @@ This README is a quick overview. The full guides live in
 - [Applications in Docker containers](notes/guide/containers.md)
 - [An MCP interface in release builds](notes/guide/release.md)
 - [Developing and testing](notes/guide/developing.md) and
-  [reviewing changes](notes/guide/reviewing.md), for working on QtMcp itself
+  [reviewing changes](notes/guide/reviewing.md), for working on Sonde itself
 
 ## Built-in tools
 
@@ -148,11 +150,11 @@ This README is a quick overview. The full guides live in
 | `app_status` | is the main thread responding, and if not, for how long (answers during a freeze in WorkerThread mode) |
 | `wait_until` | wait for a property value, or for an object to appear or go |
 | `state_snapshot` / `state_diff` | what an action changed: new and destroyed objects, changed property values |
-| `qml_eval` | evaluate JavaScript in a QML object's context (QtMcp::Quick) |
-| `qml_binding` | which properties of a QML object are bound now, to find a binding an assignment broke (QtMcp::Quick) |
+| `qml_eval` | evaluate JavaScript in a QML object's context (Sonde::Quick) |
+| `qml_binding` | which properties of a QML object are bound now, to find a binding an assignment broke (Sonde::Quick) |
 | `signal_watch` / `signal_unwatch` | record each emission of a signal (with its arguments) as an event |
 | `signal_trace` / `signal_trace_stop` | record every signal a subtree emits while you act, without naming them, and summarize what fired |
-| `ui_open_qml` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (QtMcp::Quick, `installQmlTools()`) |
+| `ui_open_qml` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (Sonde::Quick, `installQmlTools()`) |
 | `qml_templates` / `qml_template_save` / `qml_template_delete` | keep such windows as named templates in the project or the user's library, and open them again by name once the user trusts them |
 | `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
 | `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |
@@ -173,35 +175,35 @@ follows your `QLoggingCategory` rules.
 
 ```cpp
 // Synchronous tool
-QtMcp::ToolDefinition def;
+Sonde::ToolDefinition def;
 def.name = "document_stats";
 def.description = "Word and page count of the open document";
-def.inputSchema = QtMcp::Schema::object({});   // <qtmcp/schema.h>; no arguments
+def.inputSchema = Sonde::Schema::object({});   // <sonde/schema.h>; no arguments
 mcp.addTool(def, [&](const QJsonObject &args) {
-    return QtMcp::ToolResult::structured({{"words", doc.wordCount()}, {"pages", doc.pageCount()}});
+    return Sonde::ToolResult::structured({{"words", doc.wordCount()}, {"pages", doc.pageCount()}});
 });
 
 // Asynchronous tool: answer whenever you like; call.context() lives until then.
-mcp.addAsyncTool(renderDef, [&](const QtMcp::ToolCall &call) {
+mcp.addAsyncTool(renderDef, [&](const Sonde::ToolCall &call) {
     connect(&renderer, &Renderer::finished, call.context(), [call](const QImage &img) {
-        call.finish(QtMcp::ToolResult::image(toPng(img), "image/png"));
+        call.finish(Sonde::ToolResult::image(toPng(img), "image/png"));
     });
     call.reportProgress(0, 100);
     renderer.start(call.arguments());
 });
 
 // Your own event stream (emitEvent is thread-safe)
-auto *net = new QtMcp::EventSource("network");
+auto *net = new Sonde::EventSource("network");
 mcp.addEventSource(net);
-net->emitEvent(QtMcp::LogLevel::Warning, "Request timed out", "api", {{"url", url}});
+net->emitEvent(Sonde::LogLevel::Warning, "Request timed out", "api", {{"url", url}});
 
 // Resources
 mcp.addResource({"app://config", "config", {}, "Current settings", "application/json"},
-                [&](const QString &) { return QtMcp::ResourceContents::fromText(configJson(), "application/json"); });
+                [&](const QString &) { return Sonde::ResourceContents::fromText(configJson(), "application/json"); });
 ```
 
 To support another UI toolkit built on QtGui (for example a custom scene
-graph), implement `QtMcp::GuiIntegration` and pass it to
+graph), implement `Sonde::GuiIntegration` and pass it to
 `Gui::registerIntegration()`. To show non-QObject children in the object
 tree, use `ObjectTree::addChildrenProvider()`.
 
@@ -230,14 +232,14 @@ This is a remote-control port into your process: `object_set_property` and
 - HTTP binds to `127.0.0.1`. Requests whose `Origin` is not localhost are
   rejected, which guards against DNS rebinding from web pages.
 - The local socket only accepts the current user (`QLocalServer::UserAccessOption`).
-- `QTMCP_TOKEN` adds bearer-token auth, checked in constant time.
+- `SONDE_TOKEN` adds bearer-token auth, checked in constant time.
 - `ServerLimits` (`setLimits()`) caps sessions, connections, request size,
   request time and concurrent tool calls.
 - The HTTP parser and JSON-RPC dispatch are fuzzed (`tests/fuzz/run.py`).
 
 Don't ship the built-in tools in release builds: gate them behind a build
 option. If you want an MCP interface in a release, register only your own
-narrow tools on `QtMcp::Core`, off by default. See
+narrow tools on `Sonde::Core`, off by default. See
 [notes/guide/release.md](notes/guide/release.md) for what to do and what not
 to do.
 
@@ -273,12 +275,12 @@ the tests before each commit, and run everything before each push.
 - **Libraries** are static by default so the server drops into an
   application without extra files to ship. Set `BUILD_SHARED_LIBS=ON` for
   shared libraries.
-- **Unit tests** live in `tests/`: `qtmcp_core_tests` (QtCore/QtNetwork only)
-  and `qtmcp_gui_tests` (Widgets and Quick, on the `offscreen` platform). They
+- **Unit tests** live in `tests/`: `sonde_core_tests` (QtCore/QtNetwork only)
+  and `sonde_gui_tests` (Widgets and Quick, on the `offscreen` platform). They
   use GoogleTest, which is taken from an installed package if one is found and
   otherwise fetched (v1.17.0) with FetchContent, plus QtTest helpers. The
   tests drive the real transports in-process.
-- **Coverage**: configure with `-DQTMCP_COVERAGE=ON` (Clang) and run
+- **Coverage**: configure with `-DSONDE_COVERAGE=ON` (Clang) and run
   `cmake --build <dir> --target coverage`. It prints a per-file report for the
   libraries and writes an HTML report to `<dir>/coverage/html`.
 - **clang-tidy** uses `.clang-tidy`: the bugprone, cert, clang-analyzer,
@@ -290,6 +292,6 @@ the tests before each commit, and run everything before each push.
 
 ## License
 
-QtMcp is released under the [MIT License](LICENSE). Qt itself is licensed
+Sonde is released under the [MIT License](LICENSE). Qt itself is licensed
 separately (LGPL, GPL or commercial); check that your use of Qt fits its
 license.

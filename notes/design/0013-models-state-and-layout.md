@@ -23,7 +23,7 @@ how often an agent would hit the gap:
 | `qml_eval` | What is the state that lives in QML? |
 | `object_layout` | Why is it that size, cut off, or covered? |
 | the `stalls` source | Did the UI freeze, and for how long? |
-| `QTMCP_NON_NATIVE_DIALOGS=1` | Lets the tools drive file and colour dialogs |
+| `SONDE_NON_NATIVE_DIALOGS=1` | Lets the tools drive file and colour dialogs |
 
 The network-request event source in the same review was rejected (see
 below).

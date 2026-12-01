@@ -1,7 +1,7 @@
-# QtMcp's continuous integration. See notes/design/0024-continuous-integration.md
+# Sonde's continuous integration. See notes/design/0024-continuous-integration.md
 # for what runs where, and why.
 #
-#   test    build, unit tests and the smoke test (also with QTMCP_THREADED=1) on
+#   test    build, unit tests and the smoke test (also with SONDE_THREADED=1) on
 #           Linux, macOS and Windows; then install, and build an application against
 #           the install (tests/package_test.py)
 #   lint    formatting, clang-tidy, Doxygen and the documentation links, with the
@@ -85,7 +85,7 @@ jobs:
       - name: Build, unit tests and smoke test
         run: python tools/check.py test
 
-      - name: Smoke test with QTMCP_THREADED=1
+      - name: Smoke test with SONDE_THREADED=1
         run: python tools/check.py smoke-threaded
 
       - name: Install, and build an application against the install
@@ -95,7 +95,7 @@ jobs:
         if: matrix.second
         run: >
           cmake -S . -B build-second -G Ninja ${{ matrix.second }}
-          -DQTMCP_BUILD_EXAMPLES=OFF -DQTMCP_BUILD_TESTS=OFF
+          -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
           && cmake --build build-second
 
       - name: Install the second build, and build an application against it
@@ -123,7 +123,7 @@ jobs:
       CC: clang-23
       CXX: clang++-23
       # A missing clang-tidy or Doxygen fails the job instead of being skipped.
-      QTMCP_REQUIRE_TOOLS: "1"
+      SONDE_REQUIRE_TOOLS: "1"
     steps:
       - uses: actions/checkout@v5
 
@@ -161,8 +161,8 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
-          -DQTMCP_CLANG_TIDY=/usr/bin/clang-tidy-$LLVM_VERSION
-          -DQTMCP_RUN_CLANG_TIDY=/usr/bin/run-clang-tidy-$LLVM_VERSION
+          -DSONDE_CLANG_TIDY=/usr/bin/clang-tidy-$LLVM_VERSION
+          -DSONDE_RUN_CLANG_TIDY=/usr/bin/run-clang-tidy-$LLVM_VERSION
           -DDOXYGEN_EXECUTABLE="$DOXYGEN_EXECUTABLE"
 
       # clang-tidy needs the files moc and the QML tooling generate.
@@ -184,5 +184,5 @@ jobs:
 
       - name: Build in Debian's Qt 6.8, and test the container workflows
         env:
-          QTMCP_REQUIRE_TOOLS: "1"
+          SONDE_REQUIRE_TOOLS: "1"
         run: python tests/docker_test.py

@@ -11,7 +11,7 @@
 
 #include <functional>
 
-namespace QtMcp::QmlDebug {
+namespace Sonde::QmlDebug {
 
 /// @brief A property as the engine debug service reports it.
 struct ServiceProperty
@@ -37,10 +37,10 @@ struct ServiceObject
 };
 
 /// @brief Turns on QML debugging, with only the engine debug service, connected to a
-///        local socket QtMcp opened itself. Does nothing after the first call.
+///        local socket Sonde opened itself. Does nothing after the first call.
 ///
 /// Must run before the first QQmlEngine is created: the service doesn't learn
-/// about engines created earlier. It is off when QTMCP_QML_DEBUG is 0, when
+/// about engines created earlier. It is off when SONDE_QML_DEBUG is 0, when
 /// the application was started with -qmljsdebugger (Qt Creator's QML
 /// debugger, which takes the process's only debug connector), and when Qt was
 /// built without QML debugging. status() says which.
@@ -64,4 +64,4 @@ using FetchCallback = std::function<void(const ServiceObject *object, const QStr
 /// among its parent's children when siblings look the same.
 void fetchProperties(QObject *object, QObject *context, const FetchCallback &done);
 
-} // namespace QtMcp::QmlDebug
+} // namespace Sonde::QmlDebug

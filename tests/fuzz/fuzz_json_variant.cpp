@@ -5,7 +5,7 @@
 /// type with jsonToVariant() and back with variantToJson(). The same bytes are
 /// also used as an object spec for ObjectTree::find().
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
@@ -85,11 +85,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     const QJsonValue value = doc.array().at(0);
     QVariant converted;
     QString error;
-    if (QtMcp::ObjectTree::jsonToVariant(value, type, &converted, &error))
-        (void)QtMcp::ObjectTree::variantToJson(converted);
-    (void)QtMcp::ObjectTree::variantToJson(value.toVariant()); // arbitrarily nested lists and maps
+    if (Sonde::ObjectTree::jsonToVariant(value, type, &converted, &error))
+        (void)Sonde::ObjectTree::variantToJson(converted);
+    (void)Sonde::ObjectTree::variantToJson(value.toVariant()); // arbitrarily nested lists and maps
 
     QString spec;
-    (void)QtMcp::ObjectTree::find(QString::fromUtf8(json), &spec);
+    (void)Sonde::ObjectTree::find(QString::fromUtf8(json), &spec);
     return 0;
 }

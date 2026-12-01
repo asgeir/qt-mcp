@@ -1,8 +1,8 @@
 /// @file guiintegration.cpp
 /// @brief GuiIntegration registry and the Gui window helpers.
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/objecttree.h>
+#include <sonde/guiintegration.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QAbstractItemModel>
 #include <QtGui/QGuiApplication>
@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace QtMcp {
+namespace Sonde {
 
 GuiIntegration::~GuiIntegration() = default;
 
@@ -160,14 +160,14 @@ QWindow *defaultWindow(const QList<QWindow *> &visible)
 {
     // Windows a client opened with ui_open_qml are never the default target.
     QWindow *focus = QGuiApplication::focusWindow();
-    if (focus && focus->property("qtmcpCreatedWindow").toBool() && focus->transientParent())
+    if (focus && focus->property("sondeCreatedWindow").toBool() && focus->transientParent())
         focus = focus->transientParent();
     if (focus)
         return focus;
     if (QWindow *w = QGuiApplication::modalWindow())
         return w;
     const auto normal = std::find_if(visible.cbegin(), visible.cend(), [](const QWindow *w) {
-        return isNormalWindow(w) && !w->property("qtmcpCreatedWindow").toBool();
+        return isNormalWindow(w) && !w->property("sondeCreatedWindow").toBool();
     });
     if (normal != visible.cend())
         return *normal;
@@ -317,4 +317,4 @@ QJsonObject appInfo()
 }
 
 } // namespace Gui
-} // namespace QtMcp
+} // namespace Sonde

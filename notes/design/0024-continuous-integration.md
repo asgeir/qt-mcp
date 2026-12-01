@@ -13,7 +13,7 @@
 
 A GitHub Actions workflow, `.github/workflows/ci.yml`, runs on every push to
 any branch and every pull request. It has three jobs:
-- **test:** builds QtMcp and runs the unit tests and the smoke test on Linux,
+- **test:** builds Sonde and runs the unit tests and the smoke test on Linux,
   macOS and Windows.
 - **lint:** runs the pre-push hook's static checks, with the same tool
   versions.
@@ -41,7 +41,7 @@ same static analysis the hooks run.
 **Non-goals:**
 - Replacing the hooks. They stay the first line, because they're faster.
 - Coverage, sanitizers and fuzzing in CI. See [Decisions](#decisions).
-- Building release packages. QtMcp has no install rules yet.
+- Building release packages. Sonde has no install rules yet.
 
 ## Design
 
@@ -54,7 +54,7 @@ running checks. Pushes to master always finish. The workflow can only read the
 repository.
 
 **test**, a matrix. It runs `tools/check.py test` (build, ctest, smoke
-test), then the smoke test again with `QTMCP_THREADED=1`, exactly as the
+test), then the smoke test again with `SONDE_THREADED=1`, exactly as the
 pre-push hook does.
 
 | Runner | Qt | Compiler | Why |
@@ -85,7 +85,7 @@ container workflows from [0006](0006-containers.md).
 **No silent skips.** Locally, `check.py lint` skips clang-tidy or Doxygen if
 CMake didn't find them, and the Docker test skips without Docker. Those skips
 are right on a developer's machine, and wrong in CI, where a broken install
-step would then pass as green. With `QTMCP_REQUIRE_TOOLS=1`, which CI sets,
+step would then pass as green. With `SONDE_REQUIRE_TOOLS=1`, which CI sets,
 they fail instead.
 
 ## Alternatives considered
@@ -126,7 +126,7 @@ they fail instead.
 - **The first Windows run found the QML template tests sharing state.** The
   configuration directory ignored `XDG_CONFIG_HOME` on Windows, so tests
   that point it at a temporary directory used the real
-  `%LOCALAPPDATA%\qtmcp` instead. In parallel they overwrote each other's
+  `%LOCALAPPDATA%\sonde` instead. In parallel they overwrote each other's
   templates and trust files. `XDG_CONFIG_HOME` now applies on every platform
   when it's set ([0023](0023-qml-template-library.md)). Fixed in "Fix the QML
   template tests on Windows" (2026-11-30).
@@ -157,7 +157,7 @@ they fail instead.
 - **Three tests failed now and then on the slower runners,** each passing
   when run again, and each had a wrong assumption:
   - a cancellation test checked a flag before the handler that follows it
-    had run, which in `QTMCP_THREADED` mode is later, on another thread;
+    had run, which in `SONDE_THREADED` mode is later, on another thread;
   - a port test's threaded copy ran at the same time, on the same ports;
   - a Quick table view test waited a fixed 50 ms for the view to lay out its
     new model. Without the wait it failed every time: `model_locate` said the
@@ -186,13 +186,13 @@ they fail instead.
   budget, and a way to keep the corpus. Each is worth a job later. Until
   then, [developing.md](../guide/developing.md#before-you-ask-for-review)
   says when to run them by hand.
-- **Strict warnings stay GCC and Clang only.** `QtMcpWarnings.cmake` has no
+- **Strict warnings stay GCC and Clang only.** `SondeWarnings.cmake` has no
   MSVC set, so the Windows job builds with MSVC's defaults. An MSVC set
   (`/W4 /WX`) can be a follow-up, once the Windows job is green.
 
 ## References
 
 - [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
-- [tools/check.py](../../tools/check.py) (`QTMCP_REQUIRE_TOOLS`)
+- [tools/check.py](../../tools/check.py) (`SONDE_REQUIRE_TOOLS`)
 - [tests/docker_test.py](../../tests/docker_test.py)
 - [developing.md, "Continuous integration"](../guide/developing.md#continuous-integration)

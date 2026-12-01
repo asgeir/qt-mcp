@@ -29,7 +29,7 @@ wrongly:
 - event filters;
 - popups.
 
-Feedback on QtMcp ranked "better identification of the widget receiving an
+Feedback on Sonde ranked "better identification of the widget receiving an
 input event" among the most valuable small additions.
 
 ## Design

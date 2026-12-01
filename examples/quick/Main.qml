@@ -5,7 +5,7 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: window
     objectName: "mainWindow"
-    title: "QtMcp Quick Demo"
+    title: "Sonde Quick Demo"
     width: 400
     height: 360
     visible: true

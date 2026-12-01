@@ -1,8 +1,8 @@
 // Event sources, the Qt log source, and the events_read / events_wait tools.
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/logeventsource.h>
-#include <qtmcp/server.h>
+#include <sonde/eventsource.h>
+#include <sonde/logeventsource.h>
+#include <sonde/server.h>
 
 #include "testsupport.h"
 
@@ -12,14 +12,14 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
-Q_LOGGING_CATEGORY(lcTest, "qtmcp.test")
-// Off below warning, like Qt's own diagnostic categories: captured by QtMcp only.
-Q_LOGGING_CATEGORY(lcCaptured, "qtmcp.test.captured", QtWarningMsg)
+Q_LOGGING_CATEGORY(lcTest, "sonde.test")
+// Off below warning, like Qt's own diagnostic categories: captured by Sonde only.
+Q_LOGGING_CATEGORY(lcCaptured, "sonde.test.captured", QtWarningMsg)
 // Captured too, but the application's rules turn on its info messages.
-Q_LOGGING_CATEGORY(lcCapturedShown, "qtmcp.test.captured.shown", QtWarningMsg)
+Q_LOGGING_CATEGORY(lcCapturedShown, "sonde.test.captured.shown", QtWarningMsg)
 
 namespace {
 
@@ -370,7 +370,7 @@ TEST(LogEventSource, CapturesAndForwards)
         EXPECT_TRUE(text.contains(QStringLiteral("debug log: plain debug")));
         EXPECT_TRUE(text.contains(QStringLiteral("warning log: warn")));
         EXPECT_TRUE(text.contains(QStringLiteral("error log: crit")));
-        EXPECT_TRUE(text.contains(QStringLiteral("log[qtmcp.test]: categorized")));
+        EXPECT_TRUE(text.contains(QStringLiteral("log[sonde.test]: categorized")));
         EXPECT_TRUE(text.contains(QStringLiteral("\"thread\":\"0x")));
         EXPECT_TRUE(text.contains(QStringLiteral("\"thread\":\"worker\"")));
         EXPECT_TRUE(forwarded().contains(QStringLiteral("warn")));
@@ -467,9 +467,9 @@ TEST(LogEventSource, CapturesCategoriesForItselfOnly)
 {
     forwarded().clear();
     const QtMessageHandler original = qInstallMessageHandler(recordingHandler);
-    QLoggingCategory::setFilterRules(QStringLiteral("qtmcp.test.captured.shown.info=true"));
-    LogEventSource::captureCategory("qtmcp.test.captured", QtInfoMsg);
-    LogEventSource::captureCategory("qtmcp.test.captured.shown", QtInfoMsg);
+    QLoggingCategory::setFilterRules(QStringLiteral("sonde.test.captured.shown.info=true"));
+    LogEventSource::captureCategory("sonde.test.captured", QtInfoMsg);
+    LogEventSource::captureCategory("sonde.test.captured.shown", QtInfoMsg);
     // Nothing listens yet, so the categories stay as the rules have them.
     EXPECT_FALSE(lcCaptured().isInfoEnabled());
     {
@@ -483,7 +483,7 @@ TEST(LogEventSource, CapturesCategoriesForItselfOnly)
         EXPECT_TRUE(lcCaptured().isInfoEnabled());
         EXPECT_FALSE(lcCaptured().isDebugEnabled()); // below the level asked for
 
-        qCInfo(lcCaptured) << "for QtMcp only";
+        qCInfo(lcCaptured) << "for Sonde only";
         qCInfo(lcCapturedShown) << "for both";
         qCWarning(lcCaptured) << "a warning the rules allow";
 
@@ -495,9 +495,9 @@ TEST(LogEventSource, CapturesCategoriesForItselfOnly)
         });
         const QString text = c.callToolText(QStringLiteral("events_read"));
         ASSERT_TRUE(seen) << text.toStdString();
-        EXPECT_TRUE(text.contains(QStringLiteral("for QtMcp only")));
+        EXPECT_TRUE(text.contains(QStringLiteral("for Sonde only")));
         EXPECT_TRUE(text.contains(QStringLiteral("for both")));
-        EXPECT_FALSE(forwarded().contains(QStringLiteral("for QtMcp only")));
+        EXPECT_FALSE(forwarded().contains(QStringLiteral("for Sonde only")));
         EXPECT_TRUE(forwarded().contains(QStringLiteral("for both")));
         EXPECT_TRUE(forwarded().contains(QStringLiteral("a warning the rules allow")));
     }

@@ -22,7 +22,7 @@
 ## Motivation
 
 - **A consistent style** that contributors don't have to argue about,
-  matching the project QtMcp is written for.
+  matching the project Sonde is written for.
 - **Catching problems before they reach a commit:** formatting, broken
   tests, a missing doc comment, a broken documentation link.
 - **The same tools for everyone,** above all the same clang-format, because

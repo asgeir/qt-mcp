@@ -5,15 +5,15 @@
 // This application contains a deliberate bug: the pump-2 alarm sometimes stays
 // red long after the pressure is back to normal, and it gets worse the longer
 // the application runs. It is the subject of a walkthrough; try to find the
-// cause with QtMcp before reading the code. Start the hub, then the monitor:
+// cause with Sonde before reading the code. Start the hub, then the monitor:
 //
 //   python3 examples/pump-monitor/hub.py &
-//   QTMCP_HTTP=8799 build/examples/pump-monitor/pump-monitor
+//   SONDE_HTTP=8799 build/examples/pump-monitor/pump-monitor
 
-#include <qtmcp/guitools.h>
-#include <qtmcp/qmltools.h>
-#include <qtmcp/server.h>
-#include <qtmcp/widgetsintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/qmltools.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
 
 #include <QtCore/QDateTime>
 #include <QtCore/QJsonDocument>
@@ -167,16 +167,16 @@ private:
     QLabel *m_alarm; ///< The pump-2 alarm.
 };
 
-/// @brief Starts the monitor with the QtMcp debug server (QTMCP_HTTP / QTMCP_LOCAL).
+/// @brief Starts the monitor with the Sonde debug server (SONDE_HTTP / SONDE_LOCAL).
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("pump-monitor"));
 
-    QtMcp::Server mcp;
-    QtMcp::installWidgetsIntegration();
-    QtMcp::installStandardTools(mcp);
-    QtMcp::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
+    Sonde::Server mcp;
+    Sonde::installWidgetsIntegration();
+    Sonde::installStandardTools(mcp);
+    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
     mcp.listenFromEnvironment();
 
     const int port = qEnvironmentVariableIntValue("PUMP_HUB_PORT");

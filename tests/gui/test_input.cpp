@@ -2,12 +2,12 @@
 
 #include "guifixture.h"
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include <QtWidgets/QScrollBar>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 

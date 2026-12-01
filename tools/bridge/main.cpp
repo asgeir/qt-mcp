@@ -1,9 +1,9 @@
 /// @file main.cpp
-/// @brief qtmcp-bridge: exposes a QtMcp local-socket server as a stdio MCP server.
+/// @brief sonde-bridge: exposes a Sonde local-socket server as a stdio MCP server.
 
-// qtmcp-bridge: exposes a QtMcp local-socket server as a stdio MCP server.
+// sonde-bridge: exposes a Sonde local-socket server as a stdio MCP server.
 //
-//   qtmcp-bridge [--wait | --wait-timeout SECONDS] [--reconnect [--hold SECONDS]] <local server name or path>
+//   sonde-bridge [--wait | --wait-timeout SECONDS] [--reconnect [--hold SECONDS]] <local server name or path>
 //
 // Lines read from stdin are forwarded to the socket and lines from the socket
 // are written to stdout, so any stdio-only MCP client can talk to an
@@ -51,7 +51,7 @@ constexpr int kDefaultHoldSeconds = 15;
 /// @brief JSON-RPC error code for "the application is not connected" (server-defined range).
 constexpr int kNotConnectedCode = -32000;
 /// @brief Prefix of the ids the bridge uses for its own (replayed) requests.
-constexpr QLatin1StringView kOwnIdPrefix("qtmcp-bridge:");
+constexpr QLatin1StringView kOwnIdPrefix("sonde-bridge:");
 
 /// @brief The messages in a JSON-RPC line: one object, or the elements of a batch.
 QList<QJsonObject> messagesIn(const QByteArray &line)
@@ -229,7 +229,7 @@ public:
             return;
         }
         QTimer::singleShot(kDrainTimeoutMs, this, [this] {
-            (void)std::fprintf(stderr, "qtmcp-bridge: gave up waiting for %lld response(s)\n",
+            (void)std::fprintf(stderr, "sonde-bridge: gave up waiting for %lld response(s)\n",
                                static_cast<long long>(m_outstanding.size()));
             QCoreApplication::exit(1);
         });
@@ -244,7 +244,7 @@ private:
     ///        replays the handshake first and tells the client its lists may have changed.
     void onConnected()
     {
-        (void)std::fprintf(stderr, "qtmcp-bridge: %s %s\n",
+        (void)std::fprintf(stderr, "sonde-bridge: %s %s\n",
                            m_everConnected ? "reconnected to" : "connected to",
                            qPrintable(m_socket.fullServerName()));
         const bool reconnected = m_everConnected;
@@ -275,13 +275,13 @@ private:
     void onDisconnected()
     {
         if (!m_policy.reconnect || m_stdinClosed) {
-            (void)std::fprintf(stderr, "qtmcp-bridge: server closed the connection\n");
+            (void)std::fprintf(stderr, "sonde-bridge: server closed the connection\n");
             QCoreApplication::exit(0);
             return;
         }
         (void)std::fprintf(
                 stderr,
-                "qtmcp-bridge: server closed the connection; waiting for it to come back\n");
+                "sonde-bridge: server closed the connection; waiting for it to come back\n");
         m_buffer.clear();
         m_ownIds.clear();
         for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it) {
@@ -289,7 +289,7 @@ private:
                     it.value(),
                     QStringLiteral("The application closed the connection before answering (it "
                                    "exited, crashed or is restarting). "
-                                   "qtmcp-bridge reconnects when it is back; send the request "
+                                   "sonde-bridge reconnects when it is back; send the request "
                                    "again then.")));
         }
         m_outstanding.clear();
@@ -337,7 +337,7 @@ private:
         const bool retry = m_everConnected ? m_policy.reconnect : m_policy.retry;
         if (retry && transient && !timedOut) {
             if (!m_announcedWait) {
-                (void)std::fprintf(stderr, "qtmcp-bridge: waiting for '%s' (%s)\n",
+                (void)std::fprintf(stderr, "sonde-bridge: waiting for '%s' (%s)\n",
                                    qPrintable(m_name), qPrintable(m_socket.errorString()));
                 m_announcedWait = true;
             }
@@ -347,13 +347,13 @@ private:
         if (error == QLocalSocket::SocketAccessError) {
             (void)std::fprintf(
                     stderr,
-                    "qtmcp-bridge: permission denied for '%s': the bridge must run as the "
+                    "sonde-bridge: permission denied for '%s': the bridge must run as the "
                     "same user as the application (or as root)\n",
                     qPrintable(m_name));
             QCoreApplication::exit(1);
             return;
         }
-        (void)std::fprintf(stderr, "qtmcp-bridge: cannot connect to '%s': %s\n", qPrintable(m_name),
+        (void)std::fprintf(stderr, "sonde-bridge: cannot connect to '%s': %s\n", qPrintable(m_name),
                            qPrintable(m_socket.errorString()));
         QCoreApplication::exit(1);
     }
@@ -431,11 +431,11 @@ private:
 int main(int argc, char **argv)
 {
     const QCoreApplication app(argc, argv);
-    QCoreApplication::setApplicationName(QStringLiteral("qtmcp-bridge"));
+    QCoreApplication::setApplicationName(QStringLiteral("sonde-bridge"));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(
-            QStringLiteral("Bridge stdio to a QtMcp local socket server."));
+            QStringLiteral("Bridge stdio to a Sonde local socket server."));
     parser.addHelpOption();
     const QCommandLineOption waitOption(
             QStringLiteral("wait"), QStringLiteral("Keep retrying until the server is available."));
@@ -468,7 +468,7 @@ int main(int argc, char **argv)
         bool ok = false;
         policy.seconds = parser.value(waitTimeoutOption).toInt(&ok);
         if (!ok || policy.seconds < 0) {
-            (void)std::fprintf(stderr, "qtmcp-bridge: --wait-timeout needs a number of seconds\n");
+            (void)std::fprintf(stderr, "sonde-bridge: --wait-timeout needs a number of seconds\n");
             return 2;
         }
         policy.retry = policy.seconds > 0; // 0 seconds: a single attempt
@@ -479,7 +479,7 @@ int main(int argc, char **argv)
         policy.holdSeconds = parser.value(holdOption).toInt(&ok);
         if (!ok || policy.holdSeconds < 0 || policy.holdSeconds > 3600) {
             (void)std::fprintf(stderr,
-                               "qtmcp-bridge: --hold needs a number of seconds (0 to 3600)\n");
+                               "sonde-bridge: --hold needs a number of seconds (0 to 3600)\n");
             return 2;
         }
     }

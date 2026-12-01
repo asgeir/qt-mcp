@@ -3,10 +3,10 @@
 
 #include "guifixture.h"
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/instance.h>
-#include <qtmcp/logeventsource.h>
-#include <qtmcp/objecttree.h>
+#include <sonde/guiintegration.h>
+#include <sonde/instance.h>
+#include <sonde/logeventsource.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDir>
@@ -17,8 +17,8 @@
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QComboBox>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
@@ -64,7 +64,7 @@ TEST_F(GuiTest, AppInfo)
     const QJsonObject info =
             call(QStringLiteral("app_info")).value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(info.value(QStringLiteral("applicationName")).toString(),
-              QStringLiteral("qtmcp-gui-tests"));
+              QStringLiteral("sonde-gui-tests"));
     EXPECT_EQ(info.value(QStringLiteral("platform")).toString(), QGuiApplication::platformName());
     EXPECT_FALSE(info.value(QStringLiteral("screens")).toArray().isEmpty());
     EXPECT_TRUE(info.contains(QStringLiteral("focusObject")));
@@ -316,7 +316,7 @@ TEST(GuiStandalone, OnlyPopupWindowVisible)
 TEST(GuiStandalone, NonNativeDialogsOnRequest)
 {
     const bool before = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
-    qputenv("QTMCP_NON_NATIVE_DIALOGS", "1");
+    qputenv("SONDE_NON_NATIVE_DIALOGS", "1");
     {
         Server s;
         installStandardTools(s);
@@ -328,7 +328,7 @@ TEST(GuiStandalone, NonNativeDialogsOnRequest)
                                 }),
                   1);
     }
-    qunsetenv("QTMCP_NON_NATIVE_DIALOGS");
+    qunsetenv("SONDE_NON_NATIVE_DIALOGS");
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, before);
 }
 

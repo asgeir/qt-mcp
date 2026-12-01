@@ -1,13 +1,13 @@
 /// @file types.cpp
 /// @brief Implementation of the value types in types.h.
 
-#include <qtmcp/types.h>
+#include <sonde/types.h>
 
 #include <QtCore/QJsonDocument>
 
 #include <array>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Wire names of the log levels, indexed by LogLevel.
 constexpr std::array<const char *, 8> kLevelNames{
@@ -189,4 +189,4 @@ QString Event::toLine() const
     return line;
 }
 
-} // namespace QtMcp
+} // namespace Sonde

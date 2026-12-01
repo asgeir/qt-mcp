@@ -7,7 +7,7 @@
 
 #include <algorithm>
 
-namespace QtMcpTest {
+namespace SondeTest {
 
 bool waitUntil(const std::function<bool()> &predicate, int timeoutMs)
 {
@@ -331,4 +331,4 @@ bool SseStream::waitForMessage(const QString &method, int timeoutMs)
             timeoutMs);
 }
 
-} // namespace QtMcpTest
+} // namespace SondeTest

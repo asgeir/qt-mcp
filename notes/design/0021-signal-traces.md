@@ -50,7 +50,7 @@ Goals:
   read in one go;
 - a cost to the application that stays bounded when a subtree is large or
   very busy, such as an animation that emits `xChanged` every frame;
-- public Qt API only, like the rest of QtMcp.
+- public Qt API only, like the rest of Sonde.
 
 Non-goals:
 - a continuous profiler, or a permanent record of the application's
@@ -168,7 +168,7 @@ Non-goals:
   `QSignalSpyCallbackSet`). This is what GammaRay-style tools use. It sees
   every emission in the process, objects created later included, at very
   little cost for each one, with no connections to manage. Rejected:
-  - it is private API (`qobject_p.h`), which QtMcp doesn't use anywhere
+  - it is private API (`qobject_p.h`), which Sonde doesn't use anywhere
     else;
   - there is only one callback set for each process, so it would conflict
     with GammaRay, with Qt's own `QSignalSpy`-based test helpers and with

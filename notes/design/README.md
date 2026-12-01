@@ -1,6 +1,6 @@
 # Design documents
 
-Why QtMcp is designed the way it is. Each document has a permanent number, a
+Why Sonde is designed the way it is. Each document has a permanent number, a
 status, and links to the documents it updates, or that update it. Once
 implemented, it also records what changed while it was being implemented.
 [0001](0001-design-documents.md) explains how they work, and when to write
@@ -37,7 +37,7 @@ supersedes it.
 | [0022](0022-qml-binding-inspection.md) | Inspecting QML bindings | Implemented (steps 1, 2a) | 2026-11-30 |
 | [0023](0023-qml-template-library.md) | A library of QML windows, and trusting it | Implemented | 2026-11-30 |
 | [0024](0024-continuous-integration.md) | Continuous integration | Implemented | 2026-12-01 |
-| [0025](0025-installing-as-a-package.md) | Installing QtMcp as a package | Implemented | 2026-12-01 |
+| [0025](0025-installing-as-a-package.md) | Installing Sonde as a package | Implemented | 2026-12-01 |
 | [0026](0026-renaming-to-sonde.md) | Renaming QtMcp to Sonde | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names

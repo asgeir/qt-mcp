@@ -5,7 +5,7 @@
 
 #include <QtCore/QList>
 
-namespace QtMcp::Http {
+namespace Sonde::Http {
 
 namespace {
 
@@ -192,4 +192,4 @@ bool bearerTokenMatches(const QByteArray &authorization, const QByteArray &token
     return diff == 0;
 }
 
-} // namespace QtMcp::Http
+} // namespace Sonde::Http

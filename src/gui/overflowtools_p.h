@@ -3,11 +3,11 @@
 /// @file overflowtools_p.h
 /// @brief Private: installs layout_overflow (overflowtools.cpp), for installWindowTools().
 
-#include <qtmcp/server.h>
+#include <sonde/server.h>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Registers layout_overflow.
 void installLayoutOverflow(Server &server);
 
-} // namespace QtMcp
+} // namespace Sonde

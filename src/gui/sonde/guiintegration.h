@@ -1,9 +1,9 @@
 #pragma once
 
 /// @file guiintegration.h
-/// @brief QtMcp::GuiIntegration and the QtMcp::Gui window helpers.
+/// @brief Sonde::GuiIntegration and the Sonde::Gui window helpers.
 
-#include <qtmcp/qtmcp_gui_export.h>
+#include <sonde/sonde_gui_export.h>
 
 #include <QtCore/QJsonObject>
 #include <QtCore/QList>
@@ -22,7 +22,7 @@ class QAbstractItemModel;
 class QWindow;
 QT_END_NAMESPACE
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief What an integration knows about how one object may overflow, for layout_overflow.
 struct OverflowFacts
@@ -53,7 +53,7 @@ struct OpenPopup
 /// Every method has a "not handled" default, so an integration only
 /// implements what it knows about. Integrations are consulted in registration
 /// order until one handles a request.
-class QTMCP_GUI_EXPORT GuiIntegration
+class SONDE_GUI_EXPORT GuiIntegration
 {
 public:
     /// @brief Destroys the integration.
@@ -171,7 +171,7 @@ public:
 namespace Gui {
 
 /// @brief Registers @p integration, replacing one with the same name().
-QTMCP_GUI_EXPORT void registerIntegration(std::unique_ptr<GuiIntegration> integration);
+SONDE_GUI_EXPORT void registerIntegration(std::unique_ptr<GuiIntegration> integration);
 
 /// @brief Finds a window.
 ///
@@ -182,39 +182,39 @@ QTMCP_GUI_EXPORT void registerIntegration(std::unique_ptr<GuiIntegration> integr
 /// @param spec What to look for.
 /// @param errorMessage Receives why nothing matched, listing the visible windows (optional).
 /// @return The window, or nullptr.
-QTMCP_GUI_EXPORT QWindow *findWindow(const QString &spec, QString *errorMessage = nullptr);
+SONDE_GUI_EXPORT QWindow *findWindow(const QString &spec, QString *errorMessage = nullptr);
 /// @brief All visible top-level windows.
-QTMCP_GUI_EXPORT QList<QWindow *> visibleWindows();
+SONDE_GUI_EXPORT QList<QWindow *> visibleWindows();
 
 /// @brief Where @p object is on screen (see GuiIntegration::objectGeometry()).
 ///        A QWindow is its own window with its full rectangle.
-QTMCP_GUI_EXPORT bool objectGeometry(QObject *object, QWindow **window, QRectF *rect);
+SONDE_GUI_EXPORT bool objectGeometry(QObject *object, QWindow **window, QRectF *rect);
 /// @brief The object representing @p window in the object tree, or nullptr for the window itself.
-QTMCP_GUI_EXPORT QObject *objectForWindow(QWindow *window);
+SONDE_GUI_EXPORT QObject *objectForWindow(QWindow *window);
 /// @brief The deepest object at @p pos in @p window, or nullptr.
-QTMCP_GUI_EXPORT QObject *objectAt(QWindow *window, const QPointF &pos);
+SONDE_GUI_EXPORT QObject *objectAt(QWindow *window, const QPointF &pos);
 /// @brief Renders @p window (device pixels).
 /// @return The image, or a null image with @p errorMessage set.
-QTMCP_GUI_EXPORT QImage grabWindow(QWindow *window, QString *errorMessage = nullptr);
+SONDE_GUI_EXPORT QImage grabWindow(QWindow *window, QString *errorMessage = nullptr);
 /// @brief One-line summary: `@id Class "Title"`.
-QTMCP_GUI_EXPORT QString describeWindow(QWindow *window);
+SONDE_GUI_EXPORT QString describeWindow(QWindow *window);
 /// @brief The item model @p object is or shows: the object itself if it is a model,
 ///        else what an integration reports, else its "model" property; nullptr if none.
-QTMCP_GUI_EXPORT QAbstractItemModel *modelFor(QObject *object);
+SONDE_GUI_EXPORT QAbstractItemModel *modelFor(QObject *object);
 /// @brief Where cell @p index of @p view is (see GuiIntegration::cellGeometry()).
-QTMCP_GUI_EXPORT bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll,
+SONDE_GUI_EXPORT bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll,
                                    QWindow **window, QRectF *rect);
 /// @brief Layout facts about @p object (see GuiIntegration::layoutInfo()), or std::nullopt.
-QTMCP_GUI_EXPORT std::optional<QJsonObject> layoutInfo(QObject *object);
+SONDE_GUI_EXPORT std::optional<QJsonObject> layoutInfo(QObject *object);
 /// @brief Overflow facts about @p object (see GuiIntegration::overflowFacts()); empty if none.
-QTMCP_GUI_EXPORT OverflowFacts overflowFacts(QObject *object);
+SONDE_GUI_EXPORT OverflowFacts overflowFacts(QObject *object);
 /// @brief The open popups below @p root, from every integration (see GuiIntegration::openPopups()).
-QTMCP_GUI_EXPORT QList<OpenPopup> openPopups(QObject *root);
+SONDE_GUI_EXPORT QList<OpenPopup> openPopups(QObject *root);
 /// @brief The views in @p window still scrolling, from every integration
 ///        (see GuiIntegration::movingViews()).
-QTMCP_GUI_EXPORT QObjectList movingViews(QWindow *window);
+SONDE_GUI_EXPORT QObjectList movingViews(QWindow *window);
 /// @brief The fields every integration adds to app_info (see GuiIntegration::appInfo()).
-QTMCP_GUI_EXPORT QJsonObject appInfo();
+SONDE_GUI_EXPORT QJsonObject appInfo();
 
 } // namespace Gui
-} // namespace QtMcp
+} // namespace Sonde

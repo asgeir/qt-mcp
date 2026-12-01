@@ -7,7 +7,7 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QHash>
 
-namespace QtMcp::Http {
+namespace Sonde::Http {
 
 /// @brief A parsed HTTP request.
 struct Request
@@ -64,4 +64,4 @@ QByteArray reasonPhrase(int status);
 /// token matches, so the token can't be guessed byte by byte from timing.
 bool bearerTokenMatches(const QByteArray &authorization, const QByteArray &token);
 
-} // namespace QtMcp::Http
+} // namespace Sonde::Http

@@ -43,7 +43,7 @@
 #include <optional>
 #include <utility>
 
-namespace QtMcp::QmlDebug {
+namespace Sonde::QmlDebug {
 
 namespace {
 
@@ -185,9 +185,9 @@ public:
         if (m_started)
             return;
         m_started = true;
-        const QByteArray setting = qgetenv("QTMCP_QML_DEBUG").trimmed().toLower();
+        const QByteArray setting = qgetenv("SONDE_QML_DEBUG").trimmed().toLower();
         if (setting == "0" || setting == "off" || setting == "false" || setting == "no") {
-            m_status = QStringLiteral("off: QTMCP_QML_DEBUG is %1")
+            m_status = QStringLiteral("off: SONDE_QML_DEBUG is %1")
                                .arg(QString::fromLocal8Bit(setting));
             return;
         }
@@ -206,7 +206,7 @@ public:
             }
         }
         m_server.setSocketOptions(QLocalServer::UserAccessOption);
-        const QString name = QStringLiteral("qtmcp-qmldebug-%1-%2")
+        const QString name = QStringLiteral("sonde-qmldebug-%1-%2")
                                      .arg(QCoreApplication::applicationPid())
                                      .arg(QRandomGenerator::global()->generate(), 0, 16);
         if (!m_server.listen(name)) {
@@ -560,7 +560,7 @@ private:
         }
         if (engines.isEmpty()) {
             fail(QStringLiteral("the QML engine debug service knows no QML engine; it only "
-                                "learns of engines created after QtMcp's Quick integration "
+                                "learns of engines created after Sonde's Quick integration "
                                 "was installed"));
             return;
         }
@@ -639,7 +639,7 @@ private:
         QString why = QStringLiteral(
                 "the QML engine debug service doesn't list the component this object belongs "
                 "to, or lists several it can't tell apart. It lists components created in "
-                "engines created after QtMcp's Quick integration was installed");
+                "engines created after Sonde's Quick integration was installed");
         if (QLibraryInfo::version() < QVersionNumber(6, 12)) {
             // "QtQml: Collect objects from all contexts for debugger" (Qt 6.12).
             why += QStringLiteral(", and before Qt 6.12 only those created in an engine's root "
@@ -807,4 +807,4 @@ void fetchProperties(QObject *object, QObject *context, const FetchCallback &don
     std::make_shared<Lookup>(object, context, done)->start();
 }
 
-} // namespace QtMcp::QmlDebug
+} // namespace Sonde::QmlDebug

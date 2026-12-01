@@ -3,9 +3,9 @@
 
 #include "overflowtools_p.h"
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/guiintegration.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QJsonObject>
 #include <QtGui/QWindow>
@@ -14,7 +14,7 @@
 #include <array>
 #include <iterator>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -419,4 +419,4 @@ void installLayoutOverflow(Server &server)
     server.addTool(def, layoutOverflow);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

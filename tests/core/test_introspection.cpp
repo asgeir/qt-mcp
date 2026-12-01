@@ -1,8 +1,8 @@
 // object_tree / object_inspect / object_set_property / object_invoke.
 
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/server.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/objecttree.h>
+#include <sonde/server.h>
 
 #include "testobject.h"
 #include "testsupport.h"
@@ -11,8 +11,8 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
@@ -83,7 +83,7 @@ TEST_F(IntrospectionTest, HiddenSubtreesAreNamedAndSearchedByClass)
     // A class search looks inside hidden subtrees, unless told not to.
     const QJsonObject search{ { QStringLiteral("root"), QStringLiteral("iroot") },
                               { QStringLiteral("className"),
-                                QStringLiteral("QtMcpTest::TestObject") } };
+                                QStringLiteral("SondeTest::TestObject") } };
     EXPECT_TRUE(
             text(QStringLiteral("object_tree"), search).contains(QStringLiteral("#underHidden")));
     QJsonObject visibleOnly = search;
@@ -112,7 +112,7 @@ TEST_F(IntrospectionTest, ClassSearchDepthCountsOnlyMatches)
     const QString t =
             text(QStringLiteral("object_tree"),
                  { { QStringLiteral("root"), QStringLiteral("iroot") },
-                   { QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject") } });
+                   { QStringLiteral("className"), QStringLiteral("SondeTest::TestObject") } });
     EXPECT_TRUE(t.contains(QStringLiteral("#deepMatch"))) << t.toStdString();
     // Without className the default depth still applies.
     EXPECT_FALSE(text(QStringLiteral("object_tree"),
@@ -145,13 +145,13 @@ TEST_F(IntrospectionTest, Tree)
 
     t = text(QStringLiteral("object_tree"),
              { { QStringLiteral("root"), QStringLiteral("iroot") },
-               { QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject") },
+               { QStringLiteral("className"), QStringLiteral("SondeTest::TestObject") },
                { QStringLiteral("depth"), 0 } });
     EXPECT_EQ(t.count(QLatin1Char('\n')), 0); // only iroot itself
 
     t = text(QStringLiteral("object_tree"),
              { { QStringLiteral("root"), QStringLiteral("iroot") },
-               { QStringLiteral("className"), QStringLiteral("QtMcpTest::TestObject") } });
+               { QStringLiteral("className"), QStringLiteral("SondeTest::TestObject") } });
     EXPECT_FALSE(t.contains(QStringLiteral(" QObject")));
     EXPECT_TRUE(t.contains(QStringLiteral("#target")));
 
@@ -166,12 +166,12 @@ TEST_F(IntrospectionTest, Inspect)
     target->m_text = QString(300, QLatin1Char('z'));
     const QString t = text(QStringLiteral("object_inspect"),
                            { { QStringLiteral("object"), QStringLiteral("target") } });
-    EXPECT_TRUE(t.contains(QStringLiteral("inherits: QtMcpTest::TestObject > QObject")));
+    EXPECT_TRUE(t.contains(QStringLiteral("inherits: SondeTest::TestObject > QObject")));
     EXPECT_TRUE(t.contains(QStringLiteral("parent: ")));
     EXPECT_TRUE(t.contains(QStringLiteral("children: 5")));
     EXPECT_TRUE(t.contains(QStringLiteral("number: int = 0")));
     EXPECT_TRUE(t.contains(QStringLiteral("readOnly: int = 42 (read-only)")));
-    EXPECT_TRUE(t.contains(QStringLiteral("mode: QtMcpTest::TestObject::Mode = \"Idle\"")));
+    EXPECT_TRUE(t.contains(QStringLiteral("mode: SondeTest::TestObject::Mode = \"Idle\"")));
     EXPECT_TRUE(t.contains(QStringLiteral("dyn (dynamic) = 5")));
     EXPECT_FALSE(t.contains(QStringLiteral("_q_hidden")));
     EXPECT_TRUE(t.contains(QStringLiteral("...")));

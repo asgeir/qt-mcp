@@ -41,7 +41,7 @@ builds and starts it:
 
 ```bash
 cd examples/parts-bin && python3 ../../tools/qtmcp-run start && cd ../..
-export QTMCP_URL=http://127.0.0.1:8799/mcp
+export SONDE_URL=http://127.0.0.1:8799/mcp
 mcp() { python3 tools/mcpcall.py "$@"; }
 ```
 
@@ -57,11 +57,11 @@ application in `examples/parts-bin`, so that is the project library it
 finds. To follow along from scratch, move the port out of the way first:
 
 ```bash
-mv examples/parts-bin/.qtmcp /tmp/parts-bin-qtmcp
+mv examples/parts-bin/.qtmcp /tmp/parts-bin-sonde
 ```
 
 Parts Bin calls `installQmlTools()`, like a Qt Quick application would. A Qt
-Widgets application has no QML engine of its own, so it links `QtMcp::Quick`
+Widgets application has no QML engine of its own, so it links `Sonde::Quick`
 for `ui_open_qml`; that is the only change a port like this needs in the
 application.
 
@@ -329,7 +329,7 @@ walkthrough worth taking to a real port.
 ### The filter belongs to the widgets table
 
 The draft filters by calling `setFilterFixedString()` on `inventoryFilter`.
-Type in the QML window's filter field (`window` matters here: QtMcp never
+Type in the QML window's filter field (`window` matters here: Sonde never
 sends input to an agent's window by default):
 
 ```bash
@@ -411,18 +411,18 @@ needs:
 
 ```bash
 mcp qml_template_save '{"name": "PartColumns", "component": true, "library": "project", "qml": "..."}'
-mcp qml_template_save '{"name": "parts-bin", "library": "project", "qml": "// qtmcp-template\n// description: ...\n..."}'
+mcp qml_template_save '{"name": "parts-bin", "library": "project", "qml": "// sonde-template\n// description: ...\n..."}'
 ```
 
 ```
-Saved PartColumns to /Users/you/qt-mcp/examples/parts-bin/.qtmcp/qml/components/PartColumns.qml. It is trusted in this checkout only. Templates in the same library use it after `import "components"`.
-Saved parts-bin to /Users/you/qt-mcp/examples/parts-bin/.qtmcp/qml/parts-bin.qml. It is trusted in this checkout only. Open it with ui_open_qml {"template": "parts-bin"}.
+Saved PartColumns to /Users/you/sonde/examples/parts-bin/.qtmcp/qml/components/PartColumns.qml. It is trusted in this checkout only. Templates in the same library use it after `import "components"`.
+Saved parts-bin to /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml. It is trusted in this checkout only. Open it with ui_open_qml {"template": "parts-bin"}.
 ```
 
 The template's header names its object, so opening it needs nothing else:
 
 ```qml
-// qtmcp-template
+// sonde-template
 // description: Parts Bin's main window, ported to Qt Quick and bound to the live inventory.
 // object: inventory = inventory
 // written-for: parts-bin
@@ -439,7 +439,7 @@ mcp ui_open_qml '{"template": "parts-bin", "acceptFocus": true}'
 ```
 Opened @0x7f7112e00 ApplicationWindow_QMLTYPE_65_QML_74 "parts-bin" (560x520). ...
 Objects: inventory = @0x7f7054510 Inventory#inventory
-Template: parts-bin (project library, /Users/you/qt-mcp/examples/parts-bin/.qtmcp/qml/parts-bin.qml)
+Template: parts-bin (project library, /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml)
 ```
 
 Using it turned up one more bug. The agent added a part through the QML
@@ -479,7 +479,7 @@ mcp ui_open_qml '{"template": "parts-bin"}'
 
 ```
 Template 'parts-bin' can't open: these files aren't trusted here (design 0023):
-- /Users/you/qt-mcp/examples/parts-bin/.qtmcp/qml/parts-bin.qml: new
+- /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml: new
 Trusting them is the user's decision: ask them to read the files, then to run
   qtmcp-run trust parts-bin
 Then open it again. Files it imports that aren't trusted either are named then.
@@ -495,8 +495,8 @@ cd examples/parts-bin && python3 ../../tools/qtmcp-run trust --all && cd ../..
 ```
 
 ```
-trusted /Users/you/qt-mcp/examples/parts-bin/.qtmcp/qml/parts-bin.qml (project library, sha256 c47709e17f5c)
-trusted /Users/you/qt-mcp/examples/parts-bin/.qtmcp/qml/components/PartColumns.qml (project library, sha256 c97c9c2ea8bb)
+trusted /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml (project library, sha256 7c75495adb99)
+trusted /Users/you/sonde/examples/parts-bin/.qtmcp/qml/components/PartColumns.qml (project library, sha256 c97c9c2ea8bb)
 ```
 
 ```bash
@@ -547,7 +547,7 @@ current backend get us?".
   validate, labels computed in the window. Each one is something a second
   front end has to copy. Asking an agent for a QML version of a window is a
   quick way to find them.
-- Link `QtMcp::Quick` and call `installQmlTools()` in debug builds, even in a
+- Link `Sonde::Quick` and call `installQmlTools()` in debug builds, even in a
   Qt Widgets application.
 
 ## Cleaning up

@@ -1,10 +1,10 @@
 /// @file modeltools.cpp
 /// @brief The model_read / model_locate tools: the data in item models, and where cells are shown.
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/guitools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/guiintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QJsonArray>
@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <array>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -483,4 +483,4 @@ void installModelTools(Server &server)
     server.addTool(locate, modelLocate);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -1,10 +1,10 @@
 #pragma once
 
 /// @file objecttree.h
-/// @brief QtMcp::ObjectTree: the application's object tree, object specs and
+/// @brief Sonde::ObjectTree: the application's object tree, object specs and
 ///        QVariant/JSON conversion.
 
-#include <qtmcp/types.h>
+#include <sonde/types.h>
 
 #include <QtCore/QObject>
 #include <QtCore/QVariant>
@@ -13,7 +13,7 @@
 ///        introspection tools and by tools that target objects (clicks, screenshots).
 ///
 /// The tree starts at a set of roots (by default the QCoreApplication) and
-/// descends through QObject::children(). Integrations (QtMcp::Gui, Widgets,
+/// descends through QObject::children(). Integrations (Sonde::Gui, Widgets,
 /// Quick) add roots such as top-level windows, and replace the children of
 /// objects whose visual children differ from their QObject children (e.g.
 /// QQuickItem::childItems()).
@@ -29,7 +29,7 @@
 /// | `mainWindow/QPushButton[text=Save]`   | path; each segment is searched below the previous match |
 ///
 /// Not thread-safe; use from the GUI thread.
-namespace QtMcp::ObjectTree {
+namespace Sonde::ObjectTree {
 
 /// @brief Returns additional root objects.
 using RootsProvider = std::function<QObjectList()>;
@@ -38,25 +38,25 @@ using RootsProvider = std::function<QObjectList()>;
 using ChildrenProvider = std::function<std::optional<QObjectList>(QObject *)>;
 
 /// @brief Registers (or, for an existing @p key, replaces) a roots provider.
-QTMCP_CORE_EXPORT void addRootsProvider(const QString &key, RootsProvider provider);
+SONDE_CORE_EXPORT void addRootsProvider(const QString &key, RootsProvider provider);
 /// @brief Registers (or, for an existing @p key, replaces) a children provider.
-QTMCP_CORE_EXPORT void addChildrenProvider(const QString &key, ChildrenProvider provider);
+SONDE_CORE_EXPORT void addChildrenProvider(const QString &key, ChildrenProvider provider);
 
 /// @brief Returns extra "name: value" lines object_inspect shows for an object
 ///        (e.g. the QML file it was declared in), or none.
 using InspectProvider = std::function<QStringList(const QObject *)>;
 /// @brief Registers (or, for an existing @p key, replaces) an inspect provider.
-QTMCP_CORE_EXPORT void addInspectProvider(const QString &key, InspectProvider provider);
+SONDE_CORE_EXPORT void addInspectProvider(const QString &key, InspectProvider provider);
 /// @brief The extra lines every inspect provider gives for @p object.
-QTMCP_CORE_EXPORT QStringList inspectLines(const QObject *object);
+SONDE_CORE_EXPORT QStringList inspectLines(const QObject *object);
 
 /// @brief All roots, without duplicates; always includes the application object.
-QTMCP_CORE_EXPORT QObjectList roots();
+SONDE_CORE_EXPORT QObjectList roots();
 /// @brief The children of @p object according to the providers.
-QTMCP_CORE_EXPORT QObjectList children(QObject *object);
+SONDE_CORE_EXPORT QObjectList children(QObject *object);
 
 /// @brief The id of @p object ("@0x..."), accepted by find().
-QTMCP_CORE_EXPORT QString idFor(const QObject *object);
+SONDE_CORE_EXPORT QString idFor(const QObject *object);
 /// @brief Resolves an object spec (see the namespace documentation).
 ///
 /// Ids are only accepted for objects currently reachable from the roots, so a
@@ -64,9 +64,9 @@ QTMCP_CORE_EXPORT QString idFor(const QObject *object);
 /// @param spec The object spec.
 /// @param errorMessage Receives a description of why nothing matched (optional).
 /// @return The object, or nullptr.
-QTMCP_CORE_EXPORT QObject *find(const QString &spec, QString *errorMessage = nullptr);
+SONDE_CORE_EXPORT QObject *find(const QString &spec, QString *errorMessage = nullptr);
 /// @brief Whether @p object is reachable from the roots (and therefore safe to use).
-QTMCP_CORE_EXPORT bool contains(const QObject *object);
+SONDE_CORE_EXPORT bool contains(const QObject *object);
 
 /// @brief Whether @p object is of class @p className or inherits it.
 ///
@@ -74,13 +74,13 @@ QTMCP_CORE_EXPORT bool contains(const QObject *object);
 /// in QML: Qt names the class of a type written in QML `ControlPanel_QMLTYPE_11`
 /// (or `ControlPanel_QML_3`), with a number that changes from run to run, and
 /// "ControlPanel" matches it.
-QTMCP_CORE_EXPORT bool isOfClass(const QObject *object, QStringView className);
+SONDE_CORE_EXPORT bool isOfClass(const QObject *object, QStringView className);
 
 /// @brief One-line summary: `@id Class#name text="..." (hidden) (disabled)`.
-QTMCP_CORE_EXPORT QString describe(const QObject *object);
+SONDE_CORE_EXPORT QString describe(const QObject *object);
 
 /// @brief Short summary that doesn't change with the object's state: `@id Class#name`.
-QTMCP_CORE_EXPORT QString describeBrief(const QObject *object);
+SONDE_CORE_EXPORT QString describeBrief(const QObject *object);
 
 /// @brief Converts a QVariant to JSON.
 ///
@@ -91,7 +91,7 @@ QTMCP_CORE_EXPORT QString describeBrief(const QObject *object);
 /// rules) and everything QJsonValue::fromVariant() supports; other types fall back
 /// to their string form or "<TypeName>". Containers and gadgets nested more than
 /// 16 deep also become "<TypeName>", so a value that contains itself ends.
-QTMCP_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);
+SONDE_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);
 /// @brief Converts JSON to a QVariant of type @p type (the inverse of variantToJson()).
 ///
 /// A gadget is built from an object: its default value, with each key written to
@@ -102,7 +102,7 @@ QTMCP_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);
 /// @param out Receives the converted value.
 /// @param error Receives a description if conversion fails (optional).
 /// @return Whether the conversion succeeded.
-QTMCP_CORE_EXPORT bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out,
+SONDE_CORE_EXPORT bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out,
                                      QString *error);
 
-} // namespace QtMcp::ObjectTree
+} // namespace Sonde::ObjectTree

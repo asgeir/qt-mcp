@@ -1,8 +1,8 @@
 // Protocol dispatch, registries and Server API, exercised through the local
 // socket transport.
 
-#include <qtmcp/instance.h>
-#include <qtmcp/server.h>
+#include <sonde/instance.h>
+#include <sonde/server.h>
 
 #include "instance_p.h"
 #include "testsupport.h"
@@ -13,8 +13,8 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
@@ -25,7 +25,7 @@ protected:
     /// @brief Starts the local listener.
     void SetUp() override
     {
-        name = uniqueName(QStringLiteral("qtmcp-test"));
+        name = uniqueName(QStringLiteral("sonde-test"));
         ASSERT_TRUE(server.listenLocal(name));
     }
 
@@ -131,7 +131,7 @@ TEST_F(ServerTest, UnknownProtocolVersionGetsLatest)
 
 TEST_F(ServerTest, DefaultServerInfoComesFromApplication)
 {
-    EXPECT_EQ(server.serverName(), QStringLiteral("qtmcp-core-tests"));
+    EXPECT_EQ(server.serverName(), QStringLiteral("sonde-core-tests"));
     EXPECT_EQ(server.serverVersion(), QStringLiteral("9.9"));
     server.setServerInfo(QStringLiteral("a"), QStringLiteral("b"));
     EXPECT_EQ(server.serverName(), QStringLiteral("a"));
@@ -560,8 +560,8 @@ quint16 freePort()
 
 TEST(ServerEnvironment, NothingConfigured)
 {
-    const EnvGuard h("QTMCP_HTTP", QByteArray());
-    const EnvGuard l("QTMCP_LOCAL", QByteArray());
+    const EnvGuard h("SONDE_HTTP", QByteArray());
+    const EnvGuard l("SONDE_LOCAL", QByteArray());
     Server s;
     EXPECT_FALSE(s.listenFromEnvironment());
 }
@@ -569,8 +569,8 @@ TEST(ServerEnvironment, NothingConfigured)
 TEST(ServerEnvironment, PortOnlyWithToken)
 {
     const quint16 port = freePort();
-    const EnvGuard h("QTMCP_HTTP", QByteArray::number(port));
-    const EnvGuard t("QTMCP_TOKEN", "sekrit");
+    const EnvGuard h("SONDE_HTTP", QByteArray::number(port));
+    const EnvGuard t("SONDE_TOKEN", "sekrit");
     Server s;
     ASSERT_TRUE(s.listenFromEnvironment());
     EXPECT_EQ(s.httpPort(), port);
@@ -584,7 +584,7 @@ TEST(ServerEnvironment, HostVariants)
     for (const QByteArray &host :
          { QByteArray("127.0.0.1"), QByteArray("localhost"), QByteArray("[::1]") }) {
         const quint16 port = freePort();
-        const EnvGuard h("QTMCP_HTTP", host + ':' + QByteArray::number(port));
+        const EnvGuard h("SONDE_HTTP", host + ':' + QByteArray::number(port));
         Server s;
         if (host == "[::1]") {
             s.listenFromEnvironment(); // IPv6 may be unavailable; only exercise the parsing
@@ -597,18 +597,18 @@ TEST(ServerEnvironment, HostVariants)
 TEST(ServerEnvironment, InvalidValues)
 {
     {
-        const EnvGuard h("QTMCP_HTTP", "not-a-port");
+        const EnvGuard h("SONDE_HTTP", "not-a-port");
         Server s;
         EXPECT_FALSE(s.listenFromEnvironment());
     }
     {
-        const EnvGuard h("QTMCP_HTTP", "99999");
+        const EnvGuard h("SONDE_HTTP", "99999");
         Server s;
         EXPECT_FALSE(s.listenFromEnvironment());
     }
     {
         // An unparsable host is reported and falls back to localhost.
-        const EnvGuard h("QTMCP_HTTP", "bad host!:" + QByteArray::number(freePort()));
+        const EnvGuard h("SONDE_HTTP", "bad host!:" + QByteArray::number(freePort()));
         Server s;
         EXPECT_TRUE(s.listenFromEnvironment());
     }
@@ -658,8 +658,8 @@ TEST(ServerEnvironment, InstancePlaceholders)
 TEST(ServerEnvironment, InstanceInTheEnvironment)
 {
     const QString n = uniqueName(QStringLiteral("env-{instance}"));
-    const EnvGuard l("QTMCP_LOCAL", n.toUtf8());
-    const EnvGuard h("QTMCP_HTTP", "{instance:9000-8000}"); // invalid: reported, HTTP not started
+    const EnvGuard l("SONDE_LOCAL", n.toUtf8());
+    const EnvGuard h("SONDE_HTTP", "{instance:9000-8000}"); // invalid: reported, HTTP not started
     Server s;
     ASSERT_TRUE(s.listenFromEnvironment());
     EXPECT_FALSE(s.isListeningHttp());
@@ -671,9 +671,9 @@ TEST(ServerEnvironment, InstanceInTheEnvironment)
 TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
 {
     // Design 0019: with {instance}, a taken port means the next one, not a failure.
-    // ctest runs this test and its QTMCP_THREADED copy at the same time, with the same
+    // ctest runs this test and its SONDE_THREADED copy at the same time, with the same
     // instance key: give each its own range, or they take each other's ports.
-    const QByteArray spec = qEnvironmentVariableIsSet("QTMCP_THREADED") ? "{instance:41010-41019}"
+    const QByteArray spec = qEnvironmentVariableIsSet("SONDE_THREADED") ? "{instance:41010-41019}"
                                                                         : "{instance:41000-41009}";
     QString error;
     const auto range = Instance::portRange(QString::fromLatin1(spec), &error);
@@ -683,8 +683,8 @@ TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
     const quint16 next = range->first == range->high ? range->low : range->first + 1;
     EXPECT_EQ(Instance::freePort(QHostAddress::LocalHost, *range), next);
     {
-        const EnvGuard h("QTMCP_HTTP", spec);
-        const EnvGuard l("QTMCP_LOCAL", QByteArray());
+        const EnvGuard h("SONDE_HTTP", spec);
+        const EnvGuard l("SONDE_LOCAL", QByteArray());
         Server s;
         ASSERT_TRUE(s.listenFromEnvironment());
         EXPECT_EQ(s.httpPort(), next);
@@ -692,12 +692,12 @@ TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
     // A range with no free port: one warning, no listener.
     const QByteArray only = "{instance:" + QByteArray::number(range->first) + '-'
             + QByteArray::number(range->first) + '}';
-    const EnvGuard h("QTMCP_HTTP", only);
-    const EnvGuard l("QTMCP_LOCAL", QByteArray());
+    const EnvGuard h("SONDE_HTTP", only);
+    const EnvGuard l("SONDE_LOCAL", QByteArray());
     Server s;
     EXPECT_FALSE(s.listenFromEnvironment());
     // A fixed port that is taken still fails, as before.
-    const EnvGuard fixed("QTMCP_HTTP", QByteArray::number(range->first));
+    const EnvGuard fixed("SONDE_HTTP", QByteArray::number(range->first));
     Server t;
     EXPECT_FALSE(t.listenFromEnvironment());
 }
@@ -705,8 +705,8 @@ TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
 TEST(ServerEnvironment, LocalSocket)
 {
     const QString n = uniqueName(QStringLiteral("env"));
-    const EnvGuard h("QTMCP_HTTP", QByteArray());
-    const EnvGuard l("QTMCP_LOCAL", n.toUtf8());
+    const EnvGuard h("SONDE_HTTP", QByteArray());
+    const EnvGuard l("SONDE_LOCAL", n.toUtf8());
     Server s;
     ASSERT_TRUE(s.listenFromEnvironment());
     EXPECT_TRUE(s.isListeningLocal());

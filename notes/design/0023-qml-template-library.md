@@ -17,7 +17,7 @@ and the next session writes it again. This document proposes keeping such
 windows as named templates:
 - in a **project library**, `.qtmcp/qml/` in the checkout, committed and
   reviewed with the code;
-- in a **user library**, `~/.config/qtmcp/qml/`, for windows that suit any
+- in a **user library**, `~/.config/sonde/qml/`, for windows that suit any
   application.
 
 `ui_open_qml` opens one by name, and new tools list, read, save and delete
@@ -67,7 +67,7 @@ Non-goals:
 | Library | Where | For |
 |---------|-------|-----|
 | Project | `.qtmcp/qml/` in the checkout | Windows bound to this application's object names. Committed. |
-| User | `qtmcp/qml/` in `QStandardPaths::GenericConfigLocation` (`~/.config/qtmcp/qml/` on Linux and macOS) | Windows that work in any application: event logs, signal monitors, frame times. |
+| User | `sonde/qml/` in `QStandardPaths::GenericConfigLocation` (`~/.config/sonde/qml/` on Linux and macOS) | Windows that work in any application: event logs, signal monitors, frame times. |
 
 Not `~/.cache`: anything there may be removed at any time, and templates
 are files someone wrote on purpose.
@@ -76,7 +76,7 @@ are files someone wrote on purpose.
 checkout is. It looks for `.qtmcp/qml/` in the directory of its executable
 and each directory above it, then in its working directory and each one
 above that. A build directory inside the checkout finds it, and so does a
-copy started from the IDE, with no configuration. `QTMCP_QML_LIBRARY`
+copy started from the IDE, with no configuration. `SONDE_QML_LIBRARY`
 replaces the search with a directory of its own, for a build outside the
 checkout or an application in a container. `app_info` gives both
 directories, or says that none was found.
@@ -90,10 +90,10 @@ list shows the user template as hidden by it.
 ### A template
 
 A template is one `.qml` file, `<name>.qml`, with a comment header that
-QtMcp reads and QML ignores:
+Sonde reads and QML ignores:
 
 ```qml
-// qtmcp-template
+// sonde-template
 // description: Frame times of a window, as a scrolling graph with a 16 ms line.
 // object: window = QQuickWindow
 // object: player? = objectName:player
@@ -156,7 +156,7 @@ Installed with the QML window tools, by `installQmlWindowTools()`.
     component, which checks its syntax and imports.
   - If a check fails, nothing is written. At most 256 KiB.
   - It creates the library directory if needed, and for the project library
-    only below a checkout root it found or `QTMCP_QML_LIBRARY`, never
+    only below a checkout root it found or `SONDE_QML_LIBRARY`, never
     somewhere new.
 - **`qml_template_delete`** takes `name`, `library` and `component`.
 
@@ -182,8 +182,8 @@ It does not protect against the agent itself. An agent can run the trust
 command, just as it can run `direnv allow`, and it can pass any QML to
 `ui_open_qml` as text. The guide says so plainly.
 
-**The store** is `qtmcp/trust.json` in `GenericConfigLocation`, or the file
-`QTMCP_TRUST_FILE` names. That variable is for:
+**The store** is `sonde/trust.json` in `GenericConfigLocation`, or the file
+`SONDE_TRUST_FILE` names. That variable is for:
 - **an application in a container,** which would otherwise read the
   container's own `~/.config`. The guide shows a bind mount of the host's
   trust file, so that `qtmcp-run trust` on the host is what the application
@@ -237,7 +237,7 @@ terminal. An application can instead ask its user itself, in its own UI,
 when a template isn't trusted:
 
 ```cpp
-namespace QtMcp {
+namespace Sonde {
 
 /// One file that needs the user's trust, and why.
 struct TrustFile {
@@ -262,7 +262,7 @@ public:
 class QmlTemplateTrust : public QObject {
     Q_OBJECT
 Q_SIGNALS:
-    void trustRequested(QtMcp::TrustRequest request);
+    void trustRequested(Sonde::TrustRequest request);
 };
 
 }
@@ -283,7 +283,7 @@ Q_SIGNALS:
   a boundary that the rest of the design says isn't there. A user who
   doesn't trust their agent runs it somewhere isolated, such as a
   devcontainer (see Decisions).
-- **Debug builds only,** with the rest of the QML tools. QtMcp doesn't
+- **Debug builds only,** with the rest of the QML tools. Sonde doesn't
   provide a dialog: the application knows how its UI should ask. An
   example in the guide shows one in a few lines of QML.
 
@@ -310,7 +310,7 @@ affected. They run what the client sends in this session, as they do today.
   the one answering.
 - **Asking through MCP elicitation,** which a client shows to the user, not
   the model: outside the agent's reach entirely, but not every client
-  supports it and QtMcp doesn't implement it yet. Left for a later
+  supports it and Sonde doesn't implement it yet. Left for a later
   document; see "Asking the user in the application".
 - **A token the application passes back to grant trust:** a method on the
   request does the same, and the request, not being a `QObject`, can't be
@@ -328,8 +328,8 @@ affected. They run what the client sends in this session, as they do today.
 "Add a library of QML templates, and trust for it" (2026-11-30). Where it
 differs from the design above:
 
-- **The configuration directory** is `$XDG_CONFIG_HOME/qtmcp`, or
-  `~/.config/qtmcp`, on Linux and macOS alike, and `%LOCALAPPDATA%/qtmcp` on
+- **The configuration directory** is `$XDG_CONFIG_HOME/sonde`, or
+  `~/.config/sonde`, on Linux and macOS alike, and `%LOCALAPPDATA%/sonde` on
   Windows. `GenericConfigLocation` would have been `~/Library/Preferences` on
   macOS, which neither the design's `~/.config` nor `qtmcp-run` expected.
   Since "Fix the QML template tests on Windows" (2026-11-30),
@@ -348,7 +348,7 @@ differs from the design above:
 - **A grant from the application** is recorded with `"how": "app"`, beside
   `"user"` (`qtmcp-run trust`) and `"saved"`.
 - **`qtmcp-run trust` reads only the shell's environment** for
-  `QTMCP_QML_LIBRARY` and `QTMCP_TRUST_FILE`, not the configuration's `env`:
+  `SONDE_QML_LIBRARY` and `SONDE_TRUST_FILE`, not the configuration's `env`:
   for an application in a container, those name paths inside the container.
   It takes a template's name, a component's type name (`Plot`) or its path
   in the library (`components/Plot.qml`), which is how refusals name them;
@@ -373,7 +373,7 @@ accepted the same day:
 2. **Components are saved through the tools** (`component: true`), since an
    agent in front of a container can't write the library itself, and a
    reusable `Dashboard` component that templates fill in is a main use.
-3. **Containers use `QTMCP_TRUST_FILE` and a bind mount** of the host's trust
+3. **Containers use `SONDE_TRUST_FILE` and a bind mount** of the host's trust
    file. The tests use the same variable.
 4. **The application can ask its user,** through a `trustRequested` signal
    with a request it answers by `grant()` or `deny()`. The first draft also
@@ -386,7 +386,7 @@ accepted the same day:
 
 ## References
 
-- `src/quick/qmlwindowtools.cpp`, `qtmcp/qmlwindowtools.h` (to be changed)
+- `src/quick/qmlwindowtools.cpp`, `sonde/qmlwindowtools.h` (to be changed)
 - `tools/qtmcp-run` (the `trust` command)
 - [using.md, "Windows the agent writes in QML"](../guide/using.md#windows-the-agent-writes-in-qml),
   [release.md](../guide/release.md), `templates/agent-instructions.md`

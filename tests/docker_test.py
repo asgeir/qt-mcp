@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""End-to-end test of QtMcp in a Docker container.
+"""End-to-end test of Sonde in a Docker container.
 
     python3 tests/docker_test.py [--no-build]
 
-Builds examples/docker/Dockerfile (which compiles QtMcp against Debian's
+Builds examples/docker/Dockerfile (which compiles Sonde against Debian's
 Qt 6.8 and runs the unit tests), then checks the workflows described in
 notes/guide/containers.md against real containers:
 
-  * stdio through tools/qtmcp-docker-bridge (docker exec + qtmcp-bridge),
+  * stdio through tools/qtmcp-docker-bridge (docker exec + sonde-bridge),
     including a container that starts after the client
   * tools work in the container: screenshots, clicks, log events
   * requests wait while the application is stopped (as in a debugger)
   * HTTP published on the host's loopback, with a bearer token
   * a bridge running as the wrong user gets a clear error
 
-Skips (exit 0) when Docker isn't available, or fails if QTMCP_REQUIRE_TOOLS is
+Skips (exit 0) when Docker isn't available, or fails if SONDE_REQUIRE_TOOLS is
 set (as in CI). Uses only the standard library.
 """
 
@@ -29,8 +29,8 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMAGE = "qtmcp-dev"
-LABEL = f"qtmcp.test={os.getpid()}"
+IMAGE = "sonde-dev"
+LABEL = f"sonde.test={os.getpid()}"
 SOCKET = "acme-orders-mcp"
 DOCKER_BRIDGE = os.path.join(ROOT, "tools", "qtmcp-docker-bridge")
 
@@ -168,7 +168,7 @@ def test_paused(client, container):
 def test_http():
     print("HTTP published on the host's loopback")
     port = 18000 + os.getpid() % 1000
-    container = run_container("-e", "QTMCP_HTTP=0.0.0.0:8765", "-e", "QTMCP_TOKEN=docker-test-token",
+    container = run_container("-e", "SONDE_HTTP=0.0.0.0:8765", "-e", "SONDE_TOKEN=docker-test-token",
                               "-p", f"127.0.0.1:{port}:8765")
     wait_for_socket(container)
     time.sleep(0.5)
@@ -199,13 +199,13 @@ def test_wrong_user():
 
 def main():
     if not shutil.which("docker") or docker("info").returncode != 0:
-        if os.environ.get("QTMCP_REQUIRE_TOOLS"):
-            print("FAILED: Docker is not available (QTMCP_REQUIRE_TOOLS is set)")
+        if os.environ.get("SONDE_REQUIRE_TOOLS"):
+            print("FAILED: Docker is not available (SONDE_REQUIRE_TOOLS is set)")
             return 1
         print("SKIPPED: Docker is not available")
         return 0
     if "--no-build" not in sys.argv:
-        print(f"building {IMAGE} (compiles QtMcp and runs the unit tests in the container)...")
+        print(f"building {IMAGE} (compiles Sonde and runs the unit tests in the container)...")
         build = docker("build", "-f", os.path.join(ROOT, "examples/docker/Dockerfile"), "-t", IMAGE, ROOT)
         if build.returncode != 0:
             print(build.stderr[-3000:])

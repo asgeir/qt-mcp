@@ -4,11 +4,11 @@
 /// @brief Shared fixture for the GUI tests: a server with every tool and
 ///        integration installed, a Qt Widgets window and a Qt Quick window.
 
-#include <qtmcp/guitools.h>
-#include <qtmcp/qmltools.h>
-#include <qtmcp/quickintegration.h>
-#include <qtmcp/server.h>
-#include <qtmcp/widgetsintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/qmltools.h>
+#include <sonde/quickintegration.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
 
 #include "testsupport.h"
 
@@ -30,7 +30,7 @@
 
 #include <gtest/gtest.h>
 
-namespace QtMcpTest {
+namespace SondeTest {
 
 /// @brief Fixture with a fully equipped server, a widget form and a QML window.
 class GuiTest : public ::testing::Test
@@ -39,10 +39,10 @@ protected:
     /// @brief Installs integrations and tools, builds and shows both windows.
     void SetUp() override
     {
-        QtMcp::installWidgetsIntegration();
-        QtMcp::installQuickIntegration();
-        QtMcp::installStandardTools(server);
-        QtMcp::installQmlTools(server); // qml_eval, qml_binding, ui_open_qml, ui_close
+        Sonde::installWidgetsIntegration();
+        Sonde::installQuickIntegration();
+        Sonde::installStandardTools(server);
+        Sonde::installQmlTools(server); // qml_eval, qml_binding, ui_open_qml, ui_close
         name = uniqueName(QStringLiteral("gui"));
         ASSERT_TRUE(server.listenLocal(name));
 
@@ -85,7 +85,7 @@ protected:
         return call(tool, args).value(QStringLiteral("isError")).toBool();
     }
 
-    QtMcp::Server server; ///< Server under test.
+    Sonde::Server server; ///< Server under test.
     QString name; ///< Local socket name of the server.
     std::unique_ptr<LocalClient> client; ///< Initialized client.
 
@@ -168,4 +168,4 @@ private:
     }
 };
 
-} // namespace QtMcpTest
+} // namespace SondeTest

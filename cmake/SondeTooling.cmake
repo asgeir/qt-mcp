@@ -2,24 +2,24 @@
 
 # Fuzzing needs Clang's libFuzzer. Everything is built with coverage feedback and the
 # address and undefined-behaviour sanitizers; only the fuzz targets link libFuzzer.
-if(QTMCP_BUILD_FUZZERS)
+if(SONDE_BUILD_FUZZERS)
     if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        message(FATAL_ERROR "QTMCP_BUILD_FUZZERS requires Clang with libFuzzer (not Apple clang)")
+        message(FATAL_ERROR "SONDE_BUILD_FUZZERS requires Clang with libFuzzer (not Apple clang)")
     endif()
     add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-if(QTMCP_COVERAGE)
+if(SONDE_COVERAGE)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        message(FATAL_ERROR "QTMCP_COVERAGE requires Clang (source-based coverage)")
+        message(FATAL_ERROR "SONDE_COVERAGE requires Clang (source-based coverage)")
     endif()
     add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
     add_link_options(-fprofile-instr-generate)
 endif()
 
 # Finds an LLVM tool, preferring the one matching the compiler on Apple.
-function(qtmcp_find_llvm_tool var name)
+function(sonde_find_llvm_tool var name)
     if(APPLE)
         execute_process(COMMAND xcrun -f ${name} OUTPUT_VARIABLE path
                         OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -30,15 +30,15 @@ function(qtmcp_find_llvm_tool var name)
     set(${var} "${path}" PARENT_SCOPE)
 endfunction()
 
-function(qtmcp_add_tooling_targets)
+function(sonde_add_tooling_targets)
     # --- coverage --------------------------------------------------------
-    if(QTMCP_COVERAGE AND QTMCP_BUILD_TESTS)
-        qtmcp_find_llvm_tool(LLVM_COV llvm-cov)
-        qtmcp_find_llvm_tool(LLVM_PROFDATA llvm-profdata)
-        get_property(test_binaries GLOBAL PROPERTY QTMCP_TEST_BINARIES)
+    if(SONDE_COVERAGE AND SONDE_BUILD_TESTS)
+        sonde_find_llvm_tool(LLVM_COV llvm-cov)
+        sonde_find_llvm_tool(LLVM_PROFDATA llvm-profdata)
+        get_property(test_binaries GLOBAL PROPERTY SONDE_TEST_BINARIES)
         # Shared builds need the libraries as coverage objects too.
-        foreach(lib QtMcpCore QtMcpGui QtMcpWidgets QtMcpQuick)
-            if(TARGET ${lib} AND QTMCP_LIBRARY_TYPE STREQUAL "SHARED")
+        foreach(lib SondeCore SondeGui SondeWidgets SondeQuick)
+            if(TARGET ${lib} AND SONDE_LIBRARY_TYPE STREQUAL "SHARED")
                 list(APPEND test_binaries $<TARGET_FILE:${lib}>)
             endif()
         endforeach()
@@ -60,19 +60,19 @@ function(qtmcp_add_tooling_targets)
     endif()
 
     # --- clang-tidy ------------------------------------------------------
-    find_program(QTMCP_RUN_CLANG_TIDY NAMES run-clang-tidy
+    find_program(SONDE_RUN_CLANG_TIDY NAMES run-clang-tidy
                  HINTS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
-    find_program(QTMCP_CLANG_TIDY NAMES clang-tidy
+    find_program(SONDE_CLANG_TIDY NAMES clang-tidy
                  HINTS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
-    if(QTMCP_RUN_CLANG_TIDY AND QTMCP_CLANG_TIDY)
+    if(SONDE_RUN_CLANG_TIDY AND SONDE_CLANG_TIDY)
         set(extra_args)
         if(APPLE AND CMAKE_OSX_SYSROOT)
             list(APPEND extra_args -extra-arg=-isysroot${CMAKE_OSX_SYSROOT})
         endif()
         # Only our own sources; generated (moc, autogen) and third-party code is skipped.
         add_custom_target(clang-tidy
-            COMMAND ${QTMCP_RUN_CLANG_TIDY}
-                -clang-tidy-binary ${QTMCP_CLANG_TIDY}
+            COMMAND ${SONDE_RUN_CLANG_TIDY}
+                -clang-tidy-binary ${SONDE_CLANG_TIDY}
                 -p ${CMAKE_BINARY_DIR}
                 -quiet
                 ${extra_args}
@@ -87,7 +87,7 @@ function(qtmcp_add_tooling_targets)
     find_package(Doxygen QUIET)
     if(DOXYGEN_FOUND)
         add_custom_target(docs
-            COMMAND ${CMAKE_COMMAND} -E env QTMCP_DOCS_OUT=${CMAKE_BINARY_DIR}/docs
+            COMMAND ${CMAKE_COMMAND} -E env SONDE_DOCS_OUT=${CMAKE_BINARY_DIR}/docs
                 ${DOXYGEN_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Doxyfile
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
             VERBATIM

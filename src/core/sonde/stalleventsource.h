@@ -1,16 +1,16 @@
 #pragma once
 
 /// @file stalleventsource.h
-/// @brief QtMcp::StallEventSource: events when the main thread was blocked.
+/// @brief Sonde::StallEventSource: events when the main thread was blocked.
 
-#include <qtmcp/eventsource.h>
+#include <sonde/eventsource.h>
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QTimer>
 
 #include <functional>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Reports when the event loop of its thread was blocked, as events from source "stalls".
 ///
@@ -19,13 +19,13 @@ namespace QtMcp {
 /// (a long computation, blocking I/O, a synchronous network call), or the
 /// process was paused (in a debugger, or by the system). The event is emitted
 /// once the thread is back, since nothing can be reported while it is
-/// blocked; while it is blocked, QtMcp itself can't answer either. So this is
+/// blocked; while it is blocked, Sonde itself can't answer either. So this is
 /// the evidence afterwards that the UI froze, and for how long:
 ///
 ///     warning stalls: The main thread was blocked for about 1840 ms {"blockedMs": 1840}
 ///
 /// installStandardTools() adds one with the default threshold.
-class QTMCP_CORE_EXPORT StallEventSource : public EventSource
+class SONDE_CORE_EXPORT StallEventSource : public EventSource
 {
     Q_OBJECT
 public:
@@ -56,4 +56,4 @@ private:
             m_inBackground; ///< Optional: whether the application is in the background.
 };
 
-} // namespace QtMcp
+} // namespace Sonde

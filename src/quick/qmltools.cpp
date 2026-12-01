@@ -1,10 +1,10 @@
 /// @file qmltools.cpp
 /// @brief The qml_eval tool.
 
-#include <qtmcp/objecttree.h>
-#include <qtmcp/qmltools.h>
-#include <qtmcp/qmlwindowtools.h>
-#include <qtmcp/schema.h>
+#include <sonde/objecttree.h>
+#include <sonde/qmltools.h>
+#include <sonde/qmlwindowtools.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
@@ -18,7 +18,7 @@
 #include <mutex>
 #include <thread>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -187,4 +187,4 @@ QmlTemplateTrust *installQmlTools(Server &server)
     return installQmlWindowTools(server);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -3,8 +3,8 @@
 
 #include "guifixture.h"
 
-#include <qtmcp/objecttree.h>
-#include <qtmcp/qmltemplatetrust.h>
+#include <sonde/objecttree.h>
+#include <sonde/qmltemplatetrust.h>
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -12,15 +12,15 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTemporaryDir>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
 /// @brief A template that shows the check box's state, and an optional object.
 QString checkTemplate()
 {
-    return QStringLiteral("// qtmcp-template\n"
+    return QStringLiteral("// sonde-template\n"
                           "// description: Whether the check box is checked.\n"
                           "// object: c = check\n"
                           "// object: extra? = objectName:noSuchObject\n"
@@ -34,7 +34,7 @@ QString checkTemplate()
 /// @brief A template that uses the Badge component of its library.
 QString badgeTemplate()
 {
-    return QStringLiteral("// qtmcp-template\n"
+    return QStringLiteral("// sonde-template\n"
                           "// description: Shows a badge.\n"
                           "import QtQuick\n"
                           "import \"components\"\n"
@@ -52,16 +52,16 @@ QString badge()
 class QmlTemplateTest : public GuiTest
 {
 protected:
-    /// @brief Points QtMcp at the temporary libraries and trust file.
+    /// @brief Points Sonde at the temporary libraries and trust file.
     void SetUp() override
     {
         ASSERT_TRUE(tmp.isValid());
-        m_savedLibrary = qgetenv("QTMCP_QML_LIBRARY");
+        m_savedLibrary = qgetenv("SONDE_QML_LIBRARY");
         m_savedConfig = qgetenv("XDG_CONFIG_HOME");
-        m_savedTrust = qgetenv("QTMCP_TRUST_FILE");
+        m_savedTrust = qgetenv("SONDE_TRUST_FILE");
         useProject(QStringLiteral("a"));
         qputenv("XDG_CONFIG_HOME", tmp.filePath(QStringLiteral("config")).toUtf8());
-        qunsetenv("QTMCP_TRUST_FILE");
+        qunsetenv("SONDE_TRUST_FILE");
         GuiTest::SetUp();
         trust = installQmlWindowTools(server);
     }
@@ -71,9 +71,9 @@ protected:
     {
         call(QStringLiteral("ui_close"), { { QStringLiteral("all"), true } });
         GuiTest::TearDown();
-        restore("QTMCP_QML_LIBRARY", m_savedLibrary);
+        restore("SONDE_QML_LIBRARY", m_savedLibrary);
         restore("XDG_CONFIG_HOME", m_savedConfig);
-        restore("QTMCP_TRUST_FILE", m_savedTrust);
+        restore("SONDE_TRUST_FILE", m_savedTrust);
     }
 
     /// @brief Uses the project library of checkout @p checkout.
@@ -81,7 +81,7 @@ protected:
     {
         const QString dir = tmp.filePath(checkout + QStringLiteral("/.qtmcp/qml"));
         QDir().mkpath(dir);
-        qputenv("QTMCP_QML_LIBRARY", dir.toUtf8());
+        qputenv("SONDE_QML_LIBRARY", dir.toUtf8());
     }
 
     /// @brief The project library of checkout @p checkout.
@@ -90,9 +90,9 @@ protected:
         return tmp.filePath(checkout + QStringLiteral("/.qtmcp/qml"));
     }
     /// @brief The user library.
-    QString userDir() const { return tmp.filePath(QStringLiteral("config/qtmcp/qml")); }
+    QString userDir() const { return tmp.filePath(QStringLiteral("config/sonde/qml")); }
     /// @brief The trust file.
-    QString trustFile() const { return tmp.filePath(QStringLiteral("config/qtmcp/trust.json")); }
+    QString trustFile() const { return tmp.filePath(QStringLiteral("config/sonde/trust.json")); }
 
     /// @brief Saves @p qml as template @p templateName, with extra arguments.
     QJsonObject save(const QString &templateName, const QString &qml,
@@ -157,9 +157,9 @@ private:
         }
     }
 
-    QByteArray m_savedLibrary; ///< QTMCP_QML_LIBRARY before the test.
+    QByteArray m_savedLibrary; ///< SONDE_QML_LIBRARY before the test.
     QByteArray m_savedConfig; ///< XDG_CONFIG_HOME before the test.
-    QByteArray m_savedTrust; ///< QTMCP_TRUST_FILE before the test.
+    QByteArray m_savedTrust; ///< SONDE_TRUST_FILE before the test.
 };
 
 /// @brief Whether tool result @p r is an error.
@@ -241,10 +241,10 @@ TEST_F(QmlTemplateTest, SaveChecksBeforeWriting)
     const QJsonObject noHeader =
             save(QStringLiteral("plain"), QStringLiteral("import QtQuick\nItem {}\n"));
     EXPECT_TRUE(isError(noHeader));
-    EXPECT_TRUE(resultText(noHeader).contains(QStringLiteral("// qtmcp-template")));
+    EXPECT_TRUE(resultText(noHeader).contains(QStringLiteral("// sonde-template")));
 
     const QJsonObject broken = save(QStringLiteral("broken"),
-                                    QStringLiteral("// qtmcp-template\n// description: x\n"
+                                    QStringLiteral("// sonde-template\n// description: x\n"
                                                    "import QtQuick\nItem { width: }\n"));
     EXPECT_TRUE(isError(broken));
     EXPECT_TRUE(resultText(broken).contains(QStringLiteral("errors")));
@@ -409,7 +409,7 @@ TEST_F(QmlTemplateTest, TheUserCanDecline)
 TEST_F(QmlTemplateTest, TrustFileCanBeChosen)
 {
     const QString chosen = tmp.filePath(QStringLiteral("mounted/trust.json"));
-    qputenv("QTMCP_TRUST_FILE", chosen.toUtf8());
+    qputenv("SONDE_TRUST_FILE", chosen.toUtf8());
     ASSERT_FALSE(isError(save(QStringLiteral("check-state"), checkTemplate())));
     EXPECT_TRUE(QFileInfo::exists(chosen));
     EXPECT_FALSE(QFileInfo::exists(trustFile()));
@@ -420,5 +420,5 @@ TEST_F(QmlTemplateTest, TrustFileCanBeChosen)
                                      .toObject();
     EXPECT_EQ(info.value(QStringLiteral("trustFile")).toString(), chosen);
     EXPECT_EQ(info.value(QStringLiteral("projectFoundBy")).toString(),
-              QStringLiteral("QTMCP_QML_LIBRARY"));
+              QStringLiteral("SONDE_QML_LIBRARY"));
 }

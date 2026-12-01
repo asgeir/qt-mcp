@@ -1,6 +1,6 @@
-# Using QtMcp in a release build
+# Using Sonde in a release build
 
-QtMcp is mainly a debugging aid, and [using.md](using.md) assumes that is how
+Sonde is mainly a debugging aid, and [using.md](using.md) assumes that is how
 you use it: the built-in tools in a development build. Some applications
 want an MCP interface in the version they ship, so that users can drive the
 application from their own AI agent. For example, a report generator could
@@ -14,7 +14,7 @@ interface. Read [using.md](using.md) first; this guide builds on it.
 
 ## The short version
 
-- **Link `QtMcp::Core` only.** Register your own tools. Do not call
+- **Link `Sonde::Core` only.** Register your own tools. Do not call
   `installStandardTools()`, `installIntrospectionTools()` or any
   `install...Integration()` function.
 - **Off by default.** The user switches it on explicitly, for example with
@@ -46,7 +46,7 @@ you want to reach everything:
 | `ui_open_qml` | Run any QML the client writes, with access to any object it names: the same power as `object_invoke` |
 | `qml_template_save`, `qml_template_delete` | Write and delete QML files in the project and user template libraries, which later run in `ui_open_qml` |
 | `signal_watch`, `signal_trace` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
-| `installQuickIntegration()` | Turns on Qt's QML debugging (the engine debug service), connected to QtMcp |
+| `installQuickIntegration()` | Turns on Qt's QML debugging (the engine debug service), connected to Sonde |
 | `events_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |
 
 A debugger has no access control either, and you would not ship one attached
@@ -59,19 +59,19 @@ Use two build switches: one for the debug tools and one for the release API.
 That way a release build cannot contain the debug tools by accident.
 
 ```cmake
-option(MYAPP_MCP_DEBUG "Embed the QtMcp debug tools (development only)" OFF)
+option(MYAPP_MCP_DEBUG "Embed the Sonde debug tools (development only)" OFF)
 option(MYAPP_MCP_API   "Embed the MyApp automation API"                  ON)
 
 if(MYAPP_MCP_DEBUG)
-    target_link_libraries(myapp PRIVATE QtMcp::Widgets)
+    target_link_libraries(myapp PRIVATE Sonde::Widgets)
     target_compile_definitions(myapp PRIVATE MYAPP_MCP_DEBUG)
 elseif(MYAPP_MCP_API)
-    target_link_libraries(myapp PRIVATE QtMcp::Core)   # no Gui, no Widgets
+    target_link_libraries(myapp PRIVATE Sonde::Core)   # no Gui, no Widgets
     target_compile_definitions(myapp PRIVATE MYAPP_MCP_API)
 endif()
 ```
 
-`QtMcp::Core` still contains the introspection tools, which are only
+`Sonde::Core` still contains the introspection tools, which are only
 registered if you call `installIntrospectionTools()`. With the static
 libraries (the default) the linker leaves unused code out. Linking only
 `Core` makes sure the GUI tools (input, screenshots) are not in the binary at
@@ -86,12 +86,12 @@ The person running the application should decide to turn the interface on,
 and should be able to see that it is on.
 
 ```cpp
-#include <qtmcp/server.h>
+#include <sonde/server.h>
 
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    QtMcp::Server mcp;   // must outlive the event loop
+    Sonde::Server mcp;   // must outlive the event loop
 
     if (Settings::automationEnabled() || app.arguments().contains("--enable-automation")) {
         installAutomationApi(mcp, document);   // your tools, see step 4
@@ -134,12 +134,12 @@ Don't:
 - It is not a network port, so other machines cannot reach it.
 - On Linux and macOS, only the user who started the application can connect.
   The administrator (root) can still connect.
-- MCP clients connect through `qtmcp-bridge`, which you can ship next to your
+- MCP clients connect through `sonde-bridge`, which you can ship next to your
   application. A user then adds something like this to their agent's
   configuration:
 
   ```json
-  { "command": "/Applications/MyApp.app/Contents/MacOS/qtmcp-bridge",
+  { "command": "/Applications/MyApp.app/Contents/MacOS/sonde-bridge",
     "args": ["--wait", "myapp-automation"] }
   ```
 
@@ -162,7 +162,7 @@ program on the machine can connect to a TCP port, whichever user runs it. If you
   settings dialog, or write it to a file in their own config directory with
   permissions `0600`. Don't log it: log files are often attached to bug
   reports.
-- QtMcp compares tokens in constant time and refuses cross-origin browser
+- Sonde compares tokens in constant time and refuses cross-origin browser
   requests (status 403), so a web page the user visits cannot drive the
   application through DNS rebinding.
 
@@ -200,19 +200,19 @@ It does **not** check `minimum`, `maximum`, `maxLength`, `pattern`, `format`
 or nested objects. Your handler must check anything else that matters:
 
 ```cpp
-QtMcp::ToolDefinition def;
+Sonde::ToolDefinition def;
 def.name = QStringLiteral("set_report_title");
 def.description = QStringLiteral("Sets the title of the open report (1 to 200 characters).");
-def.inputSchema = QtMcp::Schema::object(
-    {{"title", QtMcp::Schema::property("string", "The new title.")}}, {"title"});
+def.inputSchema = Sonde::Schema::object(
+    {{"title", Sonde::Schema::property("string", "The new title.")}}, {"title"});
 def.annotations = {{"destructiveHint", false}, {"idempotentHint", true}};
 
 mcp.addTool(def, [&report](const QJsonObject &args) {
     const QString title = args.value(QStringLiteral("title")).toString().trimmed();
     if (title.isEmpty() || title.size() > 200)
-        return QtMcp::ToolResult::error(QStringLiteral("title must be 1 to 200 characters"));
+        return Sonde::ToolResult::error(QStringLiteral("title must be 1 to 200 characters"));
     report.setTitle(title);   // goes through the same code as the UI, including undo
-    return QtMcp::ToolResult::structured({{"title", title}});
+    return Sonde::ToolResult::structured({{"title", title}});
 });
 ```
 
@@ -299,9 +299,9 @@ debugging. For a release build, set them deliberately:
 | `guiResponseTimeoutMs` | 5 s | WorkerThread mode only: time for the main thread to start a call before it fails | Keep |
 
 ```cpp
-QtMcp::ServerLimits automationLimits()
+Sonde::ServerLimits automationLimits()
 {
-    QtMcp::ServerLimits l;
+    Sonde::ServerLimits l;
     l.maxSessions = 4;
     l.maxHttpConnections = 8;
     l.maxRequestBytes = 64 * 1024;
@@ -319,7 +319,7 @@ on:
   local socket, a line over `maxRequestBytes` closes the connection.
 - An extra tool call gets a tool error saying the limit was reached.
 
-Limits only protect QtMcp's own resources. If a tool starts expensive work
+Limits only protect Sonde's own resources. If a tool starts expensive work
 (rendering, exporting, network requests), limit that in the tool too. For
 example, allow one export at a time.
 
@@ -333,7 +333,7 @@ example, allow one export at a time.
   out-of-range numbers, empty and very long strings, and wrong types.
   [`tools/mcpcall.py`](../../tools/mcpcall.py) calls tools over HTTP from the
   command line. For the local socket, pipe a file of JSON-RPC lines into
-  `qtmcp-bridge myapp-automation` (see [using.md,
+  `sonde-bridge myapp-automation` (see [using.md,
   "Troubleshooting"](using.md#troubleshooting)).
 - **With an agent**, the way your users will use it. Read what it does with
   your descriptions; unclear descriptions show up quickly as wrong calls.
@@ -345,7 +345,7 @@ example, allow one export at a time.
 
 Before you ship:
 
-- [ ] The release build links `QtMcp::Core` only.
+- [ ] The release build links `Sonde::Core` only.
 - [ ] No call to `installStandardTools`, `installIntrospectionTools`,
       `install...Integration` or `listenFromEnvironment` in release code.
 - [ ] No `LogEventSource`, unless reviewed and intended.
@@ -363,9 +363,9 @@ Before you ship:
 - [ ] A CI test checks `tools/list` in the release build.
 - [ ] The tools are documented for your users, and changes go in the release notes.
 
-## What QtMcp does and does not protect
+## What Sonde does and does not protect
 
-QtMcp handles the protocol safely:
+Sonde handles the protocol safely:
 
 - It parses requests defensively. The HTTP parser and JSON-RPC dispatch are
   covered by unit tests and fuzzed (see [developing.md](developing.md#fuzzing)).

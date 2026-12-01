@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds QtMcp's fuzz targets in a Debian container and runs them.
+"""Builds Sonde's fuzz targets in a Debian container and runs them.
 
     python3 tests/fuzz/run.py [--seconds N] [target ...]
 
@@ -11,7 +11,7 @@ tests/fuzz/corpus/<target> are always included. Inputs that crash are written
 to build-fuzz/crashes/ and the script exits with status 1.
 
 To reproduce a crash:
-    docker run --rm -v "$PWD/build-fuzz:/out" qtmcp-fuzz build/tests/fuzz/<target> /out/crashes/<file>
+    docker run --rm -v "$PWD/build-fuzz:/out" sonde-fuzz build/tests/fuzz/<target> /out/crashes/<file>
 
 Apple's clang has no libFuzzer, which is why this runs in a container.
 """
@@ -22,7 +22,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-IMAGE = "qtmcp-fuzz"
+IMAGE = "sonde-fuzz"
 TARGETS = ["fuzz_http_parser", "fuzz_jsonrpc", "fuzz_json_variant"]
 
 

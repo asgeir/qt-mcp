@@ -1,16 +1,16 @@
 // ObjectTree: roots/children providers, object specs, describe() and
 // QVariant <-> JSON conversion.
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include "testobject.h"
 #include "testsupport.h"
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcp::ObjectTree;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace Sonde::ObjectTree;
+using namespace SondeTest;
 
 namespace {
 
@@ -84,7 +84,7 @@ TEST_F(ObjectTreeTest, FindBySpec)
     QString error;
     EXPECT_EQ(find(QStringLiteral("ok")), ok);
     EXPECT_EQ(find(QStringLiteral("#cancel")), cancel);
-    EXPECT_EQ(find(QStringLiteral("QtMcpTest::TestObject#panel")), panel);
+    EXPECT_EQ(find(QStringLiteral("SondeTest::TestObject#panel")), panel);
     EXPECT_EQ(find(QStringLiteral("root/[text=Cancel]")), cancel);
     EXPECT_EQ(find(QStringLiteral("root/[text=OK]")), ok); // mnemonic ignored
     EXPECT_EQ(find(QStringLiteral("root/[text=\"Cancel\"]")), cancel);
@@ -111,7 +111,7 @@ TEST_F(ObjectTreeTest, FindBySpec)
 
 TEST_F(ObjectTreeTest, Describe)
 {
-    EXPECT_EQ(describe(ok), idFor(ok) + QStringLiteral(" QtMcpTest::TestObject#ok text=\"&OK\""));
+    EXPECT_EQ(describe(ok), idFor(ok) + QStringLiteral(" SondeTest::TestObject#ok text=\"&OK\""));
     EXPECT_TRUE(describe(cancel).endsWith(QStringLiteral("(disabled)")));
     panel->m_visible = false;
     EXPECT_TRUE(describe(panel).contains(QStringLiteral("(hidden)")));
@@ -218,7 +218,7 @@ TEST(VariantToJson, GadgetsAndContainers)
         ++depth;
     }
     EXPECT_EQ(depth, 16);
-    EXPECT_EQ(chain.toString(), QStringLiteral("<QtMcpTest::Chain>"));
+    EXPECT_EQ(chain.toString(), QStringLiteral("<SondeTest::Chain>"));
 }
 
 TEST(JsonToVariant, Gadgets)

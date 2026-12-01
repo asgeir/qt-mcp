@@ -15,7 +15,7 @@ When the application runs in a Docker container, perhaps started from an
 IDE, the agent connects through `docker exec`:
 - `tools/qtmcp-docker-bridge` waits for the container, found by name or by
   label;
-- it then runs `qtmcp-bridge` *inside* the container, on the application's
+- it then runs `sonde-bridge` *inside* the container, on the application's
   local socket.
 
 The agent sees a plain stdio MCP server: no ports, and no HTTP.
@@ -31,14 +31,14 @@ The agent sees a plain stdio MCP server: no ports, and no HTTP.
 ## Design
 
 - **The application listens on a local socket** in development builds
-  (`QTMCP_LOCAL`). It costs nothing and opens no port.
+  (`SONDE_LOCAL`). It costs nothing and opens no port.
 - **The container is labelled.** `qtmcp-docker-bridge label=myapp` waits for
   a running container with that label, then does
-  `docker exec -i <container> qtmcp-bridge --wait <name>`.
+  `docker exec -i <container> sonde-bridge --wait <name>`.
 - **The MCP configuration is committed** to the project (`.mcp.json`), so
   every agent session can connect.
 - **A development image** (`examples/docker/Dockerfile`, Debian 13 with Qt
-  6.8.2) builds QtMcp and runs its tests, and `tests/docker_test.py`
+  6.8.2) builds Sonde and runs its tests, and `tests/docker_test.py`
   checks the whole workflow.
 
 ## Alternatives considered
@@ -64,7 +64,7 @@ All of these were found by running the workflow for real (in "Add container work
   (killed), depending on a race with Docker. The test accepts either.
 - **`mcpcall.py` crashed on an HTTP 401.** It now says the token is missing
   or wrong.
-- **Later** ([0010](0010-agent-loop.md)): `qtmcp-bridge --reconnect` survives
+- **Later** ([0010](0010-agent-loop.md)): `sonde-bridge --reconnect` survives
   restarts of the *application*, but not of the container, because the
   bridge runs inside it.
 

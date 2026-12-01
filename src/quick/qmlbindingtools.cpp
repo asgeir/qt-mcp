@@ -1,9 +1,9 @@
 /// @file qmlbindingtools.cpp
 /// @brief The qml_binding tool: which properties of an object are bound now (design 0022).
 
-#include <qtmcp/objecttree.h>
-#include <qtmcp/qmltools.h>
-#include <qtmcp/schema.h>
+#include <sonde/objecttree.h>
+#include <sonde/qmltools.h>
+#include <sonde/schema.h>
 
 #include "qmldebugclient_p.h"
 
@@ -16,7 +16,7 @@
 #include <QtQml/QQmlContext>
 #include <QtQml/qqml.h>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -182,7 +182,7 @@ void installQmlBindingTool(Server &server)
                     "assignment (button.enabled = false replaces the binding, and the property "
                     "stops "
                     "following form.valid). Covers properties declared in QML and C++ properties "
-                    "(through the QML engine debug service, which QtMcp's Quick integration "
+                    "(through the QML engine debug service, which Sonde's Quick integration "
                     "turns on), and C++ properties declared BINDABLE. Also gives the file, line "
                     "and column the object is declared at. It can't give a binding's expression: "
                     "read it in the file. Give 'property' for one property. ")
@@ -201,4 +201,4 @@ void installQmlBindingTool(Server &server)
     server.addAsyncTool(def, qmlBinding);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

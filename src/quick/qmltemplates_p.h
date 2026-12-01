@@ -3,7 +3,7 @@
 /// @file qmltemplates_p.h
 /// @brief The QML template libraries, their headers, and the trust store (design 0023).
 
-#include <qtmcp/qmltemplatetrust.h>
+#include <sonde/qmltemplatetrust.h>
 
 #include <QtCore/QDateTime>
 #include <QtCore/QList>
@@ -15,7 +15,7 @@
 #include <functional>
 #include <optional>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief A request's shared state; TrustRequest is a handle to it.
 class TrustRequestPrivate
@@ -43,7 +43,7 @@ constexpr qsizetype kMaxFileBytes = qsizetype{ 256 } * 1024;
 /// @brief The two libraries.
 enum class Library {
     Project, ///< `.qtmcp/qml/` in the checkout.
-    User, ///< `qtmcp/qml/` in the user's configuration directory.
+    User, ///< `sonde/qml/` in the user's configuration directory.
 };
 
 /// @brief "project" or "user".
@@ -155,4 +155,4 @@ private:
 
 } // namespace QmlTemplates
 
-} // namespace QtMcp
+} // namespace Sonde

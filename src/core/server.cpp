@@ -12,7 +12,7 @@
 #include <chrono>
 #include <cmath>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Interval of the heartbeat on the server's thread (WorkerThread mode).
 constexpr qint64 kHeartbeatMs = 100;
@@ -346,7 +346,7 @@ void ToolCall::onCancelled(std::function<void()> callback) const
 ServerPrivate::ServerPrivate(Server *server)
     : q(server), homeLink(std::make_shared<HomeLink>(server)), ioLink(homeLink)
 {
-    if (qEnvironmentVariableIntValue("QTMCP_THREADED") != 0)
+    if (qEnvironmentVariableIntValue("SONDE_THREADED") != 0)
         threading = ServerThreading::WorkerThread;
     name = QCoreApplication::applicationName();
     if (name.isEmpty())
@@ -366,7 +366,7 @@ void ServerPrivate::ensureIoThread()
     if (threading != ServerThreading::WorkerThread || ioThread)
         return;
     ioThread = std::make_unique<QThread>();
-    ioThread->setObjectName(QStringLiteral("qtmcp-io"));
+    ioThread->setObjectName(QStringLiteral("sonde-io"));
     ioContext = new QObject;
     ioContext->moveToThread(ioThread.get());
     ioLink = std::make_shared<HomeLink>(ioContext, ioThread.get());
@@ -401,7 +401,7 @@ ToolResult ServerPrivate::appStatus() const
     QString text;
     if (!worker) {
         text = QStringLiteral("GuiThread mode: this answer comes from the main thread, so it is "
-                              "responding. (With QTMCP_THREADED=1, or Server::setThreading(), "
+                              "responding. (With SONDE_THREADED=1, or Server::setThreading(), "
                               "app_status can also answer while the main thread is blocked.)");
     } else if (responding) {
         text = QStringLiteral("WorkerThread mode: the main thread is responding.");
@@ -959,7 +959,7 @@ Server::~Server()
 bool Server::setThreading(ServerThreading threading)
 {
     if (d->ioThread || d->http || d->local) {
-        qWarning("QtMcp: setThreading() must be called before the first listen*() call");
+        qWarning("Sonde: setThreading() must be called before the first listen*() call");
         return false;
     }
     d->threading = threading;
@@ -1109,7 +1109,7 @@ QString Server::localServerName() const
 
 namespace {
 
-/// @brief Where a QTMCP_HTTP value asks to listen: `<port>`, `<host>:<port>`, with
+/// @brief Where a SONDE_HTTP value asks to listen: `<port>`, `<host>:<port>`, with
 ///        `{instance}` in place of the port (designs 0018 and 0019).
 struct HttpSetting
 {
@@ -1117,7 +1117,7 @@ struct HttpSetting
     quint16 port = 0; ///< Port to bind.
 };
 
-/// @brief The host part of a QTMCP_HTTP value (127.0.0.1, with a warning, if it is invalid).
+/// @brief The host part of a SONDE_HTTP value (127.0.0.1, with a warning, if it is invalid).
 QHostAddress httpHost(QString hostPart)
 {
     if (hostPart.startsWith(QLatin1Char('[')) && hostPart.endsWith(QLatin1Char(']')))
@@ -1126,11 +1126,11 @@ QHostAddress httpHost(QString hostPart)
         return { QHostAddress::LocalHost };
     if (QHostAddress parsed; parsed.setAddress(hostPart))
         return parsed;
-    qWarning("QtMcp: invalid host in QTMCP_HTTP: %s (using 127.0.0.1)", qPrintable(hostPart));
+    qWarning("Sonde: invalid host in SONDE_HTTP: %s (using 127.0.0.1)", qPrintable(hostPart));
     return { QHostAddress::LocalHost };
 }
 
-/// @brief Parses QTMCP_HTTP's @p value, warning about what is wrong with it.
+/// @brief Parses SONDE_HTTP's @p value, warning about what is wrong with it.
 ///
 /// With `{instance}`, the port is the first free one of its range from the
 /// key's choice on, so two checkouts whose keys pick the same port don't clash
@@ -1140,7 +1140,7 @@ std::optional<HttpSetting> httpSetting(const QString &value)
     QString error;
     const auto range = Instance::portRange(value, &error);
     if (!error.isEmpty()) {
-        qWarning("QtMcp: %s in QTMCP_HTTP: %s", qPrintable(error), qPrintable(value));
+        qWarning("Sonde: %s in SONDE_HTTP: %s", qPrintable(error), qPrintable(value));
         return std::nullopt;
     }
     HttpSetting setting;
@@ -1153,14 +1153,14 @@ std::optional<HttpSetting> httpSetting(const QString &value)
     bool ok = false;
     const uint port = portPart.toUInt(&ok);
     if (!ok || port > 65535) {
-        qWarning("QtMcp: invalid port in QTMCP_HTTP: %s", qPrintable(value));
+        qWarning("Sonde: invalid port in SONDE_HTTP: %s", qPrintable(value));
         return std::nullopt;
     }
     setting.port = static_cast<quint16>(port);
     if (range) {
         setting.port = Instance::freePort(setting.host, *range);
         if (setting.port == 0) {
-            qWarning("QtMcp: cannot listen: no free port in %u-%u for QTMCP_HTTP: %s", range->low,
+            qWarning("Sonde: cannot listen: no free port in %u-%u for SONDE_HTTP: %s", range->low,
                      range->high, qPrintable(value));
             return std::nullopt;
         }
@@ -1173,16 +1173,16 @@ std::optional<HttpSetting> httpSetting(const QString &value)
 bool Server::listenFromEnvironment()
 {
     bool any = false;
-    const QString http = qEnvironmentVariable("QTMCP_HTTP").trimmed();
+    const QString http = qEnvironmentVariable("SONDE_HTTP").trimmed();
     if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http);
         setting && listenHttp(setting->host, setting->port)) {
-        if (const QString token = qEnvironmentVariable("QTMCP_TOKEN"); !token.isEmpty())
+        if (const QString token = qEnvironmentVariable("SONDE_TOKEN"); !token.isEmpty())
             setHttpAuthToken(token);
         any = true;
     }
 
     // {instance} gives each checkout an endpoint of its own (design 0018).
-    const QString local = Instance::expandLocal(qEnvironmentVariable("QTMCP_LOCAL").trimmed());
+    const QString local = Instance::expandLocal(qEnvironmentVariable("SONDE_LOCAL").trimmed());
     if (!local.isEmpty() && listenLocal(local))
         any = true;
 
@@ -1296,4 +1296,4 @@ ServerLimits Server::limits() const
     return l;
 }
 
-} // namespace QtMcp
+} // namespace Sonde

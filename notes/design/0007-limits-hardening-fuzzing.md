@@ -44,7 +44,7 @@ whether an application could ship an MCP interface. It can, if:
 
   Over a limit, the client gets 503, 413 or 408, or a JSON-RPC or tool
   error, and the application carries on.
-- **`QtMcp::Http`** (`httpparser.cpp`): pure functions with no sockets.
+- **`Sonde::Http`** (`httpparser.cpp`): pure functions with no sockets.
   `parseRequest`, `decodeChunked` (CRLF after chunk data is required) and
   `bearerTokenMatches`, which takes the same time however many characters
   match. The buffer as a whole is capped, so a never-ending chunked body
@@ -59,7 +59,7 @@ whether an application could ship an MCP interface. It can, if:
 
   `tests/fuzz/run.py` builds and runs them in a Debian container, because
   Apple's clang has no libFuzzer.
-- **Release guidance:** link `QtMcp::Core` only, keep it off by default,
+- **Release guidance:** link `Sonde::Core` only, keep it off by default,
   prefer the local socket, and use narrow tools that check their own
   arguments. The server checks types, but not ranges or meaning.
 
@@ -90,6 +90,6 @@ whether an application could ship an MCP interface. It can, if:
 ## References
 
 - `src/core/httpparser.cpp`, `httptransport.cpp`, `localtransport.cpp`,
-  `qtmcp/server.h` (`ServerLimits`)
+  `sonde/server.h` (`ServerLimits`)
 - `tests/core/test_httpparser.cpp`, `test_limits.cpp`, `tests/fuzz/`
 - [release.md](../guide/release.md), [developing.md, "Fuzzing"](../guide/developing.md#fuzzing)

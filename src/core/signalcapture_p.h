@@ -9,7 +9,7 @@
 #include <QtCore/QStringList>
 #include <QtCore/QVariantList>
 
-namespace QtMcp {
+namespace Sonde {
 
 class EventSource;
 class Server;
@@ -58,4 +58,4 @@ private:
 ///        Called by installSignalTools().
 void installSignalTraceTools(Server &server, EventSource *events);
 
-} // namespace QtMcp
+} // namespace Sonde

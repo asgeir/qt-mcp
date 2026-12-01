@@ -1,9 +1,9 @@
 #pragma once
 
 /// @file quickintegration_p.h
-/// @brief The part of installQuickIntegration() that other QtMcp::Quick code needs.
+/// @brief The part of installQuickIntegration() that other Sonde::Quick code needs.
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Registers the GUI integration for QQuickWindow and QQuickItem (screenshots,
 ///        item geometry, hit-testing, the visual item tree), without QML debugging.
@@ -13,4 +13,4 @@ namespace QtMcp {
 /// than once.
 void installQuickGuiIntegration();
 
-} // namespace QtMcp
+} // namespace Sonde

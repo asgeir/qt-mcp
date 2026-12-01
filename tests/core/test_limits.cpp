@@ -1,6 +1,6 @@
 // ServerLimits: sessions, connections, request size and time, concurrent calls, idle sessions.
 
-#include <qtmcp/server.h>
+#include <sonde/server.h>
 
 #include "testsupport.h"
 
@@ -8,8 +8,8 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 

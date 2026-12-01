@@ -1,9 +1,9 @@
-# QtMcp documentation
+# Sonde documentation
 
 This directory holds the project's documentation. Start here to find the right
 document for what you are trying to do.
 
-QtMcp is a C++ library that you add to a Qt application so that an AI agent
+Sonde is a C++ library that you add to a Qt application so that an AI agent
 (or any other [Model Context Protocol](https://modelcontextprotocol.io) client)
 can look inside the running application: take screenshots, click buttons, type
 text, inspect objects and read the application's log. It is meant as a
@@ -15,7 +15,7 @@ release; [guide/release.md](guide/release.md) explains how.
 
 | I want to...                                               | Read |
 |------------------------------------------------------------|------|
-| Add QtMcp to my application and connect a client to it     | [guide/using.md](guide/using.md) |
+| Add Sonde to my application and connect a client to it     | [guide/using.md](guide/using.md) |
 | Find the right tool for a question ("what is in this table?", "did it finish?") | [guide/using.md, "Which tool answers my question?"](guide/using.md#which-tool-answers-my-question) |
 | Let an agent build, restart and check my application itself (VS Code, CLion templates) | [guide/agent-loop.md](guide/agent-loop.md) |
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
@@ -24,7 +24,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
 | Find out *why* something is designed the way it is, or propose a change | [design/README.md](design/README.md): numbered design documents, RFC style |
-| See what QtMcp can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
+| See what Sonde can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
 | See an agent visualize live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
 | See an agent port a Qt Widgets window to QML, against the running application | [examples/widgets-to-qml.md](examples/widgets-to-qml.md) |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
@@ -32,7 +32,7 @@ release; [guide/release.md](guide/release.md) explains how.
 
 ### Suggested reading order by role
 
-- **New to QtMcp, or deciding whether to use it:** the walkthrough
+- **New to Sonde, or deciding whether to use it:** the walkthrough
   [examples/invisible-overlay.md](examples/invisible-overlay.md). It shows
   the tools solving a real bug, with real output.
 - **Library user (application developer):** [using.md](guide/using.md), then
@@ -49,9 +49,9 @@ release; [guide/release.md](guide/release.md) explains how.
 - **AI agent working on the code:** [architecture.md](guide/architecture.md)
   first; it has a file-by-file map and the rules the code relies on. Then
   [developing.md](guide/developing.md) for the commands that build and verify
-  your changes. The doc comments in the headers under `src/*/qtmcp/` are the
+  your changes. The doc comments in the headers under `src/*/sonde/` are the
   detailed reference.
-- **AI agent using a running application through QtMcp:** the server sends
+- **AI agent using a running application through Sonde:** the server sends
   usage instructions in its `initialize` response, and every tool describes
   itself. [using.md, "The built-in tools"](guide/using.md#the-built-in-tools)
   explains the same material for humans.

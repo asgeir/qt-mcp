@@ -4,14 +4,14 @@
 
 // This application contains a deliberate bug: after a coupon is applied,
 // clicking "Place order" stops working (the Ctrl+Return shortcut still works).
-// It is the subject of a walkthrough; try to find the cause with QtMcp before
+// It is the subject of a walkthrough; try to find the cause with Sonde before
 // reading the code. Run it with MCP enabled:
 //
-//   QTMCP_HTTP=8799 examples/acme-orders/acme-orders
+//   SONDE_HTTP=8799 examples/acme-orders/acme-orders
 
-#include <qtmcp/guitools.h>
-#include <qtmcp/server.h>
-#include <qtmcp/widgetsintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
 
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QTimer>
@@ -132,15 +132,15 @@ private:
     double m_discount = 0.0; ///< Fraction taken off the total.
 };
 
-/// @brief Starts the form, with MCP listeners from the QTMCP_* environment variables.
+/// @brief Starts the form, with MCP listeners from the SONDE_* environment variables.
 int main(int argc, char **argv)
 {
     const QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("acme-orders"));
 
-    QtMcp::Server mcp;
-    QtMcp::installWidgetsIntegration();
-    QtMcp::installStandardTools(mcp);
+    Sonde::Server mcp;
+    Sonde::installWidgetsIntegration();
+    Sonde::installStandardTools(mcp);
     mcp.listenFromEnvironment();
 
     OrderWindow window;

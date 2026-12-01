@@ -1,17 +1,17 @@
-// QtMcp::Quick integration specifics.
+// Sonde::Quick integration specifics.
 
 #include "guifixture.h"
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/objecttree.h>
+#include <sonde/guiintegration.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTemporaryDir>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 TEST_F(GuiTest, QuickVisualTree)
 {

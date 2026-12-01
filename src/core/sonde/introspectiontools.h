@@ -3,9 +3,9 @@
 /// @file introspectiontools.h
 /// @brief Installer for the QObject introspection tools.
 
-#include <qtmcp/server.h>
+#include <sonde/server.h>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Registers the QObject introspection tools on @p server.
 ///
@@ -17,7 +17,7 @@ namespace QtMcp {
 /// - wait_until, state_snapshot, state_diff: see installStateTools()
 ///
 /// Objects are addressed with ObjectTree specs.
-QTMCP_CORE_EXPORT void installIntrospectionTools(Server &server);
+SONDE_CORE_EXPORT void installIntrospectionTools(Server &server);
 
 /// @brief Registers signal_watch and signal_unwatch on @p server, and adds the
 ///        "signals" event source they report to. Called by installIntrospectionTools().
@@ -27,7 +27,7 @@ QTMCP_CORE_EXPORT void installIntrospectionTools(Server &server);
 /// that an action emitted the signals it should (with events_wait). Watches
 /// last until signal_unwatch or until the object is destroyed; at most 64 are
 /// active at once. Only objects in the server's thread can be watched.
-QTMCP_CORE_EXPORT void installSignalTools(Server &server);
+SONDE_CORE_EXPORT void installSignalTools(Server &server);
 
 /// @brief Registers wait_until, state_snapshot and state_diff on @p server.
 ///        Called by installIntrospectionTools().
@@ -36,6 +36,6 @@ QTMCP_CORE_EXPORT void installSignalTools(Server &server);
 /// value, or for an object to appear or go. state_snapshot records the
 /// readable properties of every object in the tree, and state_diff lists what
 /// changed since: new and destroyed objects, and changed values.
-QTMCP_CORE_EXPORT void installStateTools(Server &server);
+SONDE_CORE_EXPORT void installStateTools(Server &server);
 
-} // namespace QtMcp
+} // namespace Sonde

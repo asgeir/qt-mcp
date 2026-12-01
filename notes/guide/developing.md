@@ -1,4 +1,4 @@
-# Developing and testing QtMcp
+# Developing and testing Sonde
 
 This guide is for people changing the library: fixing bugs, adding tools or
 features. It covers setting up a build, running and writing tests, the quality
@@ -99,7 +99,7 @@ Things to know:
 - **The build and the tests run on your working tree,** including changes
   you haven't staged; the hook says so when there are any. The format check
   looks at exactly what you're committing.
-- **The build directory** is `build`, or `QTMCP_BUILD_DIR`. If it doesn't
+- **The build directory** is `build`, or `SONDE_BUILD_DIR`. If it doesn't
   exist, it is configured as a Debug build with Ninja.
 - **Inside a mise environment** the hooks use mise's Python and the pinned
   clang-format. Outside one, they use `clang-format` from your PATH (or
@@ -130,13 +130,13 @@ hooks.
 
 | Job | Runs | Where |
 |-----|------|-------|
-| test | `tools/check.py test`, then the smoke test again with `QTMCP_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.18) | Linux with Qt 6.12 and Clang 23 |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 
 - **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
   Doxygen when CMake didn't find them, and the Docker test skips without
-  Docker. CI sets `QTMCP_REQUIRE_TOOLS=1`, which turns those skips into
+  Docker. CI sets `SONDE_REQUIRE_TOOLS=1`, which turns those skips into
   failures, so a broken install can't pass as green.
 - **Why a job failed** is on the run's summary page: `check.py` also prints a
   failing step's output as an error annotation there. The full logs need a
@@ -150,7 +150,7 @@ hooks.
     busy machine. Wait for the condition with `waitUntil()` instead, or
     better, make the code under test not need the wait;
   - a port or file that a test running at the same time also uses. ctest
-    runs each test and its `QTMCP_THREADED` copy in parallel;
+    runs each test and its `SONDE_THREADED` copy in parallel;
   - a callback that runs on another thread, or later, than the test assumed.
 - **The smoke test has a time limit** of 5 minutes, after which it is ended
   with everything it started. In CI its output goes to the log as it runs.
@@ -168,20 +168,20 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ```
 
-This builds the libraries, `qtmcp-bridge`, both demos and both test programs.
+This builds the libraries, `sonde-bridge`, both demos and both test programs.
 
 Build options (pass as `-D<option>=ON|OFF`):
 
 | Option | Default | Effect |
 |--------|---------|--------|
-| `QTMCP_BUILD_GUI` | ON | Build `QtMcp::Gui` |
-| `QTMCP_BUILD_WIDGETS` | ON | Build `QtMcp::Widgets` if Qt Widgets is found |
-| `QTMCP_BUILD_QUICK` | ON | Build `QtMcp::Quick` if Qt Quick is found |
-| `QTMCP_BUILD_BRIDGE` | ON | Build `qtmcp-bridge` |
-| `QTMCP_BUILD_EXAMPLES` | ON when top-level | Build the demos |
-| `QTMCP_BUILD_TESTS` | ON when top-level | Build the unit tests |
-| `QTMCP_STRICT_WARNINGS` | ON when top-level | Build QtMcp's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
-| `QTMCP_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
+| `SONDE_BUILD_GUI` | ON | Build `Sonde::Gui` |
+| `SONDE_BUILD_WIDGETS` | ON | Build `Sonde::Widgets` if Qt Widgets is found |
+| `SONDE_BUILD_QUICK` | ON | Build `Sonde::Quick` if Qt Quick is found |
+| `SONDE_BUILD_BRIDGE` | ON | Build `sonde-bridge` |
+| `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
+| `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
+| `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
+| `SONDE_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
 | `BUILD_SHARED_LIBS` | OFF | Build shared instead of static libraries |
 
 Use a separate build directory for each configuration, for example `build`
@@ -190,17 +190,17 @@ ignored by git.
 
 ### Warnings
 
-QtMcp builds with a strict set of warnings, as errors, set in
-[cmake/QtMcpWarnings.cmake](../../cmake/QtMcpWarnings.cmake): `-Wall -Wextra
+Sonde builds with a strict set of warnings, as errors, set in
+[cmake/SondeWarnings.cmake](../../cmake/SondeWarnings.cmake): `-Wall -Wextra
 -Wpedantic`, `-Wshadow`, `-Woverloaded-virtual`, `-Wold-style-cast`,
 `-Wconversion -Wsign-conversion` and more, for GCC and Clang. The reason:
-an application that adds QtMcp with FetchContent compiles QtMcp's sources
+an application that adds Sonde with FetchContent compiles Sonde's sources
 with its *own* flags, and many applications turn warnings into errors. A
-warning QtMcp lets through can break someone else's build.
+warning Sonde lets through can break someone else's build.
 
 - It applies to every target in this repository (libraries, bridge, examples,
   tests), but not to googletest.
-- It is off when QtMcp is a subproject (`QTMCP_STRICT_WARNINGS` defaults to
+- It is off when Sonde is a subproject (`SONDE_STRICT_WARNINGS` defaults to
   `PROJECT_IS_TOP_LEVEL`), so a new warning in a newer compiler can't break a
   consumer's build.
 - To build once without `-Werror`, for example while trying something out:
@@ -212,15 +212,15 @@ warning QtMcp lets through can break someone else's build.
 ## Run the demos
 
 ```bash
-build/examples/widgets/qtmcp-widgets-demo           # HTTP on 8765, local socket "qtmcp-widgets-demo"
-build/examples/quick/qtmcp-quick-demo               # HTTP on 8766, local socket "qtmcp-quick-demo"
-QTMCP_HTTP=8799 build/examples/acme-orders/acme-orders   # the walkthrough's app (has a deliberate bug)
+build/examples/widgets/sonde-widgets-demo           # HTTP on 8765, local socket "sonde-widgets-demo"
+build/examples/quick/sonde-quick-demo               # HTTP on 8766, local socket "sonde-quick-demo"
+SONDE_HTTP=8799 build/examples/acme-orders/acme-orders   # the walkthrough's app (has a deliberate bug)
 ```
 
 To run without opening a window (on a server, or so it doesn't get in your way):
 
 ```bash
-QT_QPA_PLATFORM=offscreen build/examples/widgets/qtmcp-widgets-demo
+QT_QPA_PLATFORM=offscreen build/examples/widgets/sonde-widgets-demo
 ```
 
 Then connect a client as described in [using.md](using.md#step-4-connect-a-client).
@@ -233,20 +233,20 @@ There are two kinds:
 | Kind | Where | What it covers | How to run |
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
-| The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`QTMCP_THREADED=1`) | `ctest --test-dir build` (runs both) |
-| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application, `qtmcp-bridge` and `tools/qtmcp-run` as separate processes | `python3 tests/smoke_test.py build` |
-| Package test (Python) | `tests/package_test.py` | Installing QtMcp, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
+| The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
+| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application, `sonde-bridge` and `tools/qtmcp-run` as separate processes | `python3 tests/smoke_test.py build` |
+| Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
 
 The unit tests are built into two programs:
 
-- `qtmcp_core_tests` tests `QtMcp::Core` and uses only QtCore, QtNetwork and
+- `sonde_core_tests` tests `Sonde::Core` and uses only QtCore, QtNetwork and
   QtTest (no GUI). Its files: `test_types.cpp` (value types),
   `test_server.cpp` (dispatch, registries, environment variables),
   `test_toolcall.cpp` (asynchronous calls), `test_http.cpp`, `test_local.cpp`
   (transports), `test_events.cpp`, `test_objecttree.cpp` and
   `test_introspection.cpp`.
-- `qtmcp_gui_tests` tests `Gui`, `Widgets` and `Quick` with real windows on
+- `sonde_gui_tests` tests `Gui`, `Widgets` and `Quick` with real windows on
   Qt's `offscreen` platform. Its files: `test_windows.cpp`, `test_input.cpp`,
   `test_widgets.cpp` and `test_quick.cpp`.
 
@@ -262,8 +262,8 @@ ctest runs each test case as its own process. To run a test program
 directly, which is faster when you are iterating and easier to debug:
 
 ```bash
-QT_QPA_PLATFORM=offscreen build/tests/qtmcp_core_tests --gtest_filter='ToolCallTest.*'
-build/tests/qtmcp_core_tests --gtest_list_tests
+QT_QPA_PLATFORM=offscreen build/tests/sonde_core_tests --gtest_filter='ToolCallTest.*'
+build/tests/sonde_core_tests --gtest_list_tests
 ```
 
 The GUI test program sets `QT_QPA_PLATFORM=offscreen` itself if it isn't set.
@@ -301,14 +301,14 @@ shortcuts for calling tools.
 ### An example
 
 ```cpp
-#include <qtmcp/server.h>
+#include <sonde/server.h>
 
 #include "testsupport.h"
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 TEST(MyFeature, EchoToolReturnsItsArgument)
 {
@@ -329,7 +329,7 @@ TEST(MyFeature, EchoToolReturnsItsArgument)
 }
 ```
 
-Add a new test file to the `qtmcp_add_test(...)` list in
+Add a new test file to the `sonde_add_test(...)` list in
 [tests/CMakeLists.txt](../../tests/CMakeLists.txt).
 
 ### Tips and traps
@@ -362,7 +362,7 @@ Add a new test file to the `qtmcp_add_test(...)` list in
 ## Coverage
 
 ```bash
-cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_COVERAGE=ON -DQTMCP_BUILD_EXAMPLES=OFF
+cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_COVERAGE=ON -DSONDE_BUILD_EXAMPLES=OFF
 cmake --build build-cov
 cmake --build build-cov --target coverage
 ```
@@ -433,25 +433,25 @@ after any change to parsing, number conversion, or object lifetimes:
 
 ```bash
 # Undefined behaviour: overflow, out-of-range conversions, bad casts, ...
-cmake -S . -B build-ubsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_BUILD_EXAMPLES=OFF \
+cmake -S . -B build-ubsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_EXAMPLES=OFF \
       -DCMAKE_CXX_FLAGS="-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" \
       -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=undefined"
 cmake --build build-ubsan && ctest --test-dir build-ubsan
 
 # Memory errors: use after free, use after scope, buffer overflows
-cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_BUILD_EXAMPLES=OFF \
+cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_EXAMPLES=OFF \
       -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
       -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
 cmake --build build-asan && ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build-asan
 
 # Data races: ThreadSanitizer (works with a normal, uninstrumented Qt; see below)
-cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DQTMCP_BUILD_EXAMPLES=OFF \
+cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_EXAMPLES=OFF \
       -DCMAKE_CXX_FLAGS="-fsanitize=thread" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
 cmake --build build-tsan && QT_QPA_PLATFORM=offscreen ctest --test-dir build-tsan
 ```
 
 ThreadSanitizer usually needs every library built with it, because it can't
-see the locking inside uninstrumented code, Qt's event queue included. QtMcp
+see the locking inside uninstrumented code, Qt's event queue included. Sonde
 gets around that: whatever it hands from one thread to another goes through
 `HomeLink`, which takes a mutex TSan can see on both sides. So TSan runs
 against a normal Qt. Hand-overs of your own (a `QMetaObject::invokeMethod`
@@ -468,7 +468,7 @@ passing test is not proof that none is there.
 A *fuzzer* calls the code with millions of generated inputs. It keeps the
 inputs that reach new code, mutates them, and stops when one makes the program
 crash or trips a sanitizer. It finds the inputs nobody thinks of writing a
-test for. QtMcp uses [libFuzzer](https://llvm.org/docs/LibFuzzer.html) for
+test for. Sonde uses [libFuzzer](https://llvm.org/docs/LibFuzzer.html) for
 the code that reads what clients send:
 
 | Target | What it feeds | What it checks |
@@ -485,7 +485,7 @@ python3 tests/fuzz/run.py                 # all targets, 60 s each
 python3 tests/fuzz/run.py --seconds 600 fuzz_jsonrpc
 ```
 
-The script builds the `qtmcp-fuzz` image from
+The script builds the `sonde-fuzz` image from
 [tests/fuzz/Dockerfile](../../tests/fuzz/Dockerfile), then runs each target
 with AddressSanitizer and UndefinedBehaviorSanitizer. The inputs a run finds
 interesting are kept in `build-fuzz/corpus/<target>/` and reused next time,
@@ -496,7 +496,7 @@ When a target crashes, the script prints the report and the input is saved in
 `build-fuzz/crashes/`. To reproduce it:
 
 ```bash
-docker run --rm -v "$PWD/build-fuzz:/out" qtmcp-fuzz build/tests/fuzz/fuzz_jsonrpc /out/crashes/<file>
+docker run --rm -v "$PWD/build-fuzz:/out" sonde-fuzz build/tests/fuzz/fuzz_jsonrpc /out/crashes/<file>
 ```
 
 Then fix it like any other bug:
@@ -508,13 +508,13 @@ Then fix it like any other bug:
    that says what it was, so every later run tries it first.
 
 On Linux with clang you can also build the fuzzers directly:
-`CC=clang CXX=clang++ cmake -S . -B build-fuzz-native -DQTMCP_BUILD_FUZZERS=ON`.
+`CC=clang CXX=clang++ cmake -S . -B build-fuzz-native -DSONDE_BUILD_FUZZERS=ON`.
 The option compiles the whole library with `-fsanitize=fuzzer-no-link,address,undefined`,
 so use a separate build directory.
 
 **Adding a target:** add `fuzz_<name>.cpp` to `tests/fuzz/`, with an
 `extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)`
-function. Add `qtmcp_add_fuzzer(fuzz_<name>)` to
+function. Add `sonde_add_fuzzer(fuzz_<name>)` to
 [tests/fuzz/CMakeLists.txt](../../tests/fuzz/CMakeLists.txt), put a few
 seeds in `tests/fuzz/corpus/fuzz_<name>/`, and add the name to `TARGETS` in
 `run.py`. Check invariants with `std::abort()`, not `assert`, so they also
@@ -614,7 +614,7 @@ Suppose `key_press` with `"é"` types `É`. This really happened. The process:
    `KeyPressAndShortcuts` test presses `é` and expects the line edit to contain
    `é`. Run it and see it fail:
    ```bash
-   cmake --build build && build/tests/qtmcp_gui_tests --gtest_filter='GuiTest.KeyPressAndShortcuts'
+   cmake --build build && build/tests/sonde_gui_tests --gtest_filter='GuiTest.KeyPressAndShortcuts'
    ```
 2. **Find the cause.** `textForKey()` in `src/gui/inputtools.cpp` lower-cased
    ASCII letters only. Qt key codes for letters are always upper case, so the
@@ -633,14 +633,14 @@ Suppose `key_press` with `"é"` types `É`. This really happened. The process:
   ```bash
   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"me","version":"1"}}}' \
                  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-    | build/tools/bridge/qtmcp-bridge qtmcp-widgets-demo
+    | build/tools/bridge/sonde-bridge sonde-widgets-demo
   ```
   The bridge waits for the answers before it exits.
-- **QtMcp's own warnings** start with `QtMcp:` and go through `qWarning()`, so
+- **Sonde's own warnings** start with `Sonde:` and go through `qWarning()`, so
   they also show up in `events_read`.
 - **Debug one test** in a debugger:
   ```bash
-  lldb -- build/tests/qtmcp_core_tests --gtest_filter='HttpTest.ChunkedBodies'
+  lldb -- build/tests/sonde_core_tests --gtest_filter='HttpTest.ChunkedBodies'
   ```
   (`gdb --args ...` on Linux.)
 - **A GUI test only fails on the offscreen platform?** Run it with your real

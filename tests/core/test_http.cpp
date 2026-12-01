@@ -1,13 +1,13 @@
 // Streamable HTTP transport: HTTP parsing, sessions, SSE, security checks.
 
-#include <qtmcp/server.h>
+#include <sonde/server.h>
 
 #include "testsupport.h"
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 

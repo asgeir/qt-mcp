@@ -1,10 +1,10 @@
 #pragma once
 
 /// @file types.h
-/// @brief Value types shared by the QtMcp API: tool definitions and results,
+/// @brief Value types shared by the Sonde API: tool definitions and results,
 ///        asynchronous tool-call handles, resources, log levels and events.
 
-#include <qtmcp/qtmcp_core_export.h>
+#include <sonde/sonde_core_export.h>
 
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
@@ -22,7 +22,7 @@ class QObject;
 QT_END_NAMESPACE
 
 /// @brief Embeddable Model Context Protocol server for Qt applications.
-namespace QtMcp {
+namespace Sonde {
 
 class Server;
 
@@ -39,19 +39,19 @@ enum class LogLevel {
 };
 
 /// @brief The MCP wire name of @p level, e.g. "warning".
-QTMCP_CORE_EXPORT QString logLevelName(LogLevel level);
+SONDE_CORE_EXPORT QString logLevelName(LogLevel level);
 /// @brief Parses an MCP level name (case-insensitive).
 /// @return The level, or std::nullopt for an unknown name.
-QTMCP_CORE_EXPORT std::optional<LogLevel> logLevelFromName(QStringView name);
+SONDE_CORE_EXPORT std::optional<LogLevel> logLevelFromName(QStringView name);
 /// @brief All level names, lowest severity first.
-QTMCP_CORE_EXPORT QStringList logLevelNames();
+SONDE_CORE_EXPORT QStringList logLevelNames();
 
 // ---------------------------------------------------------------------------
 // Tools
 // ---------------------------------------------------------------------------
 
 /// @brief Describes a tool as advertised in tools/list.
-struct QTMCP_CORE_EXPORT ToolDefinition
+struct SONDE_CORE_EXPORT ToolDefinition
 {
     QString name; ///< Unique name, characters [A-Za-z0-9_.-].
     QString title; ///< Optional human-readable title.
@@ -71,7 +71,7 @@ struct QTMCP_CORE_EXPORT ToolDefinition
 /// @code
 /// return ToolResult::text("done").setStructuredContent({{"count", 3}});
 /// @endcode
-class QTMCP_CORE_EXPORT ToolResult
+class SONDE_CORE_EXPORT ToolResult
 {
 public:
     /// @brief An empty, successful result.
@@ -129,7 +129,7 @@ class ToolCallPrivate;
 /// server's thread. context() lives on the server's thread too, so only use it
 /// as a parent or connection context there. If the server is destroyed first,
 /// finish() and reportProgress() do nothing.
-class QTMCP_CORE_EXPORT ToolCall
+class SONDE_CORE_EXPORT ToolCall
 {
 public:
     /// @brief An invalid handle; every operation on it is a no-op.
@@ -187,7 +187,7 @@ using AsyncToolHandler = std::function<void(const ToolCall &call)>;
 // ---------------------------------------------------------------------------
 
 /// @brief Describes a resource as advertised in resources/list.
-struct QTMCP_CORE_EXPORT ResourceDefinition
+struct SONDE_CORE_EXPORT ResourceDefinition
 {
     QString uri; ///< Unique URI, e.g. "app://config".
     QString name; ///< Short name; defaults to the URI.
@@ -200,7 +200,7 @@ struct QTMCP_CORE_EXPORT ResourceDefinition
 };
 
 /// @brief Contents returned by a ResourceReader: text or binary data.
-struct QTMCP_CORE_EXPORT ResourceContents
+struct SONDE_CORE_EXPORT ResourceContents
 {
     QString mimeType; ///< MIME type; empty falls back to the definition's.
     QString text; ///< Text contents, used when !isBinary.
@@ -222,7 +222,7 @@ using ResourceReader = std::function<ResourceContents(const QString &uri)>;
 // ---------------------------------------------------------------------------
 
 /// @brief One entry of an event stream (see EventSource).
-struct QTMCP_CORE_EXPORT Event
+struct SONDE_CORE_EXPORT Event
 {
     quint64 sequence = 0; ///< Assigned by the server; increases monotonically.
     QDateTime timestamp; ///< When the event happened.
@@ -238,4 +238,4 @@ struct QTMCP_CORE_EXPORT Event
     QString toLine() const;
 };
 
-} // namespace QtMcp
+} // namespace Sonde

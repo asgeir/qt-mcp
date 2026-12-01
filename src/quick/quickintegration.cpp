@@ -1,11 +1,11 @@
 /// @file quickintegration.cpp
 /// @brief GuiIntegration for Qt Quick.
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/quickintegration.h>
+#include <sonde/guiintegration.h>
+#include <sonde/quickintegration.h>
 
-#include <qtmcp/logeventsource.h>
-#include <qtmcp/objecttree.h>
+#include <sonde/logeventsource.h>
+#include <sonde/objecttree.h>
 
 #include "qmldebugclient_p.h"
 #include "quickintegration_p.h"
@@ -23,7 +23,7 @@
 #include <QtQuick/QQuickWindow>
 #include <QtGui/QScreen>
 
-namespace QtMcp {
+namespace Sonde {
 
 namespace {
 
@@ -483,4 +483,4 @@ void installQuickIntegration()
     LogEventSource::captureCategory("qt.qml.binding.removal", QtInfoMsg);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end smoke test for QtMcp using the widgets demo.
+"""End-to-end smoke test for Sonde using the widgets demo.
 
     python3 tests/smoke_test.py [build-dir] [--screenshot out.png]
 
-Starts qtmcp-widgets-demo on the offscreen platform, then talks MCP to it
+Starts sonde-widgets-demo on the offscreen platform, then talks MCP to it
 over Streamable HTTP (including the SSE notification stream) and over the
-local socket via qtmcp-bridge. Uses only the Python standard library.
+local socket via sonde-bridge. Uses only the Python standard library.
 """
 
 import base64
@@ -21,7 +21,7 @@ import time
 BUILD = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else "build"
 SHOT = sys.argv[sys.argv.index("--screenshot") + 1] if "--screenshot" in sys.argv else None
 PORT = 18765 + os.getpid() % 1000
-LOCAL = f"qtmcp-smoke-{os.getpid()}"
+LOCAL = f"sonde-smoke-{os.getpid()}"
 
 
 EXE = ".exe" if os.name == "nt" else ""
@@ -172,9 +172,9 @@ def wait_for_port(port, proc, timeout=15):
 def main():
     env = dict(os.environ)
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
-    env.pop("QTMCP_HTTP", None)
-    env.pop("QTMCP_LOCAL", None)
-    demo = subprocess.Popen([program("examples/widgets/qtmcp-widgets-demo"),
+    env.pop("SONDE_HTTP", None)
+    env.pop("SONDE_LOCAL", None)
+    demo = subprocess.Popen([program("examples/widgets/sonde-widgets-demo"),
                              "--port", str(PORT), "--local", LOCAL],
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -226,11 +226,11 @@ def run_http():
     check(r["structuredContent"]["mainThreadResponding"], f"app_status: {text}")
 
     r, text = c.call("app_info")
-    check(r["structuredContent"]["applicationName"] == "qtmcp-widgets-demo", "app_info")
+    check(r["structuredContent"]["applicationName"] == "sonde-widgets-demo", "app_info")
 
     r, text = c.call("list_windows")
     wins = r["structuredContent"]["windows"]
-    check(any(w["title"] == "QtMcp Widgets Demo" for w in wins), "list_windows finds main window")
+    check(any(w["title"] == "Sonde Widgets Demo" for w in wins), "list_windows finds main window")
 
     r, text = c.call("screenshot")
     imgs = [x for x in r["content"] if x["type"] == "image"]
@@ -354,9 +354,9 @@ def run_http():
 
 
 def run_bridge():
-    print("Local socket via qtmcp-bridge")
+    print("Local socket via sonde-bridge")
     # --wait is a flag; it must not swallow the socket name.
-    bridge = subprocess.Popen([program("tools/bridge/qtmcp-bridge"), "--wait", LOCAL],
+    bridge = subprocess.Popen([program("tools/bridge/sonde-bridge"), "--wait", LOCAL],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def rpc(msg):
@@ -371,7 +371,7 @@ def run_bridge():
     check(init["result"]["protocolVersion"] == "2024-11-05", "initialize over bridge (old protocol)")
     rpc({"jsonrpc": "2.0", "method": "notifications/initialized"})
     r = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_windows"}})
-    check("QtMcp Widgets Demo" in r["result"]["content"][0]["text"], "tools/call over bridge")
+    check("Sonde Widgets Demo" in r["result"]["content"][0]["text"], "tools/call over bridge")
     bridge.stdin.close()
     check(bridge.wait(5) == 0, "bridge exits cleanly on EOF")
 
@@ -382,7 +382,7 @@ def run_bridge():
              json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
              json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
              json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})]
-    piped = subprocess.run([program("tools/bridge/qtmcp-bridge"), LOCAL],
+    piped = subprocess.run([program("tools/bridge/sonde-bridge"), LOCAL],
                            input=("\n".join(lines) + "\n").encode(), capture_output=True, timeout=30)
     answered = {json.loads(l).get("id") for l in piped.stdout.decode().splitlines() if l.strip()}
     check(piped.returncode == 0 and answered == {1, 2, 3},
@@ -390,17 +390,17 @@ def run_bridge():
 
 
 def run_reconnect(env):
-    """qtmcp-bridge --reconnect: one client connection across application restarts."""
-    print("qtmcp-bridge --reconnect")
+    """sonde-bridge --reconnect: one client connection across application restarts."""
+    print("sonde-bridge --reconnect")
     import queue
     local = LOCAL + "-reconnect"
-    demo_command = [program("examples/widgets/qtmcp-widgets-demo"), "--local", local]
+    demo_command = [program("examples/widgets/sonde-widgets-demo"), "--local", local]
 
     def start_demo():
         return subprocess.Popen(demo_command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     demo = start_demo()
-    bridge = subprocess.Popen([program("tools/bridge/qtmcp-bridge"), "--reconnect", "--hold", "2", local],
+    bridge = subprocess.Popen([program("tools/bridge/sonde-bridge"), "--reconnect", "--hold", "2", local],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     lines = queue.Queue()
     threading.Thread(target=lambda: [lines.put(json.loads(l)) for l in bridge.stdout], daemon=True).start()
@@ -447,16 +447,16 @@ def run_reconnect(env):
         time.sleep(1)
         demo = start_demo()
         r, seen = receive(lambda m: m.get("id") == 4)
-        check(r is not None and "qtmcp-widgets-demo" in json.dumps(r), "a held request is answered after the restart")
+        check(r is not None and "sonde-widgets-demo" in json.dumps(r), "a held request is answered after the restart")
         methods = {m.get("method") for m in seen}
         check("notifications/tools/list_changed" in methods, "the client is told the tool list may have changed")
-        check(not any(str(m.get("id", "")).startswith("qtmcp-bridge:") for m in seen),
+        check(not any(str(m.get("id", "")).startswith("sonde-bridge:") for m in seen),
               "answers to the replayed handshake are not passed to the client")
 
         # The replayed handshake set the session up: the new copy accepts calls as normal.
         send({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "list_windows", "arguments": {}}})
         r, _ = receive(lambda m: m.get("id") == 5)
-        check(r is not None and "QtMcp Widgets Demo" in json.dumps(r), "tools work on the restarted application")
+        check(r is not None and "Sonde Widgets Demo" in json.dumps(r), "tools work on the restarted application")
 
         # Held too long (--hold 2): an error after the hold time.
         demo.kill()
@@ -489,13 +489,13 @@ def run_launcher():
     port = PORT + 1
     local = LOCAL + "-run"
     with tempfile.TemporaryDirectory() as work:
-        config = {"run": [program("examples/widgets/qtmcp-widgets-demo")],
+        config = {"run": [program("examples/widgets/sonde-widgets-demo")],
                   "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": local, "http": port}
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump(config, f)
-        env = dict(os.environ, QTMCP_URL=f"http://127.0.0.1:{port}/mcp")
-        env.pop("QTMCP_HTTP", None)
-        env.pop("QTMCP_LOCAL", None)
+        env = dict(os.environ, SONDE_URL=f"http://127.0.0.1:{port}/mcp")
+        env.pop("SONDE_HTTP", None)
+        env.pop("SONDE_LOCAL", None)
 
         def run(*args, tool=None):
             command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
@@ -506,7 +506,7 @@ def run_launcher():
             status, out = run("start")
             check(status == 0 and "ready:" in out, f"start waits until ready: {out.strip().splitlines()[-1:]}")
             status, out = run("app_info", tool=True)
-            check(status == 0 and "qtmcp-widgets-demo" in out, "mcpcall.py talks to it")
+            check(status == 0 and "sonde-widgets-demo" in out, "mcpcall.py talks to it")
             status, out = run("list", tool=True)
             check(status == 0 and "window_resize" in out and "Resize a top-level window" in out,
                   "mcpcall.py list gives each tool's first sentence")
@@ -518,7 +518,7 @@ def run_launcher():
             status, out = run("restart")
             check(status == 0 and "ready:" in out, "restart")
             status, out = run("app_info", tool=True)
-            check(status == 0 and "qtmcp-widgets-demo" in out, "mcpcall.py carries on after the restart")
+            check(status == 0 and "sonde-widgets-demo" in out, "mcpcall.py carries on after the restart")
             status, out = run("status")
             check(status == 0 and "running, pid" in out, "status")
 
@@ -551,15 +551,15 @@ def run_templates():
         library = os.path.join(work, ".qtmcp", "qml")
         os.makedirs(library)
         with open(os.path.join(library, "hello.qml"), "w") as f:
-            f.write("// qtmcp-template\n// description: Says hello.\nimport QtQuick\n"
+            f.write("// sonde-template\n// description: Says hello.\nimport QtQuick\n"
                     "Window { width: 120; height: 40; Text { objectName: 'greeting'; text: 'hello' } }\n")
-        config = {"run": [program("examples/widgets/qtmcp-widgets-demo")],
+        config = {"run": [program("examples/widgets/sonde-widgets-demo")],
                   "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": LOCAL + "-templates", "http": port}
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump(config, f)
-        env = dict(os.environ, QTMCP_URL=f"http://127.0.0.1:{port}/mcp",
+        env = dict(os.environ, SONDE_URL=f"http://127.0.0.1:{port}/mcp",
                    XDG_CONFIG_HOME=os.path.join(work, "config"))
-        for name in ("QTMCP_HTTP", "QTMCP_LOCAL", "QTMCP_QML_LIBRARY", "QTMCP_TRUST_FILE"):
+        for name in ("SONDE_HTTP", "SONDE_LOCAL", "SONDE_QML_LIBRARY", "SONDE_TRUST_FILE"):
             env.pop(name, None)
 
         def run(*args, tool=None):
@@ -595,14 +595,14 @@ def run_instances():
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     launcher = [sys.executable, os.path.join(root, "tools/qtmcp-run")]
-    demo = program("examples/widgets/qtmcp-widgets-demo")
+    demo = program("examples/widgets/sonde-widgets-demo")
     with tempfile.TemporaryDirectory() as work:
         config = {"run": [demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
-                  "local": f"qtmcp-smoke-{os.getpid()}-{{instance}}", "http": "{instance:21000-21999}",
-                  "bridge": program("tools/bridge/qtmcp-bridge")}
+                  "local": f"sonde-smoke-{os.getpid()}-{{instance}}", "http": "{instance:21000-21999}",
+                  "bridge": program("tools/bridge/sonde-bridge")}
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump(config, f)
-        env = {k: v for k, v in os.environ.items() if k not in ("QTMCP_URL", "QTMCP_HTTP", "QTMCP_LOCAL")}
+        env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
 
         def run(*args, tool=False, **kwargs):
             command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
@@ -616,7 +616,7 @@ def run_instances():
               and fields.get("url", "").startswith("http://127.0.0.1:21"), f"endpoint resolves {{instance}}: {out.strip()}")
 
         def app_info():
-            status, out = run("app_info", tool=True)  # no QTMCP_URL: from .qtmcp-run/endpoint.json
+            status, out = run("app_info", tool=True)  # no SONDE_URL: from .qtmcp-run/endpoint.json
             try:
                 return json.loads(out)
             except ValueError:
@@ -680,7 +680,7 @@ def run_instances():
                                       ("another build", os.path.join(work, "other-demo" + EXE), "other-demo" + EXE + " (pid")):
                 if exe != demo:
                     shutil.copy2(demo, exe)
-                other = subprocess.Popen([exe], env=dict(env, QT_QPA_PLATFORM="offscreen", QTMCP_LOCAL=fields["local"]),
+                other = subprocess.Popen([exe], env=dict(env, QT_QPA_PLATFORM="offscreen", SONDE_LOCAL=fields["local"]),
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 try:
                     deadline = time.time() + 15
@@ -705,7 +705,7 @@ def run_instance_details(root, launcher, demo):
     print("qtmcp-run details")
     import shutil
     import tempfile
-    env = {k: v for k, v in os.environ.items() if k not in ("QTMCP_URL", "QTMCP_HTTP", "QTMCP_LOCAL")}
+    env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
 
     def run(work, *args, tool=False):
         command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
@@ -721,7 +721,7 @@ def run_instance_details(root, launcher, demo):
 
     with tempfile.TemporaryDirectory() as work:
         os.makedirs(os.path.join(work, ".qtmcp-run"))
-        write(work, ".qtmcp-run.json", {"run": [demo], "local": f"qtmcp-details-{os.getpid()}-{{instance}}",
+        write(work, ".qtmcp-run.json", {"run": [demo], "local": f"sonde-details-{os.getpid()}-{{instance}}",
                                         "http": "{instance:23000-23999}"})
         key = fields_of(run(work, "endpoint")[1]).get("instance")
 
@@ -742,7 +742,7 @@ def run_instance_details(root, launcher, demo):
         other = os.path.join(work, "other-demo" + EXE)
         shutil.copy2(demo, other)
         port = PORT + 7
-        proc = subprocess.Popen([other], env=dict(env, QT_QPA_PLATFORM="offscreen", QTMCP_HTTP=str(port)),
+        proc = subprocess.Popen([other], env=dict(env, QT_QPA_PLATFORM="offscreen", SONDE_HTTP=str(port)),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             wait_for_port(port, proc)
@@ -766,7 +766,7 @@ def run_instance_details(root, launcher, demo):
         with open(os.path.join(work, "Fake.app", "Contents", "Info.plist"), "wb") as f:
             plistlib.dump({"CFBundleExecutable": "fakedemo"}, f)
         write(work, ".qtmcp-run.json", {"run": ["Fake.app"], "env": {"QT_QPA_PLATFORM": "offscreen"},
-                                        "local": f"qtmcp-bundle-{os.getpid()}-{{instance}}"})
+                                        "local": f"sonde-bundle-{os.getpid()}-{{instance}}"})
         try:
             # "ready" means the binary listened on the socket name qtmcp-run computed for it.
             status, out = run(work, "start", "--no-build")

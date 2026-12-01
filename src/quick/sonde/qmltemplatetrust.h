@@ -3,7 +3,7 @@
 /// @file qmltemplatetrust.h
 /// @brief Asking the application's user to trust a QML template (design 0023).
 
-#include <qtmcp/qtmcp_quick_export.h>
+#include <sonde/sonde_quick_export.h>
 
 #include <QtCore/QList>
 #include <QtCore/QObject>
@@ -11,7 +11,7 @@
 
 #include <memory>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Where a grant of trust applies.
 enum class TrustScope {
@@ -23,7 +23,7 @@ enum class TrustScope {
 };
 
 /// @brief One file that needs the user's trust before a template can open, and why.
-struct QTMCP_QUICK_EXPORT TrustFile
+struct SONDE_QUICK_EXPORT TrustFile
 {
     /// @brief The template's name ("frame-times"), or the file's path in its
     ///        library ("components/Plot.qml").
@@ -47,7 +47,7 @@ class TrustRequestPrivate;
 /// copy answers it; later ones, and those after the tool call ended (it was
 /// cancelled, or the user took longer than two minutes), do nothing. Call
 /// them on the thread of the server's tools (normally the GUI thread).
-class QTMCP_QUICK_EXPORT TrustRequest
+class SONDE_QUICK_EXPORT TrustRequest
 {
 public:
     /// @brief An invalid request; every operation on it does nothing.
@@ -90,17 +90,17 @@ private:
 /// window tools.
 ///
 /// @code
-/// auto *trust = QtMcp::installQmlWindowTools(server);
-/// QObject::connect(trust, &QtMcp::QmlTemplateTrust::trustRequested, window,
-///                  [window](const QtMcp::TrustRequest &request) {
+/// auto *trust = Sonde::installQmlWindowTools(server);
+/// QObject::connect(trust, &Sonde::QmlTemplateTrust::trustRequested, window,
+///                  [window](const Sonde::TrustRequest &request) {
 ///     QStringList lines;
-///     for (const QtMcp::TrustFile &f : request.files())
+///     for (const Sonde::TrustFile &f : request.files())
 ///         lines << f.path + " (" + f.reason + ")";
 ///     const auto answer = QMessageBox::question(window, "Trust this QML?", lines.join('\n'));
 ///     answer == QMessageBox::Yes ? request.grant() : request.deny();
 /// });
 /// @endcode
-class QTMCP_QUICK_EXPORT QmlTemplateTrust : public QObject
+class SONDE_QUICK_EXPORT QmlTemplateTrust : public QObject
 {
     Q_OBJECT
 public:
@@ -114,7 +114,7 @@ public:
 Q_SIGNALS:
     /// @brief A template needs the user's trust before it can open; answer
     ///        @p request with grant() or deny().
-    void trustRequested(const QtMcp::TrustRequest &request);
+    void trustRequested(const Sonde::TrustRequest &request);
 };
 
-} // namespace QtMcp
+} // namespace Sonde

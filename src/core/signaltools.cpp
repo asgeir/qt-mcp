@@ -5,10 +5,10 @@
 #include "server_p.h"
 #include "signalcapture_p.h"
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/eventsource.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -17,7 +17,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -399,4 +399,4 @@ void installSignalTools(Server &server)
     installSignalTraceTools(server, events);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

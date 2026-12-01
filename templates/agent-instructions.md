@@ -4,26 +4,26 @@
 
 ## Running and checking the application
 
-The application embeds a QtMcp server in debug builds, so you can look at it
+The application embeds a Sonde server in debug builds, so you can look at it
 and drive it while it runs. Use this to check your changes in the running
 application before saying they work.
 
-- **Build and (re)start:** `python3 third_party/qt-mcp/tools/qtmcp-run restart`.
+- **Build and (re)start:** `python3 third_party/sonde/tools/qtmcp-run restart`.
   It builds, replaces the copy it started before, and waits until the
   application is ready. On a build error it prints the end of the build
   output and exits with status 2. Run it after every change you want to try.
 - **Talk to it through the `myapp` MCP tools.** They are connected through
-  `qtmcp-run bridge` (`qtmcp-bridge --reconnect` on this checkout's socket),
+  `qtmcp-run bridge` (`sonde-bridge --reconnect` on this checkout's socket),
   so they survive restarts. Each tool describes
   itself; read the descriptions, because there is usually a tool that checks
   what you want without asking me. A call that fails with "closed the
   connection before answering" was cut off by a restart; send it again.
 - **Only if those tools aren't connected,** use
-  `python3 third_party/qt-mcp/tools/mcpcall.py <tool> '<json>'`. It finds
+  `python3 third_party/sonde/tools/mcpcall.py <tool> '<json>'`. It finds
   this checkout's copy by itself (`qtmcp-run endpoint` shows where). Run
   `mcpcall.py describe` first to read every tool's description and
   arguments. Screenshots are saved as PNG files you can open.
-- **Its output:** `python3 third_party/qt-mcp/tools/qtmcp-run log -n 100`.
+- **Its output:** `python3 third_party/sonde/tools/qtmcp-run log -n 100`.
   `events_read` and `events_wait` give you the same Qt log, filterable.
 - **Stop it** when you are done: `qtmcp-run stop`.
 

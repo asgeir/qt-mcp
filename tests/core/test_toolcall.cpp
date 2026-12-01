@@ -1,6 +1,6 @@
 // Asynchronous tool calls: completion, progress, cancellation and lifetime.
 
-#include <qtmcp/server.h>
+#include <sonde/server.h>
 
 #include "server_p.h"
 
@@ -14,8 +14,8 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
@@ -144,7 +144,7 @@ TEST_F(ToolCallTest, ClientCancellationSuppressesResponse)
     pending.onCancelled([&] { ++cancelled; });
 
     c.notify(QStringLiteral("notifications/cancelled"), { { QStringLiteral("requestId"), id } });
-    // With QTMCP_THREADED=1 the call is marked cancelled on the worker thread, and the
+    // With SONDE_THREADED=1 the call is marked cancelled on the worker thread, and the
     // handler is posted to this one: wait for the handler, not only the flag.
     ASSERT_TRUE(waitUntil([&] { return cancelled == 1; }));
     EXPECT_TRUE(pending.isCancelled());

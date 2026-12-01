@@ -3,9 +3,9 @@
 
 #include "server_p.h"
 
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
@@ -17,7 +17,7 @@
 
 #include <memory>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -452,7 +452,7 @@ void installAppStatus(Server &server)
             "Whether the application's main thread is responding, and if not, for how long it has "
             "been blocked, how many tool calls are waiting for it, how long the oldest has "
             "waited, and the last few blocks that ended (the stalls events). In WorkerThread mode "
-            "(QTMCP_THREADED=1) this answers even while the main "
+            "(SONDE_THREADED=1) this answers even while the main "
             "thread is blocked: use it when other tools time out with \"has not responded\". "
             "The stalls events say afterwards how long each block lasted.");
     def.inputSchema = Schema::object({ });
@@ -589,4 +589,4 @@ void installStateTools(Server &server)
     installAppStatus(server);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

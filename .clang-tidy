@@ -1,4 +1,4 @@
-# clang-tidy configuration for QtMcp.
+# clang-tidy configuration for Sonde.
 #
 # Broad production check set; the exclusions below are checks that conflict
 # with idiomatic Qt (parent/child ownership, signals/slots, QStringLiteral,
@@ -60,7 +60,7 @@ Checks: >
 WarningsAsErrors: '*'
 
 # Only report on our own headers (not Qt, GoogleTest or generated code).
-HeaderFilterRegex: '.*/qt-mcp/(src|tools|examples|tests)/.*'
+HeaderFilterRegex: '.*/sonde/(src|tools|examples|tests)/.*'
 ExcludeHeaderFilterRegex: '.*_autogen/.*'
 
 CheckOptions:
@@ -77,7 +77,7 @@ CheckOptions:
   - key: misc-const-correctness.WarnPointersAsValues
     value: 'false'
   - key: cppcoreguidelines-macro-usage.AllowedRegexp
-    value: '^(QTMCP_|Q_)'
+    value: '^(SONDE_|Q_)'
   - key: readability-braces-around-statements.ShortStatementLines
     value: '2'
   - key: performance-unnecessary-value-param.AllowedTypes

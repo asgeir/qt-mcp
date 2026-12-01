@@ -5,11 +5,11 @@
 
 #include "server_p.h"
 
-#include <qtmcp/schema.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QJsonDocument>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Default number of events returned by events_read.
 static constexpr int kDefaultReadLimit = 100;
@@ -469,7 +469,7 @@ void Server::addEventSource(EventSource *source)
     // stays valid however long an emission on another thread takes.
     connect(
             source, &EventSource::eventOccurred, this,
-            [buffer = d->eventBuffer](const QtMcp::Event &e) { buffer->record(e); },
+            [buffer = d->eventBuffer](const Sonde::Event &e) { buffer->record(e); },
             Qt::DirectConnection);
     const QString name = source->name();
     connect(source, &QObject::destroyed, this, [this, name] {
@@ -515,4 +515,4 @@ int Server::eventBufferCapacity() const
     return d->eventBuffer->capacity();
 }
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -1,4 +1,4 @@
-# Reviewing changes to QtMcp
+# Reviewing changes to Sonde
 
 This guide is for anyone reviewing a change to the library, human or AI agent.
 It explains what to run, what to read, and what to look for. Reviewers should
@@ -19,7 +19,7 @@ A review answers three questions:
 
 1. **Does it work?** Does the change do what it says, including in the error
    cases and when things happen in an unexpected order?
-2. **Is it safe?** QtMcp is a remote control for a running process. A mistake
+2. **Is it safe?** Sonde is a remote control for a running process. A mistake
    can let a client read memory, crash the application, or reach it from a web
    page.
 3. **Can the next person maintain it?** Is it tested, documented, consistent
@@ -47,7 +47,7 @@ python3 tests/check_links.py                 # documentation links
 and, if the change touches library code:
 
 ```bash
-cmake -S . -B build-cov -G Ninja -DQTMCP_COVERAGE=ON -DQTMCP_BUILD_EXAMPLES=OFF
+cmake -S . -B build-cov -G Ninja -DSONDE_COVERAGE=ON -DSONDE_BUILD_EXAMPLES=OFF
 cmake --build build-cov --target coverage    # line coverage must stay at least 80%
 ```
 
@@ -191,7 +191,7 @@ These are the most common source of crashes in asynchronous Qt code.
       headers with `Q_OBJECT` are listed too, so moc runs on them.
 - [ ] Core still links only `Qt6::Core` and `Qt6::Network`.
 - [ ] The build has no new warnings, and no new `-Wno-...` or `#pragma`
-      that turns one off. Applications that add QtMcp with FetchContent
+      that turns one off. Applications that add Sonde with FetchContent
       compile its sources with their own flags, often with warnings as
       errors (see [developing.md, "Warnings"](developing.md#warnings)).
 
@@ -246,12 +246,12 @@ Real bugs found in this codebase. Each is the kind of thing to look for.
 |---------|------------------------|---------------|
 | An automatic clang-tidy fix moved `m_active = true` into a constructor's initializer list, so an *inactive* second `LogEventSource` believed it was active, and its destructor would have removed the first one's message handler. | The fix was mechanical and the code still compiled. | Read tool-generated diffs as carefully as hand-written ones. |
 | A second server could take over a live server's local socket name, because `QLocalServer` with socket options renames its socket into place instead of failing. | Qt's documented behaviour differs once socket options are set. | Test the failure modes of system resources (ports, socket names), not just the success. |
-| `qtmcp-bridge --wait myapp` treated `myapp` as the value of `--wait`, and the documented command didn't work. | The option was declared as taking a value, and no test ran the bridge with `--wait`. | Run documented commands exactly as written. |
+| `sonde-bridge --wait myapp` treated `myapp` as the value of `--wait`, and the documented command didn't work. | The option was declared as taking a value, and no test ran the bridge with `--wait`. | Run documented commands exactly as written. |
 | The bridge returned exit status 0 on a connection failure: the error came out of `connectToServer()` before `exec()` started, so `QCoreApplication::exit(1)` was ignored. | It looked right when read. | Check what happens when a failure is reported synchronously, before the event loop runs. |
 | A message with an `id` but no `method` got no reply at all. | The "is this a request" helper also required `method`. | Every message that needs an answer gets one, including invalid ones. |
 | A window closing during the settle delay crashed the reply code, which dereferenced the window afterwards. | The normal path never closes windows. | Ask "what if the object is gone by now?" for every delayed lambda. |
 | Keys sent to an inactive Qt Quick window were silently lost. | Qt Widgets delivers keys to inactive windows; Qt Quick does not. | Test GUI features with both Widgets and Quick. |
-| `QTMCP_HTTP` with an invalid host bound to nothing, because `QHostAddress::setAddress()` clears the address on failure. | The fallback was set before parsing, and parsing overwrote it. | Read the documentation of functions that "fail" for side effects. |
+| `SONDE_HTTP` with an invalid host bound to nothing, because `QHostAddress::setAddress()` clears the address on failure. | The fallback was set before parsing, and parsing overwrote it. | Read the documentation of functions that "fail" for side effects. |
 | One malicious HTTP request crashed the application: the chunk-size check `out->size() + size > max` overflowed for a size near `LLONG_MAX`, the check passed, and the allocation aborted with `std::bad_alloc`. | The check looked like a bounds check. | Never add an untrusted size to something before comparing it; compare `size > max - used`. Test with the largest values the format allows. |
 | Numbers from clients (`1e20`, `1e300`) were cast to `int`, `qint64` or `quint64` unchecked, which is undefined behaviour. In different places it silently saturated, hit a Qt debug assertion, or produced garbage. | On Apple silicon the cast happens to saturate, so the tests passed. | Range-check every conversion of a client-supplied `double`. Run the [UB sanitizer](developing.md#sanitizers). |
 | `~Server` emitted `sessionEnded` while being destroyed: the `QSignalBlocker` was created one line after the transport teardown that ends sessions. A slot on a half-destroyed parent window would have run. | The comment said "no signals", and the code was nearly right. | In destructors, check the *order* of every statement against what it promises. |
@@ -266,11 +266,11 @@ Real bugs found in this codebase. Each is the kind of thing to look for.
 | `qtmcp-run` said "ready" when the application had failed to listen: another copy held the socket name, and the readiness probe connected to *that* copy. | "Something answers" was taken to mean "our process answers". | When checking that a service is up, make sure it is *yours*: check before starting that nothing else answers, and read the service's own errors. |
 | A test helper wrote to a local after its scope ended: a `QTcpSocket` was declared before the variable its `disconnected` lambda set, so the socket's destructor (which emits `disconnected`) ran after that variable was gone. | Only the address sanitizer can see it. | Declare objects whose destructors emit signals *after* everything their connections touch. Run the [address sanitizer](developing.md#sanitizers). |
 | `object_at` in Qt Quick returned a `Pane`'s background instead of the button on it, and `itemsAbove` listed the background as above the content: both took `childItems()` order as paint order, but a control's background has `z` -1 and is often its last child. | The tests used plain `Rectangle`s, which have no backgrounds, not QtQuick.Controls. | Test Qt Quick code against Controls too. Paint order is `z` first, then `childItems()` order. |
-| An application that builds with `-Woverloaded-virtual` as an error couldn't add QtMcp with FetchContent: the QML event bridge's `event` signal hid `QObject::event(QEvent *)`. | QtMcp was built with the compiler's default warnings, and the application's flags also apply to QtMcp's sources. | Builds use a strict warning set as errors now. Don't name a signal or function after a virtual of the base class. |
+| An application that builds with `-Woverloaded-virtual` as an error couldn't add Sonde with FetchContent: the QML event bridge's `event` signal hid `QObject::event(QEvent *)`. | Sonde was built with the compiler's default warnings, and the application's flags also apply to Sonde's sources. | Builds use a strict warning set as errors now. Don't name a signal or function after a virtual of the base class. |
 | An agent's clicks after `mouse_scroll` did nothing: a Qt Quick `Flickable` keeps moving for about 500 ms after a wheel scroll, and a press on a moving `Flickable` only stops it. `settleMs` was 100 ms. | The tests scrolled, then read `contentY`, but never pressed right after. | Test input in the order an agent uses it: scroll, then click. Know which Qt views take a press for themselves. |
 | `object_tree` with `className` found nothing in a QML window: the default `depth` of 8 also limited the levels walked between matches, and QML items are deeper than that. | The tests' object trees were shallow. | When a filter changes what is printed, check that the limits still mean what the description says. |
 | The QML debug client found top-level objects but no delegates on Qt 6.8, while every test passed on 6.12: Qt's engine debug service only began listing objects from child contexts in 6.12. | The tests ran only against the newest Qt on the development machine. | Run the tests with the oldest supported Qt too (the Docker image has 6.8), especially for code that relies on Qt's behaviour rather than its API. |
-| A test that put back the original message handler at its end cut QtMcp's handler out of Qt's chain, and the next test's `LogEventSource` believed it was still installed. | Each test passed alone; only the order exposed it. | Restore a chain by removing what you installed, in reverse order, never by installing what was there before over it. Run tests alone and in sequence. |
+| A test that put back the original message handler at its end cut Sonde's handler out of Qt's chain, and the next test's `LogEventSource` believed it was still installed. | Each test passed alone; only the order exposed it. | Restore a chain by removing what you installed, in reverse order, never by installing what was there before over it. Run tests alone and in sequence. |
 
 ## Writing review comments
 

@@ -4,8 +4,8 @@
 
 #include "server_p.h"
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/introspectiontools.h>
+#include <sonde/eventsource.h>
+#include <sonde/introspectiontools.h>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
@@ -25,22 +25,22 @@ struct Fixture
     std::array<char, 5> arg0{ "fuzz" }; ///< Program name.
     std::array<char *, 2> argv{ arg0.data(), nullptr }; ///< For QCoreApplication.
     QCoreApplication app{ argc, argv.data() }; ///< Needed by sockets, timers and QObject trees.
-    QtMcp::Server server; ///< Server under test (not listening).
-    QtMcp::EventSource *events = nullptr; ///< A source the event tools can read.
+    Sonde::Server server; ///< Server under test (not listening).
+    Sonde::EventSource *events = nullptr; ///< A source the event tools can read.
 
     /// @brief Installs the core tools and an event source with a few events.
     Fixture()
     {
-        QtMcp::installIntrospectionTools(server);
-        events = new QtMcp::EventSource(QStringLiteral("fuzz"));
+        Sonde::installIntrospectionTools(server);
+        events = new Sonde::EventSource(QStringLiteral("fuzz"));
         server.addEventSource(events);
         for (int i = 0; i < 5; ++i)
-            events->emitEvent(QtMcp::LogLevel::Info, QStringLiteral("event %1").arg(i),
+            events->emitEvent(Sonde::LogLevel::Info, QStringLiteral("event %1").arg(i),
                               QStringLiteral("cat"));
-        QtMcp::ToolDefinition echo;
+        Sonde::ToolDefinition echo;
         echo.name = QStringLiteral("echo");
         server.addTool(echo,
-                       [](const QJsonObject &args) { return QtMcp::ToolResult::structured(args); });
+                       [](const QJsonObject &args) { return Sonde::ToolResult::structured(args); });
     }
 };
 
@@ -59,9 +59,9 @@ void require(bool condition)
 }
 
 /// @brief Dispatches one message, checking that a request is answered at most once.
-void dispatch(QtMcp::ServerPrivate *d, const QtMcp::SessionPtr &session, const QJsonObject &message)
+void dispatch(Sonde::ServerPrivate *d, const Sonde::SessionPtr &session, const QJsonObject &message)
 {
-    if (!QtMcp::JsonRpc::expectsResponse(message)) {
+    if (!Sonde::JsonRpc::expectsResponse(message)) {
         d->handleMessage(session, message, nullptr);
         return;
     }
@@ -82,8 +82,8 @@ void dispatch(QtMcp::ServerPrivate *d, const QtMcp::SessionPtr &session, const Q
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     Fixture &f = fixture();
-    QtMcp::ServerPrivate *d = QtMcp::ServerPrivate::get(&f.server);
-    const QtMcp::SessionPtr session = d->createSession(QStringLiteral("fuzz"));
+    Sonde::ServerPrivate *d = Sonde::ServerPrivate::get(&f.server);
+    const Sonde::SessionPtr session = d->createSession(QStringLiteral("fuzz"));
     require(session != nullptr);
 
     const QByteArray input(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size));

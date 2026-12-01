@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Installs QtMcp and checks an application can use it through find_package (design 0025).
+"""Installs Sonde and checks an application can use it through find_package (design 0025).
 
     python3 tests/package_test.py <build-dir> [<build-dir> ...]
 
@@ -8,8 +8,8 @@ a Release build to check that both configurations can share one, as on Windows. 
 
   * the prefix is moved, to check the install is relocatable
   * tests/package is configured and built against it, once per configuration installed,
-    with find_package(QtMcp <major.minor> REQUIRED COMPONENTS Widgets Quick)
-  * the application runs, and the installed qtmcp-bridge reaches it: app_info answers
+    with find_package(Sonde <major.minor> REQUIRED COMPONENTS Widgets Quick)
+  * the application runs, and the installed sonde-bridge reaches it: app_info answers
   * the installed qtmcp-run computes the same instance key as the application (so it
     found the installed word list)
   * a component that doesn't exist, and an older minor version, are refused
@@ -58,7 +58,7 @@ def cache_value(build, name):
 
 def project_version():
     with open(os.path.join(ROOT, "CMakeLists.txt"), encoding="utf-8") as f:
-        m = re.search(r"project\(QtMcp\s+VERSION\s+(\d+)\.(\d+)\.(\d+)", f.read())
+        m = re.search(r"project\(Sonde\s+VERSION\s+(\d+)\.(\d+)\.(\d+)", f.read())
     return int(m.group(1)), int(m.group(2))
 
 
@@ -82,7 +82,7 @@ def line_reader(stream):
 
 def app_info_through_bridge(bridge, name):
     """(app_info's structured result or None, what the bridge wrote to stderr), asked through
-    qtmcp-bridge on local socket name."""
+    sonde-bridge on local socket name."""
     proc = subprocess.Popen([bridge, "--wait", "--wait-timeout", "20", name], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     info = None
@@ -122,11 +122,11 @@ def app_info_through_bridge(bridge, name):
 
 
 def refused(prefix, qt_dir, find_args):
-    """Whether find_package(QtMcp <find_args>) fails, and its output."""
+    """Whether find_package(Sonde <find_args>) fails, and its output."""
     with tempfile.TemporaryDirectory() as src:
         with open(os.path.join(src, "CMakeLists.txt"), "w", encoding="utf-8") as f:
             f.write("cmake_minimum_required(VERSION 3.24)\nproject(refused LANGUAGES NONE)\n"
-                    f"find_package(QtMcp {find_args})\n")
+                    f"find_package(Sonde {find_args})\n")
         status, out = run(["cmake", "-S", src, "-B", os.path.join(src, "build"),
                            f"-DCMAKE_PREFIX_PATH={prefix}", f"-DQt6_DIR={qt_dir}"])
     return status != 0, out
@@ -147,8 +147,8 @@ def main():
         prefix = os.path.join(work, "moved")
         os.rename(installed, prefix)  # an install must work wherever it ends up
         bindir = os.path.join(prefix, "bin")
-        check(os.path.isfile(os.path.join(prefix, "include", "qtmcp", "server.h"))
-              and not any(f.endswith("_p.h") for f in os.listdir(os.path.join(prefix, "include", "qtmcp"))),
+        check(os.path.isfile(os.path.join(prefix, "include", "sonde", "server.h"))
+              and not any(f.endswith("_p.h") for f in os.listdir(os.path.join(prefix, "include", "sonde"))),
               "public headers installed, private ones not")
         if failures:
             return 1
@@ -159,7 +159,7 @@ def main():
             out_dir = os.path.join(work, f"consumer-{config}")
             status, out = run(["cmake", "-S", os.path.join(ROOT, "tests", "package"), "-B", out_dir, "-G", "Ninja",
                                f"-DCMAKE_BUILD_TYPE={config}", f"-DCMAKE_PREFIX_PATH={prefix}",
-                               f"-DQt6_DIR={qt_dir}", f"-DQTMCP_EXPECTED_VERSION={major}.{minor}"])
+                               f"-DQt6_DIR={qt_dir}", f"-DSONDE_EXPECTED_VERSION={major}.{minor}"])
             check(status == 0, f"configure ({config})" + ("" if status == 0 else f": {out[-3000:]}"))
             if status != 0:
                 continue
@@ -172,17 +172,17 @@ def main():
 
         print("run")
         consumer = next(iter(consumers.values()))
-        name = f"qtmcp-package-{os.getpid()}"
+        name = f"sonde-package-{os.getpid()}"
         # Shared libraries on Windows are found on PATH: the install's bin/.
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QTMCP_LOCAL=name,
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SONDE_LOCAL=name,
                    PATH=bindir + os.pathsep + os.environ.get("PATH", ""))
-        env.pop("QTMCP_HTTP", None)
+        env.pop("SONDE_HTTP", None)
         app = subprocess.Popen([consumer], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            info, bridge_err = app_info_through_bridge(os.path.join(bindir, "qtmcp-bridge" + EXE), name)
+            info, bridge_err = app_info_through_bridge(os.path.join(bindir, "sonde-bridge" + EXE), name)
             info = info or {}
             check(info.get("applicationName") == "package-consumer",
-                  "the installed qtmcp-bridge reaches the application"
+                  "the installed sonde-bridge reaches the application"
                   + ("" if info else f": no answer; the bridge said: {bridge_err[-1500:] or '(nothing)'}"
                      + ("" if app.poll() is None else f"; the application exited with {app.returncode}")))
             key = info.get("instance", "")

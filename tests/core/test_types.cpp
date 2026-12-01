@@ -1,11 +1,11 @@
-#include <qtmcp/schema.h>
-#include <qtmcp/types.h>
+#include <sonde/schema.h>
+#include <sonde/types.h>
 
 #include <QtCore/QJsonDocument>
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
+using namespace Sonde;
 
 TEST(LogLevel, NamesRoundTrip)
 {
@@ -165,17 +165,17 @@ TEST(Event, JsonAndLine)
 TEST(Schema, BuildsArgumentSchemas)
 {
     // The example from schema.h's documentation, compiled as written.
-    const QJsonObject s = QtMcp::Schema::object(
+    const QJsonObject s = Sonde::Schema::object(
             {
-                    { "name", QtMcp::Schema::property("string", "Who to greet.") },
-                    { "times", QtMcp::Schema::property("integer", "How often (default 1).") },
+                    { "name", Sonde::Schema::property("string", "Who to greet.") },
+                    { "times", Sonde::Schema::property("integer", "How often (default 1).") },
                     { "style",
-                      QtMcp::Schema::enumProperty({ "plain", "loud" },
+                      Sonde::Schema::enumProperty({ "plain", "loud" },
                                                   "Greeting style (default plain).") },
                     { "tags",
-                      QtMcp::Schema::arrayProperty(QtMcp::Schema::property("string", "A tag."),
+                      Sonde::Schema::arrayProperty(Sonde::Schema::property("string", "A tag."),
                                                    "Tags.") },
-                    { "extra", QtMcp::Schema::anyProperty("Anything.") },
+                    { "extra", Sonde::Schema::anyProperty("Anything.") },
             },
             { "name" });
     EXPECT_EQ(s.value(QStringLiteral("type")).toString(), QStringLiteral("object"));
@@ -200,7 +200,7 @@ TEST(Schema, BuildsArgumentSchemas)
                       .toString(),
               QStringLiteral("string"));
     EXPECT_FALSE(props.value(QStringLiteral("extra")).toObject().contains(QStringLiteral("type")));
-    EXPECT_FALSE(QtMcp::Schema::object({ }).contains(QStringLiteral("required")));
-    EXPECT_FALSE(QtMcp::Schema::arrayProperty({ }, QStringLiteral("x"))
+    EXPECT_FALSE(Sonde::Schema::object({ }).contains(QStringLiteral("required")));
+    EXPECT_FALSE(Sonde::Schema::arrayProperty({ }, QStringLiteral("x"))
                          .contains(QStringLiteral("items")));
 }

@@ -6,7 +6,7 @@
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
 | **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29); fixes in "Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29), "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
-| **Updated by** | [0009](0009-signal-watches.md) (the `signals` source), [0022](0022-qml-binding-inspection.md) (categories captured for QtMcp only), [0013](0013-models-state-and-layout.md) (the `stalls` source), [0015](0015-threaded-transport.md) (events are recorded on the emitting thread, and read on the worker) |
+| **Updated by** | [0009](0009-signal-watches.md) (the `signals` source), [0022](0022-qml-binding-inspection.md) (categories captured for Sonde only), [0013](0013-models-state-and-layout.md) (the `stalls` source), [0015](0015-threaded-transport.md) (events are recorded on the emitting thread, and read on the worker) |
 | **Related** | [0011](0011-qml-windows.md) (events in QML) |
 
 ## Summary
@@ -75,7 +75,7 @@ the model, and they can't be read back later or waited for.
   - the `stalls` source, whose stalls while the application is in the
     background are marked as such since "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29)
     ([0013](0013-models-state-and-layout.md));
-  - the `qtmcp` object in agent-made QML windows, which receives every
+  - the `sonde` object in agent-made QML windows, which receives every
     event ([0011](0011-qml-windows.md)).
 
 ## References

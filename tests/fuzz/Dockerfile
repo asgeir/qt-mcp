@@ -1,4 +1,4 @@
-# Builds QtMcp's libFuzzer targets with clang, AddressSanitizer and
+# Builds Sonde's libFuzzer targets with clang, AddressSanitizer and
 # UndefinedBehaviorSanitizer. Used by tests/fuzz/run.py.
 
 FROM debian:trixie
@@ -12,8 +12,8 @@ USER fuzz
 WORKDIR /home/fuzz
 ENV LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen ASAN_SYMBOLIZER_PATH=/usr/bin/llvm-symbolizer
 
-COPY --chown=fuzz:fuzz . /home/fuzz/qt-mcp
-RUN CC=clang CXX=clang++ cmake -S qt-mcp -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-        -DQTMCP_BUILD_FUZZERS=ON -DQTMCP_BUILD_GUI=OFF -DQTMCP_BUILD_BRIDGE=OFF \
-        -DQTMCP_BUILD_EXAMPLES=OFF -DQTMCP_BUILD_TESTS=OFF \
+COPY --chown=fuzz:fuzz . /home/fuzz/sonde
+RUN CC=clang CXX=clang++ cmake -S sonde -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DSONDE_BUILD_FUZZERS=ON -DSONDE_BUILD_GUI=OFF -DSONDE_BUILD_BRIDGE=OFF \
+        -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF \
     && cmake --build build

@@ -1,7 +1,7 @@
 # Walkthrough: the button that stopped working
 
 This walkthrough follows one bug from the first report to a verified fix, using
-only QtMcp's tools against the running application. The bug is the kind that is
+only Sonde's tools against the running application. The bug is the kind that is
 hard to find by reading code or by looking at the screen, and easy to find by
 asking the application what is actually there.
 
@@ -13,7 +13,7 @@ asking the application what is actually there.
 - testing a theory in the running process before editing any code
 - checking a fix by running exactly the same steps again
 
-**Who it's for:** anyone who wants to see what QtMcp is good for, from
+**Who it's for:** anyone who wants to see what Sonde is good for, from
 application developers to people driving it through an AI agent. You need
 the project built (see [developing.md](../guide/developing.md#build)) and about
 15 minutes.
@@ -38,7 +38,7 @@ when you run it.
 From the repository root, after building:
 
 ```bash
-QTMCP_HTTP=8799 build/examples/acme-orders/acme-orders &
+SONDE_HTTP=8799 build/examples/acme-orders/acme-orders &
 ```
 
 Add `QT_QPA_PLATFORM=offscreen` in front to run it without a window on screen.
@@ -48,7 +48,7 @@ We'll talk to it with `tools/mcpcall.py`, a small command-line MCP client in
 this repository that keeps one session between calls:
 
 ```bash
-export QTMCP_URL=http://127.0.0.1:8799/mcp
+export SONDE_URL=http://127.0.0.1:8799/mcp
 alias mcp='python3 tools/mcpcall.py'
 mcp list
 ```
@@ -351,7 +351,7 @@ stricter case the report didn't mention: clicking *while* the toast is visible.
 
 ```bash
 cmake --build build --target acme-orders
-kill %1; QTMCP_HTTP=8799 build/examples/acme-orders/acme-orders &
+kill %1; SONDE_HTTP=8799 build/examples/acme-orders/acme-orders &
 mcp type_text '{"object": "couponEdit", "text": "save10"}'
 mcp mouse_click '{"object": "applyCoupon"}'
 mcp mouse_click '{"object": "placeOrder", "settleMs": 0}'      # during the toast

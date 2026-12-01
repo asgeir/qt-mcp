@@ -1,6 +1,6 @@
-qt_add_library(QtMcpGui ${QTMCP_LIBRARY_TYPE}
-    qtmcp/guiintegration.h
-    qtmcp/guitools.h
+qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
+    sonde/guiintegration.h
+    sonde/guitools.h
     guiintegration.cpp
     windowtools.cpp
     overflowtools_p.h
@@ -9,18 +9,18 @@ qt_add_library(QtMcpGui ${QTMCP_LIBRARY_TYPE}
     actiontools.cpp
     modeltools.cpp
 )
-add_library(QtMcp::Gui ALIAS QtMcpGui)
+add_library(Sonde::Gui ALIAS SondeGui)
 
-generate_export_header(QtMcpGui
-    BASE_NAME QTMCP_GUI
-    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/qtmcp/qtmcp_gui_export.h)
+generate_export_header(SondeGui
+    BASE_NAME SONDE_GUI
+    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/sonde/sonde_gui_export.h)
 if(NOT BUILD_SHARED_LIBS)
-    target_compile_definitions(QtMcpGui PUBLIC QTMCP_GUI_STATIC_DEFINE)
+    target_compile_definitions(SondeGui PUBLIC SONDE_GUI_STATIC_DEFINE)
 endif()
 
-target_include_directories(QtMcpGui PUBLIC
+target_include_directories(SondeGui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
-target_link_libraries(QtMcpGui PUBLIC QtMcp::Core Qt6::Gui)
+target_link_libraries(SondeGui PUBLIC Sonde::Core Qt6::Gui)

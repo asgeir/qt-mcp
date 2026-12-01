@@ -1,7 +1,7 @@
 /// @file objecttree.cpp
 /// @brief ObjectTree: providers, object specs, describe() and QVariant/JSON conversion.
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
@@ -23,7 +23,7 @@
 #include <limits>
 #include <utility>
 
-namespace QtMcp::ObjectTree {
+namespace Sonde::ObjectTree {
 
 namespace {
 
@@ -713,4 +713,4 @@ bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QStrin
     return true;
 }
 
-} // namespace QtMcp::ObjectTree
+} // namespace Sonde::ObjectTree

@@ -1,9 +1,9 @@
 #pragma once
 
 /// @file server.h
-/// @brief QtMcp::Server, the embeddable MCP server.
+/// @brief Sonde::Server, the embeddable MCP server.
 
-#include <qtmcp/types.h>
+#include <sonde/types.h>
 
 #include <QtCore/QObject>
 #include <QtCore/QUrl>
@@ -11,17 +11,17 @@
 
 #include <memory>
 
-namespace QtMcp {
+namespace Sonde {
 
 class EventSource;
 class ServerPrivate;
 
 /// @brief Which threads the server uses (see Server::setThreading()).
 enum class ServerThreading {
-    /// Everything on the server's thread: the default, and how QtMcp has always worked.
+    /// Everything on the server's thread: the default, and how Sonde has always worked.
     GuiThread,
     /// The transports, sessions and JSON-RPC dispatch on a worker thread called
-    /// "qtmcp-io"; tool handlers and resource readers still on the server's
+    /// "sonde-io"; tool handlers and resource readers still on the server's
     /// thread. The protocol keeps answering while the server's thread is busy.
     WorkerThread,
 };
@@ -29,7 +29,7 @@ enum class ServerThreading {
 /// @brief Limits that protect the server against clients that misbehave or
 ///        try to exhaust its resources. The defaults suit interactive use by
 ///        one or a few agents; see Server::setLimits().
-struct QTMCP_CORE_EXPORT ServerLimits
+struct SONDE_CORE_EXPORT ServerLimits
 {
     /// @brief Most sessions at once, over all transports. Further HTTP
     ///        initialize requests get 503; further local connections are closed.
@@ -60,18 +60,18 @@ struct QTMCP_CORE_EXPORT ServerLimits
 ///   - **Streamable HTTP** (MCP 2025-03-26 and later) on a QTcpServer. Point an
 ///     HTTP-capable client at httpUrl().
 ///   - **Newline-delimited JSON-RPC** on a QLocalServer (Unix domain socket or
-///     Windows named pipe). Use qtmcp-bridge to expose it as a stdio server.
+///     Windows named pipe). Use sonde-bridge to expose it as a stdio server.
 ///
 /// All tool and resource handlers run on the thread that owns the Server
 /// (normally the GUI thread). The Server's API is not thread-safe, except for
 /// EventSource::emitEvent().
 ///
 /// @code
-/// QtMcp::Server mcp;
-/// mcp.addTool(definition, [](const QJsonObject &args) { return QtMcp::ToolResult::text("hi"); });
+/// Sonde::Server mcp;
+/// mcp.addTool(definition, [](const QJsonObject &args) { return Sonde::ToolResult::text("hi"); });
 /// mcp.listenFromEnvironment();
 /// @endcode
-class QTMCP_CORE_EXPORT Server : public QObject
+class SONDE_CORE_EXPORT Server : public QObject
 {
     Q_OBJECT
 public:
@@ -136,13 +136,13 @@ public:
 
     /// @brief Starts the listeners configured by environment variables.
     ///
-    /// - `QTMCP_HTTP`: `<port>` or `<host>:<port>` (host defaults to 127.0.0.1)
-    /// - `QTMCP_LOCAL`: local socket name
-    /// - `QTMCP_TOKEN`: bearer token for HTTP
+    /// - `SONDE_HTTP`: `<port>` or `<host>:<port>` (host defaults to 127.0.0.1)
+    /// - `SONDE_LOCAL`: local socket name
+    /// - `SONDE_TOKEN`: bearer token for HTTP
     ///
     /// For development setups with several checkouts, `{instance}` in
-    /// `QTMCP_LOCAL` is replaced by instanceKey(), e.g. `myapp-mcp-{instance}`,
-    /// and in `QTMCP_HTTP`, `{instance}` or `{instance:<low>-<high>}` by a port
+    /// `SONDE_LOCAL` is replaced by instanceKey(), e.g. `myapp-mcp-{instance}`,
+    /// and in `SONDE_HTTP`, `{instance}` or `{instance:<low>-<high>}` by a port
     /// from that range (default 28600-29599) chosen by the key, or the next
     /// free one after it if that one is taken. A release build
     /// shouldn't call this function at all (see release.md).
@@ -203,7 +203,7 @@ public:
     ///        listen*() call; afterwards it changes nothing and returns false.
     ///
     /// The default is GuiThread, or WorkerThread if the environment variable
-    /// QTMCP_THREADED is set to 1. In WorkerThread mode tool handlers, resource
+    /// SONDE_THREADED is set to 1. In WorkerThread mode tool handlers, resource
     /// readers and cancel callbacks still run on the server's thread, so tools
     /// need no changes; see notes/design/0015-threaded-transport.md.
     bool setThreading(ServerThreading threading);
@@ -230,4 +230,4 @@ private:
     std::unique_ptr<ServerPrivate> d; ///< Implementation.
 };
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -1,5 +1,5 @@
 #!/bin/sh
-# QtMcp's pre-commit hook: runs `tools/check.py pre-commit`. Install with `mise run setup` or
+# Sonde's pre-commit hook: runs `tools/check.py pre-commit`. Install with `mise run setup` or
 # `python3 tools/check.py hooks`; skip once with `git commit --no-verify`.
 # Inside a mise environment this uses mise's Python and the pinned clang-format.
 root=$(git rev-parse --show-toplevel) || exit 1

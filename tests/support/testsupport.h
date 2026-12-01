@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file testsupport.h
-/// @brief Helpers shared by the QtMcp unit tests: event-loop waiting and
+/// @brief Helpers shared by the Sonde unit tests: event-loop waiting and
 ///        in-process MCP clients for the local-socket and HTTP transports.
 
 #include <QtCore/QByteArray>
@@ -20,7 +20,7 @@
 #include <functional>
 #include <memory>
 
-namespace QtMcpTest {
+namespace SondeTest {
 
 /// @brief Runs the event loop until @p predicate is true or @p timeoutMs expires.
 /// @return Whether the predicate became true.
@@ -171,4 +171,4 @@ private:
     QList<QJsonObject> m_messages; ///< Parsed data: payloads.
 };
 
-} // namespace QtMcpTest
+} // namespace SondeTest

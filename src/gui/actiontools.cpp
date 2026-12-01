@@ -1,10 +1,10 @@
 /// @file actiontools.cpp
 /// @brief The list_actions tool: the application's commands (QAction, Qt Quick Controls Action).
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/guitools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/guiintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QSet>
@@ -12,7 +12,7 @@
 #include <QtGui/QKeySequence>
 #include <QtGui/QWindow>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -263,4 +263,4 @@ void installActionTools(Server &server)
     server.addTool(def, listActions);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

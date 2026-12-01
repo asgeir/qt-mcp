@@ -1,14 +1,14 @@
-# Doxygen configuration for QtMcp.
+# Doxygen configuration for Sonde.
 #
 #   cmake --build build --target docs      (output in build/docs)
-#   QTMCP_DOCS_OUT=out doxygen Doxyfile    (manual run)
+#   SONDE_DOCS_OUT=out doxygen Doxyfile    (manual run)
 #
 # Every class, function and member, including private and internal ones, must
 # be documented: undocumented entities are warnings and warnings are errors.
 
-PROJECT_NAME           = QtMcp
+PROJECT_NAME           = Sonde
 PROJECT_BRIEF          = "Embeddable Model Context Protocol server for Qt applications"
-OUTPUT_DIRECTORY       = $(QTMCP_DOCS_OUT)
+OUTPUT_DIRECTORY       = $(SONDE_DOCS_OUT)
 
 # The guides in notes/ are Markdown for GitHub, editors and agents, and are not
 # processed (Doxygen cannot resolve their GitHub-style anchors).
@@ -17,7 +17,7 @@ FILE_PATTERNS          = *.h *.cpp *.md
 EXCLUDE_PATTERNS       = */smoke_test.py
 # GoogleTest case bodies (TEST/TEST_F) are named by their test names and are
 # not API; fixtures and helpers in the test files are still checked.
-EXCLUDE_SYMBOLS        = qtmcp_test_*
+EXCLUDE_SYMBOLS        = sonde_test_*
 RECURSIVE              = YES
 USE_MDFILE_AS_MAINPAGE = notes/api-reference.md
 
@@ -41,10 +41,10 @@ WARN_AS_ERROR          = FAIL_ON_WARNINGS
 ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
-PREDEFINED             = QTMCP_CORE_EXPORT= \
-                         QTMCP_GUI_EXPORT= \
-                         QTMCP_WIDGETS_EXPORT= \
-                         QTMCP_QUICK_EXPORT= \
+PREDEFINED             = SONDE_CORE_EXPORT= \
+                         SONDE_GUI_EXPORT= \
+                         SONDE_WIDGETS_EXPORT= \
+                         SONDE_QUICK_EXPORT= \
                          Q_GUI_EXPORT= \
                          Q_OBJECT= \
                          Q_GADGET= \
@@ -61,8 +61,8 @@ PREDEFINED             = QTMCP_CORE_EXPORT= \
                          "Q_DECLARE_METATYPE(x)=" \
                          "Q_DECLARE_OPERATORS_FOR_FLAGS(x)=" \
                          "Q_LOGGING_CATEGORY(a,b)=" \
-                         "TEST(a,b)=void qtmcp_test_##a##_##b()" \
-                         "TEST_F(a,b)=void qtmcp_test_##a##_##b()" \
+                         "TEST(a,b)=void sonde_test_##a##_##b()" \
+                         "TEST_F(a,b)=void sonde_test_##a##_##b()" \
                          Q_OS_UNIX
 
 GENERATE_HTML          = YES

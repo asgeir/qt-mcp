@@ -26,7 +26,7 @@ object's overflow, and which popups are open below an object?
 
 ## Motivation
 
-The question came from someone using QtMcp on a QML viewer: "which items
+The question came from someone using Sonde on a QML viewer: "which items
 overflow below this panel?" `object_layout` answers it for one item ("extends
 outside its parent"). For a subtree, the agent has to walk the tree and call
 `object_layout` or `object_inspect` on each item, and then do the geometry
@@ -263,7 +263,7 @@ All in "Add layout_overflow: what sticks out of a panel, and why"
 
 - `src/gui/overflowtools.cpp` (the tool and the walk)
 - `src/gui/windowtools.cpp` (`object_layout`, `window_resize`)
-- `src/gui/qtmcp/guiintegration.h` (`GuiIntegration`)
+- `src/gui/sonde/guiintegration.h` (`GuiIntegration`)
 - `src/quick/quickintegration.cpp` (`clipJson`, `itemNotes`)
 - `src/widgets/widgetsintegration.cpp` (`layoutInfo`)
 - `tests/gui/test_overflow.cpp`

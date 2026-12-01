@@ -1,16 +1,16 @@
 #pragma once
 
 /// @file instance_p.h
-/// @brief Private: the `{instance}` placeholder in QTMCP_LOCAL and QTMCP_HTTP (design 0018).
+/// @brief Private: the `{instance}` placeholder in SONDE_LOCAL and SONDE_HTTP (design 0018).
 
-#include <qtmcp/qtmcp_core_export.h>
+#include <sonde/sonde_core_export.h>
 
 #include <QtCore/QString>
 #include <QtNetwork/QHostAddress>
 
 #include <optional>
 
-namespace QtMcp::Instance {
+namespace Sonde::Instance {
 
 /// @brief The first port of the default `{instance}` range (design 0019: away from
 ///        common development ports, below the ephemeral and NodePort ranges).
@@ -18,7 +18,7 @@ constexpr quint16 kDefaultPortLow = 28600;
 /// @brief The last port of the default `{instance}` range.
 constexpr quint16 kDefaultPortHigh = 29599;
 
-/// @brief The ports `{instance}` in a QTMCP_HTTP value may use, and the first choice.
+/// @brief The ports `{instance}` in a SONDE_HTTP value may use, and the first choice.
 struct PortRange
 {
     quint16 low = kDefaultPortLow; ///< First port of the range.
@@ -31,10 +31,10 @@ struct PortRange
 ///        Windows reports for the file (GetFinalPathNameByHandleW, as Python's realpath
 ///        uses), which also expands 8.3 short names such as `RUNNER~1`. Used for the
 ///        instance key, app_info's executable and the paths trust grants store.
-QTMCP_CORE_EXPORT QString canonicalPath(const QString &path);
+SONDE_CORE_EXPORT QString canonicalPath(const QString &path);
 
 /// @brief canonicalPath() of the application's executable.
-QTMCP_CORE_EXPORT QString executablePath();
+SONDE_CORE_EXPORT QString executablePath();
 
 /// @brief The 33-bit number behind the instance key of @p path.
 quint64 keyBits(const QString &path);
@@ -57,4 +57,4 @@ quint16 freePort(const QHostAddress &host, const PortRange &range);
 /// @return The expanded value, or std::nullopt with @p error set if the range is invalid.
 std::optional<QString> expandHttp(const QString &value, QString *error);
 
-} // namespace QtMcp::Instance
+} // namespace Sonde::Instance

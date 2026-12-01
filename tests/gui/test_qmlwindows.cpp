@@ -2,13 +2,13 @@
 
 #include "guifixture.h"
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/objecttree.h>
+#include <sonde/eventsource.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QPointer>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
@@ -134,7 +134,7 @@ TEST_F(QmlWindowTest, ErrorsComeBackWithLines)
             << resultText(r).toStdString();
     r = open(QStringLiteral("import QtQuick\nItem { }"),
              { { QStringLiteral("objects"),
-                 QJsonObject{ { QStringLiteral("qtmcp"), QStringLiteral("button") } } } });
+                 QJsonObject{ { QStringLiteral("sonde"), QStringLiteral("button") } } } });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
     r = open(QStringLiteral("import QtQuick\nItem { }"),
              { { QStringLiteral("objects"), QJsonObject{ { QStringLiteral("x"), 3 } } } });
@@ -206,13 +206,13 @@ TEST_F(QmlWindowTest, ClosedByTheUserIsForgotten)
                         .contains(QStringLiteral("Closed 0")));
 }
 
-TEST_F(QmlWindowTest, QtMcpEventsReachTheQml)
+TEST_F(QmlWindowTest, SondeEventsReachTheQml)
 {
     auto *source = new EventSource(QStringLiteral("probe"));
     server.addEventSource(source);
     const QPointer<QQuickWindow> w = windowOf(open(QStringLiteral(
             "import QtQuick\nItem { id: root; objectName: 'sink'; property string last\n"
-            "  Connections { target: qtmcp; function onEvent(e) { if (e.source === 'probe') "
+            "  Connections { target: sonde; function onEvent(e) { if (e.source === 'probe') "
             "root.last = e.message } } }")));
     ASSERT_FALSE(w.isNull());
     source->emitEvent(LogLevel::Warning, QStringLiteral("hello from C++"));
@@ -274,7 +274,7 @@ TEST_F(QmlWindowTest, EventSourcesAddedLaterReachTheQml)
     // Regression: only the sources present when the window opened were followed.
     const QPointer<QQuickWindow> w = windowOf(open(QStringLiteral(
             "import QtQuick\nItem { id: root; objectName: 'lateSink'; property string last\n"
-            "  Connections { target: qtmcp; function onEvent(e) { if (e.source === 'late') "
+            "  Connections { target: sonde; function onEvent(e) { if (e.source === 'late') "
             "root.last = e.message } } }")));
     ASSERT_FALSE(w.isNull());
     auto *late = new EventSource(QStringLiteral("late"));

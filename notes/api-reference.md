@@ -1,4 +1,4 @@
-# QtMcp API reference
+# Sonde API reference
 
 This is the front page of the generated API reference, and a map of the public
 API. To generate the reference:
@@ -15,39 +15,39 @@ the generated reference.
 
 ## Public headers
 
-Everything you need is in these headers, included as `<qtmcp/...>`. Anything
+Everything you need is in these headers, included as `<sonde/...>`. Anything
 else, such as `server_p.h`, is internal and may change without notice.
 
 | Header | Library | Main entry points |
 |--------|---------|-------------------|
-| `qtmcp/server.h` | QtMcp::Core | QtMcp::Server: listen, register tools and resources, add event sources; QtMcp::ServerLimits: caps on sessions, connections, request size and time, concurrent calls, and in WorkerThread mode the time the main thread has to start one; QtMcp::ServerThreading: transports on a worker thread |
-| `qtmcp/types.h` | QtMcp::Core | QtMcp::ToolDefinition, QtMcp::ToolResult, QtMcp::ToolCall, QtMcp::ResourceDefinition, QtMcp::ResourceContents, QtMcp::Event, QtMcp::LogLevel |
-| `qtmcp/eventsource.h` | QtMcp::Core | QtMcp::EventSource |
-| `qtmcp/logeventsource.h` | QtMcp::Core | QtMcp::LogEventSource |
-| `qtmcp/stalleventsource.h` | QtMcp::Core | QtMcp::StallEventSource: events when the main thread was blocked |
-| `qtmcp/objecttree.h` | QtMcp::Core | QtMcp::ObjectTree: object specs, tree providers, QVariant/JSON conversion |
-| `qtmcp/schema.h` | QtMcp::Core | QtMcp::Schema: helpers for tool argument schemas |
-| `qtmcp/introspectiontools.h` | QtMcp::Core | QtMcp::installIntrospectionTools(), QtMcp::installSignalTools(), QtMcp::installStateTools() |
-| `qtmcp/guitools.h` | QtMcp::Gui | QtMcp::installStandardTools(), QtMcp::installWindowTools(), QtMcp::installInputTools(), QtMcp::installActionTools(), QtMcp::installModelTools() |
-| `qtmcp/guiintegration.h` | QtMcp::Gui | QtMcp::GuiIntegration, QtMcp::Gui |
-| `qtmcp/widgetsintegration.h` | QtMcp::Widgets | QtMcp::installWidgetsIntegration() |
-| `qtmcp/quickintegration.h` | QtMcp::Quick | QtMcp::installQuickIntegration() |
-| `qtmcp/qmlwindowtools.h` | QtMcp::Quick | QtMcp::installQmlWindowTools(): ui_open_qml, ui_close, qml_templates, qml_template_save, qml_template_delete |
-| `qtmcp/qmltemplatetrust.h` | QtMcp::Quick | QtMcp::QmlTemplateTrust, QtMcp::TrustRequest, QtMcp::TrustFile: asking the application's user to trust a QML template |
-| `qtmcp/qmltools.h` | QtMcp::Quick | QtMcp::installQmlTools() (qml_eval, qml_binding and the window tools), QtMcp::installQmlEvalTool(), QtMcp::installQmlBindingTool() |
+| `sonde/server.h` | Sonde::Core | Sonde::Server: listen, register tools and resources, add event sources; Sonde::ServerLimits: caps on sessions, connections, request size and time, concurrent calls, and in WorkerThread mode the time the main thread has to start one; Sonde::ServerThreading: transports on a worker thread |
+| `sonde/types.h` | Sonde::Core | Sonde::ToolDefinition, Sonde::ToolResult, Sonde::ToolCall, Sonde::ResourceDefinition, Sonde::ResourceContents, Sonde::Event, Sonde::LogLevel |
+| `sonde/eventsource.h` | Sonde::Core | Sonde::EventSource |
+| `sonde/logeventsource.h` | Sonde::Core | Sonde::LogEventSource |
+| `sonde/stalleventsource.h` | Sonde::Core | Sonde::StallEventSource: events when the main thread was blocked |
+| `sonde/objecttree.h` | Sonde::Core | Sonde::ObjectTree: object specs, tree providers, QVariant/JSON conversion |
+| `sonde/schema.h` | Sonde::Core | Sonde::Schema: helpers for tool argument schemas |
+| `sonde/introspectiontools.h` | Sonde::Core | Sonde::installIntrospectionTools(), Sonde::installSignalTools(), Sonde::installStateTools() |
+| `sonde/guitools.h` | Sonde::Gui | Sonde::installStandardTools(), Sonde::installWindowTools(), Sonde::installInputTools(), Sonde::installActionTools(), Sonde::installModelTools() |
+| `sonde/guiintegration.h` | Sonde::Gui | Sonde::GuiIntegration, Sonde::Gui |
+| `sonde/widgetsintegration.h` | Sonde::Widgets | Sonde::installWidgetsIntegration() |
+| `sonde/quickintegration.h` | Sonde::Quick | Sonde::installQuickIntegration() |
+| `sonde/qmlwindowtools.h` | Sonde::Quick | Sonde::installQmlWindowTools(): ui_open_qml, ui_close, qml_templates, qml_template_save, qml_template_delete |
+| `sonde/qmltemplatetrust.h` | Sonde::Quick | Sonde::QmlTemplateTrust, Sonde::TrustRequest, Sonde::TrustFile: asking the application's user to trust a QML template |
+| `sonde/qmltools.h` | Sonde::Quick | Sonde::installQmlTools() (qml_eval, qml_binding and the window tools), Sonde::installQmlEvalTool(), Sonde::installQmlBindingTool() |
 
 ## The shortest working example
 
 ```cpp
-QtMcp::Server mcp;
-QtMcp::installWidgetsIntegration();
-QtMcp::installStandardTools(mcp);
-mcp.listenFromEnvironment();   // QTMCP_HTTP=8765 or QTMCP_LOCAL=name
+Sonde::Server mcp;
+Sonde::installWidgetsIntegration();
+Sonde::installStandardTools(mcp);
+mcp.listenFromEnvironment();   // SONDE_HTTP=8765 or SONDE_LOCAL=name
 ```
 
 ## Internal code in this reference
 
-The reference also documents internal classes (such as QtMcp::ServerPrivate,
-QtMcp::HttpTransport and QtMcp::ToolCallPrivate), test helpers (QtMcpTest) and
+The reference also documents internal classes (such as Sonde::ServerPrivate,
+Sonde::HttpTransport and Sonde::ToolCallPrivate), test helpers (SondeTest) and
 the examples, because the project requires every class and function to be
 documented. These are for contributors. Don't use them from application code.

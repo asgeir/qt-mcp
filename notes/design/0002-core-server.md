@@ -6,15 +6,15 @@
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
 | **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29), with fixes in "Convert gadgets to and from JSON, and refuse unknown tool arguments" (2026-11-29), "Fix code review findings: UB on client input, lifetimes, complexity" (2026-11-29), "Harden the server for release use, fuzz it, and document release builds" (2026-11-29) |
-| **Updated by** | [0007](0007-limits-hardening-fuzzing.md) (limits, parser split), [0010](0010-agent-loop.md) (`qtmcp-bridge --reconnect`), [0015](0015-threaded-transport.md) (thread-safe ToolCall, catalog) |
+| **Updated by** | [0007](0007-limits-hardening-fuzzing.md) (limits, parser split), [0010](0010-agent-loop.md) (`sonde-bridge --reconnect`), [0015](0015-threaded-transport.md) (thread-safe ToolCall, catalog) |
 | **Related** | [0003](0003-object-tree.md), [0005](0005-events.md) |
 
 ## Summary
 
-`QtMcp::Server` is an MCP server that lives inside a Qt application.
+`Sonde::Server` is an MCP server that lives inside a Qt application.
 - It speaks JSON-RPC 2.0 over two transports: MCP's Streamable HTTP, on a
   hand-written HTTP/1.1 server, and newline-delimited JSON on a local
-  socket. A small `qtmcp-bridge` program connects the local socket to stdio.
+  socket. A small `sonde-bridge` program connects the local socket to stdio.
 - Tools, resources and event sources are registered at run time.
 - Everything runs on the thread that owns the server.
 
@@ -35,9 +35,9 @@ Non-goals:
 ## Design
 
 - **Library split:**
-  - `QtMcp::Core`: the server, transports, registries, events and the
+  - `Sonde::Core`: the server, transports, registries, events and the
     object tree. Needs only QtCore and QtNetwork.
-  - `QtMcp::Gui`, `QtMcp::Widgets`, `QtMcp::Quick`: the tools that need a
+  - `Sonde::Gui`, `Sonde::Widgets`, `Sonde::Quick`: the tools that need a
     GUI ([0004](0004-gui-integrations-and-input.md)).
   - Static by default, so there is nothing extra to ship.
 - **Transports:**
@@ -50,7 +50,7 @@ Non-goals:
   - **Local socket:** one message per line, one session per connection,
     restricted to the current user (`UserAccessOption`). A stale socket file
     is replaced, but a live server is never taken over.
-  - **`qtmcp-bridge`:** stdin and stdout to the local socket, for clients
+  - **`sonde-bridge`:** stdin and stdout to the local socket, for clients
     that only start stdio servers. `--wait` retries until the application
     is up.
 - **Dispatch** (`ServerPrivate::handleMessage`):
@@ -102,7 +102,7 @@ Non-goals:
   - A failed re-listen destroyed the working listener: the replacement is
     now built first.
   - Timestamps moved to 64 bits.
-- **"Add project documentation under notes/ and fix qtmcp-bridge --wait" (2026-11-29):** `qtmcp-bridge --wait myapp` treated `myapp` as the value of
+- **"Add project documentation under notes/ and fix qtmcp-bridge --wait" (2026-11-29):** `sonde-bridge --wait myapp` treated `myapp` as the value of
   `--wait`. The bridge also returned status 0 on a connection failure.
 - **"Harden the server for release use, fuzz it, and document release builds" (2026-11-29):** a fuzzer found that a message with an `id`, a `method` *and*
   a `result` crashed the application. The transports treated it as a

@@ -5,11 +5,11 @@
 #include "qmltemplates_p.h"
 #include "quickintegration_p.h"
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/qmlwindowtools.h>
-#include <qtmcp/schema.h>
+#include <sonde/eventsource.h>
+#include <sonde/guiintegration.h>
+#include <sonde/objecttree.h>
+#include <sonde/qmlwindowtools.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -25,7 +25,7 @@
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 using namespace QmlTemplates;
@@ -40,15 +40,15 @@ constexpr QSize kDefaultSize(400, 300);
 constexpr int kMinEdge = 50;
 constexpr int kMaxEdge = 4096; ///< See kMinEdge.
 /// @brief Dynamic property that marks the windows this tool created (list_windows shows it).
-constexpr const char *kMarker = "qtmcpCreatedWindow";
+constexpr const char *kMarker = "sondeCreatedWindow";
 /// @brief How long ui_open_qml waits for the user to answer a trust request.
 constexpr int kTrustAnswerMs = 2 * 60 * 1000;
 /// @brief Most trust requests for one call (each can find files the last one hid).
 constexpr int kMaxTrustRounds = 8;
 
-/// @brief The `qtmcp` object of every window's context: re-emits QtMcp's events for QML.
+/// @brief The `sonde` object of every window's context: re-emits Sonde's events for QML.
 ///
-/// `Connections { target: qtmcp; function onEvent(e) { ... } }` receives each
+/// `Connections { target: sonde; function onEvent(e) { ... } }` receives each
 /// event as it is emitted, as the same object events_read returns (with
 /// sequence 0: the server numbers events after this signal).
 class QmlEventBridge : public QObject
@@ -70,7 +70,7 @@ public:
                 continue;
             m_followed.insert(source);
             connect(source, &EventSource::eventOccurred, this,
-                    [this](const QtMcp::Event &e) { Q_EMIT event(e.toJson().toVariantMap()); });
+                    [this](const Sonde::Event &e) { Q_EMIT event(e.toJson().toVariantMap()); });
             connect(source, &QObject::destroyed, this,
                     [this, source] { m_followed.remove(source); });
         }
@@ -249,7 +249,7 @@ QString projectLibraryLine(const Locations &where)
     if (where.project.isEmpty()) {
         return QStringLiteral("Project library: none (no checkout, a directory with .qtmcp, "
                               ".qtmcp-run.json or .git, above the executable or the working "
-                              "directory; set QTMCP_QML_LIBRARY)");
+                              "directory; set SONDE_QML_LIBRARY)");
     }
     return QStringLiteral("Project library: %1 (%2%3)")
             .arg(where.project, where.projectFoundBy,
@@ -320,8 +320,8 @@ public:
           m_bridge(new QmlEventBridge(this)),
           m_trust(new QmlTemplateTrust(server))
     {
-        m_trust->setObjectName(QStringLiteral("qtmcpTemplateTrust"));
-        // Event sources added after a window opened reach `qtmcp` too: the server has no
+        m_trust->setObjectName(QStringLiteral("sondeTemplateTrust"));
+        // Event sources added after a window opened reach `sonde` too: the server has no
         // signal for new sources, so look for them once a second while windows are open.
         m_followTimer.setInterval(1000);
         connect(&m_followTimer, &QTimer::timeout, this, [this] {
@@ -370,7 +370,7 @@ public:
         QmlSource source;
         source.text = args.value(QStringLiteral("qml")).toString();
         source.url = QUrl(QStringLiteral("ui_open_qml-%1.qml").arg(m_created + 1));
-        source.defaultTitle = QStringLiteral("QtMcp window %1").arg(m_created + 1);
+        source.defaultTitle = QStringLiteral("Sonde window %1").arg(m_created + 1);
         // Text can still load library files by path; those are checked like a template's.
         m_guard.begin(locate());
         QList<TrustFile> untrusted;
@@ -710,7 +710,7 @@ private:
         for (auto it = objects.begin(); it != objects.end(); ++it) {
             if (!isObjectName(it.key())) {
                 *error = QStringLiteral("'%1' can't be a name in QML: use a lower-case identifier "
-                                        "other than 'qtmcp'")
+                                        "other than 'sonde'")
                                  .arg(it.key());
                 return std::nullopt;
             }
@@ -784,7 +784,7 @@ private:
         }
         m_bridge->follow(m_server->eventSources());
         m_followTimer.start();
-        w.context->setContextProperty(QStringLiteral("qtmcp"), m_bridge);
+        w.context->setContextProperty(QStringLiteral("sonde"), m_bridge);
 
         QStringList warnings;
         const auto collect = connect(
@@ -1000,7 +1000,7 @@ private:
     }
 
     Server *m_server; ///< The server whose event sources the windows see.
-    QmlEventBridge *m_bridge; ///< The `qtmcp` context property (a child).
+    QmlEventBridge *m_bridge; ///< The `sonde` context property (a child).
     QmlTemplateTrust *m_trust; ///< Asks the application's user for trust (a child of the server).
     LibraryGuard m_guard; ///< Checks library files as the engine loads them.
     QQmlEngine *m_engine = nullptr; ///< Engine for the windows (a child), created on first use.
@@ -1026,8 +1026,8 @@ void addOpenTool(Server &server, QmlWindows *windows)
                     "orders.count`), react to their signals (`Connections { target: orders; "
                     "function onChanged() {} }`), or show their models. A template's header "
                     "gives default specs; 'objects' replaces them by name. A name becomes null "
-                    "if its object is destroyed. `qtmcp` is also available: `Connections { "
-                    "target: qtmcp; function onEvent(e) { ... } }` receives every QtMcp event "
+                    "if its object is destroyed. `sonde` is also available: `Connections { "
+                    "target: sonde; function onEvent(e) { ... } }` receives every Sonde event "
                     "(Qt log, signal watches, ...) as {source, level, category, message, data}. "
                     "The window doesn't take focus (unless acceptFocus) and stays above its "
                     "application window. QML errors come back with line and column. Use "
@@ -1053,7 +1053,7 @@ void addOpenTool(Server &server, QmlWindows *windows)
             { QStringLiteral("title"),
               Schema::property("string",
                                QStringLiteral("Window title (default: the QML's, else the "
-                                              "template's name or 'QtMcp window N').")) },
+                                              "template's name or 'Sonde window N').")) },
             { QStringLiteral("width"),
               Schema::property("integer",
                                QStringLiteral("Window width (default: the QML's, or 400).")) },
@@ -1086,7 +1086,7 @@ void addLibraryTools(Server &server, QmlWindows *windows)
     const auto libraryProperty = Schema::property(
             "string",
             QStringLiteral("'project' (.qtmcp/qml/ in the checkout, committed with the code) or "
-                           "'user' (~/.config/qtmcp/qml/, for windows that suit any "
+                           "'user' (~/.config/sonde/qml/, for windows that suit any "
                            "application)."));
 
     ToolDefinition list;
@@ -1109,7 +1109,7 @@ void addLibraryTools(Server &server, QmlWindows *windows)
             "Save a QML window as a template, to open later with ui_open_qml {\"template\": "
             "name}, or a component that templates in the same library import with `import "
             "\"components\"`. A template starts with a header of comment lines: '// "
-            "qtmcp-template', '// description: <one line>', then optionally '// object: <name> = "
+            "sonde-template', '// description: <one line>', then optionally '// object: <name> = "
             "<default object spec>' (name? if it may be missing) and '// written-for: "
             "<application>'. The QML is compiled first and not saved if it has errors. What "
             "you save is trusted in this checkout only; elsewhere the user has to trust it. "
@@ -1142,7 +1142,7 @@ void addLibraryTools(Server &server, QmlWindows *windows)
 QmlTemplateTrust *installQmlWindowTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("ui_open_qml"))) {
-        return server.findChild<QmlTemplateTrust *>(QStringLiteral("qtmcpTemplateTrust"),
+        return server.findChild<QmlTemplateTrust *>(QStringLiteral("sondeTemplateTrust"),
                                                     Qt::FindDirectChildrenOnly);
     }
     // The windows are Qt Quick even in a Qt Widgets application, and mouse_click
@@ -1168,6 +1168,6 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
     return windows->trust();
 }
 
-} // namespace QtMcp
+} // namespace Sonde
 
 #include "qmlwindowtools.moc"

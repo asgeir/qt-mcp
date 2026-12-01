@@ -17,7 +17,7 @@
 #include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
 
-namespace QtMcp {
+namespace Sonde {
 
 // --- TrustRequest -----------------------------------------------------------
 
@@ -80,15 +80,15 @@ namespace QmlTemplates {
 namespace {
 
 /// @brief The first line of every template.
-constexpr QStringView kMarker = u"// qtmcp-template";
+constexpr QStringView kMarker = u"// sonde-template";
 /// @brief Longest template or component name.
 constexpr qsizetype kMaxNameLength = 64;
 /// @brief The "where" of a grant that applies in every checkout.
 constexpr QStringView kEverywhere = u"everywhere";
 
-/// @brief QtMcp's configuration directory: `$XDG_CONFIG_HOME/qtmcp` if that is set to an
-///        absolute path (on every platform), otherwise `~/.config/qtmcp` (Linux and macOS
-///        alike) or `%LOCALAPPDATA%/qtmcp` (Windows).
+/// @brief Sonde's configuration directory: `$XDG_CONFIG_HOME/sonde` if that is set to an
+///        absolute path (on every platform), otherwise `~/.config/sonde` (Linux and macOS
+///        alike) or `%LOCALAPPDATA%/sonde` (Windows).
 QString configDirectory()
 {
     const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
@@ -102,7 +102,7 @@ QString configDirectory()
         base = QDir::homePath() + QStringLiteral("/.config");
 #endif
     }
-    return QDir::cleanPath(base + QStringLiteral("/qtmcp"));
+    return QDir::cleanPath(base + QStringLiteral("/sonde"));
 }
 
 /// @brief @p path made canonical if it exists, otherwise only absolute and clean.
@@ -140,7 +140,7 @@ bool parseObjectSlot(const QString &value, ObjectSlot *slot, QString *error)
         slot->name.chop(1);
     if (!isObjectName(slot->name)) {
         *error = QStringLiteral("'%1' can't be an object's name: use a lower-case identifier "
-                                "other than 'qtmcp'")
+                                "other than 'sonde'")
                          .arg(slot->name);
         return false;
     }
@@ -192,7 +192,7 @@ std::optional<QJsonArray> readStore(const QString &file, QString *error)
     QJsonParseError parseError{ };
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        *error = QStringLiteral("%1 is not a trust file QtMcp wrote: %2")
+        *error = QStringLiteral("%1 is not a trust file Sonde wrote: %2")
                          .arg(file, parseError.errorString());
         return std::nullopt;
     }
@@ -216,7 +216,7 @@ std::optional<Header> parseHeader(const QString &qml, QString *error)
 {
     const QStringList lines = qml.split(QLatin1Char('\n'));
     if (lines.isEmpty() || QStringView(lines.first()).trimmed() != kMarker) {
-        *error = QStringLiteral("A template starts with the line '// qtmcp-template', then "
+        *error = QStringLiteral("A template starts with the line '// sonde-template', then "
                                 "'// description: <one line>', then optionally '// object: "
                                 "<name> = <object spec>' lines (name? for an optional one) "
                                 "and '// written-for: <application>'");
@@ -263,7 +263,7 @@ bool isComponentName(const QString &name)
 bool isObjectName(const QString &name)
 {
     static const QRegularExpression pattern(QStringLiteral("^[a-z_][A-Za-z0-9_]*$"));
-    return name != QLatin1StringView("qtmcp") && pattern.match(name).hasMatch();
+    return name != QLatin1StringView("sonde") && pattern.match(name).hasMatch();
 }
 
 QString Locations::scopeKey() const
@@ -277,15 +277,15 @@ Locations locate()
     Locations where;
     const QString config = configDirectory();
     where.user = config + QStringLiteral("/qml");
-    const QString trustFile = qEnvironmentVariable("QTMCP_TRUST_FILE");
+    const QString trustFile = qEnvironmentVariable("SONDE_TRUST_FILE");
     where.trustFile = trustFile.isEmpty() ? config + QStringLiteral("/trust.json")
                                           : QDir::cleanPath(QDir(trustFile).absolutePath());
 
-    const QString explicitLibrary = qEnvironmentVariable("QTMCP_QML_LIBRARY");
+    const QString explicitLibrary = qEnvironmentVariable("SONDE_QML_LIBRARY");
     if (!explicitLibrary.isEmpty()) {
         where.project = canonicalOrClean(explicitLibrary);
         where.checkoutRoot = where.project;
-        where.projectFoundBy = QStringLiteral("QTMCP_QML_LIBRARY");
+        where.projectFoundBy = QStringLiteral("SONDE_QML_LIBRARY");
         return where;
     }
 
@@ -467,9 +467,9 @@ QUrl LibraryGuard::intercept(const QUrl &path, DataType type)
         return path;
     // A local file that doesn't exist: fails at once, where an unknown scheme
     // might be tried over the network, asynchronously.
-    return QUrl::fromLocalFile(file + QStringLiteral(".untrusted-by-qtmcp"));
+    return QUrl::fromLocalFile(file + QStringLiteral(".untrusted-by-sonde"));
 }
 
 } // namespace QmlTemplates
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -8,12 +8,12 @@
 // deliberately left in the widget code: which parts are low on stock. The
 // walkthrough shows what a port runs into because of that. Run it with:
 //
-//   QTMCP_HTTP=8799 build/examples/parts-bin/parts-bin
+//   SONDE_HTTP=8799 build/examples/parts-bin/parts-bin
 
-#include <qtmcp/guitools.h>
-#include <qtmcp/qmltools.h>
-#include <qtmcp/server.h>
-#include <qtmcp/widgetsintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/qmltools.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
 
 #include <QtCore/QAbstractTableModel>
 #include <QtCore/QList>
@@ -409,18 +409,18 @@ static QList<Part> startingParts()
     };
 }
 
-/// @brief Starts the bin with the QtMcp debug server (QTMCP_HTTP / QTMCP_LOCAL).
+/// @brief Starts the bin with the Sonde debug server (SONDE_HTTP / SONDE_LOCAL).
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("parts-bin"));
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates)); // dollars, "0.50"
 
-    QtMcp::Server mcp;
-    QtMcp::installWidgetsIntegration();
-    QtMcp::installStandardTools(mcp);
+    Sonde::Server mcp;
+    Sonde::installWidgetsIntegration();
+    Sonde::installStandardTools(mcp);
     // ui_open_qml and the templates need Qt Quick, even in a widgets application.
-    QtMcp::installQmlTools(mcp);
+    Sonde::installQmlTools(mcp);
     mcp.listenFromEnvironment();
 
     // Children of the application, so the agent finds them by objectName.

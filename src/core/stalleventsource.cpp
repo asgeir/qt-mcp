@@ -1,9 +1,9 @@
 /// @file stalleventsource.cpp
-/// @brief QtMcp::StallEventSource.
+/// @brief Sonde::StallEventSource.
 
-#include <qtmcp/stalleventsource.h>
+#include <sonde/stalleventsource.h>
 
-namespace QtMcp {
+namespace Sonde {
 
 namespace {
 
@@ -40,4 +40,4 @@ void StallEventSource::tick()
                 { QStringLiteral("background"), background } });
 }
 
-} // namespace QtMcp
+} // namespace Sonde

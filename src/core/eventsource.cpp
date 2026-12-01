@@ -1,15 +1,15 @@
 /// @file eventsource.cpp
 /// @brief Implementation of EventSource.
 
-#include <qtmcp/eventsource.h>
+#include <sonde/eventsource.h>
 
 #include <utility>
 
-namespace QtMcp {
+namespace Sonde {
 
 EventSource::EventSource(QString name, QObject *parent) : QObject(parent), m_name(std::move(name))
 {
-    static const int id = qRegisterMetaType<QtMcp::Event>();
+    static const int id = qRegisterMetaType<Sonde::Event>();
     Q_UNUSED(id);
 }
 
@@ -31,4 +31,4 @@ void EventSource::emitEvent(LogLevel level, const QString &message, const QStrin
     Q_EMIT eventOccurred(e);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

@@ -1,13 +1,13 @@
 #pragma once
 
 /// @file eventsource.h
-/// @brief QtMcp::EventSource, the base class of event streams.
+/// @brief Sonde::EventSource, the base class of event streams.
 
-#include <qtmcp/types.h>
+#include <sonde/types.h>
 
 #include <QtCore/QObject>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Base class for anything that produces a stream of events for MCP clients.
 ///
@@ -19,11 +19,11 @@ namespace QtMcp {
 ///
 /// Use it directly or subclass it:
 /// @code
-/// auto *net = new QtMcp::EventSource("network");
+/// auto *net = new Sonde::EventSource("network");
 /// server.addEventSource(net);
-/// net->emitEvent(QtMcp::LogLevel::Warning, "Request timed out", "api");
+/// net->emitEvent(Sonde::LogLevel::Warning, "Request timed out", "api");
 /// @endcode
-class QTMCP_CORE_EXPORT EventSource : public QObject
+class SONDE_CORE_EXPORT EventSource : public QObject
 {
     Q_OBJECT
 public:
@@ -52,11 +52,11 @@ Q_SIGNALS:
     ///
     /// Emitted on the thread that called emitEvent(). Connect with a context
     /// object (the usual automatic connection) to receive it on that object's thread.
-    void eventOccurred(const QtMcp::Event &event);
+    void eventOccurred(const Sonde::Event &event);
 
 private:
     QString m_name; ///< Source name.
     QString m_description; ///< Description for tools.
 };
 
-} // namespace QtMcp
+} // namespace Sonde

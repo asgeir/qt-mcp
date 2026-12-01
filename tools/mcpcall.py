@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mcpcall: call MCP tools on a QtMcp HTTP server from the command line.
+"""mcpcall: call MCP tools on a Sonde HTTP server from the command line.
 
 Usage:
     mcpcall.py list                          list the server's tools, one line each
@@ -9,11 +9,11 @@ Usage:
     mcpcall.py reset                         forget the session (start a new one)
 
 Options (before the command):
-    --url URL       server endpoint (default: $QTMCP_URL, else the "url" in the nearest
+    --url URL       server endpoint (default: $SONDE_URL, else the "url" in the nearest
                     .qtmcp-run/endpoint.json, which qtmcp-run writes, else
                     http://127.0.0.1:8765/mcp)
     --image PATH    where to save images in the result (default: mcpcall-<n>.png)
-    --token TOKEN   bearer token, if the server requires one (default: $QTMCP_TOKEN)
+    --token TOKEN   bearer token, if the server requires one (default: $SONDE_TOKEN)
 
 Examples:
     mcpcall.py screenshot
@@ -58,7 +58,7 @@ def write_private(path, text):
         f.write(text)
 
 
-TOKEN = os.environ.get("QTMCP_TOKEN", "")
+TOKEN = os.environ.get("SONDE_TOKEN", "")
 EXPECTED_EXECUTABLE = None  # with a URL from endpoint.json: the build it belongs to
 
 
@@ -74,7 +74,7 @@ def post(url, message, session=None):
     response = conn.getresponse()
     body = response.read()
     if response.status == 401:
-        sys.exit("mcpcall: the server refused the request: it needs the right bearer token (pass --token or set QTMCP_TOKEN)")
+        sys.exit("mcpcall: the server refused the request: it needs the right bearer token (pass --token or set SONDE_TOKEN)")
     if "json" not in (response.getheader("Content-Type") or ""):
         return response.status, response.getheader("Mcp-Session-Id"), (body.decode(errors="replace") or None)
     return response.status, response.getheader("Mcp-Session-Id"), (json.loads(body) if body else None)
@@ -181,7 +181,7 @@ def endpoint_url():
 
 def main():
     args = sys.argv[1:]
-    url = os.environ.get("QTMCP_URL")
+    url = os.environ.get("SONDE_URL")
     if not url:
         global EXPECTED_EXECUTABLE
         url, EXPECTED_EXECUTABLE = endpoint_url()

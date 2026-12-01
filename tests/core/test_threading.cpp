@@ -1,10 +1,10 @@
 // WorkerThread mode: the transports and sessions on a worker thread (design 0015, phase 3).
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/logeventsource.h>
-#include <qtmcp/server.h>
-#include <qtmcp/stalleventsource.h>
+#include <sonde/eventsource.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/logeventsource.h>
+#include <sonde/server.h>
+#include <sonde/stalleventsource.h>
 
 #include "testsupport.h"
 
@@ -19,8 +19,8 @@
 #include <atomic>
 #include <thread>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 
@@ -401,7 +401,7 @@ TEST(Threading, AppStatusInGuiThreadModeSaysSo)
     const QJsonObject status = r.value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(status.value(QStringLiteral("threading")).toString(), QStringLiteral("GuiThread"));
     EXPECT_TRUE(status.value(QStringLiteral("mainThreadResponding")).toBool());
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("QTMCP_THREADED=1")))
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("SONDE_THREADED=1")))
             << resultText(r).toStdString();
 }
 

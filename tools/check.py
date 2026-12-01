@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""QtMcp's code-hygiene checks, shared by the git hooks and the mise tasks.
+"""Sonde's code-hygiene checks, shared by the git hooks and the mise tasks.
 
     python3 tools/check.py <command>
 
@@ -7,11 +7,11 @@ Commands:
     format        format every tracked C++ file in place (Qt style, .clang-format)
     format-check  fail if any tracked C++ file isn't formatted
     test          build, then the unit tests and the end-to-end smoke test
-    smoke-threaded  the smoke test with QTMCP_THREADED=1 (after test)
+    smoke-threaded  the smoke test with SONDE_THREADED=1 (after test)
     lint          clang-tidy, Doxygen and the documentation link check
     pre-commit    what the pre-commit hook runs (see below)
     pre-push      what the pre-push hook runs: format-check, test, the smoke test
-                  again with QTMCP_THREADED=1, and lint
+                  again with SONDE_THREADED=1, and lint
     hooks         install the git hooks (git config core.hooksPath .githooks)
 
 pre-commit checks what is being committed:
@@ -23,11 +23,11 @@ pre-commit checks what is being committed:
     - if code or build files are staged: build, unit tests, smoke test
 
 Environment:
-    QTMCP_BUILD_DIR   the build directory to use (default: build); configured
+    SONDE_BUILD_DIR   the build directory to use (default: build); configured
                       as a Debug build with Ninja if it doesn't exist
     GITHUB_ACTIONS    when "true" (as GitHub sets it), a failing step's output is also
                       printed as an error annotation, readable without signing in
-    QTMCP_REQUIRE_TOOLS  if set, lint fails when clang-tidy or Doxygen wasn't found
+    SONDE_REQUIRE_TOOLS  if set, lint fails when clang-tidy or Doxygen wasn't found
                       when configuring, instead of skipping that check (as CI does)
     CLANG_FORMAT      the clang-format to use (default: the one on PATH, as
                       pinned by mise.toml, or Homebrew's LLVM)
@@ -184,7 +184,7 @@ def format_check():
 # --- build and tests ------------------------------------------------------------------
 
 def build_dir():
-    return ROOT / os.environ.get("QTMCP_BUILD_DIR", "build")
+    return ROOT / os.environ.get("SONDE_BUILD_DIR", "build")
 
 
 def build():
@@ -281,8 +281,8 @@ def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
 
 def smoke_test(threaded=False):
     """The end-to-end test; with threaded, with the server's transports on a worker thread."""
-    start = step("smoke test" + (" (QTMCP_THREADED=1)" if threaded else ""))
-    env = dict(os.environ, QTMCP_THREADED="1") if threaded else None
+    start = step("smoke test" + (" (SONDE_THREADED=1)" if threaded else ""))
+    env = dict(os.environ, SONDE_THREADED="1") if threaded else None
     ok, lines = run_watched([sys.executable, "tests/smoke_test.py", str(build_dir())], env=env)
     if not ok:
         show_failure(lines[-40:])
@@ -309,7 +309,7 @@ def cmake_target(name, label, crash_retries=0):
         if result.returncode == 0:
             return done(start, True, f"(retried {attempt}x after crashes)" if attempt else "")
         if "unknown target" in output:
-            if os.environ.get("QTMCP_REQUIRE_TOOLS"):
+            if os.environ.get("SONDE_REQUIRE_TOOLS"):
                 return done(start, False, f"no '{name}' target: its tool wasn't found when configuring")
             return done(start, True, f"skipped: no '{name}' target (its tool wasn't found when configuring)")
         if re.search(r"(warning|error):", output):

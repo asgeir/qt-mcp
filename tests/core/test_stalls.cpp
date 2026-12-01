@@ -1,6 +1,6 @@
 // StallEventSource.
 
-#include <qtmcp/stalleventsource.h>
+#include <sonde/stalleventsource.h>
 
 #include "testsupport.h"
 
@@ -10,8 +10,8 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 TEST(StallEventSource, ReportsABlockedThreadOnceItIsBack)
 {

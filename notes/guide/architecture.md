@@ -1,4 +1,4 @@
-# How QtMcp works
+# How Sonde works
 
 This guide explains how the library is put together: which code lives where,
 what happens to a request from the moment it arrives until it is answered, and
@@ -23,16 +23,16 @@ in the user guide.
 ```
  your application
  ────────────────────────────────────────────────────────────────────────
-  QtMcp::Widgets             QtMcp::Quick            (Qt Widgets / Qt Quick)
+  Sonde::Widgets             Sonde::Quick            (Qt Widgets / Qt Quick)
   WidgetsIntegration         QuickIntegration
           │                         │
           └────────── registered with ──────────┐
                                                 ▼
-  QtMcp::Gui                                     (QtGui)
+  Sonde::Gui                                     (QtGui)
   GuiIntegration registry · window tools · input tools
           │ uses
           ▼
-  QtMcp::Core                                    (QtCore + QtNetwork only)
+  Sonde::Core                                    (QtCore + QtNetwork only)
   Server ─ ServerPrivate: tools, resources, sessions, dispatch
      │         │
      │         ├── events: EventSource, LogEventSource, ring buffer
@@ -40,7 +40,7 @@ in the user guide.
      ├── HttpTransport   (QTcpServer, Streamable HTTP + SSE)
      └── LocalTransport  (QLocalServer, one JSON message per line)
  ────────────────────────────────────────────────────────────────────────
-  qtmcp-bridge: stdin/stdout ⇄ QLocalSocket   (separate executable)
+  sonde-bridge: stdin/stdout ⇄ QLocalSocket   (separate executable)
 ```
 
 Each library only depends on the ones below it. **Core must never depend on
@@ -50,48 +50,48 @@ that it can be dropped into any Qt application, including ones without a GUI.
 
 ## Where things are
 
-Public headers are in `src/<library>/qtmcp/` and are included as
-`<qtmcp/name.h>`. Everything else is internal.
+Public headers are in `src/<library>/sonde/` and are included as
+`<sonde/name.h>`. Everything else is internal.
 
 | File | What it contains |
 |------|------------------|
-| `src/core/qtmcp/types.h`, `types.cpp` | Value types: `ToolDefinition`, `ToolResult`, `ToolCall`, `ResourceDefinition`, `ResourceContents`, `Event`, `LogLevel` |
-| `src/core/qtmcp/server.h` | The public `Server` class |
+| `src/core/sonde/types.h`, `types.cpp` | Value types: `ToolDefinition`, `ToolResult`, `ToolCall`, `ResourceDefinition`, `ResourceContents`, `Event`, `LogLevel` |
+| `src/core/sonde/server.h` | The public `Server` class |
 | `src/core/server_p.h` | Internal declarations shared by the core `.cpp` files: `ServerPrivate`, `Session`, `ToolCallPrivate`, `EventFilter`, `HttpTransport`, `LocalTransport`, `JsonRpc` helpers |
 | `src/core/server.cpp` | `Server` methods, JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call`, argument validation, `ToolCall` |
-| `src/core/httpparser_p.h`, `httpparser.cpp` | `QtMcp::Http`: the HTTP/1.1 request parser, chunked decoding and the constant-time token check. Pure functions with no sockets, so they can be unit-tested and fuzzed directly |
+| `src/core/httpparser_p.h`, `httpparser.cpp` | `Sonde::Http`: the HTTP/1.1 request parser, chunked decoding and the constant-time token check. Pure functions with no sockets, so they can be unit-tested and fuzzed directly |
 | `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts |
 | `src/core/localtransport.cpp` | The local socket transport |
-| `src/core/qtmcp/eventsource.h`, `eventsource.cpp` | `EventSource` |
-| `src/core/qtmcp/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler, and the category filter behind `captureCategory()` |
+| `src/core/sonde/eventsource.h`, `eventsource.cpp` | `EventSource` |
+| `src/core/sonde/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler, and the category filter behind `captureCategory()` |
 | `src/core/events.cpp` | The event ring buffer, `events_read`, `events_wait`, `events://` resources, `Server::addEventSource` |
-| `src/core/qtmcp/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
-| `src/core/qtmcp/schema.h` | `QtMcp::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
-| `src/core/qtmcp/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
+| `src/core/sonde/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
+| `src/core/sonde/schema.h` | `Sonde::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
+| `src/core/sonde/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
 | `src/core/statetools.cpp` | `wait_until`, `state_snapshot`, `state_diff` (`installStateTools()`) |
-| `src/core/qtmcp/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
-| `src/core/qtmcp/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
-| `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `qtmcp_wordlist_p.h`; `tools/qtmcp-run` reads the same file |
+| `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
+| `src/core/sonde/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
+| `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`; `tools/qtmcp-run` reads the same file |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
 | `src/core/signaltrace.cpp` | `signal_trace`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
-| `src/gui/qtmcp/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
-| `src/gui/qtmcp/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `window_resize`, `screenshot`, `object_at`, `object_layout`, `installStandardTools()` |
+| `src/gui/sonde/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
+| `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `window_resize`, `screenshot`, `object_at`, `object_layout`, `installStandardTools()` |
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
 | `src/gui/actiontools.cpp` | `list_actions`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
-| `src/quick/qtmcp/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
+| `src/quick/sonde/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
 | `src/quick/qmlbindingtools.cpp` | `qml_binding` (design 0022) |
-| `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: QtMcp's own client of Qt's QML engine debug service, in the same process (design 0022) |
-| `src/quick/qtmcp/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML; `qml_templates`, `qml_template_save`, `qml_template_delete` (design 0023) |
-| `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `qtmcp/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
-| `tools/bridge/main.cpp` | `qtmcp-bridge` |
-| `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `qtmcp-bridge` in it with `docker exec` |
+| `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: Sonde's own client of Qt's QML engine debug service, in the same process (design 0022) |
+| `src/quick/sonde/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML; `qml_templates`, `qml_template_save`, `qml_template_delete` (design 0023) |
+| `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
+| `tools/bridge/main.cpp` | `sonde-bridge` |
+| `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `sonde-bridge` in it with `docker exec` |
 | `tools/mcpcall.py` | A command-line MCP client for calling tools by hand (Python, standard library only) |
-| `tools/qtmcp-run` | Builds, (re)starts and stops an application for an agent, and waits until QtMcp listens (see [agent-loop.md](agent-loop.md)) |
+| `tools/qtmcp-run` | Builds, (re)starts and stops an application for an agent, and waits until Sonde listens (see [agent-loop.md](agent-loop.md)) |
 | `templates/` | Files for users to copy: `.qtmcp-run.json`, VS Code tasks and launch configurations, CLion run configurations, agent instructions |
-| `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests QtMcp, runs `acme-orders` |
+| `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.qtmcp/qml/` holds that walkthrough's finished QML port. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
@@ -221,9 +221,9 @@ the server disconnects, unless it was started with `--reconnect`:
   a deadline (`--hold`, 15 s by default). A timer answers the expired ones
   with an error.
 - On reconnection, the handshake is written first, with ids of the bridge's
-  own (`"qtmcp-bridge:N"`). The answers to those ids are dropped instead of
+  own (`"sonde-bridge:N"`). The answers to those ids are dropped instead of
   being copied to stdout. Then the held lines are written, and the client
-  gets `tools/list_changed` and `resources/list_changed`. QtMcp declares
+  gets `tools/list_changed` and `resources/list_changed`. Sonde declares
   `listChanged` for both, so it is allowed to send those.
 - Retrying after a disconnection ignores `--wait-timeout`: the bridge waits
   for as long as the client is connected.
@@ -448,10 +448,10 @@ singleton. Its state lives in `state()` in `logeventsource.cpp`.
 - The previous handler is called afterwards, so console output keeps
   working, and it is reinstalled when the source is destroyed.
 - A second instance is inactive (`isActive()` is false) and does nothing.
-- **Categories for QtMcp only** (`captureCategory()`): a category filter
+- **Categories for Sonde only** (`captureCategory()`): a category filter
   (`QLoggingCategory::installFilter()`) asks the previous filter first,
   records whether the application's rules enabled each level of a captured
-  category, then turns the levels QtMcp wants on, but only while a source is
+  category, then turns the levels Sonde wants on, but only while a source is
   active. The handler doesn't pass a captured category's message on at a
   level the application's rules left off. Qt has no call to re-run the
   filters, but installing a filter applies it to every category, so
@@ -558,7 +558,7 @@ differs from its `QObject` tree.
 `GuiIntegration` is an interface with five optional hooks: `grabWindow`,
 `objectGeometry`, `objectForWindow`, `children` and `objectAt`. Integrations
 are kept in a process-wide list and asked in registration order until one
-handles the request. That is how `QtMcp::Gui` supports Widgets and Quick
+handles the request. That is how `Sonde::Gui` supports Widgets and Quick
 without depending on them.
 
 `Gui::findWindow()` resolves a window spec. An empty spec tries the focus
@@ -588,7 +588,7 @@ mapping whenever it is not 1:1.
   header.
 - Wheel events use a plain `QWheelEvent` and `sendEvent`. QtTest's wheel hook
   (`qt_handleWheelEvent`) is more recent than the mouse and key hooks, and
-  may not exist in every Qt version QtMcp supports.
+  may not exist in every Qt version Sonde supports.
 - `PointerState` remembers which buttons the tools are holding and keeps a
   synthetic, increasing event clock. After every click the clock jumps past
   the double-click interval, so two separate `mouse_click` calls are never
@@ -646,7 +646,7 @@ the windows made with it.
 - **Creating one.** A `QQmlComponent` is compiled from the client's text
   (`setData`, with a made-up URL so errors say `ui_open_qml-N.qml:line:col`).
   It is created in a child `QQmlContext` holding the named objects and
-  `qtmcp`, a `QmlEventBridge` that re-emits every event source's
+  `sonde`, a `QmlEventBridge` that re-emits every event source's
   `eventOccurred`. The engine's `warnings` signal is collected while the
   component is created and returned to the client.
 - **The window.** An `Item` root gets a `QQuickWindow` made around it, and
@@ -668,7 +668,7 @@ the windows made with it.
   cache is cleared before each load, so a changed file is read and checked
   again. `ui_open_qml` is an async tool, so it can wait for
   `QmlTemplateTrust::trustRequested` to be answered.
-- **Marking.** A dynamic property, `qtmcpCreatedWindow`, marks the window.
+- **Marking.** A dynamic property, `sondeCreatedWindow`, marks the window.
   `list_windows` reports it, and `defaultWindow()` in `guiintegration.cpp`
   skips it, so input and screenshots without a `window` argument still go to
   the application.
@@ -725,7 +725,7 @@ comes from.
 ### The QML debug client (`qmldebugclient.cpp`)
 
 `qml_binding` needs to know which properties declared in QML are bound, and
-only QtQml knows. Rather than its private headers, QtMcp asks Qt's QML
+only QtQml knows. Rather than its private headers, Sonde asks Qt's QML
 engine debug service, the one Qt Creator's QML inspector uses (design 0022):
 
 - **Starting:** `installQuickIntegration()` opens a `QLocalServer`, turns QML
@@ -765,8 +765,8 @@ Keep these true when you change the code. Reviewers check them
      callback.
    - **The sessions' thread** owns the transports and sessions, and does the
      dispatch. That's the same thread by default (GuiThread mode); with
-     `setThreading(WorkerThread)` or `QTMCP_THREADED=1`, it's the
-     "qtmcp-io" worker.
+     `setThreading(WorkerThread)` or `SONDE_THREADED=1`, it's the
+     "sonde-io" worker.
    - **Crossing between them:** `homeLink` (to the server's thread) and
      `ioLink` (to the sessions' thread), and `runOnIo()` when the server's
      thread needs an answer.
@@ -816,7 +816,7 @@ Keep these true when you change the code. Reviewers check them
 | You are adding... | Put it in |
 |-------------------|-----------|
 | A protocol feature (a new MCP method) | `ServerPrivate::handleMessage` in `server.cpp`, plus a capability in `handleInitialize` if MCP requires one |
-| A tool that needs only QtCore | A new `src/core/<name>tools.cpp` with an `install<Name>Tools(Server&)` function declared in a public header in `src/core/qtmcp/` |
+| A tool that needs only QtCore | A new `src/core/<name>tools.cpp` with an `install<Name>Tools(Server&)` function declared in a public header in `src/core/sonde/` |
 | A tool that needs QtGui | `src/gui/`, following `windowtools.cpp` |
 | Support for another UI toolkit | A new `GuiIntegration` subclass in its own library, following `src/widgets/` |
 | A new kind of event | An `EventSource` (subclass it if it needs to hook into something, like `LogEventSource`) |

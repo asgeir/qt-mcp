@@ -6,8 +6,8 @@
 
 #include "httpparser_p.h"
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/server.h>
+#include <sonde/eventsource.h>
+#include <sonde/server.h>
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
@@ -33,7 +33,7 @@ class QTcpServer;
 class QTcpSocket;
 QT_END_NAMESPACE
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief @p value as compact JSON text, e.g. `"abc"`, `42` or `{"x":1}`.
 inline QString jsonText(const QJsonValue &value)
@@ -617,4 +617,4 @@ private:
     QLocalServer *m_server = nullptr; ///< Listening socket.
 };
 
-} // namespace QtMcp
+} // namespace Sonde

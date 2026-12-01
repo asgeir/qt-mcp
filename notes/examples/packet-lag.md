@@ -59,7 +59,7 @@ monitor with [qtmcp-run](../guide/agent-loop.md):
 
 ```bash
 cd examples/pump-monitor && python3 ../../tools/qtmcp-run start && cd ../..
-export QTMCP_URL=http://127.0.0.1:8799/mcp
+export SONDE_URL=http://127.0.0.1:8799/mcp
 mcp() { python3 tools/mcpcall.py "$@"; }
 ```
 
@@ -347,7 +347,7 @@ sent #31 pump-2 4.1
 - Put a timestamp in the data, if the protocol allows it. "How old is this
   when we handle it?" answers a lot of questions.
 - Install `installQmlWindowTools()` in debug builds. A Widgets application
-  needs `QtMcp::Quick` linked, as this one does.
+  needs `Sonde::Quick` linked, as this one does.
 
 ## Cleaning up
 

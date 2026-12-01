@@ -8,10 +8,10 @@
 // shortcut matching. The functions are not public API but QtTest depends on
 // them, which keeps them stable across Qt 6 releases.
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/guitools.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/guiintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
@@ -39,7 +39,7 @@ Q_GUI_EXPORT void qt_handleKeyEvent(QWindow *w, QEvent::Type t, int k, Qt::Keybo
                                     const QString &text, bool autorep, ushort count);
 QT_END_NAMESPACE
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -1191,4 +1191,4 @@ void installInputTools(Server &server)
     installKeyboardTools(server);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

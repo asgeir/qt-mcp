@@ -1,20 +1,20 @@
 /// @file main.cpp
-/// @brief Qt Widgets demo application with the QtMcp debug server embedded.
+/// @brief Qt Widgets demo application with the Sonde debug server embedded.
 
-// A small Qt Widgets application with the QtMcp debug server embedded.
+// A small Qt Widgets application with the Sonde debug server embedded.
 //
-//   qtmcp-widgets-demo [--port 8765] [--local qtmcp-widgets-demo]
+//   sonde-widgets-demo [--port 8765] [--local sonde-widgets-demo]
 //
 // Then, for example:
 //   claude mcp add --transport http widgets-demo http://127.0.0.1:8765/mcp
-//   claude mcp add widgets-demo -- qtmcp-bridge --wait qtmcp-widgets-demo
+//   claude mcp add widgets-demo -- sonde-bridge --wait sonde-widgets-demo
 
-#include <qtmcp/guitools.h>
-#ifdef QTMCP_DEMO_QML_WINDOWS
-#  include <qtmcp/qmltools.h>
+#include <sonde/guitools.h>
+#ifdef SONDE_DEMO_QML_WINDOWS
+#  include <sonde/qmltools.h>
 #endif
-#include <qtmcp/server.h>
-#include <qtmcp/widgetsintegration.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
 
 #include <QtCore/QCommandLineParser>
 #include <QtCore/QLoggingCategory>
@@ -42,7 +42,7 @@ public:
     MainWindow()
     {
         setObjectName(QStringLiteral("mainWindow"));
-        setWindowTitle(QStringLiteral("QtMcp Widgets Demo"));
+        setWindowTitle(QStringLiteral("Sonde Widgets Demo"));
 
         auto *central = new QWidget;
         auto *form = new QFormLayout;
@@ -111,7 +111,7 @@ public:
                                          });
         clear->setObjectName(QStringLiteral("clearAction"));
         file->addAction(QStringLiteral("&About"), this, [this] {
-            QMessageBox::about(this, QStringLiteral("About"), QStringLiteral("QtMcp demo"));
+            QMessageBox::about(this, QStringLiteral("About"), QStringLiteral("Sonde demo"));
         });
 
         statusBar()->showMessage(QStringLiteral("Ready"));
@@ -119,11 +119,11 @@ public:
     }
 };
 
-/// @brief Starts the demo with MCP listeners from QTMCP_* variables or --port/--local.
+/// @brief Starts the demo with MCP listeners from SONDE_* variables or --port/--local.
 int main(int argc, char **argv)
 {
     const QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("qtmcp-widgets-demo"));
+    QApplication::setApplicationName(QStringLiteral("sonde-widgets-demo"));
     QApplication::setApplicationVersion(QStringLiteral("1.0"));
     QLoggingCategory::setFilterRules(QStringLiteral("demo.*.debug=true"));
 
@@ -134,16 +134,16 @@ int main(int argc, char **argv)
                                         QStringLiteral("port"), QStringLiteral("8765"));
     const QCommandLineOption localOption(
             QStringLiteral("local"), QStringLiteral("Local socket name (empty = disabled)."),
-            QStringLiteral("name"), QStringLiteral("qtmcp-widgets-demo"));
+            QStringLiteral("name"), QStringLiteral("sonde-widgets-demo"));
     parser.addOptions({ portOption, localOption });
     parser.process(app);
 
     // --- the drop-in part ---------------------------------------------------
-    QtMcp::Server mcp;
-    QtMcp::installWidgetsIntegration();
-    QtMcp::installStandardTools(mcp);
-#ifdef QTMCP_DEMO_QML_WINDOWS
-    QtMcp::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
+    Sonde::Server mcp;
+    Sonde::installWidgetsIntegration();
+    Sonde::installStandardTools(mcp);
+#ifdef SONDE_DEMO_QML_WINDOWS
+    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
 #endif
     if (!mcp.listenFromEnvironment()) {
         if (const quint16 port = parser.value(portOption).toUShort())

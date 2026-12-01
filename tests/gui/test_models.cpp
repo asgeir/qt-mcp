@@ -2,7 +2,7 @@
 
 #include "guifixture.h"
 
-#include <qtmcp/objecttree.h>
+#include <sonde/objecttree.h>
 
 #include <QtCore/QStringListModel>
 #include <QtGui/QStandardItemModel>
@@ -10,8 +10,8 @@
 #include <QtWidgets/QTableView>
 #include <QtWidgets/QTreeView>
 
-using namespace QtMcp;
-using namespace QtMcpTest;
+using namespace Sonde;
+using namespace SondeTest;
 
 namespace {
 

@@ -1,14 +1,14 @@
 #pragma once
 
 /// @file qmltools.h
-/// @brief The qml_eval and qml_binding tools, and installQmlTools(): everything in QtMcp::Quick
+/// @brief The qml_eval and qml_binding tools, and installQmlTools(): everything in Sonde::Quick
 ///        that needs a server.
 
-#include <qtmcp/qmlwindowtools.h>
-#include <qtmcp/qtmcp_quick_export.h>
-#include <qtmcp/server.h>
+#include <sonde/qmlwindowtools.h>
+#include <sonde/sonde_quick_export.h>
+#include <sonde/server.h>
 
-namespace QtMcp {
+namespace Sonde {
 
 /// @brief Registers qml_eval on @p server.
 ///
@@ -18,7 +18,7 @@ namespace QtMcp {
 /// run longer than the time limit (QJSEngine::setInterrupted()), so a runaway
 /// loop doesn't freeze the application. Like object_invoke, it runs client
 /// code: install it in debug builds only.
-QTMCP_QUICK_EXPORT void installQmlEvalTool(Server &server);
+SONDE_QUICK_EXPORT void installQmlEvalTool(Server &server);
 
 /// @brief Registers qml_binding on @p server.
 ///
@@ -27,10 +27,10 @@ QTMCP_QUICK_EXPORT void installQmlEvalTool(Server &server);
 /// are covered through the QML engine debug service, which
 /// installQuickIntegration() turns on (design 0022); C++ properties declared
 /// BINDABLE through QBindable. It only reads.
-QTMCP_QUICK_EXPORT void installQmlBindingTool(Server &server);
+SONDE_QUICK_EXPORT void installQmlBindingTool(Server &server);
 
 /// @brief Registers qml_eval, qml_binding and the QML window tools (installQmlWindowTools()).
 /// @return What installQmlWindowTools() returns.
-QTMCP_QUICK_EXPORT QmlTemplateTrust *installQmlTools(Server &server);
+SONDE_QUICK_EXPORT QmlTemplateTrust *installQmlTools(Server &server);
 
-} // namespace QtMcp
+} // namespace Sonde

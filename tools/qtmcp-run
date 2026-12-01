@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """qtmcp-run: build, (re)start and stop a Qt application for an AI agent.
 
-    qtmcp-run start      build, stop any copy started earlier, start, wait until QtMcp listens
+    qtmcp-run start      build, stop any copy started earlier, start, wait until Sonde listens
     qtmcp-run restart    the same as start
     qtmcp-run stop       stop the copy started by qtmcp-run
     qtmcp-run status     whether it is running, its pid and endpoints
     qtmcp-run log [-n N] the last N lines (default 50) of the application's output
     qtmcp-run endpoint   this checkout's endpoints (no application needed)
-    qtmcp-run bridge     run qtmcp-bridge --reconnect on this checkout's socket, for .mcp.json
+    qtmcp-run bridge     run sonde-bridge --reconnect on this checkout's socket, for .mcp.json
     qtmcp-run trust NAME...       trust these QML templates or components (read them first)
     qtmcp-run trust --all         trust every file in the project's QML library
     qtmcp-run trust --list        what is trusted, and whether the files still match
@@ -28,7 +28,7 @@ The configuration is JSON. Paths and commands are relative to the file's directo
       "readyTimeout": 30
     }
 
-"local" and "http" set QTMCP_LOCAL and QTMCP_HTTP, so the application must call
+"local" and "http" set SONDE_LOCAL and SONDE_HTTP, so the application must call
 Server::listenFromEnvironment(). At least one of them is needed. qtmcp-run waits
 until each one accepts connections. "build" and "env" are optional.
 
@@ -46,8 +46,8 @@ application's path (an .app bundle is run and hashed as the binary inside it).
 With {instance}, a port that is taken is skipped: the application takes the
 next free one in the range (default 28600-29599), and qtmcp-run asks it which.
 The resolved endpoints are written to .qtmcp-run/endpoint.json,
-which mcpcall.py reads. "bridge" is the path of qtmcp-bridge, for `qtmcp-run
-bridge` (default: QtMcp's build directory, then next to qtmcp-run, as installed,
+which mcpcall.py reads. "bridge" is the path of sonde-bridge, for `qtmcp-run
+bridge` (default: Sonde's build directory, then next to qtmcp-run, as installed,
 then PATH).
 
 .qtmcp-run.local.json, next to the configuration and not in git, holds this
@@ -61,9 +61,9 @@ or application output only when something failed. Full output is kept in
 `trust` is for ui_open_qml's QML templates (design 0023): a template opens
 only if the user trusts its files' content. NAME is a template's name
 (frame-times), a component's (Plot, or components/Plot.qml). The project library
-is .qtmcp/qml/ in this checkout, or QTMCP_QML_LIBRARY; --user uses the user
-library (~/.config/qtmcp/qml/) instead. The trust file is ~/.config/qtmcp/trust.json,
-or QTMCP_TRUST_FILE, from this shell's environment: not the configuration's
+is .qtmcp/qml/ in this checkout, or SONDE_QML_LIBRARY; --user uses the user
+library (~/.config/sonde/qml/) instead. The trust file is ~/.config/sonde/trust.json,
+or SONDE_TRUST_FILE, from this shell's environment: not the configuration's
 "env", which may name paths inside a container. Trusted content is trusted in
 every checkout.
 
@@ -88,12 +88,12 @@ CONFIG_NAME = ".qtmcp-run.json"
 LOCAL_CONFIG_NAME = ".qtmcp-run.local.json"
 STATE_DIR = ".qtmcp-run"
 HERE = os.path.dirname(os.path.realpath(__file__))
-QTMCP_ROOT = os.path.dirname(HERE)  # a checkout of QtMcp, or the prefix it is installed in
+SONDE_ROOT = os.path.dirname(HERE)  # a checkout of Sonde, or the prefix it is installed in
 # In a checkout, next to the library's sources; installed, in share/ (design 0025).
-WORDLIST = next((path for path in (os.path.join(QTMCP_ROOT, "src", "core", "wordlist", "bip39-english.txt"),
-                                   os.path.join(QTMCP_ROOT, "share", "qtmcp", "wordlist", "bip39-english.txt"))
+WORDLIST = next((path for path in (os.path.join(SONDE_ROOT, "src", "core", "wordlist", "bip39-english.txt"),
+                                   os.path.join(SONDE_ROOT, "share", "sonde", "wordlist", "bip39-english.txt"))
                  if os.path.isfile(path)),
-                os.path.join(QTMCP_ROOT, "src", "core", "wordlist", "bip39-english.txt"))
+                os.path.join(SONDE_ROOT, "src", "core", "wordlist", "bip39-english.txt"))
 DEFAULT_PORTS = (28600, 29599)  # design 0019: away from common development ports
 INSTANCE_PORT = re.compile(r"\{instance(?::(\d+)-(\d+))?\}")
 
@@ -168,13 +168,13 @@ class Paths:
 # --- the instance key and the endpoints (design 0018) ----------------------------
 
 def key_bits(path):
-    """The 33-bit number behind the instance key of path: as QtMcp's Instance::keyBits()."""
+    """The 33-bit number behind the instance key of path: as Sonde's Instance::keyBits()."""
     digest = hashlib.sha1(path.encode("utf-8")).digest()
     return int.from_bytes(digest[:5], "big") >> 7
 
 
 def instance_key_for(path):
-    """The instance key of the executable at path: as QtMcp::instanceKeyFor()."""
+    """The instance key of the executable at path: as Sonde::instanceKeyFor()."""
     try:
         with open(WORDLIST, encoding="utf-8") as f:
             words = f.read().split()
@@ -510,7 +510,7 @@ def already_answering(ends):
 
 
 def app_info_over_http(port):
-    """app_info from the QtMcp server on port, or None."""
+    """app_info from the Sonde server on port, or None."""
     import http.client
     try:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
@@ -556,7 +556,7 @@ def app_info_exchange(stream):
 
 
 def app_info_over_socket(name):
-    """app_info from the QtMcp server on local socket name (a named pipe on Windows), or None."""
+    """app_info from the Sonde server on local socket name (a named pipe on Windows), or None."""
     if os.name == "nt":
         # A pipe opened as a file has no timeout: ask from a thread, and give up after 3 s.
         import threading
@@ -590,7 +590,7 @@ def structured(reply):
 
 
 def who_holds(ends):
-    """Says which application holds the endpoints, if it is a QtMcp application that answers."""
+    """Says which application holds the endpoints, if it is a Sonde application that answers."""
     info = (app_info_over_socket(ends.local) if ends.local else None) or \
            (app_info_over_http(ends.port) if ends.port else None)
     if not info:
@@ -604,8 +604,8 @@ def who_holds(ends):
 
 
 def listen_errors(paths):
-    """QtMcp's warnings about listeners that failed to start, from the application's output."""
-    markers = ("QtMcp: cannot listen", "QtMcp: local server name", "QtMcp: invalid")
+    """Sonde's warnings about listeners that failed to start, from the application's output."""
+    markers = ("Sonde: cannot listen", "Sonde: local server name", "Sonde: invalid")
     return [line.rstrip() for line in tail(paths.log, 200).splitlines() if line.startswith(markers)]
 
 
@@ -639,9 +639,9 @@ def start(config, paths, do_build):
     env = dict(os.environ)
     env.update({k: str(v) for k, v in config.get("env", {}).items()})
     if "local" in config:
-        env["QTMCP_LOCAL"] = str(config["local"])
+        env["SONDE_LOCAL"] = str(config["local"])
     if "http" in config:
-        env["QTMCP_HTTP"] = str(config["http"])
+        env["SONDE_HTTP"] = str(config["http"])
     with open(paths.log, "w", encoding="utf-8") as log:
         try:
             process = subprocess.Popen(run_command(config, paths.root), cwd=paths.root, env=env,
@@ -661,7 +661,7 @@ def start(config, paths, do_build):
             sys.exit(1)
         errors = listen_errors(paths)
         if errors:
-            print("the application is running, but QtMcp could not listen:\n" + "\n".join(errors))
+            print("the application is running, but Sonde could not listen:\n" + "\n".join(errors))
             sys.exit(1)
         ready = (not ends.local or local_socket_ready(ends.local)) and \
                 (not ends.port or ends.learn_port(process.pid))
@@ -708,22 +708,22 @@ def show_endpoint(config, paths):
 def find_bridge(config, root):
     if config.get("bridge"):
         return os.path.join(root, config["bridge"])
-    exe = "qtmcp-bridge.exe" if os.name == "nt" else "qtmcp-bridge"
+    exe = "sonde-bridge.exe" if os.name == "nt" else "sonde-bridge"
     # A checkout's build (Qt puts executables at the top of the build directory on
     # Windows), then next to this script, which is where an install puts both.
-    for candidate in (os.path.join(QTMCP_ROOT, "build", "tools", "bridge", exe),
-                      os.path.join(QTMCP_ROOT, "build", exe),
+    for candidate in (os.path.join(SONDE_ROOT, "build", "tools", "bridge", exe),
+                      os.path.join(SONDE_ROOT, "build", exe),
                       os.path.join(HERE, exe)):
         if os.path.isfile(candidate):
             return candidate
-    found = shutil.which("qtmcp-bridge")
+    found = shutil.which("sonde-bridge")
     if not found:
-        fail('cannot find qtmcp-bridge: set "bridge" to its path, or build QtMcp with QTMCP_BUILD_BRIDGE')
+        fail('cannot find sonde-bridge: set "bridge" to its path, or build Sonde with SONDE_BUILD_BRIDGE')
     return found
 
 
 def bridge(config, paths, extra):
-    """Becomes qtmcp-bridge --reconnect on this checkout's socket, with stdin and stdout passed through."""
+    """Becomes sonde-bridge --reconnect on this checkout's socket, with stdin and stdout passed through."""
     ends = Endpoints(config, paths.root)
     if not ends.local:
         fail('`qtmcp-run bridge` needs "local": the bridge talks to the local socket')
@@ -743,7 +743,7 @@ TRUST_SUFFIXES = (".qml", ".js", ".mjs")
 
 
 def config_dir():
-    """QtMcp's configuration directory, as the application finds it (qmltemplates.cpp)."""
+    """Sonde's configuration directory, as the application finds it (qmltemplates.cpp)."""
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
     if os.path.isabs(xdg):
         base = xdg
@@ -751,12 +751,12 @@ def config_dir():
         base = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
     else:
         base = os.path.join(os.path.expanduser("~"), ".config")
-    return os.path.join(base, "qtmcp")
+    return os.path.join(base, "sonde")
 
 
 def project_library():
-    """The project library: QTMCP_QML_LIBRARY, or .qtmcp/qml in this checkout, or None."""
-    explicit = os.environ.get("QTMCP_QML_LIBRARY")
+    """The project library: SONDE_QML_LIBRARY, or .qtmcp/qml in this checkout, or None."""
+    explicit = os.environ.get("SONDE_QML_LIBRARY")
     if explicit:
         return os.path.abspath(explicit)
     for marks in ([os.path.join(".qtmcp", "qml")], [".qtmcp", CONFIG_NAME, ".git"]):
@@ -772,7 +772,7 @@ def project_library():
 
 
 def trust_file():
-    return os.path.abspath(os.environ.get("QTMCP_TRUST_FILE") or os.path.join(config_dir(), "trust.json"))
+    return os.path.abspath(os.environ.get("SONDE_TRUST_FILE") or os.path.join(config_dir(), "trust.json"))
 
 
 def read_trust(path):
@@ -781,7 +781,7 @@ def read_trust(path):
     store = read_json(path)
     files = store.get("files", [])
     if not isinstance(files, list):
-        fail(f"{path}: not a trust file QtMcp wrote")
+        fail(f"{path}: not a trust file Sonde wrote")
     return files
 
 
@@ -837,7 +837,7 @@ def trust(args):
         return
     library = os.path.join(config_dir(), "qml") if args.user else project_library()
     if library is None:
-        fail("no project library: no .qtmcp, .qtmcp-run.json or .git here or above; set QTMCP_QML_LIBRARY")
+        fail("no project library: no .qtmcp, .qtmcp-run.json or .git here or above; set SONDE_QML_LIBRARY")
     which = "user" if args.user else "project"
     if args.revoke:
         if not args.names:
@@ -894,7 +894,7 @@ def main():
     parser.add_argument("--config")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("-n", type=int, default=50, help="lines for 'log'")
-    parser.add_argument("--hold", help="for 'bridge': passed on to qtmcp-bridge --hold")
+    parser.add_argument("--hold", help="for 'bridge': passed on to sonde-bridge --hold")
     args = parser.parse_args()
     if args.command == "trust":
         trust(args)

@@ -12,33 +12,33 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
-add_library(qtmcp_test_support STATIC
+add_library(sonde_test_support STATIC
     support/testsupport.h
     support/testsupport.cpp
     support/testobject.h
 )
-target_include_directories(qtmcp_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
+target_include_directories(sonde_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
-target_link_libraries(qtmcp_test_support PUBLIC QtMcp::Core Qt6::Test GTest::gtest)
+target_link_libraries(sonde_test_support PUBLIC Sonde::Core Qt6::Test GTest::gtest)
 
 # Adds a GoogleTest executable that runs with the offscreen QPA platform.
-function(qtmcp_add_test name)
+function(sonde_add_test name)
     qt_add_executable(${name} ${ARGN})
     set_target_properties(${name} PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
-    target_link_libraries(${name} PRIVATE qtmcp_test_support)
+    target_link_libraries(${name} PRIVATE sonde_test_support)
     gtest_discover_tests(${name}
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60
         DISCOVERY_TIMEOUT 60)
     # Every test again with the transports on a worker thread (design 0015):
-    # QTMCP_THREADED makes each Server start in WorkerThread mode.
+    # SONDE_THREADED makes each Server start in WorkerThread mode.
     gtest_discover_tests(${name}
         TEST_SUFFIX ".worker"
-        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTMCP_THREADED=1" TIMEOUT 60
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SONDE_THREADED=1" TIMEOUT 60
         DISCOVERY_TIMEOUT 60)
-    set_property(GLOBAL APPEND PROPERTY QTMCP_TEST_BINARIES $<TARGET_FILE:${name}>)
+    set_property(GLOBAL APPEND PROPERTY SONDE_TEST_BINARIES $<TARGET_FILE:${name}>)
 endfunction()
 
-qtmcp_add_test(qtmcp_core_tests
+sonde_add_test(sonde_core_tests
     core/main.cpp
     core/test_types.cpp
     core/test_server.cpp
@@ -55,11 +55,11 @@ qtmcp_add_test(qtmcp_core_tests
     core/test_stalls.cpp
     core/test_threading.cpp
 )
-target_include_directories(qtmcp_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+target_include_directories(sonde_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 
-if(TARGET QtMcpWidgets AND TARGET QtMcpQuick)
+if(TARGET SondeWidgets AND TARGET SondeQuick)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Qml)
-    qtmcp_add_test(qtmcp_gui_tests
+    sonde_add_test(sonde_gui_tests
         gui/main.cpp
         gui/guifixture.h
         gui/test_windows.cpp
@@ -74,5 +74,5 @@ if(TARGET QtMcpWidgets AND TARGET QtMcpQuick)
         gui/test_bindings.cpp
         gui/test_qmltemplates.cpp
     )
-    target_link_libraries(qtmcp_gui_tests PRIVATE QtMcp::Widgets QtMcp::Quick Qt6::Qml)
+    target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
 endif()

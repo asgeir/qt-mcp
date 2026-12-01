@@ -5,9 +5,9 @@
 #include "server_p.h"
 #include "signalcapture_p.h"
 
-#include <qtmcp/eventsource.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
+#include <sonde/eventsource.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEvent>
@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -90,7 +90,7 @@ private:
         const auto count = static_cast<uint>(names.size());
 
         // Strings: the class name, each slot's name, and the empty tag.
-        QList<QByteArray> strings{ QByteArrayLiteral("QtMcpSignalTrace") };
+        QList<QByteArray> strings{ QByteArrayLiteral("SondeSignalTrace") };
         strings << names << QByteArray();
         const auto stringCount = static_cast<std::size_t>(strings.size());
         std::size_t chars = 0;
@@ -804,4 +804,4 @@ void installSignalTraceTools(Server &server, EventSource *events)
                    [traces](const QJsonObject &args) { return signalTraceStop(traces, args); });
 }
 
-} // namespace QtMcp
+} // namespace Sonde

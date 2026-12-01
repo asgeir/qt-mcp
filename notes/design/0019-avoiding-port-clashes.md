@@ -11,7 +11,7 @@
 
 ## Summary
 
-In 0018, `{instance}` in `QTMCP_HTTP` picks a port from a range by the
+In 0018, `{instance}` in `SONDE_HTTP` picks a port from a range by the
 instance key, and when two checkouts get the same port, `qtmcp-run` reports
 it and one checkout has to be configured differently. This design avoids
 the clash instead:
@@ -59,11 +59,11 @@ Non-goals:
 
 ### Taking the next free port
 
-With `{instance}` in `QTMCP_HTTP`, `listenFromEnvironment()` tries the
+With `{instance}` in `SONDE_HTTP`, `listenFromEnvironment()` tries the
 hashed port first, then the following ports in the range, wrapping around
 at its end, and listens on the first one that is free. It tests each port
 with a throwaway `QTcpServer` before calling `listenHttp()`: a failed
-`listenHttp()` prints "QtMcp: cannot listen", which `qtmcp-run` rightly
+`listenHttp()` prints "Sonde: cannot listen", which `qtmcp-run` rightly
 treats as an error, so taken ports must be skipped quietly. If every port in
 the range is taken, it prints one warning and listens on none.
 
@@ -99,7 +99,7 @@ from `endpoint.json`, it calls `app_info` and compares the `executable`
 with the one `endpoint.json` records. If they differ, it stops and says
 which build it reached, and that `qtmcp-run endpoint` finds the right one.
 That is one extra call per session, not per command. A URL given with
-`--url` or `QTMCP_URL` isn't checked: it means what it says.
+`--url` or `SONDE_URL` isn't checked: it means what it says.
 
 ### The default range
 

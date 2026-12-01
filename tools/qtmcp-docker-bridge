@@ -1,13 +1,13 @@
 #!/bin/sh
-# qtmcp-docker-bridge: connect an MCP client (over stdio) to a QtMcp application
-# running in a Docker container, by running qtmcp-bridge inside that container.
+# qtmcp-docker-bridge: connect an MCP client (over stdio) to a Sonde application
+# running in a Docker container, by running sonde-bridge inside that container.
 #
 # Usage:
 #   qtmcp-docker-bridge [options] <container> <socket name>
 #
 #   <container>    a container name or id, or label=KEY=VALUE to pick the running
 #                  container with that label (useful when an IDE generates the name)
-#   <socket name>  the application's QTMCP_LOCAL name
+#   <socket name>  the application's SONDE_LOCAL name
 #
 # Options:
 #   --user USER       run the bridge as USER (must be the user the application runs as)
@@ -16,10 +16,10 @@
 #
 # Example .mcp.json entry:
 #   "myapp": { "command": "tools/qtmcp-docker-bridge",
-#              "args": ["label=qtmcp.app=myapp", "myapp-mcp"] }
+#              "args": ["label=sonde.app=myapp", "myapp-mcp"] }
 #
 # The script waits until a matching container is running, then replaces itself
-# with `docker exec -i <container> qtmcp-bridge --wait <socket name>`, so stdin
+# with `docker exec -i <container> sonde-bridge --wait <socket name>`, so stdin
 # and stdout are passed straight through. Diagnostics go to stderr.
 
 set -eu
@@ -71,6 +71,6 @@ done
 
 echo "qtmcp-docker-bridge: using container $container" >&2
 if [ -n "$user" ]; then
-    exec docker exec -i --user "$user" "$container" qtmcp-bridge --wait "$socket"
+    exec docker exec -i --user "$user" "$container" sonde-bridge --wait "$socket"
 fi
-exec docker exec -i "$container" qtmcp-bridge --wait "$socket"
+exec docker exec -i "$container" sonde-bridge --wait "$socket"

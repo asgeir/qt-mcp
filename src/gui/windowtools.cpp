@@ -5,14 +5,14 @@
 #include "instance_p.h"
 #include "overflowtools_p.h"
 
-#include <qtmcp/guiintegration.h>
-#include <qtmcp/guitools.h>
-#include <qtmcp/instance.h>
-#include <qtmcp/introspectiontools.h>
-#include <qtmcp/logeventsource.h>
-#include <qtmcp/objecttree.h>
-#include <qtmcp/schema.h>
-#include <qtmcp/stalleventsource.h>
+#include <sonde/guiintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/instance.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/logeventsource.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
+#include <sonde/stalleventsource.h>
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDir>
@@ -28,7 +28,7 @@
 
 #include <utility>
 
-namespace QtMcp {
+namespace Sonde {
 
 using namespace ObjectTree;
 
@@ -92,7 +92,7 @@ QJsonObject windowJson(QWindow *w)
         j.insert(QStringLiteral("screen"), w->screen()->name());
     if (w == QGuiApplication::focusWindow())
         j.insert(QStringLiteral("focus"), true);
-    if (w->property("qtmcpCreatedWindow").toBool())
+    if (w->property("sondeCreatedWindow").toBool())
         j.insert(QStringLiteral("createdBy"), QStringLiteral("ui_open_qml"));
     return j;
 }
@@ -707,9 +707,9 @@ void installWindowTools(Server &server)
 void installStandardTools(Server &server)
 {
     // Native file and colour dialogs are outside Qt, where no tool can reach them.
-    if (qEnvironmentVariableIntValue("QTMCP_NON_NATIVE_DIALOGS") != 0) {
+    if (qEnvironmentVariableIntValue("SONDE_NON_NATIVE_DIALOGS") != 0) {
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-        qInfo("QtMcp: QTMCP_NON_NATIVE_DIALOGS is set; using Qt's own dialogs instead of the "
+        qInfo("Sonde: SONDE_NON_NATIVE_DIALOGS is set; using Qt's own dialogs instead of the "
               "platform's");
     }
     const auto sources = server.eventSources();
@@ -736,4 +736,4 @@ void installStandardTools(Server &server)
     installModelTools(server);
 }
 
-} // namespace QtMcp
+} // namespace Sonde

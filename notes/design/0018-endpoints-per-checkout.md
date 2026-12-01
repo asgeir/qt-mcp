@@ -20,7 +20,7 @@ or, worse, drives it without noticing.
 
 This design adds an *instance key*: three words, such as `amber-falcon-tide`,
 from a hash of the application's executable path. Each checkout builds its
-own executable, so each gets its own key. A `{instance}` placeholder in `QTMCP_LOCAL` and `QTMCP_HTTP` is
+own executable, so each gets its own key. A `{instance}` placeholder in `SONDE_LOCAL` and `SONDE_HTTP` is
 replaced by it, in the application and in the tools, which compute the
 same key the same way. So one configuration, committed once, gives every
 checkout an endpoint of its own. Also:
@@ -62,7 +62,7 @@ Non-goals:
   published port is set outside it. Fixed names stay the way to configure
   those (0006).
 - Discovering running instances in general, e.g. a registry of every
-  QtMcp application on the machine.
+  Sonde application on the machine.
 
 ## Design
 
@@ -71,7 +71,7 @@ Non-goals:
 The key comes from the SHA-1 of the application's executable path, as UTF-8,
 after resolving symbolic links and making it absolute:
 - **In the application:** `QFileInfo(QCoreApplication::applicationFilePath())
-  .canonicalFilePath()`. A new public function, `QtMcp::instanceKey()`,
+  .canonicalFilePath()`. A new public function, `Sonde::instanceKey()`,
   returns the key.
 - **In the Python tools:** `os.path.realpath()` of the executable, which
   `qtmcp-run` takes from `run[0]`, resolved against the configuration's
@@ -105,7 +105,7 @@ significant first, are three 11-bit indexes into the list's 2048 words.
 - **Why BIP39's list:** it was designed for the same job, writing bits as
   words people read and copy: 2048 common English words of 3 to 8 letters,
   chosen so that the first four letters identify each one, and with
-  similar-looking words left out. It is under the MIT License, like QtMcp, and the notice ships with
+  similar-looking words left out. It is under the MIT License, like Sonde, and the notice ships with
   the list.
 - **Length:** three words are at most 26 characters. That matters for local
   sockets on macOS, where a socket's whole path is limited to about 104
@@ -126,9 +126,9 @@ Three of its words give 31 bits, which is still plenty.
 ### The placeholder
 
 `Server::listenFromEnvironment()` replaces `{instance}`:
-- **in `QTMCP_LOCAL`,** by the key: `myapp-mcp-{instance}` becomes
+- **in `SONDE_LOCAL`,** by the key: `myapp-mcp-{instance}` becomes
   `myapp-mcp-amber-falcon-tide`;
-- **in `QTMCP_HTTP`,** by a port: `{instance:8765-9764}` takes a port in
+- **in `SONDE_HTTP`,** by a port: `{instance:8765-9764}` takes a port in
   that range from the key (the 33 bits, modulo the range's size, added to
   its start). Plain `{instance}` uses the default range, 8765 to 9764. A host
   can come first, as now: `0.0.0.0:{instance}`.
@@ -156,7 +156,7 @@ the main endpoint, with HTTP as the fallback for `mcpcall.py`.
 ```
 
 `qtmcp-run`:
-- computes the key, sets `QTMCP_LOCAL` and `QTMCP_HTTP` to the values with
+- computes the key, sets `SONDE_LOCAL` and `SONDE_HTTP` to the values with
   the placeholder still in them, and waits for the resolved endpoints, so
   the application and the tool resolve them the same way, and a mismatch
   shows up as "not ready" at once rather than as a silent mismatch later;
@@ -165,25 +165,25 @@ the main endpoint, with HTTP as the fallback for `mcpcall.py`.
 - prints them with `ready:`, as now, and in `status`.
 
 Two new commands:
-- **`qtmcp-run bridge`** runs `qtmcp-bridge --reconnect` on the resolved
+- **`qtmcp-run bridge`** runs `sonde-bridge --reconnect` on the resolved
   socket name, with stdin and stdout passed through. `.mcp.json` becomes:
 
   ```json
   { "mcpServers": { "myapp": {
       "command": "python3",
-      "args": ["third_party/qt-mcp/tools/qtmcp-run", "bridge"] } } }
+      "args": ["third_party/sonde/tools/qtmcp-run", "bridge"] } } }
   ```
 
   It needs no running application: the name comes from the configuration
   and the key. It finds the bridge from the configuration's `"bridge"` key
-  (a path), else next to `qtmcp-run` in a QtMcp build
-  (`build/tools/bridge/qtmcp-bridge`), else on `PATH`.
+  (a path), else next to `qtmcp-run` in a Sonde build
+  (`build/tools/bridge/sonde-bridge`), else on `PATH`.
 - **`qtmcp-run endpoint`** prints the resolved endpoints, for scripts and
   for setting up anything else by hand.
 
 ### `mcpcall.py`
 
-Without `--url` or `QTMCP_URL`, `mcpcall.py` looks for
+Without `--url` or `SONDE_URL`, `mcpcall.py` looks for
 `.qtmcp-run/endpoint.json` in the current directory and its parents, and
 uses its URL. Only then does it fall back on `http://127.0.0.1:8765/mcp`.
 So in a checkout set up with `qtmcp-run`, `mcpcall.py <tool>` needs no
@@ -191,7 +191,7 @@ environment at all.
 
 ### The IDE
 
-The IDE templates set `QTMCP_LOCAL` and `QTMCP_HTTP` to the same strings,
+The IDE templates set `SONDE_LOCAL` and `SONDE_HTTP` to the same strings,
 placeholder included: `myapp-mcp-{instance}` and `{instance}`. The
 copy you start from the IDE runs the same executable, so it resolves the
 same endpoint as the agent's copy in that checkout. That keeps the rule in
@@ -211,7 +211,7 @@ start a second.
   - another one: "port 9318 is taken by a copy of
     /work/viewer-b/build/viewer (pid 4242); set a fixed "http" for this
     checkout";
-  - not QtMcp, or no answer: as today.
+  - not Sonde, or no answer: as today.
 
   Over HTTP that needs only the Python standard library. Over the local
   socket, so does a Unix domain socket. A Windows named pipe doesn't, so on
@@ -234,7 +234,7 @@ Per-checkout endpoints are a development setup, and the documentation says
 so as plainly as it says the rest of the release rules. The placeholder
 exists only in `listenFromEnvironment()`, and [release.md](../guide/release.md)
 already says never to call that in a release build: a release build reads
-no QtMcp settings from the environment at all. Nothing in this design
+no Sonde settings from the environment at all. Nothing in this design
 changes that. Where `{instance}` is introduced (agent-loop.md, using.md and
 the templates), the text says that it is for development builds and points
 to release.md, and release.md says the same next to its existing rule.
@@ -285,7 +285,7 @@ All in "Give each checkout its own endpoint with {instance}" (2026-11-30):
 - **`qtmcp-run endpoint` and `qtmcp-run bridge` also write
   `endpoint.json`,** not only `start`, so `mcpcall.py` finds this checkout's
   copy even when it was started from the IDE.
-- **Listen errors are reported at once.** `qtmcp-run` used to read QtMcp's
+- **Listen errors are reported at once.** `qtmcp-run` used to read Sonde's
   warnings only once the endpoints answered. An invalid port range means
   HTTP never answers, so it now reads them while it waits, and stops at the
   first one.
@@ -310,7 +310,7 @@ All in "Give each checkout its own endpoint with {instance}" (2026-11-30):
 
 - **The key is three BIP39 words.** Three because 33 bits is ample and keeps
   socket paths short; four would approach overkill. BIP39 because it was
-  designed for writing bits as words, and its MIT License fits QtMcp's. The
+  designed for writing bits as words, and its MIT License fits Sonde's. The
   EFF short list, with attribution, is the fallback.
 - **The port range is a setting:** `{instance:<low>-<high>}`, with a default
   of 8765 to 9764. The exact default matters little, since a project can

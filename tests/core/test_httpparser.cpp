@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 
-using namespace QtMcp::Http;
+using namespace Sonde::Http;
 
 namespace {
 

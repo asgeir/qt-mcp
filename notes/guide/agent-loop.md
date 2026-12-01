@@ -1,12 +1,12 @@
 # Letting an agent run, restart and check your application
 
 An AI coding agent that can only edit code has to ask you whether its change
-worked. With QtMcp it can look for itself, but only if it can also **build,
+worked. With Sonde it can look for itself, but only if it can also **build,
 start and restart** the application, and reconnect each time. This guide sets
 that up, with templates for VS Code and CLion.
 
 **Audience:** application developers who use an AI coding agent (Claude Code
-or similar) on a Qt application that already embeds QtMcp in debug builds.
+or similar) on a Qt application that already embeds Sonde in debug builds.
 Read [using.md](using.md) first.
 
 - [The loop](#the-loop)
@@ -23,7 +23,7 @@ Read [using.md](using.md) first.
 What we want the agent to be able to do on its own, as often as it needs:
 
 1. Build the application, and read the errors if the build fails.
-2. Start it, replacing the copy it started last time, and wait until QtMcp
+2. Start it, replacing the copy it started last time, and wait until Sonde
    is listening.
 3. Reproduce the problem with the tools, or exercise the new feature.
 4. Change the code, then go back to step 1.
@@ -33,9 +33,9 @@ Steps 1, 2 and 4 are where agents usually get stuck. They start the
 application in the foreground and block. They start a second copy while the
 first still runs. They lose their connection on every restart. Or they never
 notice that the build failed. `tools/qtmcp-run` deals with all of that. (If
-you [installed QtMcp](using.md#step-1-add-qtmcp-to-your-build), it is in the
-install's `bin/`, with `qtmcp-bridge`; the paths below are for a copy of
-QtMcp in `third_party/`.)
+you [installed Sonde](using.md#step-1-add-sonde-to-your-build), it is in the
+install's `bin/`, with `sonde-bridge`; the paths below are for a copy of
+Sonde in `third_party/`.)
 
 ## Two ways to run the application
 
@@ -60,14 +60,14 @@ gets a socket and port of its own: see [Several checkouts](#several-checkouts).
 
 ### 1. Make debug builds listen when asked
 
-The application must start QtMcp from the environment, as in
+The application must start Sonde from the environment, as in
 [using.md, step 3](using.md#step-3-switch-it-on):
 
 ```cpp
-QtMcp::Server mcp;
-QtMcp::installWidgetsIntegration();
-QtMcp::installStandardTools(mcp);
-mcp.listenFromEnvironment();   // QTMCP_LOCAL / QTMCP_HTTP
+Sonde::Server mcp;
+Sonde::installWidgetsIntegration();
+Sonde::installStandardTools(mcp);
+mcp.listenFromEnvironment();   // SONDE_LOCAL / SONDE_HTTP
 ```
 
 Nothing listens unless those variables are set, so this is safe to leave in
@@ -94,10 +94,10 @@ Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
 | `build` | Command that builds the application. Optional. Use the build directory your IDE uses: CLion's default is `cmake-build-debug`, VS Code's CMake Tools uses `build`. |
 | `run` | The program and its arguments. Paths are relative to the file. |
 | `env` | Extra environment variables, e.g. `QT_LOGGING_RULES`, or `QT_QPA_PLATFORM: offscreen` to keep windows off your screen. |
-| `local` | Local socket name; sets `QTMCP_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
-| `http` | Port; sets `QTMCP_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
+| `local` | Local socket name; sets `SONDE_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
+| `http` | Port; sets `SONDE_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
 | `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `qtmcp-run` runs the binary inside it. |
-| `bridge` | The path of `qtmcp-bridge`, for `qtmcp-run bridge`. Optional: by default, QtMcp's build directory, then next to `qtmcp-run` (where an install puts both), then `PATH`. |
+| `bridge` | The path of `sonde-bridge`, for `qtmcp-run bridge`. Optional: by default, Sonde's build directory, then next to `qtmcp-run` (where an install puts both), then `PATH`. |
 | `readyTimeout` | Seconds to wait for the listeners (default 30). |
 
 Add `.qtmcp-run/` and `.qtmcp-run.local.json` to your `.gitignore`. The
@@ -110,7 +110,7 @@ started from the IDE doesn't read it.
 Then try it:
 
 ```bash
-python3 third_party/qt-mcp/tools/qtmcp-run restart
+python3 third_party/sonde/tools/qtmcp-run restart
 ```
 
 ```
@@ -136,7 +136,7 @@ when something fails, and the exit status says what happened:
 There are two ways. Use the bridge unless the agent can't add an MCP server.
 Both survive restarts.
 
-**As an MCP server through `qtmcp-bridge --reconnect` (recommended).** The
+**As an MCP server through `sonde-bridge --reconnect` (recommended).** The
 tools appear among the agent's own tools, with their descriptions and
 argument schemas. That matters more than it seems: an agent picks the tools
 it can see. With `mcpcall.py`, it only learns what there is if it runs
@@ -150,16 +150,16 @@ could have checked. The bridge also needs no HTTP. Put this in
   "mcpServers": {
     "myapp": {
       "command": "python3",
-      "args": ["third_party/qt-mcp/tools/qtmcp-run", "bridge"]
+      "args": ["third_party/sonde/tools/qtmcp-run", "bridge"]
     }
   }
 }
 ```
 
-`qtmcp-run bridge` runs `qtmcp-bridge --reconnect` on this checkout's socket
+`qtmcp-run bridge` runs `sonde-bridge --reconnect` on this checkout's socket
 name, from `.qtmcp-run.json`, so the same `.mcp.json` works in every
 checkout. (With a fixed name, you can run the bridge directly instead:
-`"command": "third_party/qt-mcp/build/tools/bridge/qtmcp-bridge"`,
+`"command": "third_party/sonde/build/tools/bridge/sonde-bridge"`,
 `"args": ["--reconnect", "myapp-mcp"]`.)
 
 Claude Code reads `.mcp.json` when a session starts, from the folder it
@@ -191,12 +191,12 @@ server, or whose MCP client refuses it. The agent runs
 [tools/mcpcall.py](../../tools/mcpcall.py) like any other command:
 
 ```bash
-python3 third_party/qt-mcp/tools/mcpcall.py mouse_click '{"object": "saveButton"}'
+python3 third_party/sonde/tools/mcpcall.py mouse_click '{"object": "saveButton"}'
 ```
 
 It finds the application by itself: `qtmcp-run` writes this checkout's
 endpoints to `.qtmcp-run/endpoint.json`, and `mcpcall.py` reads the nearest
-one. `QTMCP_URL` or `--url` still take precedence.
+one. `SONDE_URL` or `--url` still take precedence.
 
 - It survives restarts: when the application restarts, `mcpcall.py`
   notices the old session is gone and starts a new one.
@@ -227,22 +227,22 @@ Copy [templates/vscode/](../../templates/vscode/) into your project's
 `.vscode/` folder, merging with any files already there.
 
 - **tasks.json** adds three tasks, run with *Terminal → Run Task*:
-  - *QtMcp: restart app for agent*;
-  - *QtMcp: stop app for agent*;
-  - *QtMcp: show app log*.
+  - *Sonde: restart app for agent*;
+  - *Sonde: stop app for agent*;
+  - *Sonde: show app log*.
 
   The restart task's build errors appear in the Problems panel.
 - **launch.json** adds two debug configurations that start your application
-  with `QTMCP_LOCAL` and `QTMCP_HTTP` set:
+  with `SONDE_LOCAL` and `SONDE_HTTP` set:
   - one for the C/C++ extension (`cppdbg`);
   - one for CodeLLDB (`lldb`).
 
-  Both run *QtMcp: stop app for agent* first, so your copy can take the
+  Both run *Sonde: stop app for agent* first, so your copy can take the
   socket name. The program comes from the CMake Tools extension
   (`${command:cmake.launchTargetPath}`); without that extension, put the
   path in instead.
 
-Change `third_party/qt-mcp` and `myapp-mcp` to match your project. The
+Change `third_party/sonde` and `myapp-mcp` to match your project. The
 `{instance}` placeholders stay: they give each checkout the same socket and
 port as `qtmcp-run` does.
 On Windows the tasks run `python` instead of `python3`.
@@ -253,8 +253,8 @@ Copy the [templates/clion/.run/](../../templates/clion/.run/) folder into
 your project. CLion picks up run configurations stored in `.run/`, and they
 appear under *Run → Edit Configurations*:
 
-- **myapp (QtMcp on)** runs or debugs your CMake target with `QTMCP_LOCAL` and
-  `QTMCP_HTTP` set. Replace `myapp` with your CMake project and target names
+- **myapp (Sonde on)** runs or debugs your CMake target with `SONDE_LOCAL` and
+  `SONDE_HTTP` set. Replace `myapp` with your CMake project and target names
   (the `PROJECT_NAME`, `TARGET_NAME` and `RUN_TARGET_*` attributes). To have
   it stop the agent's copy first, add *Restart app for agent*'s command, with
   `stop` in place of `restart`, under *Before launch*.
@@ -263,8 +263,8 @@ appear under *Run → Edit Configurations*:
 
 If CLion doesn't load a file, set the configuration up by hand: in your
 existing configuration, set *Environment variables* to
-`QTMCP_LOCAL=myapp-mcp-{instance};QTMCP_HTTP={instance}`. Then add a Shell Script
-configuration that runs `python3 third_party/qt-mcp/tools/qtmcp-run restart`
+`SONDE_LOCAL=myapp-mcp-{instance};SONDE_HTTP={instance}`. Then add a Shell Script
+configuration that runs `python3 third_party/sonde/tools/qtmcp-run restart`
 in the project directory.
 
 ## What a session looks like
@@ -300,11 +300,11 @@ once:
 - **The instance key** is three words, such as `amber-falcon-tide`, from a
   hash of the application's executable path. Each checkout builds its own
   executable, so each has its own key. The application computes it
-  (`QtMcp::instanceKey()`), and so do `qtmcp-run` and its `bridge`, so they
+  (`Sonde::instanceKey()`), and so do `qtmcp-run` and its `bridge`, so they
   all arrive at the same endpoint without being told.
-- **`QTMCP_LOCAL=myapp-mcp-{instance}`** becomes
+- **`SONDE_LOCAL=myapp-mcp-{instance}`** becomes
   `myapp-mcp-amber-falcon-tide`.
-- **`QTMCP_HTTP={instance}`** becomes a port from 28600 to 29599 chosen by
+- **`SONDE_HTTP={instance}`** becomes a port from 28600 to 29599 chosen by
   the key, and `{instance:9000-9099}` one from that range. A host can come
   first: `0.0.0.0:{instance}`. If the port is taken, the application takes
   the next free one in the range, and `qtmcp-run` asks it which, so
@@ -347,12 +347,12 @@ name or port, and `qtmcp-run` says which, from that copy's `app_info`:
 
 **Tool calls time out.** The application is probably paused in the
 debugger, at a breakpoint or after a crash. Its event loop isn't running,
-so QtMcp can't answer. Continue it in the IDE.
+so Sonde can't answer. Continue it in the IDE.
 
-**"not listening after 30 s".** The application started but QtMcp didn't
+**"not listening after 30 s".** The application started but Sonde didn't
 listen. Check that it calls `listenFromEnvironment()`, and look at
-`qtmcp-run log` for QtMcp warnings. If a listener can't start, `qtmcp-run`
-prints QtMcp's warning about it.
+`qtmcp-run log` for Sonde warnings. If a listener can't start, `qtmcp-run`
+prints Sonde's warning about it.
 
 **The agent's MCP server disappeared.** The application restarted and the
 bridge exited, because it was started without `--reconnect` (see
@@ -366,7 +366,7 @@ without a restart, the application crashed: check `qtmcp-run log`.
 
 **Windows pop up on your screen while the agent works.** Set
 `"env": {"QT_QPA_PLATFORM": "offscreen"}` in `.qtmcp-run.json`. Screenshots
-still work, because QtMcp renders them itself. Leave it out when you want to
+still work, because Sonde renders them itself. Leave it out when you want to
 watch what the agent does.
 
 **The application runs in a container.** Use [containers.md](containers.md)
@@ -374,7 +374,7 @@ instead. `qtmcp-run` starts local processes only.
 
 ## What is tested
 
-- **`qtmcp-bridge --reconnect`** is covered by the end-to-end test. It
+- **`sonde-bridge --reconnect`** is covered by the end-to-end test. It
   kills and restarts the application under one bridge and checks that:
   - the request in flight gets an error;
   - a request sent meanwhile is answered by the new copy;
