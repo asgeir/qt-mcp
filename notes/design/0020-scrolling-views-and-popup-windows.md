@@ -18,7 +18,7 @@ popups that are in a window of their own, which the image doesn't show.
 ## Motivation
 
 An agent testing a Qt Quick application by hand-style clicks lost presses
-three times in one session. Each followed a `mouse_scroll`: a Qt Quick
+three times in one session. Each followed a `input_scroll`: a Qt Quick
 `Flickable` animates a wheel scroll for about half a second, longer than the
 100 ms `settleMs`, and a press on a moving `Flickable` stops it instead of
 reaching the control under it. The agent worked out why, but only after
@@ -46,11 +46,11 @@ animation; only motion that changes where a press goes.
   one check is reported ("Waited 420 ms for scrolling to stop"); a view still
   moving at the limit is named. `settleMs: 0` replies at once, as before,
   and names views still moving.
-- **Clicks:** `mouse_click` checks before pressing whether the point is on a
+- **Clicks:** `input_click` checks before pressing whether the point is on a
   moving view, and if so says the press stopped it.
 - **Popups:** `OpenPopup` gains `window`, the popup's own window if it has
   one (Widgets popups always; Quick popups with `popupType: Popup.Window`).
-  `screenshot` lists those of the captured window, with the id to capture
+  `window_screenshot` lists those of the captured window, with the id to capture
   each.
 
 ## Alternatives considered

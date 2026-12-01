@@ -458,8 +458,7 @@ TEST(Threading, EventsFromOtherThreadsCanBeReadWhileTheMainThreadIsBlocked)
         qWarning("network thread: socket error 7");
         QElapsedTimer e;
         e.start();
-        read = c.request(2, QStringLiteral("tools/call"),
-                         callParams(QStringLiteral("events_read")));
+        read = c.request(2, QStringLiteral("tools/call"), callParams(QStringLiteral("event_read")));
         answeredAfter = e.elapsed();
     });
     const QString text = responseText(read);
@@ -483,7 +482,7 @@ TEST(Threading, EventsWaitIsAnsweredWhileTheMainThreadIsBlocked)
         e.start();
         waited = c.request(
                 2, QStringLiteral("tools/call"),
-                callParams(QStringLiteral("events_wait"),
+                callParams(QStringLiteral("event_wait"),
                            { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("net") } },
                              { QStringLiteral("timeoutMs"), 3000 } }),
                 4000);
@@ -576,14 +575,14 @@ TEST(Threading, ManyThreadsRecordingWhileClientsReadKeepsEveryEvent)
     }
     // Meanwhile: waits that some event answers, and reads.
     for (int round = 0; round < 5; ++round) {
-        c.callTool(QStringLiteral("events_wait"), { { QStringLiteral("timeoutMs"), 200 } });
-        c.callTool(QStringLiteral("events_read"), { { QStringLiteral("limit"), 50 } });
+        c.callTool(QStringLiteral("event_wait"), { { QStringLiteral("timeoutMs"), 200 } });
+        c.callTool(QStringLiteral("event_read"), { { QStringLiteral("limit"), 50 } });
     }
     for (auto &th : threads)
         th.join();
 
     const QJsonObject r =
-            c.callTool(QStringLiteral("events_read"), { { QStringLiteral("limit"), 2000 } });
+            c.callTool(QStringLiteral("event_read"), { { QStringLiteral("limit"), 2000 } });
     const QJsonObject sc = r.value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(sc.value(QStringLiteral("count")).toInt(), kTotal);
     EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), kTotal);

@@ -419,7 +419,7 @@ int main(int argc, char **argv)
     Sonde::Server mcp;
     Sonde::installWidgetsIntegration();
     Sonde::installStandardTools(mcp);
-    // ui_open_qml and the templates need Qt Quick, even in a widgets application.
+    // ui_open and the templates need Qt Quick, even in a widgets application.
     Sonde::installQmlTools(mcp);
     mcp.listenFromEnvironment();
 

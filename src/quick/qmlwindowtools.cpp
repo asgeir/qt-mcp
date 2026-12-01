@@ -1,5 +1,5 @@
 /// @file qmlwindowtools.cpp
-/// @brief The ui_open_qml / ui_close tools, and the QML template library tools (design 0023).
+/// @brief The ui_open / ui_close tools, and the QML template library tools (design 0023).
 
 #include "instance_p.h"
 #include "qmltemplates_p.h"
@@ -33,16 +33,16 @@ using namespace QmlTemplates;
 
 namespace {
 
-/// @brief Most windows ui_open_qml keeps open at once.
+/// @brief Most windows ui_open keeps open at once.
 constexpr int kMaxWindows = 16;
 /// @brief Size of a window whose QML gives none.
 constexpr QSize kDefaultSize(400, 300);
 /// @brief Smallest and largest window edge the tool accepts, in logical pixels.
 constexpr int kMinEdge = 50;
 constexpr int kMaxEdge = 4096; ///< See kMinEdge.
-/// @brief Dynamic property that marks the windows this tool created (list_windows shows it).
+/// @brief Dynamic property that marks the windows this tool created (window_list shows it).
 constexpr const char *kMarker = "sondeCreatedWindow";
-/// @brief How long ui_open_qml waits for the user to answer a trust request.
+/// @brief How long ui_open waits for the user to answer a trust request.
 constexpr int kTrustAnswerMs = 2 * 60 * 1000;
 /// @brief Most trust requests for one call (each can find files the last one hid).
 constexpr int kMaxTrustRounds = 8;
@@ -50,7 +50,7 @@ constexpr int kMaxTrustRounds = 8;
 /// @brief The `sonde` object of every window's context: re-emits Sonde's events for QML.
 ///
 /// `Connections { target: sonde; function onEvent(e) { ... } }` receives each
-/// event as it is emitted, as the same object events_read returns (with
+/// event as it is emitted, as the same object event_read returns (with
 /// sequence 0: the server numbers events after this signal).
 class QmlEventBridge : public QObject
 {
@@ -86,7 +86,7 @@ private:
     QSet<const QObject *> m_followed; ///< Sources already connected (compared by address only).
 };
 
-/// @brief One window opened by ui_open_qml.
+/// @brief One window opened by ui_open.
 struct OpenWindow
 {
     QPointer<QQuickWindow> window; ///< The window (for an Item root, one we made around it).
@@ -104,7 +104,7 @@ struct WindowObject
 /// @brief What to create a window from.
 struct QmlSource
 {
-    QString text; ///< QML text (ui_open_qml's 'qml'); null for a file.
+    QString text; ///< QML text (ui_open's 'qml'); null for a file.
     QUrl url; ///< The text's made-up URL, or the template's file.
     QString defaultTitle; ///< Title when neither the call nor the QML gives one.
     QStringList notes; ///< Extra lines for the reply.
@@ -190,7 +190,7 @@ QList<LibraryFile> scanLibraries(const Locations &where)
     return files;
 }
 
-/// @brief One line describing @p f, for qml_templates.
+/// @brief One line describing @p f, for ui_template_list.
 QString listLine(const LibraryFile &f)
 {
     QString line = QStringLiteral("- %1 (%2").arg(f.name, libraryName(f.library));
@@ -219,7 +219,7 @@ QString listLine(const LibraryFile &f)
     return line;
 }
 
-/// @brief @p f as JSON, for qml_templates' structured content.
+/// @brief @p f as JSON, for ui_template_list' structured content.
 QJsonObject listJson(const LibraryFile &f)
 {
     QJsonObject o{ { QStringLiteral("name"), f.name },
@@ -314,7 +314,7 @@ QString untrustedReply(const QString &templateName, const QList<TrustFile> &file
                              "are named then.");
 }
 
-/// @brief The windows ui_open_qml opened, their engine, and the tools' logic.
+/// @brief The windows ui_open opened, their engine, and the tools' logic.
 class QmlWindows : public QObject
 {
 public:
@@ -351,14 +351,14 @@ public:
     /// @brief The object that asks the application's user for trust.
     QmlTemplateTrust *trust() const { return m_trust; }
 
-    /// @brief The ui_open_qml tool.
+    /// @brief The ui_open tool.
     void open(const ToolCall &call)
     {
         const QJsonObject args = call.arguments();
         const bool hasQml = args.contains(QStringLiteral("qml"));
         if (hasQml == args.contains(QStringLiteral("template"))) {
             call.fail(QStringLiteral("Give either 'qml' (QML text) or 'template' (a name from "
-                                     "qml_templates)"));
+                                     "ui_template_list)"));
             return;
         }
         if (!hasQml) {
@@ -374,7 +374,7 @@ public:
         }
         QmlSource source;
         source.text = args.value(QStringLiteral("qml")).toString();
-        source.url = QUrl(QStringLiteral("ui_open_qml-%1.qml").arg(m_created + 1));
+        source.url = QUrl(QStringLiteral("ui_open-%1.qml").arg(m_created + 1));
         source.defaultTitle = QStringLiteral("Sonde window %1").arg(m_created + 1);
         // Text can still load library files by path; those are checked like a template's.
         m_guard.begin(locate());
@@ -398,7 +398,7 @@ public:
         }
         if (!args.contains(QStringLiteral("window"))) {
             return ToolResult::error(
-                    QStringLiteral("Give 'window' (the id ui_open_qml returned) or 'all': true"));
+                    QStringLiteral("Give 'window' (the id ui_open returned) or 'all': true"));
         }
         QString error;
         const qsizetype i = indexOf(args.value(QStringLiteral("window")).toString(), &error);
@@ -410,7 +410,7 @@ public:
         return ToolResult::text(QStringLiteral("Closed %1").arg(what));
     }
 
-    /// @brief The qml_templates tool.
+    /// @brief The ui_template_list tool.
     ToolResult list(const QJsonObject &args) const
     {
         const Locations where = locate();
@@ -426,13 +426,12 @@ public:
             (f.component ? componentsJson : templatesJson).append(listJson(f));
         }
         const QString none = QStringLiteral("- none");
-        QString text =
-                QStringLiteral("%1\nUser library: %2\nTrust file: %3\n\nTemplates (open one "
-                               "with ui_open_qml {\"template\": \"<name>\"}):\n%4\n\nComponents "
-                               "(templates import them with `import \"components\"`):\n%5")
-                        .arg(projectLibraryLine(where), where.user, where.trustFile,
-                             templates.isEmpty() ? none : templates.join(u'\n'),
-                             components.isEmpty() ? none : components.join(u'\n'));
+        QString text = QStringLiteral("%1\nUser library: %2\nTrust file: %3\n\nTemplates (open one "
+                                      "with ui_open {\"template\": \"<name>\"}):\n%4\n\nComponents "
+                                      "(templates import them with `import \"components\"`):\n%5")
+                               .arg(projectLibraryLine(where), where.user, where.trustFile,
+                                    templates.isEmpty() ? none : templates.join(u'\n'),
+                                    components.isEmpty() ? none : components.join(u'\n'));
         QJsonObject structured{ { QStringLiteral("projectLibrary"), where.project },
                                 { QStringLiteral("userLibrary"), where.user },
                                 { QStringLiteral("trustFile"), where.trustFile },
@@ -445,7 +444,7 @@ public:
         return ToolResult::text(text).setStructuredContent(structured);
     }
 
-    /// @brief The qml_template_save tool.
+    /// @brief The ui_template_save tool.
     ToolResult save(const QJsonObject &args)
     {
         const QString name = args.value(QStringLiteral("name")).toString();
@@ -492,11 +491,11 @@ public:
         text += component
                 ? QStringLiteral(" Templates in the same library use it after "
                                  "`import \"components\"`.")
-                : QStringLiteral(" Open it with ui_open_qml {\"template\": \"%1\"}.").arg(name);
+                : QStringLiteral(" Open it with ui_open {\"template\": \"%1\"}.").arg(name);
         return ToolResult::text(text);
     }
 
-    /// @brief The qml_template_delete tool.
+    /// @brief The ui_template_delete tool.
     ToolResult remove(const QJsonObject &args)
     {
         const QString name = args.value(QStringLiteral("name")).toString();
@@ -510,7 +509,7 @@ public:
         const QString path = dir.isEmpty() ? QString() : filePath(dir, name, component);
         if (path.isEmpty() || !QFileInfo::exists(path)) {
             return ToolResult::error(QStringLiteral("No %1 '%2' in the %3 library (see "
-                                                    "qml_templates)")
+                                                    "ui_template_list)")
                                              .arg(component ? QStringLiteral("component")
                                                             : QStringLiteral("template"),
                                                   name, libraryName(*library)));
@@ -539,7 +538,7 @@ private:
             m_engine->clearComponentCache();
     }
 
-    /// @brief qml_templates with a name: that file's source.
+    /// @brief ui_template_list with a name: that file's source.
     static ToolResult read(const QJsonObject &args, const Locations &where)
     {
         const QString name = args.value(QStringLiteral("name")).toString();
@@ -564,7 +563,7 @@ private:
                     .setStructuredContent(listJson(f));
         }
         return ToolResult::error(
-                QStringLiteral("No %1 '%2' (see qml_templates)")
+                QStringLiteral("No %1 '%2' (see ui_template_list)")
                         .arg(component ? QStringLiteral("component") : QStringLiteral("template"),
                              name));
     }
@@ -602,7 +601,7 @@ private:
         return true;
     }
 
-    /// @brief ui_open_qml with a template; @p round counts the trust requests so far.
+    /// @brief ui_open with a template; @p round counts the trust requests so far.
     void openTemplate(const ToolCall &call, int round)
     {
         const QJsonObject args = call.arguments();
@@ -622,7 +621,7 @@ private:
             }
         }
         if (!found) {
-            call.fail(QStringLiteral("No template '%1' (qml_templates lists them)").arg(name));
+            call.fail(QStringLiteral("No template '%1' (ui_template_list lists them)").arg(name));
             return;
         }
         if (!found->header) {
@@ -846,7 +845,7 @@ private:
         QStringList ours;
         for (const OpenWindow &w : m_windows)
             ours << Gui::describeWindow(w.window);
-        *error = QStringLiteral("%1 was not opened by ui_open_qml. Windows it opened: %2")
+        *error = QStringLiteral("%1 was not opened by ui_open. Windows it opened: %2")
                          .arg(describe(o),
                               ours.isEmpty() ? QStringLiteral("none")
                                              : ours.join(QStringLiteral("; ")));
@@ -973,14 +972,14 @@ private:
         return nullptr;
     }
 
-    /// @brief The reply to ui_open_qml.
+    /// @brief The reply to ui_open.
     static ToolResult reply(const OpenWindow &w, const QStringList &notes,
                             const QStringList &warnings)
     {
         const QString id = idFor(w.window);
         QString text =
                 QStringLiteral("Opened %1 (%2x%3). Close it with ui_close {\"window\": \"%4\"}; "
-                               "screenshot and object_tree work on it too.")
+                               "window_screenshot and object_tree work on it too.")
                         .arg(Gui::describeWindow(w.window))
                         .arg(w.window->width())
                         .arg(w.window->height())
@@ -1031,17 +1030,17 @@ private:
     int m_created = 0; ///< Windows created so far, for names.
 };
 
-/// @brief Registers ui_open_qml on @p server.
+/// @brief Registers ui_open on @p server.
 void addOpenTool(Server &server, QmlWindows *windows)
 {
     ToolDefinition open;
-    open.name = QStringLiteral("ui_open_qml");
+    open.name = QStringLiteral("ui_open");
     open.title = QStringLiteral("Open a QML window");
     open.description =
             QStringLiteral(
                     "Open a window of your own inside the application, written in QML, e.g. to "
                     "visualize live state next to the real UI. Give the QML in 'qml', or the "
-                    "name of a saved template in 'template' (see qml_templates; look there "
+                    "name of a saved template in 'template' (see ui_template_list; look there "
                     "before writing a new window). The root must be a Window or an Item "
                     "(wrapped in a window). Pass application objects in 'objects' as {name: "
                     "object spec}; the QML can then bind to their properties (`text: "
@@ -1065,7 +1064,7 @@ void addOpenTool(Server &server, QmlWindows *windows)
                                               "}\". Give this or 'template'.")) },
             { QStringLiteral("template"),
               Schema::property("string",
-                               QStringLiteral("Name of a saved template (qml_templates lists "
+                               QStringLiteral("Name of a saved template (ui_template_list lists "
                                               "them). Give this or 'qml'.")) },
             { QStringLiteral("objects"),
               Schema::property("object",
@@ -1094,7 +1093,7 @@ void addOpenTool(Server &server, QmlWindows *windows)
     server.addAsyncTool(open, [windows](const ToolCall &call) { windows->open(call); });
 }
 
-/// @brief Registers qml_templates, qml_template_save and qml_template_delete on @p server.
+/// @brief Registers ui_template_list, ui_template_save and ui_template_delete on @p server.
 void addLibraryTools(Server &server, QmlWindows *windows)
 {
     const auto nameProperty = Schema::property(
@@ -1112,23 +1111,23 @@ void addLibraryTools(Server &server, QmlWindows *windows)
                            "application)."));
 
     ToolDefinition list;
-    list.name = QStringLiteral("qml_templates");
+    list.name = QStringLiteral("ui_template_list");
     list.title = QStringLiteral("List saved QML windows");
     list.description = QStringLiteral(
             "List the saved QML windows (templates) and components in the project and user "
             "libraries: each template's description, the objects it expects with their default "
             "specs, and whether it is trusted here. With 'name', return that file's source. "
-            "Look here before writing a new window for ui_open_qml.");
+            "Look here before writing a new window for ui_open.");
     list.inputSchema = Schema::object({ { QStringLiteral("name"), nameProperty },
                                         { QStringLiteral("component"), componentProperty },
                                         { QStringLiteral("library"), libraryProperty } });
     server.addTool(list, [windows](const QJsonObject &args) { return windows->list(args); });
 
     ToolDefinition save;
-    save.name = QStringLiteral("qml_template_save");
+    save.name = QStringLiteral("ui_template_save");
     save.title = QStringLiteral("Save a QML window");
     save.description = QStringLiteral(
-            "Save a QML window as a template, to open later with ui_open_qml {\"template\": "
+            "Save a QML window as a template, to open later with ui_open {\"template\": "
             "name}, or a component that templates in the same library import with `import "
             "\"components\"`. A template starts with a header of comment lines: '// "
             "sonde-template', '// description: <one line>', then optionally '// object: <name> = "
@@ -1149,7 +1148,7 @@ void addLibraryTools(Server &server, QmlWindows *windows)
     server.addTool(save, [windows](const QJsonObject &args) { return windows->save(args); });
 
     ToolDefinition remove;
-    remove.name = QStringLiteral("qml_template_delete");
+    remove.name = QStringLiteral("ui_template_delete");
     remove.title = QStringLiteral("Delete a saved QML window");
     remove.description = QStringLiteral("Delete a template or component from a library.");
     remove.inputSchema = Schema::object({ { QStringLiteral("name"), nameProperty },
@@ -1163,12 +1162,12 @@ void addLibraryTools(Server &server, QmlWindows *windows)
 
 QmlTemplateTrust *installQmlWindowTools(Server &server)
 {
-    if (server.hasTool(QStringLiteral("ui_open_qml"))) {
+    if (server.hasTool(QStringLiteral("ui_open"))) {
         return server.findChild<QmlTemplateTrust *>(QStringLiteral("sondeTemplateTrust"),
                                                     Qt::FindDirectChildrenOnly);
     }
-    // The windows are Qt Quick even in a Qt Widgets application, and mouse_click
-    // {"object": ...}, object_layout and the like need Quick's item geometry.
+    // The windows are Qt Quick even in a Qt Widgets application, and input_click
+    // {"object": ...}, layout_explain and the like need Quick's item geometry.
     installQuickGuiIntegration();
     auto *windows = new QmlWindows(&server);
     addOpenTool(server, windows);
@@ -1177,11 +1176,10 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
     ToolDefinition close;
     close.name = QStringLiteral("ui_close");
     close.title = QStringLiteral("Close a QML window");
-    close.description = QStringLiteral("Close a window opened with ui_open_qml, or all of them.");
+    close.description = QStringLiteral("Close a window opened with ui_open, or all of them.");
     close.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property("string",
-                               QStringLiteral("Id or title of a window from ui_open_qml.")) },
+              Schema::property("string", QStringLiteral("Id or title of a window from ui_open.")) },
             { QStringLiteral("all"),
               Schema::property("boolean",
                                QStringLiteral("Close every such window (default false).")) },

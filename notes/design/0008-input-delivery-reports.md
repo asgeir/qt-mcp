@@ -20,7 +20,7 @@ Note: the press did not reach @0x... QPushButton#placeOrder or anything inside i
 
 ## Motivation
 
-Before this, `mouse_click` reported what was *under* the pointer, from a
+Before this, `input_click` reported what was *under* the pointer, from a
 hit-test. That is a prediction, not where the event went. Bugs where input
 goes to the wrong object are common, hard to see, and easy to describe
 wrongly:
@@ -67,7 +67,7 @@ input event" among the most valuable small additions.
   `describeBrief()` (id, class, name) was added for this.
 - **Modifier-only key presses** (the Ctrl of Ctrl+K) produced a confusing
   chain of their own. They are left out.
-- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29):** the note said "the press" even for `mouse_scroll`. It now names
+- **"Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29):** the note said "the press" even for `input_scroll`. It now names
   the event.
 
 ## References

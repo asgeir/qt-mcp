@@ -18,10 +18,10 @@ how often an agent would hit the gap:
 | Tool | Answers |
 |------|---------|
 | `model_read`, `model_locate` | What's in a table, list, tree or combo box, and where is a row on screen? |
-| `wait_until` | Has the application reached a state? (Without sleeping.) |
+| `state_wait` | Has the application reached a state? (Without sleeping.) |
 | `state_snapshot`, `state_diff` | What did an action change? |
 | `qml_eval` | What is the state that lives in QML? |
-| `object_layout` | Why is it that size, cut off, or covered? |
+| `layout_explain` | Why is it that size, cut off, or covered? |
 | the `stalls` source | Did the UI freeze, and for how long? |
 | `SONDE_NON_NATIVE_DIALOGS=1` | Lets the tools drive file and colour dialogs |
 
@@ -55,7 +55,7 @@ below).
     `Qt::UserRole` and above, as QML models use); `roles` chooses others.
 - **`model_locate`** scrolls the cell into view, then returns its rectangle
   and centre in window coordinates.
-- **`wait_until`:** a property value (equals, not equals, contains, or simply
+- **`state_wait`:** a property value (equals, not equals, contains, or simply
   true), or an object appearing (`exists`) or going (`gone`).
   - It checks every 50 ms, and looks the object up again each time.
   - A timeout is a result, not an error.
@@ -72,7 +72,7 @@ below).
   application.
 - **`object_inspect`** shows the QML file and id of QML objects, through a
   new `ObjectTree::addInspectProvider()`.
-- **`object_layout`:** findings first, then the data.
+- **`layout_explain`:** findings first, then the data.
   - Widgets: size hints, minimum and maximum sizes, policy, the layout
     it's in and its own layout, visible region, siblings above it.
   - Quick: implicit size, anchors, `z`, opacity, the clipping ancestor,
@@ -115,7 +115,7 @@ below).
 
 - `src/gui/modeltools.cpp`, `src/core/statetools.cpp`,
   `src/quick/qmltools.cpp`, `src/core/stalleventsource.cpp`,
-  `src/gui/windowtools.cpp` (`object_layout`), `src/widgets/`, `src/quick/`
+  `src/gui/windowtools.cpp` (`layout_explain`), `src/widgets/`, `src/quick/`
 - [using.md, "Which tool answers my question?"](../guide/using.md#which-tool-answers-my-question)
 - `tests/gui/test_models.cpp`, `test_layout.cpp`, `tests/core/test_state.cpp`,
   `test_stalls.cpp`

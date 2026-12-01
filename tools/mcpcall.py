@@ -17,12 +17,12 @@ Options (before the command):
 
 Examples:
     mcpcall.py screenshot
-    mcpcall.py mouse_click '{"object": "QPushButton[text=OK]"}'
-    mcpcall.py --url http://127.0.0.1:8799/mcp events_read '{"limit": 5}'
+    mcpcall.py input_click '{"object": "QPushButton[text=OK]"}'
+    mcpcall.py --url http://127.0.0.1:8799/mcp event_read '{"limit": 5}'
 
 The MCP session is created on first use and remembered in a file in a
 per-user directory ($XDG_RUNTIME_DIR, or ~/.cache/mcpcall), so consecutive
-calls share one session (which matters for events_read / events_wait sequence
+calls share one session (which matters for event_read / event_wait sequence
 numbers and log levels).
 Only the Python standard library is used.
 """

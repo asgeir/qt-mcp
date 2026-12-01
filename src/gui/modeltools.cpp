@@ -376,7 +376,7 @@ ToolResult modelLocate(const QJsonObject &args)
     const QString windowId = idFor(window);
     return ToolResult::text(
                    QStringLiteral("Cell (%1, %2) \"%3\" is at (%4, %5) %6x%7 in %8. Click it with "
-                                  "mouse_click {\"window\": \"%9\", \"x\": %10, \"y\": %11}.")
+                                  "input_click {\"window\": \"%9\", \"x\": %10, \"y\": %11}.")
                            .arg(row)
                            .arg(column)
                            .arg(model->data(index).toString())
@@ -467,7 +467,7 @@ void installModelTools(Server &server)
     locate.description = QStringLiteral("Find where a cell of a view is on screen, scrolling it "
                                         "into view first (unless scroll is false), and return "
                                         "its rectangle and center in window coordinates for "
-                                        "mouse_click / mouse_drag. Works for Qt Widgets item "
+                                        "input_click / input_drag. Works for Qt Widgets item "
                                         "views and for Qt Quick ListView, GridView and TableView "
                                         "(whose delegates only exist while visible).");
     QJsonObject locateProps = commonProperties();

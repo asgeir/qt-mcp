@@ -52,7 +52,7 @@ constexpr int kMaxScrollWaitMs = 3000;
 /// @brief How often a tool checks whether views are still scrolling.
 constexpr int kScrollPollMs = 16;
 
-/// @brief Largest wheel movement mouse_scroll accepts, in notches per axis.
+/// @brief Largest wheel movement input_scroll accepts, in notches per axis.
 constexpr double kMaxScrollNotches = 1000;
 
 /// @brief Angle delta of one wheel notch (1/8 degree units, as Qt reports it).
@@ -296,7 +296,7 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
 
 // --- delivery report -------------------------------------------------------
 
-/// @brief Most deliveries one recorder keeps (type_text of a long string stops here).
+/// @brief Most deliveries one recorder keeps (input_text of a long string stops here).
 constexpr qsizetype kMaxDeliveries = 256;
 
 /// @brief Whether @p o is @p ancestor or below it, following Qt Quick's visual
@@ -627,7 +627,7 @@ QString focusSummary()
 
 // --- mouse tools -------------------------------------------------------------
 
-/// @brief The mouse_click tool.
+/// @brief The input_click tool.
 void mouseClick(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
@@ -670,7 +670,7 @@ void mouseClick(const ToolCall &call)
             });
 }
 
-/// @brief The mouse_move tool.
+/// @brief The input_move tool.
 void mouseMove(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
@@ -711,7 +711,7 @@ bool resolveDrag(const QJsonObject &args, Target *from, Target *to, QString *err
     return true;
 }
 
-/// @brief The mouse_drag tool.
+/// @brief The input_drag tool.
 void mouseDrag(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
@@ -771,7 +771,7 @@ std::optional<int> wheelAngle(const QJsonObject &args, const QString &key, QStri
     return qRound(-notches * kAnglePerNotch);
 }
 
-/// @brief The mouse_scroll tool.
+/// @brief The input_scroll tool.
 void mouseScroll(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
@@ -957,7 +957,7 @@ void pressSequence(const QPointer<QWindow> &w, const QKeySequence &seq, int repe
     }
 }
 
-/// @brief The key_press tool.
+/// @brief The input_keys tool.
 void keyPress(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
@@ -1049,7 +1049,7 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
     });
 }
 
-/// @brief The type_text tool.
+/// @brief The input_text tool.
 void typeTextTool(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
@@ -1081,7 +1081,7 @@ void addTool(Server &server, const char *name, const char *title, const QString 
 /// @brief Registers the four mouse tools.
 void installMouseTools(Server &server)
 {
-    addTool(server, "mouse_click", "Click",
+    addTool(server, "input_click", "Click",
             QStringLiteral("Click (or double-click) at a window coordinate or on an object. "
                            "Reports what was under the "
                            "pointer, and which objects actually received the press, in delivery "
@@ -1100,11 +1100,11 @@ void installMouseTools(Server &server)
                                                       "triple-click (default 1).")) },
             }),
             mouseClick);
-    addTool(server, "mouse_move", "Move pointer",
+    addTool(server, "input_move", "Move pointer",
             QStringLiteral("Move the mouse pointer (hover) to a window coordinate or object. "
                            "Buttons pressed by earlier tools stay pressed."),
             pointerSchema({ }), mouseMove);
-    addTool(server, "mouse_drag", "Drag",
+    addTool(server, "input_drag", "Drag",
             QStringLiteral("Press at a start point, move to an end point in steps, and release. "
                            "For sliders, "
                            "scrollbars, splitters, selections and item dragging within the "
@@ -1129,7 +1129,7 @@ void installMouseTools(Server &server)
                                        QStringLiteral("Intermediate move events (default 10).")) },
             }),
             mouseDrag);
-    addTool(server, "mouse_scroll", "Scroll",
+    addTool(server, "input_scroll", "Scroll",
             QStringLiteral("Turn the mouse wheel over a window coordinate or object. Reports which "
                            "objects "
                            "received the wheel event."),
@@ -1146,10 +1146,10 @@ void installMouseTools(Server &server)
             mouseScroll);
 }
 
-/// @brief Registers key_press and type_text.
+/// @brief Registers input_keys and input_text.
 void installKeyboardTools(Server &server)
 {
-    addTool(server, "key_press", "Press keys",
+    addTool(server, "input_keys", "Press keys",
             QStringLiteral("Press a key or key combination, in QKeySequence portable syntax: "
                            "'Return', 'Escape', 'Tab', "
                            "'Backspace', 'Delete', 'Up', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', "
@@ -1170,7 +1170,7 @@ void installKeyboardTools(Server &server)
                                 QStringLiteral(
                                         "Press the sequence this many times (default 1).")) } }),
             keyPress);
-    addTool(server, "type_text", "Type text",
+    addTool(server, "input_text", "Type text",
             QStringLiteral("Type text into the focused object as individual key events ('\\n' "
                            "presses Return, "
                            "'\\t' Tab). Pass 'object' to focus a field first."),
@@ -1186,7 +1186,7 @@ void installInputTools(Server &server)
     server.appendInstructions(QStringLiteral("Input tools inject synthetic mouse and keyboard "
                                              "events into the application. After acting, "
                                              "check the result with screenshot, object_inspect or "
-                                             "events_read rather than assuming it worked."));
+                                             "event_read rather than assuming it worked."));
     installMouseTools(server);
     installKeyboardTools(server);
 }

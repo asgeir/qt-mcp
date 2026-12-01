@@ -96,7 +96,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
 
     // Let timers and deferred deletions run, then end the session, which cancels
-    // anything still in flight (such as events_wait).
+    // anything still in flight (such as event_wait).
     QCoreApplication::processEvents();
     d->endSession(session->id);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

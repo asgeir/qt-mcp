@@ -26,7 +26,7 @@ It assumes you know basic Qt and CMake. It does not assume you know MCP.
 | **MCP** | The [Model Context Protocol](https://modelcontextprotocol.io), a standard way for AI applications to call functions ("tools") in other programs. Messages are [JSON-RPC 2.0](https://www.jsonrpc.org/specification): small JSON objects with a `method`, `params` and, for requests, an `id`. |
 | **Server** | The program that offers tools. Here that is *your Qt application*, through `Sonde::Server`. |
 | **Client** | The program that calls the tools, for example Claude Code, Claude Desktop or the MCP Inspector. |
-| **Tool** | A named function the client can call with JSON arguments, such as `screenshot` or `mouse_click`. Each tool has a description and a JSON Schema for its arguments so the AI knows how to use it. |
+| **Tool** | A named function the client can call with JSON arguments, such as `window_screenshot` or `input_click`. Each tool has a description and a JSON Schema for its arguments so the AI knows how to use it. |
 | **Resource** | Read-only data the client can fetch by URI, such as `events://log`. |
 | **Transport** | How the bytes travel. Sonde supports HTTP (on a TCP port) and a local socket (a Unix domain socket, or a named pipe on Windows). |
 | **Session** | One connected client. Each local socket connection is one session; over HTTP, a session is identified by the `Mcp-Session-Id` header. |
@@ -187,7 +187,7 @@ only sees engines created after it.
 
 Sonde::Server mcp;
 Sonde::installIntrospectionTools(mcp);           // object_tree, object_inspect, ...
-mcp.addEventSource(new Sonde::LogEventSource);   // Qt log -> events_read / events_wait
+mcp.addEventSource(new Sonde::LogEventSource);   // Qt log -> event_read / event_wait
 mcp.listenFromEnvironment();
 ```
 
@@ -257,7 +257,7 @@ worker thread called "sonde-io":
 - The `app_status` tool answers on the worker thread, even during a block:
   whether the main thread is responding, how long it has been blocked, how
   many calls are waiting for it, and the last few stalls.
-- `events_read`, `events_wait` and the `events://` resources also answer
+- `event_read`, `event_wait` and the `events://` resources also answer
   during a block. Events from other threads, such as log messages from a
   network thread, arrive in the meantime, so an agent can watch what the
   rest of the application does while the main thread is stuck.
@@ -344,9 +344,9 @@ their descriptions: see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-con
 ```bash
 export SONDE_URL=http://127.0.0.1:8765/mcp
 python3 tools/mcpcall.py list                                        # one line per tool
-python3 tools/mcpcall.py describe object_layout                      # its description and arguments
+python3 tools/mcpcall.py describe layout_explain                      # its description and arguments
 python3 tools/mcpcall.py screenshot                                  # saves mcpcall-1.png
-python3 tools/mcpcall.py mouse_click '{"object": "QPushButton[text=OK]"}'
+python3 tools/mcpcall.py input_click '{"object": "QPushButton[text=OK]"}'
 ```
 
 [The walkthrough](../examples/invisible-overlay.md) uses it throughout.
@@ -367,7 +367,7 @@ Then call a tool, passing that header:
 curl -s -X POST http://127.0.0.1:8765/mcp \
   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -H 'Mcp-Session-Id: <id from the first response>' \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_windows","arguments":{}}}'
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"window_list","arguments":{}}}'
 ```
 
 The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) can also
@@ -376,7 +376,7 @@ be used (not yet tested with Sonde): choose the "Streamable HTTP" transport and 
 ## The built-in tools
 
 `installStandardTools()` registers all of these except `qml_eval`,
-`qml_binding`, `ui_open_qml`, `ui_close` and the `qml_template*` tools, which
+`qml_binding`, `ui_open`, `ui_close` and the `qml_template*` tools, which
 need Qt Quick (see below). Each tool's
 description and argument schema are sent to the client, so an AI agent can
 read how to use them.
@@ -385,74 +385,74 @@ read how to use them.
 
 | Question | Tool |
 |----------|------|
-| What is on screen? | `list_windows`, `screenshot` |
+| What is on screen? | `window_list`, `window_screenshot` |
 | What objects are there, and what are they called? | `object_tree` (closed menus and dialogs are listed at the end) |
 | What is this object's state? | `object_inspect` |
-| What commands does the application have? | `list_actions` |
+| What commands does the application have? | `action_list` |
 | What is in this table, list, tree or combo box? | `model_read` |
-| Where is that row on screen? | `model_locate`, then `mouse_click` |
+| Where is that row on screen? | `model_locate`, then `input_click` |
 | What is at this point? | `object_at` |
-| Why is it that size, cut off, or covered? | `object_layout` |
+| Why is it that size, cut off, or covered? | `layout_explain` |
 | What sticks out of this panel, and why? | `layout_overflow` (open popups that run off the window or screen too) |
-| How does it look at another window size? | `window_resize`, then `layout_overflow`, `screenshot` or `object_layout` |
+| How does it look at another window size? | `window_resize`, then `layout_overflow`, `window_screenshot` or `layout_explain` |
 | Did anything move or resize when I did that? | `state_snapshot` before, `state_diff` after: look for changed `x`, `y`, `width`, `height` |
-| Where did my click or key press go? | The reply of `mouse_click`, `key_press`, ... (its "Delivered to" lines) |
-| Did the signal fire, and with what? | `signal_watch` before acting, then `events_wait` |
-| What fired when I did that? | `signal_trace` before acting, `signal_trace_stop` after |
-| Is the application frozen, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `events_read` on `stalls` afterwards |
-| Has the application finished doing it? | `wait_until` (state), `events_wait` (log lines, signals) |
+| Where did my click or key press go? | The reply of `input_click`, `input_keys`, ... (its "Delivered to" lines) |
+| Did the signal fire, and with what? | `signal_watch` before acting, then `event_wait` |
+| What fired when I did that? | `signal_trace_start` before acting, `signal_trace_stop` after |
+| Is the application frozen, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `event_read` on `stalls` afterwards |
+| Has the application finished doing it? | `state_wait` (state), `event_wait` (log lines, signals) |
 | What did that action change? | `state_snapshot` before, `state_diff` after |
 | What is the state in QML? | `qml_eval` |
-| Is this property still bound, or did an assignment break its binding? | `qml_binding`; `events_read` with `contains: "qt.qml.binding.removal"` for where it broke |
-| Did the UI freeze? | `events_read {"sources": ["stalls"]}` |
-| How can I watch something live? | `ui_open_qml`: a window of your own, bound to the objects |
-| Is there a debugging window for this already? | `qml_templates`, then `ui_open_qml {"template": ...}` |
+| Is this property still bound, or did an assignment break its binding? | `qml_binding`; `event_read` with `contains: "qt.qml.binding.removal"` for where it broke |
+| Did the UI freeze? | `event_read {"sources": ["stalls"]}` |
+| How can I watch something live? | `ui_open`: a window of your own, bound to the objects |
+| Is there a debugging window for this already? | `ui_template_list`, then `ui_open {"template": ...}` |
 
 | Tool | Purpose |
 |------|---------|
 | `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object; which build it is (executable, working directory, instance key, endpoints) |
-| `list_windows` | Top-level windows with id, class, title, geometry, visibility and focus |
+| `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
-| `screenshot` | An image of a window, or of one widget or Qt Quick item |
+| `window_screenshot` | An image of a window, or of one widget or Qt Quick item |
 | `object_at` | What object is at a window coordinate |
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end |
-| `list_actions` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
+| `action_list` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
 | `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods. `BINDABLE` properties set by a binding are marked `(bound)` |
-| `object_layout` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
+| `layout_explain` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
 | `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
-| `object_set_property` | Change a property |
+| `object_set` | Change a property |
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
 | `model_locate` | Where a cell is on screen, scrolling it into view, for the mouse tools |
 | `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked and which calls wait for it; the last few stalls |
-| `wait_until` | Wait until a property has a value, or an object appears or goes |
+| `state_wait` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
 | `qml_eval` | Evaluate a JavaScript expression in a QML object's context (Sonde::Quick) |
 | `qml_binding` | Which properties of an object are bound now, and where it is declared (Sonde::Quick) |
 | `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |
 | `signal_unwatch` | Stop a watch, or all of them |
-| `signal_trace` | Record every signal an object and the objects below it emit, for a few seconds, without naming them |
+| `signal_trace_start` | Record every signal an object and the objects below it emit, for a few seconds, without naming them |
 | `signal_trace_stop` | End a trace, and get a summary of what fired, by object and signal, in order |
-| `mouse_click` | Click, double-click or triple-click, with any button and modifiers. Reports which objects received the press |
-| `mouse_move` | Move the pointer (hover) |
-| `mouse_drag` | Press, move and release, e.g. for sliders and splitters |
-| `mouse_scroll` | Turn the mouse wheel |
-| `key_press` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C` |
-| `type_text` | Type a string |
-| `ui_open_qml` | Open a window of the agent's own, written in QML and bound to live application objects (Sonde::Quick; see [below](#windows-the-agent-writes-in-qml)) |
+| `input_click` | Click, double-click or triple-click, with any button and modifiers. Reports which objects received the press |
+| `input_move` | Move the pointer (hover) |
+| `input_drag` | Press, move and release, e.g. for sliders and splitters |
+| `input_scroll` | Turn the mouse wheel |
+| `input_keys` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C` |
+| `input_text` | Type a string |
+| `ui_open` | Open a window of the agent's own, written in QML and bound to live application objects (Sonde::Quick; see [below](#windows-the-agent-writes-in-qml)) |
 | `ui_close` | Close such a window |
-| `qml_templates` | List the saved QML windows and components, or read one (see [below](#saved-windows-templates)) |
-| `qml_template_save` | Save a QML window as a named template, or a component templates share |
-| `qml_template_delete` | Delete a saved template or component |
-| `events_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
-| `events_wait` | Wait until a matching event happens |
+| `ui_template_list` | List the saved QML windows and components, or read one (see [below](#saved-windows-templates)) |
+| `ui_template_save` | Save a QML window as a named template, or a component templates share |
+| `ui_template_delete` | Delete a saved template or component |
+| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
+| `event_wait` | Wait until a matching event happens |
 
 You can also install subsets: `installWindowTools()`, `installInputTools()`
 (both in `<sonde/guitools.h>`) and `installIntrospectionTools()`
 (`<sonde/introspectiontools.h>`, which includes `installSignalTools()`).
 
-`qml_eval`, `qml_binding`, `ui_open_qml`, `ui_close` and the `qml_template*`
+`qml_eval`, `qml_binding`, `ui_open`, `ui_close` and the `qml_template*`
 tools are not part of `installStandardTools()`, because they need Qt Quick. Install them with
 `installQmlTools(server)` from `<sonde/qmltools.h>` (link `Sonde::Quick`).
 That works in Qt Widgets applications too.
@@ -488,7 +488,7 @@ To click a cell, ask where it is first. `model_locate` scrolls it into view
 coordinates:
 
 ```
-Cell (1, 1) "4.1" is at (110, 113) 99x29 in @0x794eca760 QMainWindow "Pump Monitor". Click it with mouse_click {"window": "@0x794eca760", "x": 159.5, "y": 127.5}.
+Cell (1, 1) "4.1" is at (110, 113) 99x29 in @0x794eca760 QMainWindow "Pump Monitor". Click it with input_click {"window": "@0x794eca760", "x": 159.5, "y": 127.5}.
 ```
 
 A Qt Quick view only creates delegates for the rows on screen, so there
@@ -499,17 +499,17 @@ the delegate.
 
 Rather than sleeping, wait for what you need:
 
-- `wait_until {"object": "saveButton", "property": "enabled"}`: until the
+- `state_wait {"object": "saveButton", "property": "enabled"}`: until the
   property is true (true, non-zero, or non-empty).
-- `wait_until {"object": "status", "property": "text", "contains": "Saved"}`,
+- `state_wait {"object": "status", "property": "text", "contains": "Saved"}`,
   or `equals` / `notEquals` with any JSON value.
-- `wait_until {"exists": "[windowTitle=Export]"}`: until a matching object
+- `state_wait {"exists": "[windowTitle=Export]"}`: until a matching object
   exists, e.g. a dialog opening. `gone` waits until there is none.
 
 The object is looked up again every 50 ms, so it may appear later. The
 default timeout is 5 seconds (`timeoutMs`, at most 60). A timeout is not an
 error: the result says `met: false` and what it saw last. For log lines and
-signals, use `events_wait`.
+signals, use `event_wait`.
 
 ### What did that change?
 
@@ -530,7 +530,7 @@ compare two snapshots. The server keeps the five most recent.
 
 ### Why is it that size?
 
-`object_layout` explains a widget's or item's size and place. Lines starting
+`layout_explain` explains a widget's or item's size and place. Lines starting
 with `!` are findings:
 
 - smaller than its `minimumSizeHint`, or held at its minimum or maximum
@@ -621,7 +621,7 @@ Bound now (2 of 61 properties):
 
 Give `property` to ask about one. And when a binding is broken, Qt says so,
 with where the binding was declared and where it was assigned. Sonde
-captures that, so read it with `events_read`:
+captures that, so read it with `event_read`:
 
 ```json
 {"sources": ["log"], "contains": "qt.qml.binding.removal"}
@@ -705,8 +705,8 @@ an action did what it should at the Qt level, not just on screen:
 ```bash
 mcp signal_watch '{"object": "placeOrder", "signal": "clicked"}'
 # Watch 1: @0x... QPushButton#placeOrder clicked(bool). ... sinceSequence=12 ...
-mcp mouse_click '{"object": "placeOrder"}'
-mcp events_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000}'
+mcp input_click '{"object": "placeOrder"}'
+mcp event_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000}'
 # #13 ... info signals[clicked]: @0x... QPushButton#placeOrder clicked(false) {"arguments":[false],...}
 ```
 
@@ -725,16 +725,16 @@ mcp events_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000
   event buffer quickly and pushes older events out. Unwatch it when you are
   done.
 
-### What fired? `signal_trace`
+### What fired? `signal_trace_start`
 
-When you don't know which signal to watch, trace them all: `signal_trace`
+When you don't know which signal to watch, trace them all: `signal_trace_start`
 records every signal that an object and everything below it emit, for a few
 seconds. Then `signal_trace_stop` summarizes what fired, in order:
 
 ```bash
-mcp signal_trace '{"object": "orderWindow"}'
+mcp signal_trace_start '{"object": "orderWindow"}'
 # Trace 1: 1840 signal(s) of 212 object(s). Act now; ... It ends by itself after 5000 ms.
-mcp mouse_click '{"object": "placeOrder"}'
+mcp input_click '{"object": "placeOrder"}'
 mcp signal_trace_stop '{"trace": 1}'
 # Trace 1 ended (stopped), after 2210 ms: 6 emission(s) of 5 signal(s) from 3 object(s); ...
 #   1x @0x... QPushButton#placeOrder pressed() (#1)
@@ -761,7 +761,7 @@ mcp signal_trace_stop '{"trace": 1}'
 
 An application's commands are usually `QAction`s, in menus, tool bars and
 shortcuts. They are easy to miss: a closed menu is a hidden widget, and
-`object_tree` skips hidden subtrees by default. `list_actions` lists them
+`object_tree` skips hidden subtrees by default. `action_list` lists them
 all:
 
 ```
@@ -782,7 +782,7 @@ To run a command there are two ways, which test different things:
 - `object_invoke {"object": "<id>", "method": "trigger"}` runs the command
   directly. It doesn't open the menu, and does nothing if the action is
   disabled.
-- `key_press` with its shortcut goes through Qt's shortcut handling, as a
+- `input_keys` with its shortcut goes through Qt's shortcut handling, as a
   user's key press would.
 
 To test the menus themselves, click through them with the mouse tools.
@@ -797,7 +797,7 @@ often are.
 
 ### Windows the agent writes in QML
 
-`ui_open_qml` lets the agent open a window of its own inside your
+`ui_open` lets the agent open a window of its own inside your
 application, to show what is going on: a live counter, a log of signals as
 they fire, a plot of a value over time, next to the real UI. The agent writes
 the QML and passes in your objects by spec:
@@ -823,9 +823,9 @@ the QML and passes in your objects by spec:
   receives every Sonde event as it happens, as `{source, level, category,
   message, data}`. That includes the Qt log and [signal watches](#did-the-signal-fire).
   Event sources added after the window opened are picked up within a second.
-- The window is an ordinary top-level window: `screenshot`, `object_tree`
-  and the input tools work on it, and `list_windows` marks it with
-  `"createdBy": "ui_open_qml"`. It is never the default target of the other
+- The window is an ordinary top-level window: `window_screenshot`, `object_tree`
+  and the input tools work on it, and `window_list` marks it with
+  `"createdBy": "ui_open"`. It is never the default target of the other
   tools.
 - It doesn't take focus (pass `acceptFocus: true` for interactive controls),
   and it has your application's window as its transient parent, so it stays
@@ -851,9 +851,9 @@ template.
 ### Saved windows: templates
 
 A window worth keeping can be saved under a name and opened again later, in
-another session, with `ui_open_qml {"template": "frame-times"}`. Ask the agent
+another session, with `ui_open {"template": "frame-times"}`. Ask the agent
 for "a reusable window that shows ..." and it saves one with
-`qml_template_save`; `qml_templates` lists what there is.
+`ui_template_save`; `ui_template_list` lists what there is.
 
 | Library | Where | For |
 |---------|-------|-----|
@@ -865,7 +865,7 @@ its executable, then above its working directory; failing that, it uses
 `.qtmcp/qml/` in the first directory above them with `.qtmcp`,
 `.qtmcp-run.json` or `.git`. `SONDE_QML_LIBRARY` names it directly, for a
 build outside the checkout or an application in a container. `app_info`'s
-`qmlLibraries` and `qml_templates` say what was found. A project template
+`qmlLibraries` and `ui_template_list` say what was found. A project template
 hides a user template of the same name.
 
 A template is a `.qml` file with a comment header:
@@ -882,9 +882,9 @@ import "components"
 Window { ... }
 ```
 
-- `description` is required: it is what `qml_templates` shows.
+- `description` is required: it is what `ui_template_list` shows.
 - `object: <name> = <spec>` gives the default for an object the template
-  needs. `ui_open_qml`'s `objects` replaces it by name. With `?` it is
+  needs. `ui_open`'s `objects` replaces it by name. With `?` it is
   optional: null, and named in the reply, when the spec finds nothing. A
   required object that isn't found is an error that says the default may be
   out of date.
@@ -895,9 +895,9 @@ Window { ... }
 directory, named after their type (`components/Plot.qml`), with no header.
 Templates in the same library use them after `import "components"`, so a
 `Dashboard` or a `Plot` can be written once and reused by many windows. Save
-one with `qml_template_save {"component": true, "name": "Plot", ...}`.
+one with `ui_template_save {"component": true, "name": "Plot", ...}`.
 
-Several windows at once, a "debugging suite", are several `ui_open_qml`
+Several windows at once, a "debugging suite", are several `ui_open`
 calls, one per template.
 
 #### Trusting templates
@@ -906,7 +906,7 @@ A template is QML that stays on disk and runs later, maybe in another
 session or another project. So a template opens only if you trust the
 content of each file it loads, the template and its components:
 
-- **What an agent saves** with `qml_template_save` is trusted in this
+- **What an agent saves** with `ui_template_save` is trusted in this
   checkout only, so it can open it straight away.
 - **Anything else** (a file that arrived with a `git pull` or a clone, a file
   changed since you trusted it, a file an agent wrote without the tool, a
@@ -934,7 +934,7 @@ can ask its user when a template isn't trusted. `installQmlTools()` and
 `installQmlWindowTools()` return a `QmlTemplateTrust`; connect to its
 `trustRequested` signal, show the files (`TrustRequest::files()` has each
 one's path, reason and source), and answer with `grant()` or `deny()`.
-`ui_open_qml` waits up to two minutes for the answer.
+`ui_open` waits up to two minutes for the answer.
 
 ```cpp
 auto *trust = Sonde::installQmlTools(mcp);
@@ -952,7 +952,7 @@ QObject::connect(trust, &Sonde::QmlTemplateTrust::trustRequested, &window,
 chose to run from running by habit: a template that changed in a pull, or one
 saved while an agent was working on something else. It is not a boundary
 against the agent itself, which could run `qtmcp-run trust`, click "Trust" in
-your dialog, or pass any QML to `ui_open_qml` as text. If you don't trust
+your dialog, or pass any QML to `ui_open` as text. If you don't trust
 the agent, run it somewhere isolated, such as a devcontainer. Like the rest
 of the QML window tools, templates are for debug builds only.
 
@@ -962,7 +962,7 @@ Tools that act on an object take an *object spec*:
 
 | Spec | Finds |
 |------|-------|
-| `@0x7f8e4c00a0` | The object with that id. Ids appear in the output of `object_tree`, `object_at` and `list_windows`. |
+| `@0x7f8e4c00a0` | The object with that id. Ids appear in the output of `object_tree`, `object_at` and `window_list`. |
 | `saveButton` | The first object whose `objectName` *or* class name is `saveButton` |
 | `#saveButton` | The first object whose `objectName` is `saveButton` |
 | `QPushButton` | The first object that inherits `QPushButton` |
@@ -987,7 +987,7 @@ rather than a crash.
   system as `QWidget::mapTo(window(), ...)`. Pass `object` instead of `x`/`y`
   to target the centre of an object; pass both to target a point relative to
   the object's top-left corner.
-- `screenshot` returns the image at logical resolution, so on a high-DPI
+- `window_screenshot` returns the image at logical resolution, so on a high-DPI
   screen a pixel in the image is a pixel in window coordinates. If the window
   is larger than `maxSize` (default 1568 pixels on the long edge), the image is
   scaled down, and the text that comes with it says how to convert image
@@ -998,22 +998,22 @@ rather than a crash.
 
 ### What a typical agent session looks like
 
-1. `list_windows` and `screenshot` to see what is on screen.
+1. `window_list` and `window_screenshot` to see what is on screen.
 2. `object_tree` (perhaps with `root` set to a window) to learn the object
-   names, and `list_actions` to learn the application's commands.
-3. `state_snapshot`, and `events_read` to note the current `lastSequence`.
-4. `mouse_click` with `object: "QPushButton[text=Save]"`. The reply says what
+   names, and `action_list` to learn the application's commands.
+3. `state_snapshot`, and `event_read` to note the current `lastSequence`.
+4. `input_click` with `object: "QPushButton[text=Save]"`. The reply says what
    was under the pointer and which objects received the press. (Use
    `signal_watch` before this step to also check that `clicked()` fired.)
-5. `wait_until` for the state the action should produce (`{"object":
-   "status", "property": "text", "contains": "Saved"}`), or `events_wait`
+5. `state_wait` for the state the action should produce (`{"object":
+   "status", "property": "text", "contains": "Saved"}`), or `event_wait`
    with `sinceSequence` from step 3 for the log line.
 6. `state_diff` to see everything that changed, and `model_read`,
-   `object_inspect` or `screenshot` for the details.
+   `object_inspect` or `window_screenshot` for the details.
 
 Input tools wait 100 ms by default (`settleMs`) before replying, so the
 application has time to react and repaint. Then they wait for views that are
-still scrolling, such as a Qt Quick `Flickable` after `mouse_scroll`, to stop:
+still scrolling, such as a Qt Quick `Flickable` after `input_scroll`, to stop:
 a press on a moving view only stops it. `settleMs: 0` replies at once.
 
 A screenshot shows one window. Popups in a window of their own, such as a
@@ -1053,7 +1053,7 @@ enable. `installQuickIntegration()` does this for `qt.qml.binding.removal`
 Every event is stored in a buffer (the newest 5000 by default; change this
 with `setEventBufferCapacity()`) and made available in three ways:
 
-- the `events_read` and `events_wait` tools, which are what agents normally use
+- the `event_read` and `event_wait` tools, which are what agents normally use
 - MCP log notifications (`notifications/message`), which clients may show.
   Clients that never set a level receive `info` and above.
 - a resource per source, e.g. `events://log`, which clients can subscribe to
@@ -1198,13 +1198,13 @@ once, even while the main thread is blocked. If you connect to
 object's thread: it is emitted on the thread that called `emitEvent()`. Don't
 destroy a source while another thread may still emit on it.
 
-The agent can then call `events_wait` with `sources: ["network"]` and
+The agent can then call `event_wait` with `sources: ["network"]` and
 `minLevel: "warning"`. Set the description before calling `addEventSource`,
 because it is copied into the tool descriptions at that point.
 
 ## Security
 
-Sonde is a remote control for your process. `object_set_property` and
+Sonde is a remote control for your process. `object_set` and
 `object_invoke` can do anything your code can do, and the input tools can do
 anything a user can do. Treat an enabled server like an open debugger port.
 
@@ -1284,7 +1284,7 @@ purpose, raise `ServerLimits::guiResponseTimeoutMs`, or set it to 0 to wait
 forever.
 
 **Clicks or keys seem to do nothing.**
-Take a `screenshot` to check the target is visible and not covered by a dialog.
+Take a `window_screenshot` to check the target is visible and not covered by a dialog.
 Events to a window that is blocked by a modal dialog are ignored, just as for
 a real user. Use `object_at` to see what is under the point you clicked.
 For `QCheckBox` and `QRadioButton`, only the box and label react, so click
@@ -1292,14 +1292,14 @@ near the left edge rather than the centre of a wide widget.
 
 **Keyboard input goes to the wrong place.**
 Keys go to the focused object of the target window. Pass `object` to
-`key_press` or `type_text` to focus a specific field first.
+`input_keys` or `input_text` to focus a specific field first.
 
 **Screenshots fail for a plain `QWindow`.**
 Without a Widgets or Quick integration, Sonde falls back to
 `QScreen::grabWindow()`. That needs screen-recording permission on macOS and
 cannot capture covered windows on some platforms.
 
-**No log messages appear in `events_read`.**
+**No log messages appear in `event_read`.**
 Only one `LogEventSource` can be active per process. If something else (a
 second server, or your own code) installed one first, the second is inactive
 and the call to install it prints a warning. Also check your Qt logging rules.
@@ -1316,7 +1316,7 @@ The row is in a collapsed tree item, filtered out by a proxy model, or the
 view is hidden. In Qt Quick, the view must be visible for its delegates to
 exist.
 
-**`wait_until` timed out.**
+**`state_wait` timed out.**
 That is a normal result, not an error: read its `state`, which says what it
 saw last. A property without a NOTIFY signal is still checked every 50 ms.
 If the object itself was never found, check the spec with `object_tree`.
@@ -1349,7 +1349,7 @@ seconds), then exits.
   "Streamable HTTP" rules; clients of the older `2024-11-05` HTTP+SSE
   transport must use the local socket through the bridge instead.
 - Prompts and completions (other parts of MCP) are not implemented.
-- `list_actions`, `object_tree` and the other tools see only objects
+- `action_list`, `object_tree` and the other tools see only objects
   reachable from the windows and the application object. An action or model
   owned by nothing (created with no parent, held only by a pointer in your
   code) can't be found. Give such objects a parent.

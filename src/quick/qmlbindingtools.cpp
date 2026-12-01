@@ -34,7 +34,7 @@ QString jsonText(const QJsonValue &value)
 QString brokenBindingsHint()
 {
     return QStringLiteral(
-            "Bindings broken by an assignment are reported as they happen: events_read with "
+            "Bindings broken by an assignment are reported as they happen: event_read with "
             "sources=['log'] and contains='qt.qml.binding.removal' gives, for each, the "
             "property, where it was assigned and where the binding was declared.");
 }

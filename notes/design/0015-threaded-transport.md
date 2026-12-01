@@ -234,13 +234,13 @@ when it fires:
 - the worker marks it cancelled, so a late start does nothing, and answers
   with a tool error:
 
-  > The application's main thread has not responded for 5.3 s, so `screenshot`
+  > The application's main thread has not responded for 5.3 s, so `window_screenshot`
   > could not run. It is probably blocked (a long computation, a synchronous
   > call or a deadlock). `app_status` reports how long; the `stalls` events
   > will say when it recovers.
 
 - The timeout only covers *starting*. A call that started and is still
-  running, such as a 30-second `events_wait` or an asynchronous tool waiting
+  running, such as a 30-second `event_wait` or an asynchronous tool waiting
   for the application, is not limited, as today.
 
 **`app_status`**, a new tool that runs on the worker, returns:
@@ -265,7 +265,7 @@ struct ToolEntry {
 The handler of a `threadSafe` tool runs on the worker, and must not touch
 GUI objects. In GuiThread mode the field does nothing. Built-in candidates:
 - `app_status`;
-- after phase 4, `events_read` and `events_wait`, so the agent can watch the
+- after phase 4, `event_read` and `event_wait`, so the agent can watch the
   log while the GUI thread is stuck. Log messages from other threads, and
   `stalls`, still arrive.
 
@@ -574,9 +574,9 @@ Phase 6 moved to [0016](0016-main-thread-stack-samples.md).
 - **`app_status` lists the last three stalls,** as the design planned once
   the buffer was readable from the worker.
 - **Tests** (`test_threading.cpp`):
-  - while the main thread is blocked, `events_read` returns an event and a
+  - while the main thread is blocked, `event_read` returns an event and a
     log message emitted on another thread;
-  - `events_wait` is answered by an event from another thread;
+  - `event_wait` is answered by an event from another thread;
   - `events://` is readable;
   - `app_status` lists stalls;
   - a stress test has four threads emit 1200 events while a client reads and

@@ -1,5 +1,5 @@
 /// @file windowtools.cpp
-/// @brief The app_info, list_windows, window_resize, screenshot, object_at and object_layout
+/// @brief The app_info, window_list, window_resize, screenshot, object_at and layout_explain
 ///        tools, and installStandardTools().
 
 #include "environment_p.h"
@@ -68,7 +68,7 @@ QString enumKey(E value)
     return key ? QString::fromLatin1(key) : QString::number(static_cast<int>(value));
 }
 
-/// @brief A list_windows entry.
+/// @brief A window_list entry.
 QJsonObject windowJson(QWindow *w)
 {
     const QObject *o = Gui::objectForWindow(w);
@@ -94,7 +94,7 @@ QJsonObject windowJson(QWindow *w)
     if (w == QGuiApplication::focusWindow())
         j.insert(QStringLiteral("focus"), true);
     if (w->property("sondeCreatedWindow").toBool())
-        j.insert(QStringLiteral("createdBy"), QStringLiteral("ui_open_qml"));
+        j.insert(QStringLiteral("createdBy"), QStringLiteral("ui_open"));
     return j;
 }
 
@@ -166,9 +166,9 @@ void installAppInfo(Server &server)
     server.addTool(def, [&server](const QJsonObject & /*args*/) { return appInfo(server); });
 }
 
-// --- list_windows --------------------------------------------------------
+// --- window_list --------------------------------------------------------
 
-/// @brief The list_windows tool.
+/// @brief The window_list tool.
 ToolResult listWindows(const QJsonObject &args)
 {
     const bool all = args.value(QStringLiteral("includeHidden")).toBool(false);
@@ -180,16 +180,17 @@ ToolResult listWindows(const QJsonObject &args)
     return ToolResult::structured(QJsonObject{ { QStringLiteral("windows"), list } });
 }
 
-/// @brief Registers list_windows.
+/// @brief Registers window_list.
 void installListWindows(Server &server)
 {
     ToolDefinition def;
-    def.name = QStringLiteral("list_windows");
+    def.name = QStringLiteral("window_list");
     def.title = QStringLiteral("List windows");
     def.description = QStringLiteral(
             "List top-level windows with id, class, title, type, global geometry, visibility and "
             "focus. "
-            "Window ids (or titles) can be passed as 'window' to the screenshot and input tools.");
+            "Window ids (or titles) can be passed as 'window' to window_screenshot and the input "
+            "tools.");
     def.inputSchema = Schema::object({
             { QStringLiteral("includeHidden"),
               Schema::property("boolean",
@@ -303,7 +304,7 @@ QString popupWindowsNote(QWindow *window)
     return note;
 }
 
-/// @brief The screenshot tool.
+/// @brief The window_screenshot tool.
 ToolResult screenshot(const QJsonObject &args)
 {
     QString error;
@@ -346,7 +347,7 @@ ToolResult screenshot(const QJsonObject &args)
 void installScreenshot(Server &server)
 {
     ToolDefinition def;
-    def.name = QStringLiteral("screenshot");
+    def.name = QStringLiteral("window_screenshot");
     def.title = QStringLiteral("Screenshot");
     def.description = QStringLiteral(
             "Capture a window (default: the focused or main window) or a single object "
@@ -538,7 +539,7 @@ void installWindowResize(Server &server)
     def.description = QStringLiteral(
             "Resize a top-level window, wait until it has the new size and its layouts have "
             "settled, and reply with the size before and after. Use it to check how the UI "
-            "behaves at other sizes: then object_layout, screenshot, or a state_snapshot taken "
+            "behaves at other sizes: then layout_explain, screenshot, or a state_snapshot taken "
             "before and state_diff after to see what moved.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
@@ -619,9 +620,9 @@ void installObjectAt(Server &server)
     server.addTool(def, objectAt);
 }
 
-// --- object_layout ---------------------------------------------------------
+// --- layout_explain ---------------------------------------------------------
 
-/// @brief The object_layout tool: the integration's layout facts, notes first.
+/// @brief The layout_explain tool: the integration's layout facts, notes first.
 ToolResult objectLayout(const QJsonObject &args)
 {
     QString error;
@@ -653,11 +654,11 @@ ToolResult objectLayout(const QJsonObject &args)
     return ToolResult::text(lines.join(QLatin1Char('\n'))).setStructuredContent(*info);
 }
 
-/// @brief Registers object_layout.
+/// @brief Registers layout_explain.
 void installObjectLayout(Server &server)
 {
     ToolDefinition def;
-    def.name = QStringLiteral("object_layout");
+    def.name = QStringLiteral("layout_explain");
     def.title = QStringLiteral("Layout of an object");
     def.description = QStringLiteral("Explain the size and placement of a widget or Qt Quick item: "
                                      "why it is too small, cut off, hidden or "
@@ -695,7 +696,7 @@ bool hasLogSource(const Server &server)
 void installWindowTools(Server &server)
 {
     server.appendInstructions(QStringLiteral(
-            "Use list_windows to see the application's windows and screenshot to look at them. "
+            "Use window_list to see the application's windows and screenshot to look at them. "
             "Screenshot pixels map to window coordinates as stated in the screenshot's text; "
             "mouse tools take window coordinates (logical pixels, origin at the window's top-left "
             "content corner) or an object spec, which targets the object's center."));

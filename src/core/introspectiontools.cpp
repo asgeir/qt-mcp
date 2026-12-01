@@ -1,5 +1,5 @@
 /// @file introspectiontools.cpp
-/// @brief The object_tree / object_inspect / object_set_property / object_invoke tools.
+/// @brief The object_tree / object_inspect / object_set / object_invoke tools.
 
 #include "server_p.h"
 
@@ -364,9 +364,9 @@ void installObjectInspect(Server &server)
     server.addTool(def, objectInspect);
 }
 
-// --- object_set_property -------------------------------------------------
+// --- object_set -------------------------------------------------
 
-/// @brief The object_set_property tool.
+/// @brief The object_set tool.
 ToolResult objectSetProperty(const QJsonObject &args)
 {
     QString error;
@@ -397,11 +397,11 @@ ToolResult objectSetProperty(const QJsonObject &args)
                                          jsonText(variantToJson(o->property(name.constData())))));
 }
 
-/// @brief Registers object_set_property.
+/// @brief Registers object_set.
 void installObjectSetProperty(Server &server)
 {
     ToolDefinition def;
-    def.name = QStringLiteral("object_set_property");
+    def.name = QStringLiteral("object_set");
     def.title = QStringLiteral("Set property");
     def.description =
             QStringLiteral(
@@ -537,7 +537,7 @@ void installIntrospectionTools(Server &server)
 {
     server.appendInstructions(QStringLiteral("Use object_tree to discover the application's "
                                              "objects (widgets, Qt Quick items, windows) "
-                                             "and object_inspect / object_set_property / "
+                                             "and object_inspect / object_set / "
                                              "object_invoke to examine and manipulate them. "
                                              "Objects are addressed by specs such as '@0x..' ids, "
                                              "objectNames or 'Class[text=Label]'."));

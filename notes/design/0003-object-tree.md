@@ -51,7 +51,7 @@ An agent has to say *which* button, item or model it means, in a way that
 - **Conversions:** `variantToJson()` and `jsonToVariant()` handle numbers
   (range-checked), strings, lists, maps, enums and flags by name, geometry
   types and gadgets, and describe a QObject by its id. They are used by
-  `object_inspect`, `object_set_property`, `object_invoke`, and later by
+  `object_inspect`, `object_set`, `object_invoke`, and later by
   signal watches and models.
 - **`describe()`** is a one-line summary: id, class, `objectName`, its text
   or title, and whether it is hidden or disabled. **`describeBrief()`**
@@ -83,7 +83,7 @@ An agent has to say *which* button, item or model it means, in a way that
   and id ([0013](0013-models-state-and-layout.md)).
 - **A limitation found later:** because Quick's tree follows only visual
   children, an `Action` declared inside an Item isn't in the tree.
-  `list_actions` walks plain QObject children as well
+  `action_list` walks plain QObject children as well
   ([0012](0012-discoverable-actions.md)).
 
 ## References

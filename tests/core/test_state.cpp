@@ -1,4 +1,4 @@
-// wait_until / state_snapshot / state_diff.
+// state_wait / state_snapshot / state_diff.
 
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
@@ -65,7 +65,7 @@ protected:
 TEST_F(StateTest, WaitsForAPropertyValue)
 {
     QTimer::singleShot(150, target, [this] { target->m_text = QStringLiteral("done"); });
-    const QJsonObject r = structured(QStringLiteral("wait_until"),
+    const QJsonObject r = structured(QStringLiteral("state_wait"),
                                      { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                                        { QStringLiteral("property"), QStringLiteral("text") },
                                        { QStringLiteral("equals"), QStringLiteral("done") } });
@@ -74,7 +74,7 @@ TEST_F(StateTest, WaitsForAPropertyValue)
     EXPECT_EQ(r.value(QStringLiteral("value")).toString(), QStringLiteral("done"));
 
     // Already true: answers straight away.
-    EXPECT_EQ(structured(QStringLiteral("wait_until"),
+    EXPECT_EQ(structured(QStringLiteral("state_wait"),
                          { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                            { QStringLiteral("property"), QStringLiteral("text") },
                            { QStringLiteral("contains"), QStringLiteral("on") } })
@@ -86,26 +86,26 @@ TEST_F(StateTest, WaitsForAPropertyValue)
 TEST_F(StateTest, TruthyNotEqualsAndListContains)
 {
     target->m_number = 3;
-    EXPECT_TRUE(structured(QStringLiteral("wait_until"),
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
                            { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                              { QStringLiteral("property"), QStringLiteral("number") } })
                         .value(QStringLiteral("met"))
                         .toBool()); // non-zero is true
-    EXPECT_TRUE(structured(QStringLiteral("wait_until"),
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
                            { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                              { QStringLiteral("property"), QStringLiteral("number") },
                              { QStringLiteral("notEquals"), 4 } })
                         .value(QStringLiteral("met"))
                         .toBool());
     target->m_list = { QStringLiteral("a"), QStringLiteral("b") };
-    EXPECT_TRUE(structured(QStringLiteral("wait_until"),
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
                            { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                              { QStringLiteral("property"), QStringLiteral("list") },
                              { QStringLiteral("contains"), QStringLiteral("b") } })
                         .value(QStringLiteral("met"))
                         .toBool());
     target->m_enabled = false;
-    EXPECT_FALSE(structured(QStringLiteral("wait_until"),
+    EXPECT_FALSE(structured(QStringLiteral("state_wait"),
                             { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                               { QStringLiteral("property"), QStringLiteral("enabled") },
                               { QStringLiteral("timeoutMs"), 0 } })
@@ -115,7 +115,7 @@ TEST_F(StateTest, TruthyNotEqualsAndListContains)
 
 TEST_F(StateTest, TimeoutIsAResultNotAnError)
 {
-    const QJsonObject r = call(QStringLiteral("wait_until"),
+    const QJsonObject r = call(QStringLiteral("state_wait"),
                                { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                                  { QStringLiteral("property"), QStringLiteral("text") },
                                  { QStringLiteral("equals"), QStringLiteral("never") },
@@ -130,7 +130,7 @@ TEST_F(StateTest, TimeoutIsAResultNotAnError)
 TEST_F(StateTest, WaitsForObjectsToAppearAndGo)
 {
     QTimer::singleShot(100, root, [this] { new TestObject(root, QStringLiteral("lateComer")); });
-    EXPECT_TRUE(structured(QStringLiteral("wait_until"),
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
                            { { QStringLiteral("exists"), QStringLiteral("lateComer") } })
                         .value(QStringLiteral("met"))
                         .toBool());
@@ -138,7 +138,7 @@ TEST_F(StateTest, WaitsForObjectsToAppearAndGo)
     QTimer::singleShot(100, root, [this] {
         (new TestObject(root, QStringLiteral("later")))->m_text = QStringLiteral("x");
     });
-    EXPECT_TRUE(structured(QStringLiteral("wait_until"),
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
                            { { QStringLiteral("object"), QStringLiteral("later") },
                              { QStringLiteral("property"), QStringLiteral("text") },
                              { QStringLiteral("equals"), QStringLiteral("x") } })
@@ -147,7 +147,7 @@ TEST_F(StateTest, WaitsForObjectsToAppearAndGo)
 
     const QPointer<TestObject> doomed = new TestObject(root, QStringLiteral("doomed"));
     QTimer::singleShot(100, root, [doomed] { delete doomed.data(); });
-    EXPECT_TRUE(structured(QStringLiteral("wait_until"),
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
                            { { QStringLiteral("gone"), QStringLiteral("doomed") } })
                         .value(QStringLiteral("met"))
                         .toBool());
@@ -155,24 +155,24 @@ TEST_F(StateTest, WaitsForObjectsToAppearAndGo)
 
 TEST_F(StateTest, WaitUntilErrors)
 {
-    EXPECT_TRUE(call(QStringLiteral("wait_until"), { }).value(QStringLiteral("isError")).toBool());
-    EXPECT_TRUE(call(QStringLiteral("wait_until"),
+    EXPECT_TRUE(call(QStringLiteral("state_wait"), { }).value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(call(QStringLiteral("state_wait"),
                      { { QStringLiteral("exists"), QStringLiteral("a") },
                        { QStringLiteral("gone"), QStringLiteral("b") } })
                         .value(QStringLiteral("isError"))
                         .toBool());
-    EXPECT_TRUE(call(QStringLiteral("wait_until"),
+    EXPECT_TRUE(call(QStringLiteral("state_wait"),
                      { { QStringLiteral("property"), QStringLiteral("text") } })
                         .value(QStringLiteral("isError"))
                         .toBool());
-    EXPECT_TRUE(call(QStringLiteral("wait_until"),
+    EXPECT_TRUE(call(QStringLiteral("state_wait"),
                      { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                        { QStringLiteral("property"), QStringLiteral("text") },
                        { QStringLiteral("equals"), 1 },
                        { QStringLiteral("contains"), 2 } })
                         .value(QStringLiteral("isError"))
                         .toBool());
-    const QString missing = text(QStringLiteral("wait_until"),
+    const QString missing = text(QStringLiteral("state_wait"),
                                  { { QStringLiteral("object"), QStringLiteral("stateTarget") },
                                    { QStringLiteral("property"), QStringLiteral("nosuch") } });
     EXPECT_TRUE(missing.contains(QStringLiteral("has no property 'nosuch'")))

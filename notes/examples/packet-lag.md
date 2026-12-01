@@ -3,12 +3,12 @@
 This walkthrough follows a timing bug that depends on how packets arrive from
 a server. You can't see it in a screenshot, and it is hard to reproduce on
 demand. The agent finds it by *drawing its own picture of the data inside the
-running application*: a QML window, opened with `ui_open_qml`, that plots how
+running application*: a QML window, opened with `ui_open`, that plots how
 old each network packet is when the application handles it.
 
 **What it demonstrates:**
 
-- `ui_open_qml`: an agent-made window bound to a live application object;
+- `ui_open`: an agent-made window bound to a live application object;
 - correlating an application's behaviour with what a server sent;
 - testing a theory in the running process (`object_invoke`, `signal_watch`)
   before changing any code;
@@ -183,11 +183,11 @@ It goes to the application with `"objects": {"hub": "hub"}`, which makes the
 application's `HubConnection` available to the QML as `hub`:
 
 ```bash
-mcp ui_open_qml '{"qml": "<the QML above>", "objects": {"hub": "hub"}, "title": "Packet age"}'
+mcp ui_open '{"qml": "<the QML above>", "objects": {"hub": "hub"}, "title": "Packet age"}'
 ```
 
 ```
-Opened @0xc9d02c100 QQuickWindowQmlImpl_QML_0 "Packet age" (560x260). Close it with ui_close {"window": "@0xc9d02c100"}; screenshot and object_tree work on it too.
+Opened @0xc9d02c100 QQuickWindowQmlImpl_QML_0 "Packet age" (560x260). Close it with ui_close {"window": "@0xc9d02c100"}; window_screenshot and object_tree work on it too.
 Objects: hub = @0x16f52dce8 HubConnection#hub
 ```
 
@@ -237,7 +237,7 @@ hand them over one by one. `signal_watch` records each one:
 ```bash
 mcp signal_watch '{"object": "hub", "signal": "packetReceived"}'
 mcp object_invoke '{"object": "hub", "method": "readPending"}'   # three times
-mcp events_read '{"sources": ["signals"], "sinceSequence": 98}'
+mcp event_read '{"sources": ["signals"], "sinceSequence": 98}'
 ```
 
 ```
@@ -293,7 +293,7 @@ void readPending()
 
 ```bash
 cd examples/pump-monitor && python3 ../../tools/qtmcp-run restart && cd ../..
-mcp ui_open_qml '{"qml": "<the same QML>", "objects": {"hub": "hub"}, "title": "Packet age"}'
+mcp ui_open '{"qml": "<the same QML>", "objects": {"hub": "hub"}, "title": "Packet age"}'
 ```
 
 ```
@@ -328,7 +328,7 @@ sent #31 pump-2 4.1
 - **The data was in the application, not on the screen.** A screenshot
   shows the current state; what mattered was *when* each packet was handled
   compared with when it was sent. The agent could only get that from inside
-  the process, and `ui_open_qml` let it look there without changing the
+  the process, and `ui_open` let it look there without changing the
   application.
 - **A picture showed the pattern.** Reading 70 lines of events would have
   shown growing delays too. The plot showed in one screenshot that the

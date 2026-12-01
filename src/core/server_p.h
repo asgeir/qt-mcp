@@ -211,6 +211,7 @@ public:
     std::weak_ptr<Session> session; ///< Calling session (may be gone).
     QString sessionId; ///< Id of the calling session.
     QString toolName; ///< Called tool.
+    QString renamedFrom; ///< The old name it was called by (design 0027), or empty.
     QJsonObject arguments; ///< Call arguments.
     QJsonValue requestId; ///< JSON-RPC request id.
     QString requestKey; ///< requestId serialized, for lookups.
@@ -225,7 +226,7 @@ public:
     QList<std::function<void()>> cancelHandlers; ///< Callbacks registered with onCancelled().
 };
 
-/// @brief Filter shared by events_read and events_wait.
+/// @brief Filter shared by event_read and event_wait.
 struct EventFilter
 {
     QStringList sources; ///< Accepted source names; empty accepts all.
@@ -236,12 +237,12 @@ struct EventFilter
 
     /// @brief Whether @p event passes the filter.
     bool matches(const Event &event) const;
-    /// @brief Parses the common filter arguments of events_read/events_wait.
+    /// @brief Parses the common filter arguments of event_read/event_wait.
     /// @return The filter, or std::nullopt with @p error set.
     static std::optional<EventFilter> fromArguments(const QJsonObject &args, QString *error);
 };
 
-/// @brief The event buffer and the events_wait waiters. Thread-safe.
+/// @brief The event buffer and the event_wait waiters. Thread-safe.
 ///
 /// Events are recorded on the thread that emits them, so they reach the buffer,
 /// and the events_* tools that read it on the worker, even while the server's
@@ -253,7 +254,7 @@ struct EventFilter
 class EventBuffer
 {
 public:
-    /// @brief A pending events_wait call.
+    /// @brief A pending event_wait call.
     struct Waiter
     {
         EventFilter filter; ///< What to wait for.
@@ -309,7 +310,7 @@ private:
     int m_capacity = 5000; ///< Maximum buffered events.
     quint64 m_nextSequence = 1; ///< Sequence number of the next event.
     quint64 m_dropped = 0; ///< Events evicted from the buffer.
-    QList<std::shared_ptr<Waiter>> m_waiters; ///< Pending events_wait calls.
+    QList<std::shared_ptr<Waiter>> m_waiters; ///< Pending event_wait calls.
     Pending m_pending; ///< Not yet flushed.
     bool m_flushPosted = false; ///< Whether a flush is on its way.
     std::shared_ptr<HomeLink> m_flushLink; ///< Where the flush is posted.
@@ -491,11 +492,11 @@ public:
 
     /// @brief The flush: sends what the buffer has pending, on the sessions' thread.
     void flushEvents();
-    /// @brief (Re)registers events_read/events_wait with the current source list.
+    /// @brief (Re)registers event_read/event_wait with the current source list.
     void registerEventTools();
-    /// @brief The events_read tool.
+    /// @brief The event_read tool.
     ToolResult eventsRead(const QJsonObject &args) const;
-    /// @brief The events_wait tool: answers from the buffer, or registers a Waiter with a timeout.
+    /// @brief The event_wait tool: answers from the buffer, or registers a Waiter with a timeout.
     void eventsWait(const ToolCall &call) const;
     /// @brief Matching events from the buffer. Thread-safe.
     /// @param filter The filter.

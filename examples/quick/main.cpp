@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     Sonde::Server mcp;
     Sonde::installQuickIntegration();
     Sonde::installStandardTools(mcp);
-    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
+    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open, ui_close
     if (!mcp.listenFromEnvironment()) {
         mcp.listenHttp(QHostAddress::LocalHost, 8766);
         mcp.listenLocal(QStringLiteral("sonde-quick-demo"));

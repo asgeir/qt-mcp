@@ -38,16 +38,16 @@ you want to reach everything:
 | Tool | What a client can do with it |
 |------|------------------------------|
 | `object_invoke` | Call any slot or invokable method on any object, for example `QFile::remove` or `deleteLater` |
-| `object_set_property` | Change any property, including ones your UI never lets the user change |
-| `mouse_*`, `key_press`, `type_text` | Anything the user can do, without the user seeing it coming |
-| `screenshot`, `object_inspect`, `object_tree` | Read everything on screen and in memory: documents, passwords being typed, tokens held in properties |
+| `object_set` | Change any property, including ones your UI never lets the user change |
+| `mouse_*`, `input_keys`, `input_text` | Anything the user can do, without the user seeing it coming |
+| `window_screenshot`, `object_inspect`, `object_tree` | Read everything on screen and in memory: documents, passwords being typed, tokens held in properties |
 | `qml_eval` | Run any JavaScript in a QML object's context, with assignments |
 | `model_read`, `state_snapshot` | Read every row of every model, and every property of every object: documents, customer data, credentials held in properties |
-| `ui_open_qml` | Run any QML the client writes, with access to any object it names: the same power as `object_invoke` |
-| `qml_template_save`, `qml_template_delete` | Write and delete QML files in the project and user template libraries, which later run in `ui_open_qml` |
-| `signal_watch`, `signal_trace` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
+| `ui_open` | Run any QML the client writes, with access to any object it names: the same power as `object_invoke` |
+| `ui_template_save`, `ui_template_delete` | Write and delete QML files in the project and user template libraries, which later run in `ui_open` |
+| `signal_watch`, `signal_trace_start` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
 | `installQuickIntegration()` | Turns on Qt's QML debugging (the engine debug service), connected to Sonde |
-| `events_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |
+| `event_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |
 
 A debugger has no access control either, and you would not ship one attached
 to your application. The standard tools are the same. Release builds get a
@@ -326,8 +326,8 @@ example, allow one export at a time.
 ## Step 6: test it
 
 - **The tool list:** connect and call `tools/list`. Check the list contains
-  exactly your tools, and none of `object_*`, `signal_*`, `list_actions`,
-  `mouse_*`, `screenshot` or `events_*` unless you added events on purpose. Do this in the release-build
+  exactly your tools, and none of `object_*`, `signal_*`, `action_list`,
+  `mouse_*`, `window_screenshot` or `events_*` unless you added events on purpose. Do this in the release-build
   CI job.
 - **Each tool**, from a script, with good and bad arguments. Try
   out-of-range numbers, empty and very long strings, and wrong types.

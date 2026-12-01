@@ -11,7 +11,7 @@
 
 ## Summary
 
-`signal_trace` records every signal that the objects in a subtree emit
+`signal_trace_start` records every signal that the objects in a subtree emit
 during a short period, without the agent having to name any signal in
 advance. When the trace ends, the agent gets the emissions in order and a
 summary that counts them by object and signal. It answers "what fired when
@@ -63,7 +63,7 @@ Non-goals:
 
 ### Tools
 
-- **`signal_trace`** starts a trace.
+- **`signal_trace_start`** starts a trace.
   - `object`: the root of the subtree, as an object spec, or `all` for every
     top-level object and window.
   - `depth`: how far down the subtree to go (default: all the way).
@@ -95,7 +95,7 @@ Non-goals:
   `trace`, carrying the trace id, the object, the signature and the
   arguments converted to JSON. The conversion is the one `signal_watch`
   uses.
-- With `events_wait` and `events_read`, the agent's workflow is the one it
+- With `event_wait` and `event_read`, the agent's workflow is the one it
   already knows: start the trace, note `lastSequence`, act, then read.
 
 ### Connecting
@@ -254,7 +254,7 @@ Non-goals:
    signals while it animates)? Or are the event limit and the summary's
    counts enough? Decide after trying it on the example applications.
 3. **Starting a trace from an input tool.** A `trace` argument on
-   `mouse_click` and the other input tools could start a trace on the
+   `input_click` and the other input tools could start a trace on the
    target's window, act, wait until the view is still, and append the
    summary to the reply. That makes the most common use one call instead
    of three. Add it after the tool itself has been used for a while?
@@ -278,7 +278,7 @@ Non-goals:
 - `src/core/signalcapture_p.h`, `src/core/signaltools.cpp`: the argument
   capture shared with `signal_watch`, the `signals` source
 - `tests/core/test_signals.cpp` (`TraceTest`)
-- [using.md, "What fired?"](../guide/using.md#what-fired-signal_trace),
+- [using.md, "What fired?"](../guide/using.md#what-fired-signal_trace_start),
   [architecture.md, "Signal traces"](../guide/architecture.md#signal-traces-signaltracecpp)
 - [0009](0009-signal-watches.md), [0005](0005-events.md)
 - [using.md, "Did the signal fire?"](../guide/using.md#did-the-signal-fire)

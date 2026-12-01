@@ -9,7 +9,7 @@ asking the application what is actually there.
 
 - seeing the application the way the code sees it (the object tree), not only
   the way it looks (screenshots)
-- using the application's own log as the test oracle, with `events_wait`
+- using the application's own log as the test oracle, with `event_wait`
 - testing a theory in the running process before editing any code
 - checking a fix by running exactly the same steps again
 
@@ -55,11 +55,11 @@ mcp list
 
 ```
 app_info               Application info
-events_read            Read events
-events_wait            Wait for an event
-key_press              Press keys
+event_read            Read events
+event_wait            Wait for an event
+input_keys              Press keys
 ...
-type_text              Type text
+input_text              Type text
 ```
 
 You could do the same with an AI agent instead. In Claude Code:
@@ -115,7 +115,7 @@ We want proof that an order was placed, and the application logs every order.
 So first note where the event log is now:
 
 ```bash
-mcp events_read '{"limit": 1}'
+mcp event_read '{"limit": 1}'
 ```
 
 ```
@@ -127,8 +127,8 @@ Then click the button, and wait for the log line the click should produce.
 Use the `lastSequence` *you* got as `sinceSequence`:
 
 ```bash
-mcp mouse_click '{"object": "QPushButton[text=Place order]"}'
-mcp events_wait '{"sinceSequence": 2, "contains": "Order placed", "timeoutMs": 2000}'
+mcp input_click '{"object": "QPushButton[text=Place order]"}'
+mcp event_wait '{"sinceSequence": 2, "contains": "Order placed", "timeoutMs": 2000}'
 ```
 
 ```
@@ -138,7 +138,7 @@ Clicked at (180, 249) in @0x7d8c96460 QMainWindow "Acme Orders" on @0x7d9347c00 
 
 Two things to notice:
 
-- `mouse_click` targeted the button **by its label**, not by pixel position,
+- `input_click` targeted the button **by its label**, not by pixel position,
   and its reply says what it actually hit.
 - In a debug build, the log event includes the **source location** of the
   `qCInfo` that produced it. That is a free pointer into the code.
@@ -148,8 +148,8 @@ Two things to notice:
 Now follow the report's steps: apply a coupon, then try to order.
 
 ```bash
-mcp type_text '{"object": "couponEdit", "text": "save10"}'
-mcp mouse_click '{"object": "applyCoupon"}'
+mcp input_text '{"object": "couponEdit", "text": "save10"}'
+mcp input_click '{"object": "applyCoupon"}'
 mcp --image toast.png screenshot
 ```
 
@@ -166,8 +166,8 @@ couple of seconds for it to go away, take another screenshot, and click again:
 ```bash
 sleep 2
 mcp --image after.png screenshot
-mcp mouse_click '{"object": "placeOrder"}'
-mcp events_wait '{"sinceSequence": 3, "contains": "Order placed", "timeoutMs": 3000}'
+mcp input_click '{"object": "placeOrder"}'
+mcp event_wait '{"sinceSequence": 3, "contains": "Order placed", "timeoutMs": 3000}'
 ```
 
 ```
@@ -180,7 +180,7 @@ answer away. We asked for `placeOrder`, the click landed at the centre of
 the button, and what was under the pointer there was **`QLabel#toast`**.
 
 > **Newer versions say it outright.** This walkthrough was recorded before
-> `mouse_click` reported where the press actually went. It does now. Here is
+> `input_click` reported where the press actually went. It does now. Here is
 > the same click from a later run (so the ids differ from the rest of this
 > page):
 >
@@ -194,7 +194,7 @@ the button, and what was under the pointer there was **`QLabel#toast`**.
 > The toast received the press, ignored it, and Qt passed it up through the
 > central widget to the main window. The button never saw it.
 >
-> `object_layout` on the button says the same thing from the layout side
+> `layout_explain` on the button says the same thing from the layout side
 > (also from a later run):
 >
 > ```
@@ -289,8 +289,8 @@ A good diagnosis explains *all* the symptoms, not just the main one.
   so the overlay doesn't matter. Let's confirm:
 
 ```bash
-mcp key_press '{"keys": "Ctrl+Return"}'
-mcp events_wait '{"sinceSequence": 4, "contains": "Order placed", "timeoutMs": 2000}'
+mcp input_keys '{"keys": "Ctrl+Return"}'
+mcp event_wait '{"sinceSequence": 4, "contains": "Order placed", "timeoutMs": 2000}'
 ```
 
 ```
@@ -304,9 +304,9 @@ We have a theory. Test it in the running application by hiding the toast and
 clicking again:
 
 ```bash
-mcp object_set_property '{"object": "toast", "property": "visible", "value": false}'
-mcp mouse_click '{"object": "placeOrder"}'
-mcp events_wait '{"sinceSequence": 5, "contains": "Order placed", "timeoutMs": 2000}'
+mcp object_set '{"object": "toast", "property": "visible", "value": false}'
+mcp input_click '{"object": "placeOrder"}'
+mcp event_wait '{"sinceSequence": 5, "contains": "Order placed", "timeoutMs": 2000}'
 ```
 
 ```
@@ -352,12 +352,12 @@ stricter case the report didn't mention: clicking *while* the toast is visible.
 ```bash
 cmake --build build --target acme-orders
 kill %1; SONDE_HTTP=8799 build/examples/acme-orders/acme-orders &
-mcp type_text '{"object": "couponEdit", "text": "save10"}'
-mcp mouse_click '{"object": "applyCoupon"}'
-mcp mouse_click '{"object": "placeOrder", "settleMs": 0}'      # during the toast
+mcp input_text '{"object": "couponEdit", "text": "save10"}'
+mcp input_click '{"object": "applyCoupon"}'
+mcp input_click '{"object": "placeOrder", "settleMs": 0}'      # during the toast
 sleep 2
-mcp mouse_click '{"object": "placeOrder"}'                     # after the toast
-mcp events_read '{"contains": "Order placed"}'
+mcp input_click '{"object": "placeOrder"}'                     # after the toast
+mcp event_read '{"contains": "Order placed"}'
 ```
 
 ```
@@ -381,11 +381,11 @@ edit with `git checkout examples/acme-orders/main.cpp`.
 | Technique | Tool | Why it mattered here |
 |-----------|------|----------------------|
 | Look at the object tree, not just pixels | `object_tree`, `object_at`, `object_inspect` | The overlay was invisible in every screenshot. |
-| Read what the tool actually did | `mouse_click`'s reply | "on QLabel#toast" pointed at the cause on the first failure. |
-| Use the log as the test oracle | `events_read`, `events_wait` | The screen said "Order placed"; the log said no order was placed. |
+| Read what the tool actually did | `input_click`'s reply | "on QLabel#toast" pointed at the cause on the first failure. |
+| Use the log as the test oracle | `event_read`, `event_wait` | The screen said "Order placed"; the log said no order was placed. |
 | Establish a baseline first | the same tools, before the trigger | Proved the feature works until a coupon is applied. |
-| Test the theory live | `object_set_property` | Confirmed the cause without editing or rebuilding. |
-| Explain every symptom | `key_press` | The keyboard clue fit the theory, which gave confidence it was complete. |
+| Test the theory live | `object_set` | Confirmed the cause without editing or rebuilding. |
+| Explain every symptom | `input_keys` | The keyboard clue fit the theory, which gave confidence it was complete. |
 | Repeat the exact steps | the same commands | A repeatable check of the fix, not "seems fine now". |
 
 ## Applying this to your own application
@@ -395,11 +395,11 @@ The same recipe works for most "the UI doesn't do what I expect" bugs:
 1. **Give important widgets and QML items an `objectName`.** It makes them easy
    to target and recognise in the tree.
 2. **Log meaningful actions** (`qCInfo(lcOrders) << "Order placed" ...`), so
-   `events_wait` can confirm them. Logging is cheap, and it turns "did that
+   `event_wait` can confirm them. Logging is cheap, and it turns "did that
    work?" into a question with a definite answer.
 3. **Baseline, reproduce, inspect, experiment, fix, re-run.** In that order.
 4. **When a click "does nothing", ask what was clicked.** Check the target in
-   `mouse_click`'s reply, or use `object_at`. Overlays, disabled parents,
+   `input_click`'s reply, or use `object_at`. Overlays, disabled parents,
    modal dialogs and widgets that are outside their parent's area all show up
    there.
 
@@ -422,9 +422,9 @@ in the transcript.
 ## Things to try
 
 - Apply an *invalid* coupon and find the warning it logs, using
-  `events_read` with `minLevel: "warning"`.
-- Change the quantity with `key_press` (`Up`, with `object: "quantity"`) or
-  `type_text`, and check the total with `object_inspect totalLabel`.
+  `event_read` with `minLevel: "warning"`.
+- Change the quantity with `input_keys` (`Up`, with `object: "quantity"`) or
+  `input_text`, and check the total with `object_inspect totalLabel`.
 - Re-introduce the bug, then write a GoogleTest regression test for it, using
   the `GuiTest` fixture as a model (see
   [developing.md, "Writing tests"](../guide/developing.md#writing-tests)).

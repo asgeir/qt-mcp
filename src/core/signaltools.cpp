@@ -1,6 +1,6 @@
 /// @file signaltools.cpp
 /// @brief The signal_watch / signal_unwatch tools: signal emissions as events.
-///        Also the argument capture they share with signal_trace (signaltrace.cpp).
+///        Also the argument capture they share with signal_trace_start (signaltrace.cpp).
 
 #include "server_p.h"
 #include "signalcapture_p.h"
@@ -305,8 +305,8 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
                               { QStringLiteral("lastSequence"), static_cast<qint64>(last) } };
     return ToolResult::text(QStringLiteral("Watch %1: %2 %3. Each emission becomes an event from "
                                            "source '%4'. After acting, call "
-                                           "events_wait with sources=['%4'] and sinceSequence=%5 "
-                                           "(or events_read) to see them.")
+                                           "event_wait with sources=['%4'] and sinceSequence=%5 "
+                                           "(or event_read) to see them.")
                                     .arg(id)
                                     .arg(describeBrief(o), signatures.join(QStringLiteral(", ")),
                                          kSourceName)
@@ -361,9 +361,9 @@ void installSignalTools(Server &server)
                                        "(source 'signals'), with its arguments, "
                                        "e.g. to check that clicking a button emits clicked(). "
                                        "To find out which signals fire, without naming them "
-                                       "first, use signal_trace. "
-                                       "Returns a watch id and lastSequence: act (mouse_click, "
-                                       "key_press, ...), then call events_wait with "
+                                       "first, use signal_trace_start. "
+                                       "Returns a watch id and lastSequence: act (input_click, "
+                                       "input_keys, ...), then call event_wait with "
                                        "sources=['signals'] and that sinceSequence. The watch "
                                        "lasts until signal_unwatch or until the object is "
                                        "destroyed, across sessions; at most %1 at once. Give "

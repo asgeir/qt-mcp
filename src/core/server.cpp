@@ -4,6 +4,7 @@
 #include "environment_p.h"
 #include "instance_p.h"
 #include "server_p.h"
+#include "toolrenames_p.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonDocument>
@@ -237,7 +238,14 @@ bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
     // The bookkeeping and the reply belong to the server's thread: done right
     // away when finishing there (as always), posted when a handler finishes
     // from another thread.
-    const QJsonObject response = send ? JsonRpc::result(requestId, result.toJson()) : QJsonObject();
+    ToolResult delivered = result;
+    if (!renamedFrom.isEmpty()) {
+        delivered.addText(
+                QStringLiteral("Note: `%1` is now `%2`; the old name works until Sonde 0.6.")
+                        .arg(renamedFrom, toolName));
+    }
+    const QJsonObject response =
+            send ? JsonRpc::result(requestId, delivered.toJson()) : QJsonObject();
     if (link) {
         link->run([weak = session, key = requestKey, deliver = std::move(deliver), send, response] {
             if (const auto s = weak.lock())
@@ -785,9 +793,17 @@ QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject 
 void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue &id,
                                     const QJsonObject &params, const ReplyFunction &reply) const
 {
-    const QString toolName = params.value(QStringLiteral("name")).toString();
+    QString toolName = params.value(QStringLiteral("name")).toString();
     const auto c = currentCatalog();
-    const auto it = c->tools.constFind(toolName);
+    auto it = c->tools.constFind(toolName);
+    QString renamedFrom;
+    if (it == c->tools.cend()) {
+        // A name from before Sonde 0.5, still accepted, unlisted, until 0.6 (design 0027).
+        if (const QStringView renamed = renamedTool(toolName); !renamed.isEmpty()) {
+            renamedFrom = std::exchange(toolName, renamed.toString());
+            it = c->tools.constFind(toolName);
+        }
+    }
     if (it == c->tools.cend()) {
         reply(JsonRpc::error(id, JsonRpc::InvalidParams,
                              QStringLiteral("Unknown tool: %1").arg(toolName)));
@@ -830,6 +846,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->session = session;
     call->sessionId = session->id;
     call->toolName = toolName;
+    call->renamedFrom = renamedFrom;
     call->arguments = args;
     call->requestId = id;
     call->requestKey = requestKey(id);

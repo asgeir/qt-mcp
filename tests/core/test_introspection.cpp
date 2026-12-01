@@ -1,4 +1,4 @@
-// object_tree / object_inspect / object_set_property / object_invoke.
+// object_tree / object_inspect / object_set / object_invoke.
 
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
@@ -65,8 +65,7 @@ protected:
 TEST_F(IntrospectionTest, InstructionsAndTools)
 {
     EXPECT_TRUE(server.instructions().contains(QStringLiteral("object_tree")));
-    for (const char *t :
-         { "object_tree", "object_inspect", "object_set_property", "object_invoke" })
+    for (const char *t : { "object_tree", "object_inspect", "object_set", "object_invoke" })
         EXPECT_TRUE(server.hasTool(QString::fromLatin1(t))) << t;
 }
 
@@ -212,7 +211,7 @@ TEST_F(IntrospectionTest, InspectMarksBindings)
 TEST_F(IntrospectionTest, SetProperty)
 {
     const auto set = [&](const char *prop, const QJsonValue &v) {
-        return client->callTool(QStringLiteral("object_set_property"),
+        return client->callTool(QStringLiteral("object_set"),
                                 { { QStringLiteral("object"), QStringLiteral("target") },
                                   { QStringLiteral("property"), QString::fromLatin1(prop) },
                                   { QStringLiteral("value"), v } });
@@ -238,7 +237,7 @@ TEST_F(IntrospectionTest, SetProperty)
                         .contains(QStringLiteral("brandNew = \"v\"")));
     EXPECT_EQ(target->property("brandNew").toString(), QStringLiteral("v"));
 
-    EXPECT_TRUE(client->callTool(QStringLiteral("object_set_property"),
+    EXPECT_TRUE(client->callTool(QStringLiteral("object_set"),
                                  { { QStringLiteral("object"), QStringLiteral("nobody") },
                                    { QStringLiteral("property"), QStringLiteral("x") },
                                    { QStringLiteral("value"), 1 } })

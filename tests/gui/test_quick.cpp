@@ -137,7 +137,7 @@ TEST_F(GuiTest, QuickScreenshot)
     const qreal dpr = quick->devicePixelRatio();
     EXPECT_EQ(img.pixelColor(int(20 * dpr), int(20 * dpr)), QColor(Qt::red));
 
-    const QJsonObject r = call(QStringLiteral("screenshot"),
+    const QJsonObject r = call(QStringLiteral("window_screenshot"),
                                { { QStringLiteral("object"), QStringLiteral("box") } });
     EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("100x50")));
@@ -145,7 +145,7 @@ TEST_F(GuiTest, QuickScreenshot)
 
 TEST_F(GuiTest, QuickClickReportsDelivery)
 {
-    const QString t = text(QStringLiteral("mouse_click"),
+    const QString t = text(QStringLiteral("input_click"),
                            { { QStringLiteral("object"), QStringLiteral("boxArea") },
                              { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(quick->property("clicks").toInt(), 1);
@@ -238,7 +238,7 @@ protected:
     /// @brief Scrolls the Flickable down by @p notches, with @p settleMs.
     QString scroll(int notches, int settleMs)
     {
-        return text(QStringLiteral("mouse_scroll"),
+        return text(QStringLiteral("input_scroll"),
                     { { QStringLiteral("object"), QStringLiteral("flick") },
                       { QStringLiteral("deltaY"), notches },
                       { QStringLiteral("settleMs"), settleMs } });
@@ -247,7 +247,7 @@ protected:
     /// @brief Clicks the middle of the Quick window.
     QString click()
     {
-        return text(QStringLiteral("mouse_click"),
+        return text(QStringLiteral("input_click"),
                     { { QStringLiteral("window"), QStringLiteral("Quick Window") },
                       { QStringLiteral("x"), 150 },
                       { QStringLiteral("y"), 100 } });

@@ -1,5 +1,5 @@
 /// @file statetools.cpp
-/// @brief wait_until, state_snapshot and state_diff: waiting for and comparing application state.
+/// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
 
 #include "server_p.h"
 
@@ -23,9 +23,9 @@ using namespace ObjectTree;
 
 namespace {
 
-/// @brief How often wait_until checks its condition.
+/// @brief How often state_wait checks its condition.
 constexpr int kPollMs = 50;
-/// @brief Default and longest wait_until timeout.
+/// @brief Default and longest state_wait timeout.
 constexpr int kDefaultTimeoutMs = 5000;
 constexpr int kMaxTimeoutMs = 60000; ///< See kDefaultTimeoutMs.
 /// @brief Most snapshots kept; the oldest goes when another is taken.
@@ -39,9 +39,9 @@ constexpr qsizetype kMaxValueText = 200;
 constexpr int kDefaultChanges = 200;
 constexpr int kMaxChanges = 2000; ///< See kDefaultChanges.
 
-// --- wait_until --------------------------------------------------------------
+// --- state_wait --------------------------------------------------------------
 
-/// @brief What wait_until waits for.
+/// @brief What state_wait waits for.
 struct Condition
 {
     /// @brief A property value, an object appearing, or an object going.
@@ -87,7 +87,7 @@ bool passes(const Condition &c, const QJsonValue &value)
     return truthy(value);
 }
 
-/// @brief Parses wait_until's arguments. @return The condition, or std::nullopt with @p error set.
+/// @brief Parses state_wait's arguments. @return The condition, or std::nullopt with @p error set.
 std::optional<Condition> parseCondition(const QJsonObject &args, QString *error)
 {
     Condition c;
@@ -156,7 +156,7 @@ bool check(const Condition &c, QString *state, QJsonValue *value, QString *error
     return passes(c, *value);
 }
 
-/// @brief The wait_until tool.
+/// @brief The state_wait tool.
 void waitUntil(const ToolCall &call)
 {
     QString error;
@@ -461,11 +461,11 @@ void installAppStatus(Server &server)
     d->addThreadSafeTool(def, [d](const ToolCall &call) { call.finish(d->appStatus()); });
 }
 
-/// @brief Registers wait_until.
+/// @brief Registers state_wait.
 void installWaitUntil(Server &server)
 {
     ToolDefinition def;
-    def.name = QStringLiteral("wait_until");
+    def.name = QStringLiteral("state_wait");
     def.title = QStringLiteral("Wait for a condition");
     def.description = QStringLiteral("Wait until a condition holds, instead of sleeping and "
                                      "polling: a property of an object has a value "
@@ -576,12 +576,12 @@ void installSnapshots(Server &server)
 
 void installStateTools(Server &server)
 {
-    if (server.hasTool(QStringLiteral("wait_until")))
+    if (server.hasTool(QStringLiteral("state_wait")))
         return;
     server.appendInstructions(
-            QStringLiteral("To wait for the application, use wait_until (a property value, an "
+            QStringLiteral("To wait for the application, use state_wait (a property value, an "
                            "object appearing or going) or "
-                           "events_wait (a log line or signal) rather than sleeping. To see what "
+                           "event_wait (a log line or signal) rather than sleeping. To see what "
                            "an action changed, take a "
                            "state_snapshot before it and call state_diff after it."));
     installWaitUntil(server);

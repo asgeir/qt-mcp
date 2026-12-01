@@ -40,6 +40,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     signalcapture_p.h
     instance_p.h
     environment_p.h
+    toolrenames_p.h
     ${CMAKE_CURRENT_BINARY_DIR}/sonde_wordlist_p.h
     httpparser_p.h
     httpparser.cpp

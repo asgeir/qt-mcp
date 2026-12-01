@@ -42,7 +42,7 @@ protected:
         Sonde::installWidgetsIntegration();
         Sonde::installQuickIntegration();
         Sonde::installStandardTools(server);
-        Sonde::installQmlTools(server); // qml_eval, qml_binding, ui_open_qml, ui_close
+        Sonde::installQmlTools(server); // qml_eval, qml_binding, ui_open, ui_close
         name = uniqueName(QStringLiteral("gui"));
         ASSERT_TRUE(server.listenLocal(name));
 

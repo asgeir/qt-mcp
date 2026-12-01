@@ -1,4 +1,4 @@
-// object_layout.
+// layout_explain.
 
 #include "guifixture.h"
 
@@ -9,10 +9,11 @@ using namespace SondeTest;
 
 namespace {
 
-/// @brief The structured result of object_layout for @p spec.
+/// @brief The structured result of layout_explain for @p spec.
 QJsonObject layoutOf(LocalClient *client, const QString &spec)
 {
-    return client->callTool(QStringLiteral("object_layout"), { { QStringLiteral("object"), spec } })
+    return client
+            ->callTool(QStringLiteral("layout_explain"), { { QStringLiteral("object"), spec } })
             .value(QStringLiteral("structuredContent"))
             .toObject();
 }
@@ -81,11 +82,11 @@ TEST_F(GuiTest, WidgetLayoutFacts)
                         .contains(QStringLiteral("hidden")));
 
     // The text form leads with the findings.
-    const QString t = text(QStringLiteral("object_layout"),
+    const QString t = text(QStringLiteral("layout_explain"),
                            { { QStringLiteral("object"), QStringLiteral("squeezed") } });
     EXPECT_TRUE(t.split(QLatin1Char('\n')).value(1).startsWith(QStringLiteral("! ")))
             << t.toStdString();
-    EXPECT_TRUE(text(QStringLiteral("object_layout"),
+    EXPECT_TRUE(text(QStringLiteral("layout_explain"),
                      { { QStringLiteral("object"), QStringLiteral("QShortcut") } })
                         .contains(QStringLiteral("is not a widget or Qt Quick item")));
 }

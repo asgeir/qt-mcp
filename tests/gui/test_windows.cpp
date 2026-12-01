@@ -1,4 +1,4 @@
-// app_info, list_windows, screenshot, object_at, window lookup and the
+// app_info, window_list, screenshot, object_at, window lookup and the
 // generic (non-widget, non-Quick) code paths.
 
 #include "guifixture.h"
@@ -79,7 +79,7 @@ TEST_F(GuiTest, AppInfo)
 
 TEST_F(GuiTest, ListWindows)
 {
-    QJsonArray wins = call(QStringLiteral("list_windows"))
+    QJsonArray wins = call(QStringLiteral("window_list"))
                               .value(QStringLiteral("structuredContent"))
                               .toObject()
                               .value(QStringLiteral("windows"))
@@ -101,7 +101,7 @@ TEST_F(GuiTest, ListWindows)
     QWidget hidden;
     hidden.setWindowTitle(QStringLiteral("Hidden"));
     hidden.winId(); // create the QWindow without showing it
-    wins = call(QStringLiteral("list_windows"), { { QStringLiteral("includeHidden"), true } })
+    wins = call(QStringLiteral("window_list"), { { QStringLiteral("includeHidden"), true } })
                    .value(QStringLiteral("structuredContent"))
                    .toObject()
                    .value(QStringLiteral("windows"))
@@ -117,7 +117,7 @@ TEST_F(GuiTest, ListWindows)
 TEST_F(GuiTest, ScreenshotOfWindow)
 {
     QString mime;
-    const QJsonObject r = call(QStringLiteral("screenshot"),
+    const QJsonObject r = call(QStringLiteral("window_screenshot"),
                                { { QStringLiteral("window"), QStringLiteral("Form Window") } });
     const QImage img = imageOf(r, &mime);
     EXPECT_EQ(mime, QStringLiteral("image/png"));
@@ -132,29 +132,30 @@ TEST_F(GuiTest, ScreenshotNamesPopupsInTheirOwnWindow)
     combo->addItems({ QStringLiteral("Default"), QStringLiteral("Harder") });
     combo->show();
     const QString closed =
-            resultText(call(QStringLiteral("screenshot"),
+            resultText(call(QStringLiteral("window_screenshot"),
                             { { QStringLiteral("window"), QStringLiteral("form") } }));
     EXPECT_FALSE(closed.contains(QStringLiteral("Not in this image"))) << closed.toStdString();
 
     combo->showPopup();
     QWidget *popupList = combo->view()->window();
     ASSERT_TRUE(QTest::qWaitForWindowExposed(popupList));
-    const QString open = resultText(call(QStringLiteral("screenshot"),
+    const QString open = resultText(call(QStringLiteral("window_screenshot"),
                                          { { QStringLiteral("window"), QStringLiteral("form") } }));
     const QString id = ObjectTree::idFor(popupList->windowHandle());
     EXPECT_TRUE(open.contains(QStringLiteral("Not in this image: an open popup of ")
                               + ObjectTree::describeBrief(combo)))
             << open.toStdString();
     EXPECT_TRUE(open.contains(QStringLiteral("window \"%1\"").arg(id))) << open.toStdString();
-    EXPECT_FALSE(imageOf(call(QStringLiteral("screenshot"), { { QStringLiteral("window"), id } }))
-                         .isNull());
+    EXPECT_FALSE(
+            imageOf(call(QStringLiteral("window_screenshot"), { { QStringLiteral("window"), id } }))
+                    .isNull());
     combo->hidePopup();
 }
 
 TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)
 {
     QString mime;
-    QJsonObject r = call(QStringLiteral("screenshot"),
+    QJsonObject r = call(QStringLiteral("window_screenshot"),
                          { { QStringLiteral("window"), QStringLiteral("form") },
                            { QStringLiteral("format"), QStringLiteral("jpeg") },
                            { QStringLiteral("quality"), 50 },
@@ -164,7 +165,7 @@ TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)
     EXPECT_EQ(img.height(), 240);
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Window coordinate =")));
 
-    r = call(QStringLiteral("screenshot"),
+    r = call(QStringLiteral("window_screenshot"),
              { { QStringLiteral("object"), QStringLiteral("button") } });
     img = imageOf(r);
     EXPECT_EQ(img.size(), button->size());
@@ -173,24 +174,24 @@ TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)
 
 TEST_F(GuiTest, ScreenshotErrors)
 {
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+    EXPECT_TRUE(fails(QStringLiteral("window_screenshot"),
                       { { QStringLiteral("object"), QStringLiteral("nobody") } }));
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+    EXPECT_TRUE(fails(QStringLiteral("window_screenshot"),
                       { { QStringLiteral("object"), QStringLiteral("hiddenLabel") } }));
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+    EXPECT_TRUE(fails(QStringLiteral("window_screenshot"),
                       { { QStringLiteral("window"), QStringLiteral("No Such Window") } }));
 
     QWidget hidden;
     hidden.setWindowTitle(QStringLiteral("Hidden"));
     hidden.winId();
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+    EXPECT_TRUE(fails(QStringLiteral("window_screenshot"),
                       { { QStringLiteral("window"), ObjectTree::idFor(hidden.windowHandle()) } }));
 
     auto *zero = new QWidget(form.get());
     zero->setObjectName(QStringLiteral("zeroChild"));
     zero->setGeometry(0, 0, 0, 0);
     zero->show();
-    EXPECT_TRUE(fails(QStringLiteral("screenshot"),
+    EXPECT_TRUE(fails(QStringLiteral("window_screenshot"),
                       { { QStringLiteral("object"), QStringLiteral("zeroChild") } }));
 }
 
@@ -265,7 +266,7 @@ TEST_F(GuiTest, PlainWindowUsesGenericPaths)
     QString error;
     const QImage img = Gui::grabWindow(&plain, &error);
     EXPECT_TRUE(!img.isNull() || error.contains(QStringLiteral("Could not grab")));
-    const QJsonObject r = call(QStringLiteral("screenshot"),
+    const QJsonObject r = call(QStringLiteral("window_screenshot"),
                                { { QStringLiteral("window"), QStringLiteral("Plain") } });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool() || !imageOf(r).isNull());
 }
@@ -275,8 +276,8 @@ TEST_F(GuiTest, InstallStandardToolsIsIdempotent)
     const int sources = static_cast<int>(server.eventSources().size());
     installStandardTools(server);
     EXPECT_EQ(server.eventSources().size(), sources);
-    EXPECT_TRUE(server.instructions().contains(QStringLiteral("list_windows")));
-    EXPECT_EQ(server.instructions().count(QStringLiteral("Use list_windows")), 1);
+    EXPECT_TRUE(server.instructions().contains(QStringLiteral("window_list")));
+    EXPECT_EQ(server.instructions().count(QStringLiteral("Use window_list")), 1);
 }
 
 TEST(GuiStandalone, LogSourceAlreadyTaken)

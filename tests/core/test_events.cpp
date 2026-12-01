@@ -1,4 +1,4 @@
-// Event sources, the Qt log source, and the events_read / events_wait tools.
+// Event sources, the Qt log source, and the event_read / event_wait tools.
 
 #include <sonde/eventsource.h>
 #include <sonde/logeventsource.h>
@@ -9,6 +9,8 @@
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
+
+#include <QtCore/QJsonDocument>
 
 #include <gtest/gtest.h>
 
@@ -39,10 +41,10 @@ protected:
         client->initialize();
     }
 
-    /// @brief Calls events_read with the given arguments.
+    /// @brief Calls event_read with the given arguments.
     QJsonObject read(const QJsonObject &args = { })
     {
-        return client->callTool(QStringLiteral("events_read"), args);
+        return client->callTool(QStringLiteral("event_read"), args);
     }
 
     Server server; ///< Server under test.
@@ -58,8 +60,8 @@ TEST_F(EventsTest, SourceIsOwnedAndToolsRegistered)
     EXPECT_EQ(source->parent(), &server);
     EXPECT_EQ(source->name(), QStringLiteral("net"));
     EXPECT_EQ(source->description(), QStringLiteral("network traffic"));
-    EXPECT_TRUE(server.hasTool(QStringLiteral("events_read")));
-    EXPECT_TRUE(server.hasTool(QStringLiteral("events_wait")));
+    EXPECT_TRUE(server.hasTool(QStringLiteral("event_read")));
+    EXPECT_TRUE(server.hasTool(QStringLiteral("event_wait")));
     EXPECT_EQ(server.eventSources(), QList<EventSource *>{ source.data() });
     server.addEventSource(source); // adding twice is a no-op
     EXPECT_EQ(server.eventSources().size(), 1);
@@ -154,6 +156,29 @@ TEST_F(EventsTest, EmptyBufferRead)
     EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), 0);
 }
 
+TEST_F(EventsTest, OldToolNamesStillWorkButAreNotListed)
+{
+    // Design 0027: events_read is event_read now; the old name works until 0.6, with a note.
+    const QJsonObject r = client->callTool(QStringLiteral("events_read"));
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("count"))
+                      .toInt(),
+              0);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral(
+            "`events_read` is now `event_read`; the old name works until Sonde 0.6")))
+            << resultText(r).toStdString();
+    EXPECT_FALSE(server.hasTool(QStringLiteral("events_read")));
+    const QString listed = QString::fromUtf8(
+            QJsonDocument(client->request(QStringLiteral("tools/list"))).toJson());
+    EXPECT_FALSE(listed.contains(QStringLiteral("\"events_read\"")));
+    // A name that was never a tool is still unknown.
+    EXPECT_TRUE(client->request(QStringLiteral("tools/call"),
+                                { { QStringLiteral("name"), QStringLiteral("no_such_tool") } })
+                        .contains(QStringLiteral("error")));
+}
+
 TEST_F(EventsTest, CapacityTrimsOldEvents)
 {
     server.setEventBufferCapacity(3);
@@ -173,7 +198,7 @@ TEST_F(EventsTest, WaitReturnsExistingMatch)
 {
     source->emitEvent(LogLevel::Info, QStringLiteral("ready"));
     const QJsonObject r =
-            client->callTool(QStringLiteral("events_wait"),
+            client->callTool(QStringLiteral("event_wait"),
                              { { QStringLiteral("sinceSequence"), 0 },
                                { QStringLiteral("contains"), QStringLiteral("ready") } });
     EXPECT_TRUE(r.value(QStringLiteral("structuredContent"))
@@ -187,7 +212,7 @@ TEST_F(EventsTest, WaitForFutureEvent)
     source->emitEvent(LogLevel::Info, QStringLiteral("old ready"));
     const int id = client->sendRequest(
             QStringLiteral("tools/call"),
-            { { QStringLiteral("name"), QStringLiteral("events_wait") },
+            { { QStringLiteral("name"), QStringLiteral("event_wait") },
               { QStringLiteral("arguments"),
                 QJsonObject{ { QStringLiteral("contains"), QStringLiteral("ready") },
                              { QStringLiteral("timeoutMs"), 3000 } } } });
@@ -206,7 +231,7 @@ TEST_F(EventsTest, WaitForFutureEvent)
 TEST_F(EventsTest, WaitTimesOut)
 {
     const QJsonObject r =
-            client->callTool(QStringLiteral("events_wait"),
+            client->callTool(QStringLiteral("event_wait"),
                              { { QStringLiteral("contains"), QStringLiteral("never") },
                                { QStringLiteral("timeoutMs"), 50 } });
     EXPECT_FALSE(r.value(QStringLiteral("structuredContent"))
@@ -214,7 +239,7 @@ TEST_F(EventsTest, WaitTimesOut)
                          .value(QStringLiteral("matched"))
                          .toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Timed out")));
-    EXPECT_TRUE(client->callTool(QStringLiteral("events_wait"),
+    EXPECT_TRUE(client->callTool(QStringLiteral("event_wait"),
                                  { { QStringLiteral("regex"), QStringLiteral("[") } })
                         .value(QStringLiteral("isError"))
                         .toBool());
@@ -224,7 +249,7 @@ TEST_F(EventsTest, CancelledWaitIsRemoved)
 {
     const int id =
             client->sendRequest(QStringLiteral("tools/call"),
-                                { { QStringLiteral("name"), QStringLiteral("events_wait") },
+                                { { QStringLiteral("name"), QStringLiteral("event_wait") },
                                   { QStringLiteral("arguments"),
                                     QJsonObject{ { QStringLiteral("timeoutMs"), 5000 } } } });
     spin(50);
@@ -241,7 +266,7 @@ TEST_F(EventsTest, WaiterWhoseClientLeftIsDiscarded)
         LocalClient other(name);
         other.initialize();
         other.sendRequest(QStringLiteral("tools/call"),
-                          { { QStringLiteral("name"), QStringLiteral("events_wait") },
+                          { { QStringLiteral("name"), QStringLiteral("event_wait") },
                             { QStringLiteral("arguments"),
                               QJsonObject{ { QStringLiteral("timeoutMs"), 5000 } } } });
         spin(50);
@@ -307,7 +332,7 @@ TEST(EventSourceDescription, ResourceDescriptionWithoutDescription)
     auto *src = new EventSource(QStringLiteral("plain"), &s);
     s.addEventSource(src);
     EXPECT_EQ(src->parent(), &s);
-    EXPECT_TRUE(s.hasTool(QStringLiteral("events_read")));
+    EXPECT_TRUE(s.hasTool(QStringLiteral("event_read")));
 }
 
 // ---------------------------------------------------------------------------
@@ -363,10 +388,10 @@ TEST(LogEventSource, CapturesAndForwards)
         LocalClient c(n);
         c.initialize();
         ASSERT_TRUE(waitUntil([&] {
-            return c.callToolText(QStringLiteral("events_read"))
+            return c.callToolText(QStringLiteral("event_read"))
                     .contains(QStringLiteral("from anon"));
         }));
-        const QString text = c.callToolText(QStringLiteral("events_read"));
+        const QString text = c.callToolText(QStringLiteral("event_read"));
         EXPECT_TRUE(text.contains(QStringLiteral("debug log: plain debug")));
         EXPECT_TRUE(text.contains(QStringLiteral("warning log: warn")));
         EXPECT_TRUE(text.contains(QStringLiteral("error log: crit")));
@@ -448,7 +473,7 @@ TEST(LogEventSource, KeepsHandlersInstalledAfterIt)
         LocalClient c(n);
         c.initialize();
         EXPECT_TRUE(waitUntil([&] {
-            return c.callToolText(QStringLiteral("events_read"))
+            return c.callToolText(QStringLiteral("event_read"))
                     .contains(QStringLiteral("captured again"));
         }));
         EXPECT_EQ(forwarded().count(QStringLiteral("captured again")), 1);
@@ -490,10 +515,10 @@ TEST(LogEventSource, CapturesCategoriesForItselfOnly)
         LocalClient c(n);
         c.initialize();
         const bool seen = waitUntil([&] {
-            return c.callToolText(QStringLiteral("events_read"))
+            return c.callToolText(QStringLiteral("event_read"))
                     .contains(QStringLiteral("a warning the rules allow"));
         });
-        const QString text = c.callToolText(QStringLiteral("events_read"));
+        const QString text = c.callToolText(QStringLiteral("event_read"));
         ASSERT_TRUE(seen) << text.toStdString();
         EXPECT_TRUE(text.contains(QStringLiteral("for Sonde only")));
         EXPECT_TRUE(text.contains(QStringLiteral("for both")));

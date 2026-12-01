@@ -9,7 +9,7 @@ match, and saves the result so it can be opened again later.
 
 - reading a widgets window the way a port needs it: what is on screen, and
   which objects behind it hold the data
-- `ui_open_qml` with `replace` as a hot-reload loop, checked with screenshots
+- `ui_open` with `replace` as a hot-reload loop, checked with screenshots
 - driving both windows to prove they share one backend
 - finding what the backend *doesn't* offer, by testing the running process
 - saving the port as a template and a component, and trusting them in
@@ -18,7 +18,7 @@ match, and saves the result so it can be opened again later.
 **Who it's for:** anyone weighing a move from Qt Widgets to Qt Quick, or
 curious what the QML window tools can do beyond debugging. It reads best
 after [the packet-lag walkthrough](packet-lag.md), which introduces
-`ui_open_qml`. You need the project built and about 20 minutes.
+`ui_open`. You need the project built and about 20 minutes.
 
 All outputs are real, trimmed to the relevant lines. They come from more
 than one run, so object ids don't always line up between steps; yours will
@@ -62,7 +62,7 @@ mv examples/parts-bin/.qtmcp /tmp/parts-bin-sonde
 
 Parts Bin calls `installQmlTools()`, like a Qt Quick application would. A Qt
 Widgets application has no QML engine of its own, so it links `Sonde::Quick`
-for `ui_open_qml`; that is the only change a port like this needs in the
+for `ui_open`; that is the only change a port like this needs in the
 application.
 
 ## Step 1: read the original
@@ -264,11 +264,11 @@ Then it opens the window, with the two objects passed in by name.
 
 ```bash
 qml() { python3 -c 'import json, sys; print(json.dumps({"qml": open(sys.argv[1]).read(), "objects": {"inventory": "inventory", "parts": "inventoryFilter"}, "title": "Parts Bin (QML)", "acceptFocus": True} | json.loads(sys.argv[2])))' "$@"; }
-mcp ui_open_qml "$(qml draft.qml '{}')"
+mcp ui_open "$(qml draft.qml '{}')"
 ```
 
 ```
-Opened @0xb1e224e00 ApplicationWindow_QMLTYPE_30 "Parts Bin (QML)" (560x520). Close it with ui_close {"window": "@0xb1e224e00"}; screenshot and object_tree work on it too.
+Opened @0xb1e224e00 ApplicationWindow_QMLTYPE_30 "Parts Bin (QML)" (560x520). Close it with ui_close {"window": "@0xb1e224e00"}; window_screenshot and object_tree work on it too.
 Objects: inventory = @0xb1f0402d0 Inventory#inventory; parts = @0x1078d73f0 QSortFilterProxyModel#inventoryFilter
 ```
 
@@ -293,7 +293,7 @@ window, `textFromValue` for the price box. The agent edits the file and
 opens it again, with `replace` naming the window to swap out:
 
 ```bash
-mcp ui_open_qml "$(qml draft.qml '{"replace": "Parts Bin (QML)"}')"
+mcp ui_open "$(qml draft.qml '{"replace": "Parts Bin (QML)"}')"
 ```
 
 ```
@@ -302,14 +302,14 @@ Opened @0xb1e2fe200 ApplicationWindow_QMLTYPE_30_QML_36 "Parts Bin (QML)" (560x5
 
 If the new QML doesn't compile, the error comes back with line and column,
 and the old window stays open. Each try takes a second, so the loop is:
-edit, `ui_open_qml` with `replace`, screenshot, compare.
+edit, `ui_open` with `replace`, screenshot, compare.
 
 The windows look alike now. The next question is whether they *work* alike.
 The agent selects C-10U in the QML window and clicks its *Restock +10*:
 
 ```bash
-mcp mouse_click '{"window": "Parts Bin (QML)", "x": 200, "y": 157}'
-mcp mouse_click '{"window": "Parts Bin (QML)", "object": "Button[text=Restock +10]"}'
+mcp input_click '{"window": "Parts Bin (QML)", "x": 200, "y": 157}'
+mcp input_click '{"window": "Parts Bin (QML)", "object": "Button[text=Restock +10]"}'
 mcp model_read '{"object": "partsTable", "find": "C-10U", "roles": ["display"]}'
 ```
 
@@ -333,7 +333,7 @@ Type in the QML window's filter field (`window` matters here: Sonde never
 sends input to an agent's window by default):
 
 ```bash
-mcp type_text '{"window": "Parts Bin (QML)", "text": "led"}'
+mcp input_text '{"window": "Parts Bin (QML)", "text": "led"}'
 mcp model_read '{"object": "partsTable", "roles": ["display"]}'
 mcp object_inspect '{"object": "filterEdit"}'
 ```
@@ -374,7 +374,7 @@ mcp signal_watch '{"object": "QStatusBar", "signal": "messageChanged"}'
 mcp object_invoke '{"object": "inventory", "method": "adjust", "args": ["IC-555", -7]}'
 mcp object_invoke '{"object": "inventory", "method": "adjust", "args": ["IC-555", -1]}'
 mcp object_invoke '{"object": "inventory", "method": "adjust", "args": ["IC-555", 1]}'
-mcp events_read '{"sources": ["signals"]}'
+mcp event_read '{"sources": ["signals"]}'
 ```
 
 ```
@@ -410,13 +410,13 @@ use. Then it saves the window as a template, with a header that says what it
 needs:
 
 ```bash
-mcp qml_template_save '{"name": "PartColumns", "component": true, "library": "project", "qml": "..."}'
-mcp qml_template_save '{"name": "parts-bin", "library": "project", "qml": "// sonde-template\n// description: ...\n..."}'
+mcp ui_template_save '{"name": "PartColumns", "component": true, "library": "project", "qml": "..."}'
+mcp ui_template_save '{"name": "parts-bin", "library": "project", "qml": "// sonde-template\n// description: ...\n..."}'
 ```
 
 ```
 Saved PartColumns to /Users/you/sonde/examples/parts-bin/.qtmcp/qml/components/PartColumns.qml. It is trusted in this checkout only. Templates in the same library use it after `import "components"`.
-Saved parts-bin to /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml. It is trusted in this checkout only. Open it with ui_open_qml {"template": "parts-bin"}.
+Saved parts-bin to /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml. It is trusted in this checkout only. Open it with ui_open {"template": "parts-bin"}.
 ```
 
 The template's header names its object, so opening it needs nothing else:
@@ -433,7 +433,7 @@ import "components"
 ```
 
 ```bash
-mcp ui_open_qml '{"template": "parts-bin", "acceptFocus": true}'
+mcp ui_open '{"template": "parts-bin", "acceptFocus": true}'
 ```
 
 ```
@@ -459,7 +459,7 @@ digits, so the "." was dropped and "0.04" became "004". A
 with `replace: true`, and reloads the open window by its title:
 
 ```bash
-mcp ui_open_qml '{"template": "parts-bin", "acceptFocus": true, "replace": "parts-bin"}'
+mcp ui_open '{"template": "parts-bin", "acceptFocus": true, "replace": "parts-bin"}'
 ```
 
 The same steps then give `$0.04 | $2.00`. Checking the result in the
@@ -474,7 +474,7 @@ the agent's save doesn't count. Trust is kept per user and per checkout, and
 these files are new there:
 
 ```bash
-mcp ui_open_qml '{"template": "parts-bin"}'
+mcp ui_open '{"template": "parts-bin"}'
 ```
 
 ```
@@ -500,7 +500,7 @@ trusted /Users/you/sonde/examples/parts-bin/.qtmcp/qml/components/PartColumns.qm
 ```
 
 ```bash
-mcp ui_open_qml '{"template": "parts-bin", "acceptFocus": true}'
+mcp ui_open '{"template": "parts-bin", "acceptFocus": true}'
 mcp screenshot '{"window": "parts-bin"}'
 ```
 

@@ -18,7 +18,7 @@ Anything that happens in the application can become an *event*:
 - the application's own events, through `EventSource`.
 
 The server numbers events and keeps them in a ring buffer. Clients read
-them with `events_read`, wait for them with `events_wait`, subscribe to
+them with `event_read`, wait for them with `event_wait`, subscribe to
 `events://<source>` resources, and receive them as MCP log notifications.
 
 ## Motivation
@@ -37,10 +37,10 @@ the model, and they can't be read back later or waited for.
   from another thread the event is queued to the source's thread. Add
   sources with `Server::addEventSource()`.
 - **The buffer:** the newest 5000 events, each numbered with an increasing
-  sequence number. `events_read` filters by source, level, category, text,
+  sequence number. `event_read` filters by source, level, category, text,
   regular expression and `sinceSequence`. It pages, and says when older
   events were dropped.
-- **`events_wait`:** waits up to a timeout for the first matching event
+- **`event_wait`:** waits up to a timeout for the first matching event
   after `sinceSequence`. Note `lastSequence` before acting, then wait from
   it, and nothing that happened in between is missed.
 - **`LogEventSource`:** a Qt message handler.

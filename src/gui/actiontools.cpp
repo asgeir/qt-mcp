@@ -1,5 +1,5 @@
 /// @file actiontools.cpp
-/// @brief The list_actions tool: the application's commands (QAction, Qt Quick Controls Action).
+/// @brief The action_list tool: the application's commands (QAction, Qt Quick Controls Action).
 
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
@@ -18,7 +18,7 @@ using namespace ObjectTree;
 
 namespace {
 
-/// @brief Most objects list_actions visits (a guard against huge trees).
+/// @brief Most objects action_list visits (a guard against huge trees).
 constexpr int kMaxVisited = 50000;
 
 /// @brief Most actions listed.
@@ -125,7 +125,7 @@ QWindow *windowOf(QObject *o)
     return nullptr;
 }
 
-/// @brief One list_actions entry: a text line and its JSON.
+/// @brief One action_list entry: a text line and its JSON.
 struct Entry
 {
     QString line; ///< "@0x.. QAction#save "Save"  Ctrl+S  [File]".
@@ -182,7 +182,7 @@ bool matches(QObject *o, const QWindow *window, const QString &text)
     return !window || windowOf(o) == window;
 }
 
-/// @brief The list_actions tool.
+/// @brief The action_list tool.
 ToolResult listActions(const QJsonObject &args)
 {
     const QWindow *window = nullptr;
@@ -226,14 +226,14 @@ void installActionTools(Server &server)
 {
     server.appendInstructions(
             QStringLiteral("Menu, toolbar and shortcut commands are actions (QAction, or Action in "
-                           "Qt Quick Controls): list_actions "
+                           "Qt Quick Controls): action_list "
                            "lists them with their menu path, shortcut and state. Run one with "
                            "object_invoke {object: <id>, method: "
-                           "'trigger'}, or with key_press and its shortcut; click through the "
+                           "'trigger'}, or with input_keys and its shortcut; click through the "
                            "menus instead when the menus themselves "
                            "are what you are testing."));
     ToolDefinition def;
-    def.name = QStringLiteral("list_actions");
+    def.name = QStringLiteral("action_list");
     def.title = QStringLiteral("List actions");
     def.description =
             QStringLiteral("List the application's commands: every QAction (and Qt Quick Controls "
@@ -245,7 +245,7 @@ void installActionTools(Server &server)
                            "shortcut are left out. To run one: object_invoke with "
                            "method 'trigger' (it runs the command without opening the menu, and "
                            "does nothing if the action is "
-                           "disabled), or key_press with its shortcut (which goes through Qt's "
+                           "disabled), or input_keys with its shortcut (which goes through Qt's "
                            "shortcut handling). Read the text "
                            "before triggering anything that deletes, quits or overwrites.");
     def.inputSchema = Schema::object({

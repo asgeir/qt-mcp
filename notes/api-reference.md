@@ -32,7 +32,7 @@ else, such as `server_p.h`, is internal and may change without notice.
 | `sonde/guiintegration.h` | Sonde::Gui | Sonde::GuiIntegration, Sonde::Gui |
 | `sonde/widgetsintegration.h` | Sonde::Widgets | Sonde::installWidgetsIntegration() |
 | `sonde/quickintegration.h` | Sonde::Quick | Sonde::installQuickIntegration() |
-| `sonde/qmlwindowtools.h` | Sonde::Quick | Sonde::installQmlWindowTools(): ui_open_qml, ui_close, qml_templates, qml_template_save, qml_template_delete |
+| `sonde/qmlwindowtools.h` | Sonde::Quick | Sonde::installQmlWindowTools(): ui_open, ui_close, ui_template_list, ui_template_save, ui_template_delete |
 | `sonde/qmltemplatetrust.h` | Sonde::Quick | Sonde::QmlTemplateTrust, Sonde::TrustRequest, Sonde::TrustFile: asking the application's user to trust a QML template |
 | `sonde/qmltools.h` | Sonde::Quick | Sonde::installQmlTools() (qml_eval, qml_binding and the window tools), Sonde::installQmlEvalTool(), Sonde::installQmlBindingTool() |
 

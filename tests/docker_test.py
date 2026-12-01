@@ -133,13 +133,13 @@ def test_stdio_and_tools():
     check((major, minor) >= (6, 8) and info["platform"] == "offscreen",
           f"app_info: Qt {info['qtVersion']} on {info['platform']}")
 
-    shot = client.call("screenshot")
+    shot = client.call("window_screenshot")
     png = base64.b64decode([c for c in shot["content"] if c["type"] == "image"][0]["data"])
     check(png.startswith(b"\x89PNG") and len(png) > 2000, f"screenshot from the container ({len(png)} bytes)")
 
-    seq = client.call("events_read", {"limit": 1})["structuredContent"]["lastSequence"]
-    client.call("mouse_click", {"object": "QPushButton[text=Place order]"})
-    waited = client.call("events_wait", {"sinceSequence": seq, "contains": "Order placed", "timeoutMs": 5000})
+    seq = client.call("event_read", {"limit": 1})["structuredContent"]["lastSequence"]
+    client.call("input_click", {"object": "QPushButton[text=Place order]"})
+    waited = client.call("event_wait", {"sinceSequence": seq, "contains": "Order placed", "timeoutMs": 5000})
     check(waited["structuredContent"]["matched"], "clicks work and log events arrive")
     return client, container
 

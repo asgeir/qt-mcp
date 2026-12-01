@@ -140,7 +140,7 @@ TEST_F(BindingTest, BrokenBindingsAreLoggedWithWhereTheyWereDeclared)
     ASSERT_TRUE(QMetaObject::invokeMethod(scene.get(), "breakBindings"));
     QString events;
     const bool seen = waitUntil([&] {
-        events = text(QStringLiteral("events_read"),
+        events = text(QStringLiteral("event_read"),
                       { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("log") } },
                         { QStringLiteral("contains"), QStringLiteral("qt.qml.binding.removal") } });
         return events.contains(QStringLiteral("QQuickItem::enabled"));

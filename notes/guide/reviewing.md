@@ -171,7 +171,7 @@ These are the most common source of crashes in asynchronous Qt code.
       or write arbitrary files, start processes or evaluate code need a strong
       reason and a discussion.
 - [ ] No secrets (tokens, user data) written to the log, because the log is
-      readable through `events_read`.
+      readable through `event_read`.
 - [ ] Nothing makes the debug tools easier to enable by accident in a release
       build, and [release.md](release.md) still matches the code. For
       example, a new default must not start a listener, and a new built-in
@@ -209,7 +209,7 @@ description, schema and results, so these are the user interface.
 - [ ] Error messages help the caller recover: say what was wrong and what
       would work. `findWindow()` lists the visible windows, for example.
 - [ ] Output is bounded and says when it was truncated. See `object_tree`'s
-      `maxNodes` and `events_read`'s "more available" note.
+      `maxNodes` and `event_read`'s "more available" note.
 - [ ] Results that confirm an action say what actually happened (what was
       clicked, what has focus now), not just "ok".
 
@@ -267,7 +267,7 @@ Real bugs found in this codebase. Each is the kind of thing to look for.
 | A test helper wrote to a local after its scope ended: a `QTcpSocket` was declared before the variable its `disconnected` lambda set, so the socket's destructor (which emits `disconnected`) ran after that variable was gone. | Only the address sanitizer can see it. | Declare objects whose destructors emit signals *after* everything their connections touch. Run the [address sanitizer](developing.md#sanitizers). |
 | `object_at` in Qt Quick returned a `Pane`'s background instead of the button on it, and `itemsAbove` listed the background as above the content: both took `childItems()` order as paint order, but a control's background has `z` -1 and is often its last child. | The tests used plain `Rectangle`s, which have no backgrounds, not QtQuick.Controls. | Test Qt Quick code against Controls too. Paint order is `z` first, then `childItems()` order. |
 | An application that builds with `-Woverloaded-virtual` as an error couldn't add Sonde with FetchContent: the QML event bridge's `event` signal hid `QObject::event(QEvent *)`. | Sonde was built with the compiler's default warnings, and the application's flags also apply to Sonde's sources. | Builds use a strict warning set as errors now. Don't name a signal or function after a virtual of the base class. |
-| An agent's clicks after `mouse_scroll` did nothing: a Qt Quick `Flickable` keeps moving for about 500 ms after a wheel scroll, and a press on a moving `Flickable` only stops it. `settleMs` was 100 ms. | The tests scrolled, then read `contentY`, but never pressed right after. | Test input in the order an agent uses it: scroll, then click. Know which Qt views take a press for themselves. |
+| An agent's clicks after `input_scroll` did nothing: a Qt Quick `Flickable` keeps moving for about 500 ms after a wheel scroll, and a press on a moving `Flickable` only stops it. `settleMs` was 100 ms. | The tests scrolled, then read `contentY`, but never pressed right after. | Test input in the order an agent uses it: scroll, then click. Know which Qt views take a press for themselves. |
 | `object_tree` with `className` found nothing in a QML window: the default `depth` of 8 also limited the levels walked between matches, and QML items are deeper than that. | The tests' object trees were shallow. | When a filter changes what is printed, check that the limits still mean what the description says. |
 | The QML debug client found top-level objects but no delegates on Qt 6.8, while every test passed on 6.12: Qt's engine debug service only began listing objects from child contexts in 6.12. | The tests ran only against the newest Qt on the development machine. | Run the tests with the oldest supported Qt too (the Docker image has 6.8), especially for code that relies on Qt's behaviour rather than its API. |
 | A test that put back the original message handler at its end cut Sonde's handler out of Qt's chain, and the next test's `LogEventSource` believed it was still installed. | Each test passed alone; only the order exposed it. | Restore a chain by removing what you installed, in reverse order, never by installing what was there before over it. Run tests alone and in sequence. |

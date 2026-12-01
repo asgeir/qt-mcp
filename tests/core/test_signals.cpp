@@ -69,7 +69,7 @@ protected:
     QString eventsSince(const QJsonObject &watchResult)
     {
         spin(20); // events from other threads would be queued; these aren't, but be safe
-        return text(QStringLiteral("events_read"),
+        return text(QStringLiteral("event_read"),
                     { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("signals") } },
                       { QStringLiteral("sinceSequence"),
                         watchResult.value(QStringLiteral("lastSequence")) } });
@@ -243,11 +243,11 @@ TEST_F(SignalTest, EmissionsFromAnotherThreadAreRecordedOnTheMainThread)
     EXPECT_TRUE(t.contains(QStringLiteral("pinged(5, \"from a worker\")"))) << t.toStdString();
 }
 
-// --- signal_trace -------------------------------------------------------------
+// --- signal_trace_start -------------------------------------------------------------
 
 namespace {
 
-/// @brief Fixture for signal_trace: SignalTest plus helpers to start and stop traces.
+/// @brief Fixture for signal_trace_start: SignalTest plus helpers to start and stop traces.
 class TraceTest : public SignalTest
 {
 protected:
@@ -255,7 +255,7 @@ protected:
     QJsonObject start(const QString &spec, QJsonObject extra = { })
     {
         extra.insert(QStringLiteral("object"), spec);
-        return call(QStringLiteral("signal_trace"), extra)
+        return call(QStringLiteral("signal_trace_start"), extra)
                 .value(QStringLiteral("structuredContent"))
                 .toObject();
     }
@@ -282,7 +282,7 @@ protected:
 
 TEST_F(TraceTest, ToolsAreInstalled)
 {
-    EXPECT_TRUE(server.hasTool(QStringLiteral("signal_trace")));
+    EXPECT_TRUE(server.hasTool(QStringLiteral("signal_trace_start")));
     EXPECT_TRUE(server.hasTool(QStringLiteral("signal_trace_stop")));
 }
 
@@ -359,10 +359,10 @@ TEST_F(TraceTest, FiltersByNameAndDepth)
     EXPECT_FALSE(e.contains(QStringLiteral("pinged"))) << e.toStdString();
     EXPECT_TRUE(e.contains(QStringLiteral("poked()"))) << e.toStdString();
 
-    EXPECT_TRUE(fails(QStringLiteral("signal_trace"),
+    EXPECT_TRUE(fails(QStringLiteral("signal_trace_start"),
                       { { QStringLiteral("object"), QStringLiteral("emitter") },
                         { QStringLiteral("signals"), QStringLiteral("(") } }));
-    EXPECT_TRUE(fails(QStringLiteral("signal_trace"),
+    EXPECT_TRUE(fails(QStringLiteral("signal_trace_start"),
                       { { QStringLiteral("object"), QStringLiteral("nobody") } }));
 }
 
@@ -398,7 +398,7 @@ TEST_F(TraceTest, AtMostFourTracesAtOnce)
 {
     for (int i = 0; i < 4; ++i)
         EXPECT_TRUE(start(QStringLiteral("emitter")).contains(QStringLiteral("trace")));
-    const QString refused = text(QStringLiteral("signal_trace"),
+    const QString refused = text(QStringLiteral("signal_trace_start"),
                                  { { QStringLiteral("object"), QStringLiteral("emitter") } });
     EXPECT_TRUE(refused.contains(QStringLiteral("Too many traces"))) << refused.toStdString();
 }

@@ -1,5 +1,5 @@
 /// @file events.cpp
-/// @brief Event buffer, the events_read / events_wait tools and events:// resources.
+/// @brief Event buffer, the event_read / event_wait tools and events:// resources.
 
 // Event buffer, event tools and event resources.
 
@@ -11,13 +11,13 @@
 
 namespace Sonde {
 
-/// @brief Default number of events returned by events_read.
+/// @brief Default number of events returned by event_read.
 static constexpr int kDefaultReadLimit = 100;
 /// @brief Upper bound for the limit argument.
 static constexpr int kMaxReadLimit = 2000;
-/// @brief Default events_wait timeout.
+/// @brief Default event_wait timeout.
 static constexpr int kDefaultWaitMs = 10000;
-/// @brief Upper bound for the events_wait timeout.
+/// @brief Upper bound for the event_wait timeout.
 static constexpr int kMaxWaitMs = 300000;
 
 /// @brief The events:// resource URI of a source.
@@ -259,7 +259,7 @@ void ServerPrivate::flushEvents()
 
 namespace {
 
-/// @brief The filter arguments shared by events_read and events_wait (sources limited to @p sourceNames).
+/// @brief The filter arguments shared by event_read and event_wait (sources limited to @p sourceNames).
 QJsonObject filterProperties(const QStringList &sourceNames)
 {
     return QJsonObject{
@@ -290,7 +290,7 @@ int limitArgument(const QJsonObject &args)
     return qBound(1, args.value(QStringLiteral("limit")).toInt(kDefaultReadLimit), kMaxReadLimit);
 }
 
-/// @brief The events_wait result for @p matched events (empty: timed out after @p timeoutMs).
+/// @brief The event_wait result for @p matched events (empty: timed out after @p timeoutMs).
 ToolResult waitResult(const QList<Event> &matched, quint64 lastSequence, int timeoutMs)
 {
     if (matched.isEmpty()) {
@@ -414,7 +414,7 @@ void ServerPrivate::registerEventTools()
                             "Pass the lastSequence of a previous call to tail. Without it the "
                             "newest events are returned.")));
     ToolDefinition read;
-    read.name = QStringLiteral("events_read");
+    read.name = QStringLiteral("event_read");
     read.title = QStringLiteral("Read events");
     read.description =
             QStringLiteral("Read buffered application events (newest last). Each line is "
@@ -440,12 +440,12 @@ void ServerPrivate::registerEventTools()
                                               .arg(kDefaultWaitMs)
                                               .arg(kMaxWaitMs)));
     ToolDefinition wait;
-    wait.name = QStringLiteral("events_wait");
+    wait.name = QStringLiteral("event_wait");
     wait.title = QStringLiteral("Wait for an event");
     wait.description = QStringLiteral("Wait until an event matching the filter occurs, then return "
                                       "the matching events. "
                                       "Useful after injecting input: note lastSequence from "
-                                      "events_read, act, then wait "
+                                      "event_read, act, then wait "
                                       "with that sinceSequence. Sources: %1.")
                                .arg(sourceList);
     wait.inputSchema = Schema::object(waitProps);

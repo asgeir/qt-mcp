@@ -8,19 +8,19 @@
 
 namespace Sonde {
 
-/// @brief Registers app_info, list_windows, window_resize, screenshot, object_at,
-///        object_layout and layout_overflow.
+/// @brief Registers app_info, window_list, window_resize, screenshot, object_at,
+///        layout_explain and layout_overflow.
 SONDE_GUI_EXPORT void installWindowTools(Server &server);
 
-/// @brief Registers mouse_click, mouse_move, mouse_drag, mouse_scroll,
-///        key_press and type_text.
+/// @brief Registers input_click, input_move, input_drag, input_scroll,
+///        input_keys and input_text.
 ///
 /// Input goes through the QPA entry points QtTest uses, so it gets normal
 /// QGuiApplication processing (double clicks, enter/leave, popups, modality,
 /// shortcuts).
 SONDE_GUI_EXPORT void installInputTools(Server &server);
 
-/// @brief Registers list_actions: the application's QActions (and Qt Quick
+/// @brief Registers action_list: the application's QActions (and Qt Quick
 ///        Controls Actions) with their menu paths, shortcuts and state.
 SONDE_GUI_EXPORT void installActionTools(Server &server);
 

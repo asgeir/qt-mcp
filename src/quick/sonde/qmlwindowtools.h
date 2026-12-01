@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file qmlwindowtools.h
-/// @brief The ui_open_qml / ui_close tools: windows written in QML by the client.
+/// @brief The ui_open / ui_close tools: windows written in QML by the client.
 
 #include <sonde/qmltemplatetrust.h>
 #include <sonde/sonde_quick_export.h>
@@ -9,10 +9,10 @@
 
 namespace Sonde {
 
-/// @brief Registers ui_open_qml, ui_close and the template library tools
-///        (qml_templates, qml_template_save, qml_template_delete) on @p server.
+/// @brief Registers ui_open, ui_close and the template library tools
+///        (ui_template_list, ui_template_save, ui_template_delete) on @p server.
 ///
-/// ui_open_qml lets a client (typically an AI agent) open a window of its own
+/// ui_open lets a client (typically an AI agent) open a window of its own
 /// inside the application, written in QML, to visualize what is happening:
 /// application objects named by object spec are passed in as context
 /// properties, so the QML binds to their live properties and signals, and a

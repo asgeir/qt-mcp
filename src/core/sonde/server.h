@@ -180,7 +180,7 @@ public:
     /// @brief Adds a source of events.
     ///
     /// The server takes ownership if the source has no parent. The
-    /// events_read/events_wait tools and an `events://<name>` resource are
+    /// event_read/event_wait tools and an `events://<name>` resource are
     /// registered for it.
     void addEventSource(EventSource *source);
     /// @brief The live event sources.

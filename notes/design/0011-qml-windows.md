@@ -12,7 +12,7 @@
 
 ## Summary
 
-`ui_open_qml` lets the agent open a window of its own inside the
+`ui_open` lets the agent open a window of its own inside the
 application, written in QML and bound to live application objects. For
 example, it can plot how old each network packet is when the application
 handles it. `ui_close` closes one. They're installed with
@@ -42,7 +42,7 @@ at a glance, and the agent can screenshot its own visualization. The
   - the window doesn't take focus;
   - its transient parent is the application's window, so it never keeps
     the application running;
-  - `list_windows` marks it, and it is never the default target of the
+  - `window_list` marks it, and it is never the default target of the
     other tools.
 - **Errors** come back with line and column, and creation warnings too.
   `replace` swaps the QML, keeping the old window if the new QML has errors.
@@ -64,7 +64,7 @@ at a glance, and the agent can screenshot its own visualization. The
 ## Implementation notes
 
 - **On the offscreen platform the new window took focus** despite the flag,
-  so the next `key_press` went to it. Focus is now handed back to the
+  so the next `input_keys` went to it. Focus is now handed back to the
   application's window, and agent windows are never the default target.
 - **Many widget properties have no NOTIFY signal** (`QLabel::text`,
   `QPushButton::text`), so bindings to them never update. The tests found

@@ -1,5 +1,5 @@
-// The QML template libraries and trust (design 0023): qml_templates, qml_template_save,
-// qml_template_delete, ui_open_qml with 'template', and QmlTemplateTrust.
+// The QML template libraries and trust (design 0023): ui_template_list, ui_template_save,
+// ui_template_delete, ui_open with 'template', and QmlTemplateTrust.
 
 #include "guifixture.h"
 
@@ -101,7 +101,7 @@ protected:
         QJsonObject args = extra;
         args.insert(QStringLiteral("name"), templateName);
         args.insert(QStringLiteral("qml"), qml);
-        return call(QStringLiteral("qml_template_save"), args);
+        return call(QStringLiteral("ui_template_save"), args);
     }
 
     /// @brief Opens template @p templateName, with extra arguments.
@@ -109,7 +109,7 @@ protected:
     {
         QJsonObject args = extra;
         args.insert(QStringLiteral("template"), templateName);
-        return call(QStringLiteral("ui_open_qml"), args);
+        return call(QStringLiteral("ui_open"), args);
     }
 
     /// @brief Writes @p text to @p path directly, as an agent with a shell would.
@@ -121,7 +121,7 @@ protected:
         f.write(text.toUtf8());
     }
 
-    /// @brief The window an ui_open_qml result names.
+    /// @brief The window an ui_open result names.
     static QQuickWindow *windowOf(const QJsonObject &result)
     {
         const QString id = result.value(QStringLiteral("structuredContent"))
@@ -177,7 +177,7 @@ TEST_F(QmlTemplateTest, SavedTemplatesListAndOpen)
     EXPECT_TRUE(QFileInfo::exists(projectDir() + QStringLiteral("/check-state.qml")));
     EXPECT_TRUE(resultText(saved).contains(QStringLiteral("trusted in this checkout only")));
 
-    const QJsonObject listed = call(QStringLiteral("qml_templates"));
+    const QJsonObject listed = call(QStringLiteral("ui_template_list"));
     const QString text = resultText(listed);
     EXPECT_TRUE(text.contains(QStringLiteral(
             "- check-state (project, trusted here): Whether the check box is checked.")))
@@ -266,7 +266,7 @@ TEST_F(QmlTemplateTest, ComponentsAreSharedAndChecked)
     ASSERT_FALSE(isError(
             save(QStringLiteral("Badge"), badge(), { { QStringLiteral("component"), true } })));
     ASSERT_FALSE(isError(save(QStringLiteral("badge"), badgeTemplate())));
-    EXPECT_TRUE(resultText(call(QStringLiteral("qml_templates")))
+    EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list")))
                         .contains(QStringLiteral("- Badge (project, trusted here)")));
     const QJsonObject r = open(QStringLiteral("badge"));
     ASSERT_FALSE(isError(r)) << resultText(r).toStdString();
@@ -293,7 +293,7 @@ TEST_F(QmlTemplateTest, FilesWrittenDirectlyAreNotTrusted)
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("direct.qml: new")))
             << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("qtmcp-run trust direct")));
-    EXPECT_TRUE(resultText(call(QStringLiteral("qml_templates")))
+    EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list")))
                         .contains(QStringLiteral("- direct (project, not trusted here: new)")));
 
     // Saved, then changed: no longer trusted.
@@ -328,10 +328,10 @@ TEST_F(QmlTemplateTest, ProjectTemplatesHideUserOnes)
     project.replace(QStringLiteral("Whether the check box is checked."),
                     QStringLiteral("The project's version."));
     ASSERT_FALSE(isError(save(QStringLiteral("same"), project)));
-    const QString text = resultText(call(QStringLiteral("qml_templates")));
+    const QString text = resultText(call(QStringLiteral("ui_template_list")));
     EXPECT_TRUE(text.contains(QStringLiteral("- same (user, hidden by the project's same)")))
             << text.toStdString();
-    EXPECT_TRUE(resultText(call(QStringLiteral("qml_templates"),
+    EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list"),
                                 { { QStringLiteral("name"), QStringLiteral("same") } }))
                         .contains(QStringLiteral("The project's version.")));
     EXPECT_TRUE(
@@ -341,18 +341,18 @@ TEST_F(QmlTemplateTest, ProjectTemplatesHideUserOnes)
 TEST_F(QmlTemplateTest, DeleteRemovesTheFile)
 {
     ASSERT_FALSE(isError(save(QStringLiteral("gone"), checkTemplate())));
-    EXPECT_FALSE(isError(call(QStringLiteral("qml_template_delete"),
+    EXPECT_FALSE(isError(call(QStringLiteral("ui_template_delete"),
                               { { QStringLiteral("name"), QStringLiteral("gone") } })));
     EXPECT_FALSE(QFileInfo::exists(projectDir() + QStringLiteral("/gone.qml")));
-    EXPECT_TRUE(isError(call(QStringLiteral("qml_template_delete"),
+    EXPECT_TRUE(isError(call(QStringLiteral("ui_template_delete"),
                              { { QStringLiteral("name"), QStringLiteral("gone") } })));
     EXPECT_TRUE(isError(open(QStringLiteral("gone"))));
 }
 
 TEST_F(QmlTemplateTest, QmlOrTemplateNotBoth)
 {
-    EXPECT_TRUE(isError(call(QStringLiteral("ui_open_qml"), { })));
-    EXPECT_TRUE(isError(call(QStringLiteral("ui_open_qml"),
+    EXPECT_TRUE(isError(call(QStringLiteral("ui_open"), { })));
+    EXPECT_TRUE(isError(call(QStringLiteral("ui_open"),
                              { { QStringLiteral("qml"), QStringLiteral("import QtQuick\nItem {}") },
                                { QStringLiteral("template"), QStringLiteral("x") } })));
 }
@@ -428,7 +428,7 @@ TEST_F(QmlTemplateTest, TheOldConfigurationDirectoryIsUsedUntilTheNewOneExists)
     // Design 0026: ~/.config/qtmcp is read while ~/.config/sonde doesn't exist, and never moved.
     const QString oldUser = tmp.filePath(QStringLiteral("config/qtmcp/qml"));
     writeFile(oldUser + QStringLiteral("/kept.qml"), checkTemplate());
-    const QJsonObject r = call(QStringLiteral("qml_templates"));
+    const QJsonObject r = call(QStringLiteral("ui_template_list"));
     const QJsonObject s = r.value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(s.value(QStringLiteral("userLibrary")).toString(), oldUser);
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("using the old configuration directory")))
@@ -436,7 +436,7 @@ TEST_F(QmlTemplateTest, TheOldConfigurationDirectoryIsUsedUntilTheNewOneExists)
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("- kept (user")));
 
     QDir().mkpath(tmp.filePath(QStringLiteral("config/sonde")));
-    const QJsonObject after = call(QStringLiteral("qml_templates"));
+    const QJsonObject after = call(QStringLiteral("ui_template_list"));
     EXPECT_EQ(after.value(QStringLiteral("structuredContent"))
                       .toObject()
                       .value(QStringLiteral("userLibrary"))
@@ -452,7 +452,7 @@ TEST_F(QmlTemplateTest, TheOldHeaderLineIsStillRead)
     QString old = checkTemplate();
     old.replace(QStringLiteral("// sonde-template"), QStringLiteral("// qtmcp-template"));
     writeFile(projectDir() + QStringLiteral("/older.qml"), old);
-    const QString listing = resultText(call(QStringLiteral("qml_templates")));
+    const QString listing = resultText(call(QStringLiteral("ui_template_list")));
     EXPECT_TRUE(listing.contains(QStringLiteral("- older (project"))
                 && !listing.contains(QStringLiteral("broken header")))
             << listing.toStdString();

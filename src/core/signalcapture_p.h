@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file signalcapture_p.h
-/// @brief Shared by signal_watch and signal_trace: capturing a signal's
+/// @brief Shared by signal_watch and signal_trace_start: capturing a signal's
 ///        arguments, and installing the trace tools.
 
 #include <QtCore/QJsonArray>
@@ -54,7 +54,7 @@ private:
 
 } // namespace SignalCapture
 
-/// @brief Registers signal_trace and signal_trace_stop, which report to @p events.
+/// @brief Registers signal_trace_start and signal_trace_stop, which report to @p events.
 ///        Called by installSignalTools().
 void installSignalTraceTools(Server &server, EventSource *events);
 

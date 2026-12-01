@@ -1,4 +1,4 @@
-// list_actions, and finding actions in closed menus.
+// action_list, and finding actions in closed menus.
 
 #include "guifixture.h"
 
@@ -49,7 +49,7 @@ protected:
 TEST_F(ActionTest, ListsActionsInClosedMenus)
 {
     ASSERT_FALSE(menu->isVisible());
-    const QString t = text(QStringLiteral("list_actions"));
+    const QString t = text(QStringLiteral("action_list"));
     EXPECT_TRUE(t.contains(
             QStringLiteral("QAction#undoAction \"Undo\"  Ctrl+Z  [Edit, toolbar mainBar]")))
             << t.toStdString();
@@ -63,7 +63,7 @@ TEST_F(ActionTest, ListsActionsInClosedMenus)
     EXPECT_FALSE(t.contains(QStringLiteral("\"Edit\""))) << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("\"\""))) << t.toStdString(); // the separator
 
-    const QJsonObject r = call(QStringLiteral("list_actions"),
+    const QJsonObject r = call(QStringLiteral("action_list"),
                                { { QStringLiteral("text"), QStringLiteral("undo") } });
     const QJsonArray undoActions = r.value(QStringLiteral("structuredContent"))
                                            .toObject()
@@ -87,15 +87,15 @@ TEST_F(ActionTest, TriggeringByIdRunsTheCommand)
 
 TEST_F(ActionTest, FiltersByWindowAndText)
 {
-    EXPECT_TRUE(text(QStringLiteral("list_actions"),
+    EXPECT_TRUE(text(QStringLiteral("action_list"),
                      { { QStringLiteral("window"), QStringLiteral("Form Window") } })
                         .contains(QStringLiteral("Undo")));
-    EXPECT_FALSE(text(QStringLiteral("list_actions"),
+    EXPECT_FALSE(text(QStringLiteral("action_list"),
                       { { QStringLiteral("window"), QStringLiteral("Quick Window") } })
                          .contains(QStringLiteral("Undo")));
-    EXPECT_TRUE(fails(QStringLiteral("list_actions"),
+    EXPECT_TRUE(fails(QStringLiteral("action_list"),
                       { { QStringLiteral("window"), QStringLiteral("no such window") } }));
-    EXPECT_TRUE(text(QStringLiteral("list_actions"),
+    EXPECT_TRUE(text(QStringLiteral("action_list"),
                      { { QStringLiteral("text"), QStringLiteral("zzz") } })
                         .startsWith(QStringLiteral("No actions found")));
 }
@@ -127,7 +127,7 @@ TEST_F(GuiTest, ListsQuickControlsActions)
                      << component.errorString().toStdString();
     }
     qobject_cast<QQuickItem *>(item.get())->setParentItem(quick->contentItem());
-    const QString t = text(QStringLiteral("list_actions"),
+    const QString t = text(QStringLiteral("action_list"),
                            { { QStringLiteral("text"), QStringLiteral("refresh") } });
     EXPECT_TRUE(t.contains(QStringLiteral("#refresh \"Refresh\"  F5"))) << t.toStdString();
 }

@@ -143,7 +143,7 @@ int main(int argc, char **argv)
     Sonde::installWidgetsIntegration();
     Sonde::installStandardTools(mcp);
 #ifdef SONDE_DEMO_QML_WINDOWS
-    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
+    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open, ui_close
 #endif
     if (!mcp.listenFromEnvironment()) {
         if (const quint16 port = parser.value(portOption).toUShort())

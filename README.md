@@ -24,12 +24,12 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
   catches every click shows up as what it is.
 - **It finds out what really happened.** Clicks and key presses report which
   object received them, and say so when the target didn't. `state_diff`
-  shows what an action changed, `signal_trace` which signals fired, and
-  `events_wait` waits for the app's own log line. The agent checks its work
+  shows what an action changed, `signal_trace_start` which signals fired, and
+  `event_wait` waits for the app's own log line. The agent checks its work
   instead of assuming it.
 - **It can try a fix before editing code.** Setting properties and calling
   slots in the running app tests a theory in seconds.
-- **It can build its own tools inside your app.** `ui_open_qml` opens a QML
+- **It can build its own tools inside your app.** `ui_open` opens a QML
   window bound to live objects (a plot, a probe, a draft of a new screen),
   and hot-reloads it as the agent edits.
 - **It takes a few lines to add.** It stays switched off unless a `SONDE_*`
@@ -135,31 +135,31 @@ This README is a quick overview. The full guides live in
 | Tool | What it does |
 |------|--------------|
 | `app_info` | name, version, pid, Qt version, platform, screens, focus |
-| `list_windows` | top-level windows: id, class, title, geometry, focus |
+| `window_list` | top-level windows: id, class, title, geometry, focus |
 | `window_resize` | resize a window and wait for its layouts to settle |
-| `screenshot` | PNG/JPEG of a window or a single widget/item, at logical resolution so image pixels are window coordinates |
+| `window_screenshot` | PNG/JPEG of a window or a single widget/item, at logical resolution so image pixels are window coordinates |
 | `object_at` | hit-test a window coordinate |
 | `object_tree` | indented QObject / widget / Quick item tree; names the hidden subtrees it skips (closed menus first) |
-| `list_actions` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
+| `action_list` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
 | `object_inspect` | properties with values (bound `BINDABLE` ones marked), signals, slots, invokables |
-| `object_set_property` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
+| `object_set` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
 | `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
-| `object_layout` | why a widget or item has its size and place: hints, policies, layouts, anchors, clipping, what covers it |
+| `layout_explain` | why a widget or item has its size and place: hints, policies, layouts, anchors, clipping, what covers it |
 | `layout_overflow` | what sticks out of a panel or window, and why; popups that run off it |
 | `model_read` / `model_locate` | the data in tables, lists, trees and combo boxes (item models), and where a cell is on screen |
 | `app_status` | is the main thread responding, and if not, for how long (answers during a freeze in WorkerThread mode) |
-| `wait_until` | wait for a property value, or for an object to appear or go |
+| `state_wait` | wait for a property value, or for an object to appear or go |
 | `state_snapshot` / `state_diff` | what an action changed: new and destroyed objects, changed property values |
 | `qml_eval` | evaluate JavaScript in a QML object's context (Sonde::Quick) |
 | `qml_binding` | which properties of a QML object are bound now, to find a binding an assignment broke (Sonde::Quick) |
 | `signal_watch` / `signal_unwatch` | record each emission of a signal (with its arguments) as an event |
-| `signal_trace` / `signal_trace_stop` | record every signal a subtree emits while you act, without naming them, and summarize what fired |
-| `ui_open_qml` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (Sonde::Quick, `installQmlTools()`) |
-| `qml_templates` / `qml_template_save` / `qml_template_delete` | keep such windows as named templates in the project or the user's library, and open them again by name once the user trusts them |
-| `mouse_click` / `mouse_move` / `mouse_drag` / `mouse_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
-| `key_press` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |
-| `type_text` | type a string into the focused (or given) object |
-| `events_read` / `events_wait` | read the event buffer, or wait for a matching event |
+| `signal_trace_start` / `signal_trace_stop` | record every signal a subtree emits while you act, without naming them, and summarize what fired |
+| `ui_open` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (Sonde::Quick, `installQmlTools()`) |
+| `ui_template_list` / `ui_template_save` / `ui_template_delete` | keep such windows as named templates in the project or the user's library, and open them again by name once the user trusts them |
+| `input_click` / `input_move` / `input_drag` / `input_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
+| `input_keys` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |
+| `input_text` | type a string into the focused (or given) object |
+| `event_read` / `event_wait` | read the event buffer, or wait for a matching event |
 
 Objects are addressed by *specs*: an `@0x…` id from `object_tree`, an
 objectName or class name, `Class#name`, `Class[prop=value]` (for example
@@ -226,7 +226,7 @@ tree, use `ObjectTree::addChildrenProvider()`.
 
 ## Security
 
-This is a remote-control port into your process: `object_set_property` and
+This is a remote-control port into your process: `object_set` and
 `object_invoke` can do anything your app can do. By default:
 
 - HTTP binds to `127.0.0.1`. Requests whose `Origin` is not localhost are

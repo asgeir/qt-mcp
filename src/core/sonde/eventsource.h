@@ -14,7 +14,7 @@ namespace Sonde {
 /// Events emitted by sources added to a Server are kept in a ring buffer and
 /// made available through:
 ///   - MCP log notifications (notifications/message, filtered by logging/setLevel)
-///   - the events_read / events_wait tools
+///   - the event_read / event_wait tools
 ///   - a subscribable resource, `events://<name>`
 ///
 /// Use it directly or subclass it:

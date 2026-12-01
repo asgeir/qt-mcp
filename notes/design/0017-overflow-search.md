@@ -27,9 +27,9 @@ object's overflow, and which popups are open below an object?
 ## Motivation
 
 The question came from someone using Sonde on a QML viewer: "which items
-overflow below this panel?" `object_layout` answers it for one item ("extends
+overflow below this panel?" `layout_explain` answers it for one item ("extends
 outside its parent"). For a subtree, the agent has to walk the tree and call
-`object_layout` or `object_inspect` on each item, and then do the geometry
+`layout_explain` or `object_inspect` on each item, and then do the geometry
 itself. That is slow, costs many calls, and is easy to get wrong: an
 overflowing item's children overflow too, so the walk turns up dozens of
 items where one is the cause.
@@ -49,11 +49,11 @@ Goals:
 
 Non-goals:
 - Text that is elided or wraps badly inside an item of the right size. That
-  is a question for `object_layout`'s implicit size and size hint notes.
+  is a question for `layout_explain`'s implicit size and size hint notes.
 - Deciding whether an overflow is intended. The tool reports the facts and
   their cause; only an overflow that is intended by construction (below) is
   left out.
-- Overlap between siblings. `object_layout`'s `itemsAbove` and
+- Overlap between siblings. `layout_explain`'s `itemsAbove` and
   `siblingsAbove` cover that.
 
 ## Design
@@ -61,7 +61,7 @@ Non-goals:
 ### The tool
 
 `layout_overflow` is a read-only tool in the GUI library, installed with the
-window tools, next to `object_layout`. The name says what it is about:
+window tools, next to `layout_explain`. The name says what it is about:
 layout. `object_` would suggest it works on any QObject.
 
 | Argument | Meaning |
@@ -136,7 +136,7 @@ the box for everything inside it. So, for a listed item:
   `scrollable` is true. The scrolling view itself is measured as any other
   item.
 - **clipped:** the nearest clipping ancestor up to the root, with the
-  fraction of the item still visible (as `object_layout`'s `clippedBy`
+  fraction of the item still visible (as `layout_explain`'s `clippedBy`
   does).
 - **drawn outside:** not clipped, so the item is drawn over whatever is
   beside the box. In Qt Quick this is the common case, because `clip`
@@ -262,7 +262,7 @@ All in "Add layout_overflow: what sticks out of a panel, and why"
 ## References
 
 - `src/gui/overflowtools.cpp` (the tool and the walk)
-- `src/gui/windowtools.cpp` (`object_layout`, `window_resize`)
+- `src/gui/windowtools.cpp` (`layout_explain`, `window_resize`)
 - `src/gui/sonde/guiintegration.h` (`GuiIntegration`)
 - `src/quick/quickintegration.cpp` (`clipJson`, `itemNotes`)
 - `src/widgets/widgetsintegration.cpp` (`layoutInfo`)

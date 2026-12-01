@@ -1,4 +1,4 @@
-// ui_open_qml / ui_close.
+// ui_open / ui_close.
 
 #include "guifixture.h"
 
@@ -28,7 +28,7 @@ protected:
     {
         QJsonObject args = extra;
         args.insert(QStringLiteral("qml"), qml);
-        return call(QStringLiteral("ui_open_qml"), args);
+        return call(QStringLiteral("ui_open"), args);
     }
 
     /// @brief The window an open() result names.
@@ -79,11 +79,11 @@ TEST_F(QmlWindowTest, BindsToApplicationObjects)
               QStringLiteral("Checked: true, slider: 42"));
 
     // It is an ordinary window to the other tools, marked as ours.
-    const QString windows = text(QStringLiteral("list_windows"));
-    EXPECT_TRUE(windows.contains(QStringLiteral("\"createdBy\": \"ui_open_qml\""))
-                || windows.contains(QStringLiteral("\"createdBy\":\"ui_open_qml\"")))
+    const QString windows = text(QStringLiteral("window_list"));
+    EXPECT_TRUE(windows.contains(QStringLiteral("\"createdBy\": \"ui_open\""))
+                || windows.contains(QStringLiteral("\"createdBy\":\"ui_open\"")))
             << windows.toStdString();
-    const QJsonObject shot = call(QStringLiteral("screenshot"),
+    const QJsonObject shot = call(QStringLiteral("window_screenshot"),
                                   { { QStringLiteral("window"), ObjectTree::idFor(w) } });
     EXPECT_FALSE(shot.value(QStringLiteral("isError")).toBool()) << resultText(shot).toStdString();
 }
@@ -93,7 +93,7 @@ TEST_F(QmlWindowTest, NeverTheDefaultTarget)
     open(QStringLiteral("import QtQuick\nWindow { }"));
     // Input without a window goes to the application's window, not the new one.
     const QString t =
-            text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("A") } });
+            text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("A") } });
     EXPECT_TRUE(t.contains(QStringLiteral("Form Window"))
                 || t.contains(QStringLiteral("Quick Window")))
             << t.toStdString();
@@ -190,7 +190,7 @@ TEST_F(QmlWindowTest, ReplaceAndClose)
     // Only windows the tool opened can be closed.
     const QString notOurs = text(QStringLiteral("ui_close"),
                                  { { QStringLiteral("window"), QStringLiteral("form") } });
-    EXPECT_TRUE(notOurs.contains(QStringLiteral("was not opened by ui_open_qml")))
+    EXPECT_TRUE(notOurs.contains(QStringLiteral("was not opened by ui_open")))
             << notOurs.toStdString();
     EXPECT_TRUE(fails(QStringLiteral("ui_close"), { }));
     EXPECT_TRUE(form->isVisible());
@@ -249,7 +249,7 @@ TEST_F(QmlWindowTest, WindowLimit)
 TEST_F(QmlWindowTest, InstallingTwiceIsHarmless)
 {
     installQmlWindowTools(server);
-    EXPECT_TRUE(server.hasTool(QStringLiteral("ui_open_qml")));
+    EXPECT_TRUE(server.hasTool(QStringLiteral("ui_open")));
     EXPECT_FALSE(open(QStringLiteral("import QtQuick\nItem { }"))
                          .value(QStringLiteral("isError"))
                          .toBool());

@@ -130,7 +130,7 @@ public:
         Q_UNUSED(rect);
         return false;
     }
-    /// @brief Layout facts about @p object for object_layout (size hints, policies,
+    /// @brief Layout facts about @p object for layout_explain (size hints, policies,
     ///        margins, clipping, ...), or std::nullopt if not handled.
     virtual std::optional<QJsonObject> layoutInfo(QObject *object)
     {

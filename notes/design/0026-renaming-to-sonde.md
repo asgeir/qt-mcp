@@ -97,14 +97,14 @@ warning, naming the new one.
   variable, and into `app_info`'s `notes`, so an agent sees it too.
 - **The user configuration directory:** if `~/.config/sonde/` doesn't exist
   and `~/.config/qtmcp/` does, the library reads the user library and the
-  trust file from the old one, and says so in `qml_templates`. It never moves
+  trust file from the old one, and says so in `ui_template_list`. It never moves
   or copies them: the user's trust decisions stay where the user put them,
   and `qtmcp-run trust` writes to whichever directory is in use.
 - **Inside QML windows:** the window gets both context properties, `sonde`
   and `qtmcp`. A window whose QML uses `qtmcp` gets a warning in
-  `ui_open_qml`'s reply.
+  `ui_open`'s reply.
 - **Template headers:** `// qtmcp-template` is still recognised, with a
-  warning in `qml_templates`. `qml_template_save` writes `// sonde-template`.
+  warning in `ui_template_list`. `ui_template_save` writes `// sonde-template`.
 
 Not kept: the C++ namespace and headers, the CMake names, and the bridge's
 old name. No published release has had them. An application that follows
@@ -145,7 +145,7 @@ working.
 - **The widgets-to-QML walkthrough** quotes a template's sha256, which
   changed with the template's header line, and was updated.
 - **`app_info` gained a `notes` field** for the old environment variables in
-  use. `qml_templates` has the same `notes` for the old configuration
+  use. `ui_template_list` has the same `notes` for the old configuration
   directory.
 - **GCC's `-Wshadow` failed the first CI run,** on a test's local variable
   called `list` that shadowed a fixture member. Clang and MSVC don't report

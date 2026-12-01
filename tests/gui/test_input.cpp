@@ -25,25 +25,25 @@ QJsonObject centerOf(const QWidget *w)
 TEST_F(GuiTest, ClickByObjectAndCoordinates)
 {
     const QString t =
-            text(QStringLiteral("mouse_click"),
+            text(QStringLiteral("input_click"),
                  { { QStringLiteral("object"), QStringLiteral("QPushButton[text=Press]") },
                    { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(buttonClicks, 1);
     EXPECT_TRUE(t.startsWith(QStringLiteral("Clicked at"))) << t.toStdString();
     EXPECT_TRUE(t.contains(QStringLiteral("QPushButton#button")));
 
-    text(QStringLiteral("mouse_click"), centerOf(button));
+    text(QStringLiteral("input_click"), centerOf(button));
     EXPECT_EQ(buttonClicks, 2);
 
     // Offset inside the object.
-    text(QStringLiteral("mouse_click"),
+    text(QStringLiteral("input_click"),
          { { QStringLiteral("object"), QStringLiteral("button") },
            { QStringLiteral("x"), 3 },
            { QStringLiteral("y"), 3 } });
     EXPECT_EQ(buttonClicks, 3);
 
     // QCheckBox only reacts to its indicator/label, so click near the left edge.
-    text(QStringLiteral("mouse_click"),
+    text(QStringLiteral("input_click"),
          { { QStringLiteral("object"), QStringLiteral("check") },
            { QStringLiteral("x"), 8 },
            { QStringLiteral("y"), check->height() / 2 } });
@@ -56,54 +56,54 @@ TEST_F(GuiTest, DoubleTripleRightAndModifierClicks)
     QJsonObject args = centerOf(edit);
     args.insert(QStringLiteral("count"), 2);
     EXPECT_TRUE(
-            text(QStringLiteral("mouse_click"), args).startsWith(QStringLiteral("Double-clicked")));
+            text(QStringLiteral("input_click"), args).startsWith(QStringLiteral("Double-clicked")));
     EXPECT_FALSE(edit->selectedText().isEmpty());
 
     args.insert(QStringLiteral("count"), 3);
     EXPECT_TRUE(
-            text(QStringLiteral("mouse_click"), args).startsWith(QStringLiteral("Triple-clicked")));
+            text(QStringLiteral("input_click"), args).startsWith(QStringLiteral("Triple-clicked")));
 
     for (const char *b : { "right", "middle", "back", "forward" }) {
         QJsonObject a = centerOf(list);
         a.insert(QStringLiteral("button"), QString::fromLatin1(b));
         a.insert(QStringLiteral("settleMs"), 0);
-        EXPECT_FALSE(fails(QStringLiteral("mouse_click"), a)) << b;
+        EXPECT_FALSE(fails(QStringLiteral("input_click"), a)) << b;
     }
     QJsonObject mod = centerOf(list);
     mod.insert(QStringLiteral("modifiers"),
                QJsonArray{ QStringLiteral("shift"), QStringLiteral("ctrl"),
                            QStringLiteral("control"), QStringLiteral("alt"),
                            QStringLiteral("meta") });
-    EXPECT_FALSE(fails(QStringLiteral("mouse_click"), mod));
+    EXPECT_FALSE(fails(QStringLiteral("input_click"), mod));
 }
 
 TEST_F(GuiTest, TargetErrors)
 {
-    EXPECT_TRUE(fails(QStringLiteral("mouse_click"), { }));
-    EXPECT_TRUE(fails(QStringLiteral("mouse_click"), { { QStringLiteral("x"), 1 } }));
-    EXPECT_TRUE(fails(QStringLiteral("mouse_click"),
+    EXPECT_TRUE(fails(QStringLiteral("input_click"), { }));
+    EXPECT_TRUE(fails(QStringLiteral("input_click"), { { QStringLiteral("x"), 1 } }));
+    EXPECT_TRUE(fails(QStringLiteral("input_click"),
                       { { QStringLiteral("object"), QStringLiteral("nobody") } }));
-    EXPECT_TRUE(fails(QStringLiteral("mouse_click"),
+    EXPECT_TRUE(fails(QStringLiteral("input_click"),
                       { { QStringLiteral("object"), QStringLiteral("hiddenLabel") } }));
-    EXPECT_TRUE(fails(QStringLiteral("mouse_click"),
+    EXPECT_TRUE(fails(QStringLiteral("input_click"),
                       { { QStringLiteral("window"), QStringLiteral("nope") },
                         { QStringLiteral("x"), 1 },
                         { QStringLiteral("y"), 1 } }));
-    const QString outside = text(QStringLiteral("mouse_click"),
+    const QString outside = text(QStringLiteral("input_click"),
                                  { { QStringLiteral("window"), QStringLiteral("form") },
                                    { QStringLiteral("x"), 5000 },
                                    { QStringLiteral("y"), 1 } });
     EXPECT_TRUE(outside.contains(QStringLiteral("outside")));
     QJsonObject bad = centerOf(button);
     bad.insert(QStringLiteral("button"), QStringLiteral("left"));
-    EXPECT_FALSE(fails(QStringLiteral("mouse_click"), bad));
+    EXPECT_FALSE(fails(QStringLiteral("input_click"), bad));
 
     // A window that is not visible.
     QWidget hidden;
     hidden.setObjectName(QStringLiteral("hiddenWin"));
     hidden.resize(50, 50);
     hidden.winId();
-    EXPECT_TRUE(text(QStringLiteral("mouse_click"),
+    EXPECT_TRUE(text(QStringLiteral("input_click"),
                      { { QStringLiteral("window"), ObjectTree::idFor(hidden.windowHandle()) },
                        { QStringLiteral("x"), 1 },
                        { QStringLiteral("y"), 1 } })
@@ -112,13 +112,13 @@ TEST_F(GuiTest, TargetErrors)
 
 TEST_F(GuiTest, MoveDragAndScroll)
 {
-    QString t = text(QStringLiteral("mouse_move"),
+    QString t = text(QStringLiteral("input_move"),
                      { { QStringLiteral("object"), QStringLiteral("check") } });
     EXPECT_TRUE(t.contains(QStringLiteral("over"))) << t.toStdString();
-    EXPECT_TRUE(fails(QStringLiteral("mouse_move"),
+    EXPECT_TRUE(fails(QStringLiteral("input_move"),
                       { { QStringLiteral("object"), QStringLiteral("nobody") } }));
 
-    t = text(QStringLiteral("mouse_drag"),
+    t = text(QStringLiteral("input_drag"),
              { { QStringLiteral("object"), QStringLiteral("slider") },
                { QStringLiteral("x"), 2 },
                { QStringLiteral("y"), slider->height() / 2 },
@@ -129,33 +129,33 @@ TEST_F(GuiTest, MoveDragAndScroll)
     EXPECT_TRUE(t.startsWith(QStringLiteral("Dragged"))) << t.toStdString();
     EXPECT_GT(slider->value(), 80);
 
-    EXPECT_TRUE(fails(QStringLiteral("mouse_drag"),
+    EXPECT_TRUE(fails(QStringLiteral("input_drag"),
                       { { QStringLiteral("object"), QStringLiteral("nobody") },
                         { QStringLiteral("toX"), 1 },
                         { QStringLiteral("toY"), 1 } }));
-    EXPECT_TRUE(fails(QStringLiteral("mouse_drag"),
+    EXPECT_TRUE(fails(QStringLiteral("input_drag"),
                       { { QStringLiteral("object"), QStringLiteral("slider") } }));
-    EXPECT_TRUE(fails(QStringLiteral("mouse_drag"),
+    EXPECT_TRUE(fails(QStringLiteral("input_drag"),
                       { { QStringLiteral("object"), QStringLiteral("slider") },
                         { QStringLiteral("toObject"), QStringLiteral("box") } }));
-    EXPECT_FALSE(fails(QStringLiteral("mouse_drag"),
+    EXPECT_FALSE(fails(QStringLiteral("input_drag"),
                        { { QStringLiteral("object"), QStringLiteral("slider") },
                          { QStringLiteral("toObject"), QStringLiteral("check") },
                          { QStringLiteral("button"), QStringLiteral("right") } }));
 
     const int before = list->verticalScrollBar()->value();
-    t = text(QStringLiteral("mouse_scroll"),
+    t = text(QStringLiteral("input_scroll"),
              { { QStringLiteral("object"), QStringLiteral("list") },
                { QStringLiteral("deltaY"), 3 } });
     EXPECT_TRUE(t.startsWith(QStringLiteral("Scrolled"))) << t.toStdString();
     EXPECT_GT(list->verticalScrollBar()->value(), before);
-    EXPECT_TRUE(fails(QStringLiteral("mouse_scroll"),
+    EXPECT_TRUE(fails(QStringLiteral("input_scroll"),
                       { { QStringLiteral("object"), QStringLiteral("list") } }));
-    const QString huge = text(QStringLiteral("mouse_scroll"),
+    const QString huge = text(QStringLiteral("input_scroll"),
                               { { QStringLiteral("object"), QStringLiteral("list") },
                                 { QStringLiteral("deltaY"), 1e300 } });
     EXPECT_TRUE(huge.contains(QStringLiteral("between -1000 and 1000"))) << huge.toStdString();
-    EXPECT_TRUE(fails(QStringLiteral("mouse_scroll"),
+    EXPECT_TRUE(fails(QStringLiteral("input_scroll"),
                       { { QStringLiteral("object"), QStringLiteral("nobody") },
                         { QStringLiteral("deltaY"), 1 } }));
 }
@@ -166,47 +166,47 @@ TEST_F(GuiTest, InvalidButtons)
     QJsonObject a = centerOf(button);
     a.insert(QStringLiteral("button"), QStringLiteral("fourth"));
     EXPECT_TRUE(
-            text(QStringLiteral("mouse_click"), a).contains(QStringLiteral("Invalid arguments")));
+            text(QStringLiteral("input_click"), a).contains(QStringLiteral("Invalid arguments")));
 }
 
 TEST_F(GuiTest, KeyPressAndShortcuts)
 {
     edit->clear();
-    QString t = text(QStringLiteral("key_press"),
+    QString t = text(QStringLiteral("input_keys"),
                      { { QStringLiteral("object"), QStringLiteral("edit") },
                        { QStringLiteral("keys"), QStringLiteral("A") } });
     EXPECT_TRUE(t.contains(QStringLiteral("Focus: ")));
-    text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("Shift+B") } });
-    text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("Space") } });
-    text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("1") } });
-    text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("é") } });
+    text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("Shift+B") } });
+    text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("Space") } });
+    text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("1") } });
+    text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("é") } });
     EXPECT_EQ(edit->text(), QStringLiteral("aB 1é"));
 
-    t = text(QStringLiteral("key_press"),
+    t = text(QStringLiteral("input_keys"),
              { { QStringLiteral("keys"), QStringLiteral("Backspace") },
                { QStringLiteral("repeat"), 2 } });
     EXPECT_TRUE(t.contains(QStringLiteral(" x2")));
     EXPECT_EQ(edit->text(), QStringLiteral("aB "));
 
-    text(QStringLiteral("key_press"),
+    text(QStringLiteral("input_keys"),
          { { QStringLiteral("keys"), QStringLiteral("Ctrl+K, Ctrl+K") } });
     EXPECT_EQ(shortcutHits, 2);
-    text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("Return") } });
-    text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("Tab") } });
-    text(QStringLiteral("key_press"), { { QStringLiteral("keys"), QStringLiteral("F5") } });
-    text(QStringLiteral("key_press"),
+    text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("Return") } });
+    text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("Tab") } });
+    text(QStringLiteral("input_keys"), { { QStringLiteral("keys"), QStringLiteral("F5") } });
+    text(QStringLiteral("input_keys"),
          { { QStringLiteral("window"), QStringLiteral("form") },
            { QStringLiteral("keys"), QStringLiteral("Ctrl+Alt+Meta+Shift+X") } });
 
-    EXPECT_TRUE(fails(QStringLiteral("key_press"),
+    EXPECT_TRUE(fails(QStringLiteral("input_keys"),
                       { { QStringLiteral("keys"), QStringLiteral("Ctrl+Banana+") } }));
-    EXPECT_TRUE(fails(QStringLiteral("key_press"),
+    EXPECT_TRUE(fails(QStringLiteral("input_keys"),
                       { { QStringLiteral("keys"), QStringLiteral("A") },
                         { QStringLiteral("object"), QStringLiteral("nobody") } }));
-    EXPECT_TRUE(fails(QStringLiteral("key_press"),
+    EXPECT_TRUE(fails(QStringLiteral("input_keys"),
                       { { QStringLiteral("keys"), QStringLiteral("A") },
                         { QStringLiteral("object"), QStringLiteral("hiddenLabel") } }));
-    EXPECT_TRUE(fails(QStringLiteral("key_press"),
+    EXPECT_TRUE(fails(QStringLiteral("input_keys"),
                       { { QStringLiteral("keys"), QStringLiteral("A") },
                         { QStringLiteral("window"), QStringLiteral("nope") } }));
 }
@@ -214,7 +214,7 @@ TEST_F(GuiTest, KeyPressAndShortcuts)
 TEST_F(GuiTest, TypeText)
 {
     edit->clear();
-    const QString t = text(QStringLiteral("type_text"),
+    const QString t = text(QStringLiteral("input_text"),
                            { { QStringLiteral("object"), QStringLiteral("edit") },
                              { QStringLiteral("text"), QStringLiteral("Hi there, 42! ü😀") } });
     EXPECT_TRUE(t.startsWith(QStringLiteral("Typed 16 character(s)"))) << t.toStdString();
@@ -222,10 +222,10 @@ TEST_F(GuiTest, TypeText)
 
     int returns = 0;
     QObject::connect(edit, &QLineEdit::returnPressed, [&] { ++returns; });
-    text(QStringLiteral("type_text"), { { QStringLiteral("text"), QStringLiteral("\n\r\t") } });
+    text(QStringLiteral("input_text"), { { QStringLiteral("text"), QStringLiteral("\n\r\t") } });
     EXPECT_EQ(returns, 2);
 
-    EXPECT_TRUE(fails(QStringLiteral("type_text"),
+    EXPECT_TRUE(fails(QStringLiteral("input_text"),
                       { { QStringLiteral("text"), QStringLiteral("x") },
                         { QStringLiteral("object"), QStringLiteral("nobody") } }));
 }
@@ -234,13 +234,13 @@ TEST_F(GuiTest, InputIntoQuick)
 {
     auto *input = quick->findChild<QQuickItem *>(QStringLiteral("input"));
     ASSERT_NE(input, nullptr);
-    text(QStringLiteral("type_text"),
+    text(QStringLiteral("input_text"),
          { { QStringLiteral("object"), QStringLiteral("input") },
            { QStringLiteral("text"), QStringLiteral("qml") } });
     EXPECT_EQ(input->property("text").toString(), QStringLiteral("qml"));
     EXPECT_TRUE(input->hasActiveFocus());
 
-    text(QStringLiteral("mouse_click"), { { QStringLiteral("object"), QStringLiteral("box") } });
+    text(QStringLiteral("input_click"), { { QStringLiteral("object"), QStringLiteral("box") } });
     EXPECT_EQ(quick->property("clicks").toInt(), 1);
 }
 
@@ -253,7 +253,7 @@ TEST_F(GuiTest, WindowClosedWhileSettling)
     popup->show();
     ASSERT_TRUE(QTest::qWaitForWindowExposed(popup));
     QTimer::singleShot(20, popup, [popup] { delete popup; });
-    const QString t = text(QStringLiteral("mouse_move"),
+    const QString t = text(QStringLiteral("input_move"),
                            { { QStringLiteral("window"), QStringLiteral("Doomed") },
                              { QStringLiteral("x"), 5 },
                              { QStringLiteral("y"), 5 },
@@ -263,7 +263,7 @@ TEST_F(GuiTest, WindowClosedWhileSettling)
 
 TEST_F(GuiTest, ClickReportsDelivery)
 {
-    const QString t = text(QStringLiteral("mouse_click"),
+    const QString t = text(QStringLiteral("input_click"),
                            { { QStringLiteral("object"), QStringLiteral("button") },
                              { QStringLiteral("settleMs"), 0 } });
     EXPECT_TRUE(t.contains(QStringLiteral("Delivered to"))) << t.toStdString();
@@ -281,7 +281,7 @@ TEST_F(GuiTest, ClickThroughAnOverlayIsExplained)
     overlay->setGeometry(button->geometry());
     overlay->show();
     overlay->raise();
-    const QString t = text(QStringLiteral("mouse_click"),
+    const QString t = text(QStringLiteral("input_click"),
                            { { QStringLiteral("object"), QStringLiteral("button") },
                              { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(buttonClicks, 0);
@@ -295,11 +295,11 @@ TEST_F(GuiTest, DoubleClickAndDragReportDelivery)
 {
     QJsonObject args = centerOf(edit);
     args.insert(QStringLiteral("count"), 2);
-    const QString dbl = text(QStringLiteral("mouse_click"), args);
+    const QString dbl = text(QStringLiteral("input_click"), args);
     EXPECT_TRUE(dbl.contains(QStringLiteral("(double-click) ") + ObjectTree::idFor(edit)))
             << dbl.toStdString();
 
-    const QString drag = text(QStringLiteral("mouse_drag"),
+    const QString drag = text(QStringLiteral("input_drag"),
                               { { QStringLiteral("object"), QStringLiteral("slider") },
                                 { QStringLiteral("toX"), 5 },
                                 { QStringLiteral("toY"), 5 } });
@@ -309,19 +309,19 @@ TEST_F(GuiTest, DoubleClickAndDragReportDelivery)
 
 TEST_F(GuiTest, ScrollAndKeysReportDelivery)
 {
-    const QString wheel = text(QStringLiteral("mouse_scroll"),
+    const QString wheel = text(QStringLiteral("input_scroll"),
                                { { QStringLiteral("object"), QStringLiteral("list") },
                                  { QStringLiteral("deltaY"), 1 } });
     EXPECT_TRUE(wheel.contains(QStringLiteral("wheel: "))) << wheel.toStdString();
     EXPECT_FALSE(wheel.contains(QStringLiteral("Note:"))) << wheel.toStdString();
 
-    const QString typed = text(QStringLiteral("type_text"),
+    const QString typed = text(QStringLiteral("input_text"),
                                { { QStringLiteral("object"), QStringLiteral("edit") },
                                  { QStringLiteral("text"), QStringLiteral("abc") } });
     EXPECT_TRUE(typed.contains(QStringLiteral("key x3: ") + ObjectTree::idFor(edit)))
             << typed.toStdString();
 
-    const QString shortcut = text(QStringLiteral("key_press"),
+    const QString shortcut = text(QStringLiteral("input_keys"),
                                   { { QStringLiteral("keys"), QStringLiteral("Ctrl+K") } });
     EXPECT_EQ(shortcutHits, 1);
     EXPECT_TRUE(shortcut.contains(QStringLiteral("(shortcut) "))) << shortcut.toStdString();
@@ -336,7 +336,7 @@ TEST_F(GuiTest, MissedTargetNoteNamesTheEvent)
     overlay->setGeometry(list->geometry());
     overlay->show();
     overlay->raise();
-    const QString t = text(QStringLiteral("mouse_scroll"),
+    const QString t = text(QStringLiteral("input_scroll"),
                            { { QStringLiteral("object"), QStringLiteral("list") },
                              { QStringLiteral("deltaY"), 1 } });
     EXPECT_TRUE(t.contains(QStringLiteral("Note: the wheel event did not reach")))

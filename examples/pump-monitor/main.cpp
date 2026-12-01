@@ -176,7 +176,7 @@ int main(int argc, char **argv)
     Sonde::Server mcp;
     Sonde::installWidgetsIntegration();
     Sonde::installStandardTools(mcp);
-    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open_qml, ui_close
+    Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open, ui_close
     mcp.listenFromEnvironment();
 
     const int port = qEnvironmentVariableIntValue("PUMP_HUB_PORT");

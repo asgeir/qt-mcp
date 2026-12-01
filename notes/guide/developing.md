@@ -608,7 +608,7 @@ TEST_F(GuiTest, ClipboardText)
 
 ## Worked example: fixing a bug
 
-Suppose `key_press` with `"é"` types `É`. This really happened. The process:
+Suppose `input_keys` with `"é"` types `É`. This really happened. The process:
 
 1. **Reproduce it in a test.** In `tests/gui/test_input.cpp`, the
    `KeyPressAndShortcuts` test presses `é` and expects the line edit to contain
@@ -637,7 +637,7 @@ Suppose `key_press` with `"é"` types `É`. This really happened. The process:
   ```
   The bridge waits for the answers before it exits.
 - **Sonde's own warnings** start with `Sonde:` and go through `qWarning()`, so
-  they also show up in `events_read`.
+  they also show up in `event_read`.
 - **Debug one test** in a debugger:
   ```bash
   lldb -- build/tests/sonde_core_tests --gtest_filter='HttpTest.ChunkedBodies'

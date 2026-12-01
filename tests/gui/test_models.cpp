@@ -197,7 +197,7 @@ TEST_F(ModelTest, LocateScrollsAndClicks)
     EXPECT_EQ(cell.value(QStringLiteral("window")).toString(),
               ObjectTree::idFor(page->windowHandle()));
 
-    text(QStringLiteral("mouse_click"),
+    text(QStringLiteral("input_click"),
          { { QStringLiteral("window"), cell.value(QStringLiteral("window")) },
            { QStringLiteral("x"), cell.value(QStringLiteral("centerX")) },
            { QStringLiteral("y"), cell.value(QStringLiteral("centerY")) } });

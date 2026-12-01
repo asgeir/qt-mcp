@@ -212,15 +212,15 @@ def run_http():
     c.request("logging/setLevel", {"level": "debug"})
 
     tools = {t["name"] for t in c.request("tools/list")["result"]["tools"]}
-    expected = {"app_info", "list_windows", "screenshot", "object_at", "object_tree", "object_inspect",
-                "object_set_property", "object_invoke", "mouse_click", "mouse_move", "mouse_drag",
-                "mouse_scroll", "key_press", "type_text", "events_read", "events_wait", "signal_watch",
-                "signal_unwatch", "list_actions", "model_read", "model_locate", "wait_until", "state_snapshot",
-                "state_diff", "object_layout", "app_status", "window_resize", "layout_overflow"}
+    expected = {"app_info", "window_list", "window_screenshot", "object_at", "object_tree", "object_inspect",
+                "object_set", "object_invoke", "input_click", "input_move", "input_drag",
+                "input_scroll", "input_keys", "input_text", "event_read", "event_wait", "signal_watch",
+                "signal_unwatch", "action_list", "model_read", "model_locate", "state_wait", "state_snapshot",
+                "state_diff", "layout_explain", "app_status", "window_resize", "layout_overflow"}
     check(expected <= tools, f"all tools registered ({len(tools)})")
 
-    r, text = c.call("list_actions")
-    check('"Clear history"  Ctrl+L  [File]' in text, f"list_actions finds the closed File menu's actions: {text}")
+    r, text = c.call("action_list")
+    check('"Clear history"  Ctrl+L  [File]' in text, f"action_list finds the closed File menu's actions: {text}")
 
     r, text = c.call("app_status")
     check(r["structuredContent"]["mainThreadResponding"], f"app_status: {text}")
@@ -228,105 +228,105 @@ def run_http():
     r, text = c.call("app_info")
     check(r["structuredContent"]["applicationName"] == "sonde-widgets-demo", "app_info")
 
-    r, text = c.call("list_windows")
+    r, text = c.call("window_list")
     wins = r["structuredContent"]["windows"]
-    check(any(w["title"] == "Sonde Widgets Demo" for w in wins), "list_windows finds main window")
+    check(any(w["title"] == "Sonde Widgets Demo" for w in wins), "window_list finds main window")
 
-    r, text = c.call("screenshot")
+    r, text = c.call("window_screenshot")
     imgs = [x for x in r["content"] if x["type"] == "image"]
     png = base64.b64decode(imgs[0]["data"]) if imgs else b""
     check(png.startswith(b"\x89PNG"), f"screenshot returns PNG ({len(png)} bytes): {text}")
     if SHOT and png:
         open(SHOT, "wb").write(png)
 
-    r, text = c.call("screenshot", object="greetButton")
+    r, text = c.call("window_screenshot", object="greetButton")
     check(not r.get("isError") and "QPushButton" in text, "screenshot of a single widget")
 
     r, text = c.call("object_tree", root="mainWindow", depth=3)
     check("QPushButton#greetButton" in text, "object_tree shows widgets")
 
-    r, text = c.call("type_text", object="nameEdit", text="Ada")
-    check("Typed 3" in text, f"type_text: {text}")
+    r, text = c.call("input_text", object="nameEdit", text="Ada")
+    check("Typed 3" in text, f"input_text: {text}")
     r, text = c.call("object_inspect", object="nameEdit", methods=False)
     check('text: QString = "Ada"' in text, "line edit received typed text")
 
     r, text = c.call("signal_watch", object="greetButton", signal="clicked")
     check(not r.get("isError"), f"signal_watch: {text}")
     watch = r["structuredContent"]["watch"]
-    r, text = c.call("events_read")
+    r, text = c.call("event_read")
     last = r["structuredContent"]["lastSequence"]
 
-    r, text = c.call("mouse_click", object="QPushButton[text=Greet]")
-    check("QPushButton#greetButton" in text, f"mouse_click hits button: {text}")
-    check("press: " in text and "Note:" not in text, "mouse_click reports the press reached the button")
-    r, text = c.call("events_wait", sinceSequence=last, sources=["signals"], timeoutMs=2000)
+    r, text = c.call("input_click", object="QPushButton[text=Greet]")
+    check("QPushButton#greetButton" in text, f"input_click hits button: {text}")
+    check("press: " in text and "Note:" not in text, "input_click reports the press reached the button")
+    r, text = c.call("event_wait", sinceSequence=last, sources=["signals"], timeoutMs=2000)
     check(r["structuredContent"]["matched"] and "clicked(false)" in text, f"signal_watch saw clicked(): {text}")
     r, text = c.call("signal_unwatch", watch=watch)
     check(not r.get("isError"), f"signal_unwatch: {text}")
-    r, text = c.call("wait_until", object="greetingLabel", property="text", contains="Ada", timeoutMs=2000)
-    check(r["structuredContent"]["met"], f"wait_until sees the greeting: {text}")
+    r, text = c.call("state_wait", object="greetingLabel", property="text", contains="Ada", timeoutMs=2000)
+    check(r["structuredContent"]["met"], f"state_wait sees the greeting: {text}")
     r, text = c.call("object_inspect", object="greetingLabel", methods=False)
     check("Hello, Ada!" in text, "click triggered the slot")
 
-    r, text = c.call("events_wait", sinceSequence=last, contains="Greeted", timeoutMs=2000)
-    check(r["structuredContent"]["matched"] and "Greeted" in text, f"events_wait sees log line: {text}")
+    r, text = c.call("event_wait", sinceSequence=last, contains="Greeted", timeoutMs=2000)
+    check(r["structuredContent"]["matched"] and "Greeted" in text, f"event_wait sees log line: {text}")
 
     # Async wait satisfied by a later event: start waiting, then trigger.
     result_box = {}
     def waiter():
         w = HttpClient(PORT)
         w.session, w.next_id = c.session, 1000
-        result_box["r"] = w.call("events_wait", contains="History cleared", timeoutMs=5000)
+        result_box["r"] = w.call("event_wait", contains="History cleared", timeoutMs=5000)
     wt = threading.Thread(target=waiter)
     wt.start()
     time.sleep(0.3)
-    r, text = c.call("key_press", keys="Ctrl+L")
+    r, text = c.call("input_keys", keys="Ctrl+L")
     wt.join(10)
     check("r" in result_box and result_box["r"][0]["structuredContent"]["matched"],
-          "events_wait resolves when shortcut (Ctrl+L) fires")
+          "event_wait resolves when shortcut (Ctrl+L) fires")
     r, text = c.call("object_inspect", object="historyList", methods=False)
     check("count: int = 0" in text, "shortcut cleared the list")
     r, text = c.call("object_invoke", object="nameEdit", method="setText", args=["Eve"])
     r2, text2 = c.call("object_inspect", object="nameEdit", methods=False)
     check('text: QString = "Eve"' in text2, f"object_invoke with arguments: {text}")
 
-    r, text = c.call("key_press", object="nameEdit", keys="Backspace", repeat=3)
-    r, text = c.call("type_text", text="Bob\n")
+    r, text = c.call("input_keys", object="nameEdit", keys="Backspace", repeat=3)
+    r, text = c.call("input_text", text="Bob\n")
     r, text = c.call("object_inspect", object="greetingLabel", methods=False)
     check("Hello, Bob!" in text, "Backspace + Return via keyboard")
 
-    r, text = c.call("object_set_property", object="shoutCheck", property="checked", value=True)
+    r, text = c.call("object_set", object="shoutCheck", property="checked", value=True)
     check("true" in text, f"set_property: {text}")
-    c.call("mouse_click", object="greetButton")
+    c.call("input_click", object="greetButton")
     r, text = c.call("object_inspect", object="greetingLabel", methods=False)
     check("HELLO, BOB!" in text, "property change affects behaviour")
 
-    r, text = c.call("object_set_property", object="colorCombo", property="currentIndex", value=2)
-    r, text = c.call("events_read", contains="Color changed", limit=5)
+    r, text = c.call("object_set", object="colorCombo", property="currentIndex", value=2)
+    r, text = c.call("event_read", contains="Color changed", limit=5)
     check("Blue" in text, "debug-level category logging captured")
 
-    r, text = c.call("mouse_drag", object="volumeSlider", x=2, y=5, toObject="volumeSlider", toX=1000, toY=5)
+    r, text = c.call("input_drag", object="volumeSlider", x=2, y=5, toObject="volumeSlider", toX=1000, toY=5)
     check(r.get("isError"), "drag outside the window is rejected")
     r, text = c.call("object_tree", root="volumeSlider", depth=0)
     sl = c.call("object_inspect", object="volumeSlider", methods=False)[1]
     geo = [l for l in sl.splitlines() if l.strip().startswith("geometry:")][0]
     width = json.loads(geo.split("=", 1)[1])["width"]
-    r, text = c.call("mouse_drag", object="volumeSlider", x=3, y=8, toObject="volumeSlider", toX=width - 2, toY=8)
+    r, text = c.call("input_drag", object="volumeSlider", x=3, y=8, toObject="volumeSlider", toX=width - 2, toY=8)
     r, text = c.call("object_inspect", object="volumeSlider", methods=False)
-    check("value: int = 100" in text or "value: int = 99" in text, "mouse_drag moves the slider")
-    r, text = c.call("events_read", minLevel="warning")
+    check("value: int = 100" in text or "value: int = 99" in text, "input_drag moves the slider")
+    r, text = c.call("event_read", minLevel="warning")
     check("dangerously high" in text, "warning from slider captured")
 
-    r, text = c.call("mouse_scroll", object="volumeSlider", deltaY=3)
+    r, text = c.call("input_scroll", object="volumeSlider", deltaY=3)
     r, text2 = c.call("object_inspect", object="volumeSlider", methods=False)
-    check("value: int = 100" not in text2, f"mouse_scroll changes the slider ({text})")
+    check("value: int = 100" not in text2, f"input_scroll changes the slider ({text})")
 
     r, text = c.call("object_at", x=10, y=10)
     check(not r.get("isError"), f"object_at: {text.splitlines()[0]}")
 
-    r, text = c.call("mouse_click", object="doesNotExist")
+    r, text = c.call("input_click", object="doesNotExist")
     check(r.get("isError") and "No object matches" in text, "unknown object gives a helpful error")
-    r, text = c.call("mouse_click", x="nope", y=1)
+    r, text = c.call("input_click", x="nope", y=1)
     check(r.get("isError") and "Invalid arguments" in text, "schema validation")
     r = c.request("tools/call", {"name": "nope"})
     check("error" in r, "unknown tool is a JSON-RPC error")
@@ -370,7 +370,7 @@ def run_bridge():
                            "clientInfo": {"name": "smoke", "version": "1"}}})
     check(init["result"]["protocolVersion"] == "2024-11-05", "initialize over bridge (old protocol)")
     rpc({"jsonrpc": "2.0", "method": "notifications/initialized"})
-    r = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_windows"}})
+    r = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "window_list"}})
     check("Sonde Widgets Demo" in r["result"]["content"][0]["text"], "tools/call over bridge")
     bridge.stdin.close()
     check(bridge.wait(5) == 0, "bridge exits cleanly on EOF")
@@ -433,7 +433,7 @@ def run_reconnect(env):
 
         # A request in flight when the application exits gets an error, not silence.
         send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-              "params": {"name": "events_wait", "arguments": {"contains": "never", "timeoutMs": 20000}}})
+              "params": {"name": "event_wait", "arguments": {"contains": "never", "timeoutMs": 20000}}})
         time.sleep(0.5)
         demo.kill()
         demo.wait(5)
@@ -454,7 +454,7 @@ def run_reconnect(env):
               "answers to the replayed handshake are not passed to the client")
 
         # The replayed handshake set the session up: the new copy accepts calls as normal.
-        send({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "list_windows", "arguments": {}}})
+        send({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "window_list", "arguments": {}}})
         r, _ = receive(lambda m: m.get("id") == 5)
         check(r is not None and "Sonde Widgets Demo" in json.dumps(r), "tools work on the restarted application")
 
@@ -512,7 +512,7 @@ def run_launcher():
                   "mcpcall.py list gives each tool's first sentence")
             status, out = run("describe", "window_resize", tool=True)
             check(status == 0 and "Arguments:" in out and "settleMs (integer)" in out
-                  and "object_layout" in out, f"mcpcall.py describe gives the arguments: {out[:200]}")
+                  and "layout_explain" in out, f"mcpcall.py describe gives the arguments: {out[:200]}")
             status, out = run("describe", "no_such_tool", tool=True)
             check(status != 0 and "no such tool" in out, "mcpcall.py describe names an unknown tool")
             status, out = run("restart")
@@ -571,17 +571,17 @@ def run_templates():
         try:
             status, out = run("start", "--no-build")
             check(status == 0, f"the demo starts in a checkout with a QML library: {out.strip()[-200:]}")
-            status, out = run("qml_templates", tool=True)
+            status, out = run("ui_template_list", tool=True)
             check("hello (project, not trusted here: new): Says hello." in out,
-                  f"qml_templates finds the project library above the working directory: {out[:300]}")
-            status, out = run("ui_open_qml", '{"template": "hello"}', tool=True)
+                  f"ui_template_list finds the project library above the working directory: {out[:300]}")
+            status, out = run("ui_open", '{"template": "hello"}', tool=True)
             check(status != 0 and "qtmcp-run trust hello" in out, f"an untrusted template is refused: {out[:300]}")
             status, out = run("trust", "hello")
             check(status == 0 and "trusted" in out, f"qtmcp-run trust: {out.strip()}")
-            status, out = run("ui_open_qml", '{"template": "hello"}', tool=True)
+            status, out = run("ui_open", '{"template": "hello"}', tool=True)
             check(status == 0 and "Opened" in out, f"it opens once trusted: {out[:300]}")
-            # A Qt Widgets application: ui_open_qml brings the Qt Quick item geometry along.
-            status, out = run("mouse_click", '{"window": "hello", "object": "greeting"}', tool=True)
+            # A Qt Widgets application: ui_open brings the Qt Quick item geometry along.
+            status, out = run("input_click", '{"window": "hello", "object": "greeting"}', tool=True)
             check(status == 0 and "Clicked" in out,
                   f"an item in the QML window can be clicked by object in a widgets application: {out[:300]}")
         finally:

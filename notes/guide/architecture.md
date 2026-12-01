@@ -64,27 +64,27 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/localtransport.cpp` | The local socket transport |
 | `src/core/sonde/eventsource.h`, `eventsource.cpp` | `EventSource` |
 | `src/core/sonde/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler, and the category filter behind `captureCategory()` |
-| `src/core/events.cpp` | The event ring buffer, `events_read`, `events_wait`, `events://` resources, `Server::addEventSource` |
+| `src/core/events.cpp` | The event ring buffer, `event_read`, `event_wait`, `events://` resources, `Server::addEventSource` |
 | `src/core/sonde/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
 | `src/core/sonde/schema.h` | `Sonde::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
-| `src/core/sonde/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set_property`, `object_invoke` |
-| `src/core/statetools.cpp` | `wait_until`, `state_snapshot`, `state_diff` (`installStateTools()`) |
+| `src/core/sonde/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set`, `object_invoke` |
+| `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff` (`installStateTools()`) |
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
 | `src/core/sonde/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
 | `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`; `tools/qtmcp-run` reads the same file |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
-| `src/core/signaltrace.cpp` | `signal_trace`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
+| `src/core/signaltrace.cpp` | `signal_trace_start`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
 | `src/gui/sonde/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
-| `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`, `list_windows`, `window_resize`, `screenshot`, `object_at`, `object_layout`, `installStandardTools()` |
+| `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`, `window_list`, `window_resize`, `window_screenshot`, `object_at`, `layout_explain`, `installStandardTools()` |
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
-| `src/gui/actiontools.cpp` | `list_actions`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
+| `src/gui/actiontools.cpp` | `action_list`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
 | `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
 | `src/quick/sonde/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
 | `src/quick/qmlbindingtools.cpp` | `qml_binding` (design 0022) |
 | `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: Sonde's own client of Qt's QML engine debug service, in the same process (design 0022) |
-| `src/quick/sonde/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open_qml` / `ui_close`: windows the client writes in QML; `qml_templates`, `qml_template_save`, `qml_template_delete` (design 0023) |
+| `src/quick/sonde/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open` / `ui_close`: windows the client writes in QML; `ui_template_list`, `ui_template_save`, `ui_template_delete` (design 0023) |
 | `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
 | `tools/bridge/main.cpp` | `sonde-bridge` |
 | `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `sonde-bridge` in it with `docker exec` |
@@ -361,7 +361,7 @@ modes.
 - **Thread-safe tools:** `addThreadSafeTool()` (internal) registers a tool
   whose handler runs on the sessions' thread, directly from dispatch. It must
   only read thread-safe state: `app_status` (the heartbeat, the waiting
-  calls, the last stalls) and `events_read` and `events_wait` (the event
+  calls, the last stalls) and `event_read` and `event_wait` (the event
   buffer). `addThreadSafeResource()` does the same for `events://`.
 - **`~Server`:**
   1. `close()` on the worker, which cancels the sessions' calls and posts
@@ -392,12 +392,12 @@ EventSource::emitEvent()          (any thread)
         │ signal eventOccurred, emitted and received on that thread (DirectConnection)
         ▼
 EventBuffer::record()             under its mutex: assigns a sequence number, appends to
-        │                         the ring buffer, takes the events_wait waiters that match
+        │                         the ring buffer, takes the event_wait waiters that match
         │ posts one flush (queued, never inline) to the sessions' thread
         ▼
 ServerPrivate::flushEvents()      on the sessions' thread
         ├── sendLogMessage()      notifications/message to sessions whose level allows it
-        ├── waiters               answers the matched events_wait calls
+        ├── waiters               answers the matched event_wait calls
         └── dirtyEventResources   notifications/resources/updated, at most every 250 ms
 ```
 
@@ -409,7 +409,7 @@ ServerPrivate::flushEvents()      on the sessions' thread
   emitted from inside `record()` itself, which would otherwise deadlock.
   Everything that touches sessions is pending work for the flush.
 - So events from other threads reach the buffer **while the server's thread
-  is blocked**. In WorkerThread mode `events_read`, `events_wait` and the
+  is blocked**. In WorkerThread mode `event_read`, `event_wait` and the
   `events://` resources are thread-safe tools and resources
   (`addThreadSafeTool()`, `addThreadSafeResource()`), so an agent can read
   and wait for them during the block. In GuiThread mode they are still
@@ -421,9 +421,9 @@ ServerPrivate::flushEvents()      on the sessions' thread
 - The **buffer** is a `std::deque<Event>`, capped at `eventCapacity` (5000 by
   default). Sequence numbers keep increasing even when old events are dropped,
   so clients can say "everything after #N" with `sinceSequence`.
-- **`events_read`** returns the newest matches, or, with `sinceSequence`, the
+- **`event_read`** returns the newest matches, or, with `sinceSequence`, the
   oldest matches after that number, so a client can page forward.
-- **`events_wait`** answers at once if a match is already in the buffer after
+- **`event_wait`** answers at once if a match is already in the buffer after
   `sinceSequence`. Otherwise it registers a `Waiter` and a timeout timer
   parented to the call's `context()`. `sinceSequence` defaults to "now".
 - The tool **descriptions list the source names**, so `registerEventTools()`
@@ -493,7 +493,7 @@ arguments. The connection is direct, so the arguments are converted to JSON
 
 ### Signal traces (`signaltrace.cpp`)
 
-`signal_trace` connects every signal of every object in a subtree, so it
+`signal_trace_start` connects every signal of every object in a subtree, so it
 can't afford a watcher object per signal. Each traced object gets one
 `TraceHandler`, whose meta-object is built at runtime (`SlotMetaObject`):
 one slot per traced signal, named after it, so the method index that
@@ -591,7 +591,7 @@ mapping whenever it is not 1:1.
   may not exist in every Qt version Sonde supports.
 - `PointerState` remembers which buttons the tools are holding and keeps a
   synthetic, increasing event clock. After every click the clock jumps past
-  the double-click interval, so two separate `mouse_click` calls are never
+  the double-click interval, so two separate `input_click` calls are never
   merged into a double click.
 - Keyboard tools first activate the target window if it is not active (Qt
   Quick only delivers keys to an active window), waiting up to 500 ms in
@@ -602,7 +602,7 @@ mapping whenever it is not 1:1.
   during that wait, so the reply code uses `QPointer` and checks it.
 - After `settleMs`, `finishWhenStill()` also waits, up to 3 s, until no view
   is scrolling on its own (`GuiIntegration::movingViews()`): a press on a
-  moving Qt Quick `Flickable` only stops it. `mouse_click` notes a press
+  moving Qt Quick `Flickable` only stops it. `input_click` notes a press
   that landed on one (design 0020).
 - **The delivery report.** While a tool injects events, a `DeliveryRecorder`
   on the stack is installed as an *application event filter*. Those see
@@ -644,7 +644,7 @@ the windows made with it.
   deleted. With an engine of our own, `~QmlWindows` deletes the windows
   first, then the engine (a child) goes.
 - **Creating one.** A `QQmlComponent` is compiled from the client's text
-  (`setData`, with a made-up URL so errors say `ui_open_qml-N.qml:line:col`).
+  (`setData`, with a made-up URL so errors say `ui_open-N.qml:line:col`).
   It is created in a child `QQmlContext` holding the named objects and
   `sonde`, a `QmlEventBridge` that re-emits every event source's
   `eventOccurred`. The engine's `warnings` signal is collected while the
@@ -661,15 +661,15 @@ the windows made with it.
   loads from a library directory and looks it up in the trust store. An
   untrusted file is redirected to a path that doesn't exist (a local path,
   so the load fails at once rather than going asynchronous) and recorded;
-  `ui_open_qml` then reports the recorded files instead of the QML error.
+  `ui_open` then reports the recorded files instead of the QML error.
   The template itself is checked before the engine sees it. Because a
   refused file hides what it imports, a trust request can lead to another,
   for the components it imports (at most eight per call). The component
   cache is cleared before each load, so a changed file is read and checked
-  again. `ui_open_qml` is an async tool, so it can wait for
+  again. `ui_open` is an async tool, so it can wait for
   `QmlTemplateTrust::trustRequested` to be answered.
 - **Marking.** A dynamic property, `sondeCreatedWindow`, marks the window.
-  `list_windows` reports it, and `defaultWindow()` in `guiintegration.cpp`
+  `window_list` reports it, and `defaultWindow()` in `guiintegration.cpp`
   skips it, so input and screenshots without a `window` argument still go to
   the application.
 - **Closing.** A window closed by the user (`QQuickWindow::closing`) is
@@ -687,7 +687,7 @@ answer seven more questions. Each one has a "not handled" default:
     window.
   - Quick: `positionViewAtIndex()` and `itemAtIndex()`, called by name. A
     `TableView` takes a `QModelIndex`; `ListView` and `GridView` take a row.
-- **`layoutInfo(object)`:** the facts behind `object_layout`, as JSON with a
+- **`layoutInfo(object)`:** the facts behind `layout_explain`, as JSON with a
   `notes` array.
 - **`overflowFacts(object)`:** for `layout_overflow`, whether the object
   clips its children, the child it scrolls (if it is a scrolling view), how
@@ -705,7 +705,7 @@ answer seven more questions. Each one has a "not handled" default:
   - Quick: visible `Popup`s whose `parent` item is below the root; bounds:
     the window, or the screen for a popup in a window of its own.
   - `OpenPopup::window` is the popup's own window, if it has one;
-    `screenshot` names those, since its image doesn't show them.
+    `window_screenshot` names those, since its image doesn't show them.
 - **`movingViews(window)`:** the views still scrolling on their own, which
   the input tools wait for. Every integration is asked.
   - Widgets: active `QScroller`s.
@@ -808,7 +808,7 @@ Keep these true when you change the code. Reviewers check them
 | `qt_handle*Event` for input | Faithful input processing (above). These functions are not documented API, but QtTest uses them, which keeps them stable across Qt 6. If they ever change, the build fails at link time rather than misbehaving. |
 | Process-wide integration and object-tree registries | There is one GUI per process. Per-server registries would make every tool take extra parameters for no benefit. |
 | Asynchronous tool core | One code path for synchronous and asynchronous tools, and for cancellation. |
-| Events through the server, not straight to clients | Lets clients read history (`events_read`), wait for something (`events_wait`) and filter, which plain log notifications cannot do. Many clients don't show log notifications to the model at all. |
+| Events through the server, not straight to clients | Lets clients read history (`event_read`), wait for something (`event_wait`) and filter, which plain log notifications cannot do. Many clients don't show log notifications to the model at all. |
 | Static libraries by default | Dropping the server into an application should not add files to ship. |
 
 ## Where to put new code

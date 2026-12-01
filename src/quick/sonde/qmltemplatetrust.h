@@ -41,7 +41,7 @@ struct SONDE_QUICK_EXPORT TrustFile
 
 class TrustRequestPrivate;
 
-/// @brief A pending request for trust, from ui_open_qml.
+/// @brief A pending request for trust, from ui_open.
 ///
 /// A value type: copies share the request. The first grant() or deny() on any
 /// copy answers it; later ones, and those after the tool call ended (it was
@@ -77,7 +77,7 @@ private:
 
 /// @brief Lets the application ask its own user to trust a QML template.
 ///
-/// installQmlWindowTools() returns it. When ui_open_qml is asked to open a
+/// installQmlWindowTools() returns it. When ui_open is asked to open a
 /// template whose files aren't trusted, and something is connected to
 /// trustRequested(), the call waits (up to two minutes) for the request to be
 /// answered. With nothing connected, the call fails at once and tells the

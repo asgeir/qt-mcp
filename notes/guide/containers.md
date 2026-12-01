@@ -157,15 +157,15 @@ claude mcp add myapp -- docker exec -i myapp-container sonde-bridge --wait myapp
 ## What the agent can do
 
 - **See what led up to the bug.** `LogEventSource` records the Qt log from the
-  moment the application starts, so `events_read` shows the history from
+  moment the application starts, so `event_read` shows the history from
   *before* the agent connected: warnings, the actions your application logs,
   and (in debug builds) the source location of each message. That's why step 2
   raises the buffer from 5000 events.
-- **Look at the current state** with `screenshot`, `object_tree` and
+- **Look at the current state** with `window_screenshot`, `object_tree` and
   `object_inspect`, without changing anything.
 - **Read the source next to the live application.** It's working in your
   project, so it can connect a property value it sees to the code that set it.
-- **Test a theory before editing code** with `object_set_property` or
+- **Test a theory before editing code** with `object_set` or
   `object_invoke`, as in the [walkthrough](../examples/invisible-overlay.md).
   This changes the live state, so ask it to inspect first if you want the
   original state kept.
@@ -240,7 +240,7 @@ inside the container. To share them with the host:
   `SONDE_TRUST_FILE` to its path in the container, so that what you trust
   with `qtmcp-run trust` on the host is what the application sees.
 
-The agent saves templates through `qml_template_save`, so it doesn't need
+The agent saves templates through `ui_template_save`, so it doesn't need
 to reach the container's filesystem. (Not yet checked by
 `tests/docker_test.py`.)
 

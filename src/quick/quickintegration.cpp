@@ -440,7 +440,7 @@ public:
     QJsonObject appInfo() override
     {
         // Whether qml_binding can see the bindings of properties declared in QML, and
-        // where ui_open_qml's template libraries and trust file are (design 0023).
+        // where ui_open's template libraries and trust file are (design 0023).
         const QmlTemplates::Locations where = QmlTemplates::locate();
         return { { QStringLiteral("qmlBindingInspection"), QmlDebug::status() },
                  { QStringLiteral("qmlLibraries"),

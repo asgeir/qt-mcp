@@ -191,7 +191,7 @@ server, or whose MCP client refuses it. The agent runs
 [tools/mcpcall.py](../../tools/mcpcall.py) like any other command:
 
 ```bash
-python3 third_party/sonde/tools/mcpcall.py mouse_click '{"object": "saveButton"}'
+python3 third_party/sonde/tools/mcpcall.py input_click '{"object": "saveButton"}'
 ```
 
 It finds the application by itself: `qtmcp-run` writes this checkout's
@@ -274,9 +274,9 @@ the setup above, it can work through it like this, without you:
 
 1. `qtmcp-run restart`, which prints `ready`.
 2. Reproduce with the tools: import a file, then call `signal_watch` on
-   `saveButton`'s `clicked`, then `mouse_click` on `saveButton`. The click
+   `saveButton`'s `clicked`, then `input_click` on `saveButton`. The click
    reply's delivery report shows the press went to an overlay, and the
-   `signals` events show `clicked()` never fired. `object_layout` on the
+   `signals` events show `clicked()` never fired. `layout_explain` on the
    button names the overlay in its `siblingsAbove`.
 3. `object_tree` and `object_inspect` on the overlay: a progress widget from
    the import, left visible but fully transparent.

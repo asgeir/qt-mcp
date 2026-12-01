@@ -10,7 +10,7 @@
 
 ## Summary
 
-`list_actions` lists every `QAction`, and every Qt Quick Controls `Action`,
+`action_list` lists every `QAction`, and every Qt Quick Controls `Action`,
 in the application, with its menu path, shortcut and state. Closed menus
 are included:
 
@@ -31,7 +31,7 @@ them:
 - Even `{"className": "QAction"}` returned nothing.
 
 Once found, actions are easy to use: `object_invoke` with `trigger`, or
-`key_press` with the shortcut.
+`input_keys` with the shortcut.
 
 ## Design
 
@@ -42,7 +42,7 @@ Once found, actions are easy to use: `object_invoke` with `trigger`, or
   `title` properties, read by name, so Gui needn't link Widgets.
 - **Left out:** a menu's own entry (`menuAction()`), and actions with neither
   text nor a shortcut.
-- **The instructions** tell agents about `list_actions`, and the two ways to
+- **The instructions** tell agents about `action_list`, and the two ways to
   run an action: `trigger` skips the menu, while the shortcut goes through
   Qt's shortcut handling.
 - **`object_tree`:**
@@ -64,7 +64,7 @@ Once found, actions are easy to use: `object_invoke` with `trigger`, or
 - **An untitled tool bar's toggle action**, which has no text, showed up as
   `""`, and is left out now.
 - **Qt Quick:** `Action`s declared inside Items aren't in the visual tree, so
-  `list_actions` follows plain QObject children too.
+  `action_list` follows plain QObject children too.
 - **Two older tests** asserted that hidden objects never appear in
   `object_tree`'s output. Now that the note names them, the tests check
   that they aren't printed *in the tree*.

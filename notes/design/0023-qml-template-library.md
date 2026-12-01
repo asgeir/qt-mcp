@@ -11,7 +11,7 @@
 
 ## Summary
 
-`ui_open_qml` (0011) opens a QML window that the agent writes, bound to
+`ui_open` (0011) opens a QML window that the agent writes, bound to
 application objects that it names. The QML is gone when the window closes,
 and the next session writes it again. This document proposes keeping such
 windows as named templates:
@@ -20,7 +20,7 @@ windows as named templates:
 - in a **user library**, `~/.config/sonde/qml/`, for windows that suit any
   application.
 
-`ui_open_qml` opens one by name, and new tools list, read, save and delete
+`ui_open` opens one by name, and new tools list, read, save and delete
 them. Because a template is code that stays, the application only opens a
 template whose content the user has trusted. Trust is recorded in a trust
 store by the hash of each file, in the way `direnv allow` works.
@@ -54,7 +54,7 @@ Goals:
 Non-goals:
 - **A security boundary against the agent.** An agent that can run
   commands can grant trust itself (see "What trust protects against"), and
-  `ui_open_qml` still takes QML text directly. Trust guards against QML
+  `ui_open` still takes QML text directly. Trust guards against QML
   nobody read, not against an agent that set out to run code.
 - **Release builds.** Like the rest of 0011, this is debug builds only.
 - **Sharing templates between machines** in any way other than the
@@ -128,7 +128,7 @@ its type (`Plot.qml`), with no header; the list shows components apart from
 templates, and a template opens only by its own name. The user library has
 its own `components/`, imported the same way from its templates. Templates
 are loaded from their
-file URL, not with `setData` as `ui_open_qml` loads text, so relative
+file URL, not with `setData` as `ui_open` loads text, so relative
 imports and line numbers in errors refer to the real files. After a save,
 the engine's component cache is cleared, so the next open sees the new
 version.
@@ -137,16 +137,16 @@ version.
 
 Installed with the QML window tools, by `installQmlWindowTools()`.
 
-- **`ui_open_qml`** takes `template: "<name>"` in place of `qml`, exactly
+- **`ui_open`** takes `template: "<name>"` in place of `qml`, exactly
   one of the two. `objects` merges with the header's defaults. Everything
   else (`title`, `replace`, `acceptFocus`, the 16-window limit) is
   unchanged. The reply names the template and its file, and lists
   optional objects that weren't found.
-- **`qml_templates`** lists both libraries: templates (name, library,
+- **`ui_template_list`** lists both libraries: templates (name, library,
   description, expected objects, `written-for`) and components (type name,
   library), each with whether it is trusted here. With `name`, it returns
   that file's source, and for a template its header too.
-- **`qml_template_save`** takes `name`, `qml`, `library` (`project` or
+- **`ui_template_save`** takes `name`, `qml`, `library` (`project` or
   `user`, default `project`), `component` (default false) and `replace`
   (default false: an existing name is an error).
   - A template must have a header (a description is required, the object
@@ -158,13 +158,13 @@ Installed with the QML window tools, by `installQmlWindowTools()`.
   - It creates the library directory if needed, and for the project library
     only below a checkout root it found or `SONDE_QML_LIBRARY`, never
     somewhere new.
-- **`qml_template_delete`** takes `name`, `library` and `component`.
+- **`ui_template_delete`** takes `name`, `library` and `component`.
 
-A set of windows, a "debug suite", is several `ui_open_qml` calls, one per
+A set of windows, a "debug suite", is several `ui_open` calls, one per
 template. The agent can make them in a row, so there is no suite file.
 
 The instructions text and `templates/agent-instructions.md` tell the agent
-to look at `qml_templates` before writing a new window, and to save a
+to look at `ui_template_list` before writing a new window, and to save a
 window worth keeping, with a description, when the user asks for something
 reusable.
 
@@ -180,7 +180,7 @@ chose:
 
 It does not protect against the agent itself. An agent can run the trust
 command, just as it can run `direnv allow`, and it can pass any QML to
-`ui_open_qml` as text. The guide says so plainly.
+`ui_open` as text. The guide says so plainly.
 
 **The store** is `sonde/trust.json` in `GenericConfigLocation`, or the file
 `SONDE_TRUST_FILE` names. That variable is for:
@@ -215,7 +215,7 @@ didn't change.
   entry's file and whether that file still matches. `--revoke <name>`
   removes a file's entries. `--all` trusts every file in the project
   library at once, for a repository you have reviewed.
-- **Saving** through `qml_template_save`, a template or a component,
+- **Saving** through `ui_template_save`, a template or a component,
   records the new content as trusted in the current checkout only. The agent that wrote it can open it at once, in this
   project. In another checkout, or another project, it needs the user's
   `trust` like any other file. That covers the cross-project case without
@@ -269,8 +269,8 @@ Q_SIGNALS:
 ```
 
 - **Only when someone listens.** If nothing is connected to
-  `trustRequested`, `ui_open_qml` refuses at once, with the command, as
-  above. If something is, `ui_open_qml` waits for the answer, up to two
+  `trustRequested`, `ui_open` refuses at once, with the command, as
+  above. If something is, `ui_open` waits for the answer, up to two
   minutes. Its reply says the user was asked, and what they answered, or
   that they didn't answer in time.
 - **The answer is a method on the request,** not a token: the request
@@ -279,7 +279,7 @@ Q_SIGNALS:
   `qtmcp-run trust` would.
 - **The prompt gets no protection from the tools.** The agent could click
   "Trust" in it, as it can click anything else, and it can already show
-  any UI it likes through `ui_open_qml`. Guarding one window would suggest
+  any UI it likes through `ui_open`. Guarding one window would suggest
   a boundary that the rest of the design says isn't there. A user who
   doesn't trust their agent runs it somewhere isolated, such as a
   devcontainer (see Decisions).
@@ -292,7 +292,7 @@ when the application's window is hidden, and outside the agent's reach
 entirely. It is a later document, since the core server doesn't support it
 yet; the signal suits the application's own UI, and both can exist.
 
-**Only templates.** `ui_open_qml` with `qml` text, and `qml_eval`, are not
+**Only templates.** `ui_open` with `qml` text, and `qml_eval`, are not
 affected. They run what the client sends in this session, as they do today.
 
 ## Alternatives considered
@@ -341,7 +341,7 @@ differs from the design above:
   above the executable or the working directory, the first directory above
   them with `.qtmcp`, `.qtmcp-run.json` or `.git` is the checkout, and its
   `.qtmcp/qml/` (not created yet) the library. Otherwise the first
-  `qml_template_save` in a project would have nowhere to go.
+  `ui_template_save` in a project would have nowhere to go.
 - **QML text is checked too,** for library files it loads by path: the guard
   is on the engine, so it sees every load, and a library file is a library
   file however it is reached.
@@ -355,7 +355,7 @@ differs from the design above:
   `--user` picks the user library.
 - **An untrusted file is redirected** to a local path that doesn't exist. An
   unknown URL scheme might have been tried over the network, which makes the
-  load asynchronous, and ui_open_qml refuses those.
+  load asynchronous, and ui_open refuses those.
 - **Trust requests in a row:** a refused template hides what it imports, so
   granting one can lead to a request for its components. At most eight per
   call.
@@ -368,7 +368,7 @@ differs from the design above:
 Discussed on 2026-11-30, from the questions in the first draft, and
 accepted the same day:
 
-1. **No suite file.** Several windows are several `ui_open_qml` calls, which
+1. **No suite file.** Several windows are several `ui_open` calls, which
    the agent can make in a row.
 2. **Components are saved through the tools** (`component: true`), since an
    agent in front of a container can't write the library itself, and a

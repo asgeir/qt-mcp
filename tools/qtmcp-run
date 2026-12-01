@@ -58,7 +58,7 @@ Output is kept short, for agents: one line per step, and the end of the build
 or application output only when something failed. Full output is kept in
 .qtmcp-run/ next to the configuration (add it to .gitignore).
 
-`trust` is for ui_open_qml's QML templates (design 0023): a template opens
+`trust` is for ui_open's QML templates (design 0023): a template opens
 only if the user trusts its files' content. NAME is a template's name
 (frame-times), a component's (Plot, or components/Plot.qml). The project library
 is .qtmcp/qml/ in this checkout, or SONDE_QML_LIBRARY; --user uses the user

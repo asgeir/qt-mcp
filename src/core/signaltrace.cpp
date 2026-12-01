@@ -1,5 +1,5 @@
 /// @file signaltrace.cpp
-/// @brief signal_trace / signal_trace_stop: every signal a subtree emits during an action
+/// @brief signal_trace_start / signal_trace_stop: every signal a subtree emits during an action
 ///        (design 0021).
 
 #include "server_p.h"
@@ -226,7 +226,7 @@ struct TraceSummary
     QJsonObject json; ///< The same, structured.
 };
 
-/// @brief How a trace is set up: the signal_trace arguments.
+/// @brief How a trace is set up: the signal_trace_start arguments.
 struct TraceOptions
 {
     int id = 0; ///< Trace id.
@@ -622,7 +622,7 @@ QString compile(const QJsonObject &args, const QString &name, QRegularExpression
     return { };
 }
 
-/// @brief The signal_trace tool.
+/// @brief The signal_trace_start tool.
 ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
                        const QJsonObject &args)
 {
@@ -683,7 +683,7 @@ ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
     QString text = QStringLiteral("Trace %1: %2 signal(s) of %3 object(s). Act now; each "
                                   "emission becomes an event from source '%4'. Then call "
                                   "signal_trace_stop with trace=%1 for a summary, or "
-                                  "events_read with sources=['%4'] and sinceSequence=%5 for "
+                                  "event_read with sources=['%4'] and sinceSequence=%5 for "
                                   "the emissions. It ends by itself after %6 ms.")
                            .arg(options.id)
                            .arg(trace->connectionCount())
@@ -734,14 +734,14 @@ void installSignalTraceTools(Server &server, EventSource *events)
     traces->events = events;
 
     ToolDefinition trace;
-    trace.name = QStringLiteral("signal_trace");
+    trace.name = QStringLiteral("signal_trace_start");
     trace.title = QStringLiteral("Trace signals");
     trace.description =
             QStringLiteral(
                     "Record every signal that an object and the objects below it emit, for a "
                     "few seconds, without naming the signals first: to find out what happens "
                     "when you act ('what fired when I clicked this?'). Start it, act "
-                    "(mouse_click, key_press, ...), then call signal_trace_stop for a summary "
+                    "(input_click, input_keys, ...), then call signal_trace_stop for a summary "
                     "that counts the emissions by object and signal, in order. Each emission "
                     "is also an event from source 'signals' (category 'trace'), with its "
                     "arguments; the first %1 of each trace are recorded. Objects created "
@@ -792,13 +792,14 @@ void installSignalTraceTools(Server &server, EventSource *events)
     stop.name = QStringLiteral("signal_trace_stop");
     stop.title = QStringLiteral("Stop a signal trace");
     stop.description = QStringLiteral(
-            "End a trace started with signal_trace and return its summary: each signal that "
+            "End a trace started with signal_trace_start and return its summary: each signal that "
             "fired, by object, with how many times and the numbers of its first and last "
             "emission, in the order they first fired. For a trace that already ended, returns "
             "its summary again.");
     stop.inputSchema = Schema::object(
             { { QStringLiteral("trace"),
-                Schema::property("integer", QStringLiteral("Trace id from signal_trace.")) } },
+                Schema::property("integer",
+                                 QStringLiteral("Trace id from signal_trace_start.")) } },
             { QStringLiteral("trace") });
     server.addTool(stop,
                    [traces](const QJsonObject &args) { return signalTraceStop(traces, args); });

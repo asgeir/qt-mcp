@@ -158,7 +158,7 @@ namespace {
 ///        first visible normal window, or any visible window.
 QWindow *defaultWindow(const QList<QWindow *> &visible)
 {
-    // Windows a client opened with ui_open_qml are never the default target.
+    // Windows a client opened with ui_open are never the default target.
     QWindow *focus = QGuiApplication::focusWindow();
     if (focus && focus->property("sondeCreatedWindow").toBool() && focus->transientParent())
         focus = focus->transientParent();
