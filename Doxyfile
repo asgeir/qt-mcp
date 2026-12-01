@@ -7,6 +7,8 @@
 # be documented: undocumented entities are warnings and warnings are errors.
 
 PROJECT_NAME           = Sonde
+# The release being documented (the docs workflow sets it); empty in a local build.
+PROJECT_NUMBER         = $(SONDE_DOCS_VERSION)
 PROJECT_BRIEF          = "Embeddable Model Context Protocol server for Qt applications"
 OUTPUT_DIRECTORY       = $(SONDE_DOCS_OUT)
 

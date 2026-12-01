@@ -1,0 +1,54 @@
+# The API documentation (Doxygen) on GitHub Pages, for each published release, and by hand
+# (workflow_dispatch) for any branch or tag. Pages must use "GitHub Actions" as its source.
+name: API docs
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer release's waits for an older one to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  DOXYGEN_VERSION: 1.18.0 # the version ci.yml's lint job checks with
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Doxygen ${{ env.DOXYGEN_VERSION }}
+        run: |
+          tag="Release_${DOXYGEN_VERSION//./_}"
+          wget -q "https://github.com/doxygen/doxygen/releases/download/$tag/doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz"
+          tar xzf "doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz" -C "$RUNNER_TEMP"
+
+      # From the sources alone, as the docs target does; warnings fail it (Doxyfile).
+      - name: Generate
+        env:
+          SONDE_DOCS_OUT: ${{ runner.temp }}/docs
+          SONDE_DOCS_VERSION: ${{ github.event.release.tag_name || github.ref_name }}
+        run: '"$RUNNER_TEMP/doxygen-$DOXYGEN_VERSION/bin/doxygen" Doxyfile'
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/docs/html
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
