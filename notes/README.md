@@ -19,6 +19,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Find the right tool for a question ("what is in this table?", "did it finish?") | [guide/using.md, "Which tool answers my question?"](guide/using.md#which-tool-answers-my-question) |
 | Let an agent build, restart and check my application itself (VS Code, CLion templates) | [guide/agent-loop.md](guide/agent-loop.md) |
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
+| Have an agent reproduce, minimise and try to fix bug tickets on its own | [guide/ticket-triage.md](guide/ticket-triage.md), with the code in [examples/ticket-triage/](../examples/ticket-triage/) |
 | Offer an MCP interface in a release build, safely           | [guide/release.md](guide/release.md) |
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
@@ -69,6 +70,7 @@ notes/
 │   ├── reviewing.md       how to review changes
 │   ├── agent-loop.md      letting an agent build, run and restart the application; IDE templates
 │   ├── containers.md      applications in Docker containers, launched from an IDE
+│   ├── ticket-triage.md   an agent that triages bug tickets, in a disposable container
 │   ├── release.md         an MCP interface in a release build: what to do and not do
 │   └── images/            screenshots used by the guides
 ├── design/                numbered design documents (RFC style): why things are the way they are

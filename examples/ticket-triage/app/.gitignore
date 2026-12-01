@@ -1,0 +1,4 @@
+/build/
+# What the triage agent leaves in its worktree: screenshots and patches for tickets.
+/shots/
+*.patch

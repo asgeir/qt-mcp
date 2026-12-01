@@ -1,0 +1,32 @@
+[
+  {
+    "id": "CH-1",
+    "title": "Open count doesn't go down when I tick a chore off",
+    "reporter": "dana",
+    "status": "new",
+    "body": "I added \"Water plants\" and ticked it off. The counter at the bottom still says \"1 open\". It is right again after I add another chore.\n\nExpected: \"0 open\".\nActual: \"1 open\".",
+    "comments": [],
+    "attachments": [],
+    "triage": null
+  },
+  {
+    "id": "CH-2",
+    "title": "Remove deletes the wrong chore",
+    "reporter": "lee",
+    "status": "new",
+    "body": "Steps:\n1. Start Chores with an empty list.\n2. Add \"Buy milk\".\n3. Add \"Call mum\".\n4. Add \"Pay rent\".\n5. Add \"Fix bike\".\n6. Double-click \"Fix bike\" and rename it to \"Fix bike light\".\n7. Tick \"Call mum\".\n8. Make the window bigger.\n9. Tick \"Hide done\".\n10. Click \"Pay rent\".\n11. Click Remove.\n\nExpected: \"Pay rent\" goes away.\nActual: \"Pay rent\" is still there. When I unticked \"Hide done\" later, \"Call mum\" was gone instead!\n\nI think it might be the rename, it has been weird since then.",
+    "comments": [],
+    "attachments": [],
+    "triage": null
+  },
+  {
+    "id": "CH-3",
+    "title": "Remove sometimes deletes a different chore",
+    "reporter": "sam",
+    "status": "new",
+    "body": "Every now and then, removing a chore deletes another one instead, usually one of my older chores. I tried to make it happen just now on a fresh list and couldn't.\n\nThis morning: I'd added a few chores last night (one was \"Book dentist\") and closed the app. This morning I opened it and added \"Take out bins\". When I removed \"Take out bins\", \"Book dentist\" disappeared and \"Take out bins\" stayed.\n\nHide done was off, so I don't think it's the same as the other ticket about Remove.",
+    "comments": [],
+    "attachments": [],
+    "triage": null
+  }
+]

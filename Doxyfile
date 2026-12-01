@@ -16,7 +16,8 @@ OUTPUT_DIRECTORY       = $(SONDE_DOCS_OUT)
 # processed (Doxygen cannot resolve their GitHub-style anchors).
 INPUT                  = notes/api-reference.md src tools examples tests
 FILE_PATTERNS          = *.h *.cpp *.md
-EXCLUDE_PATTERNS       = */smoke_test.py
+# The same goes for the examples' README files and the instructions for agents in them.
+EXCLUDE_PATTERNS       = */smoke_test.py */examples/*.md
 # GoogleTest case bodies (TEST/TEST_F) are named by their test names and are
 # not API; fixtures and helpers in the test files are still checked.
 EXCLUDE_SYMBOLS        = sonde_test_*

@@ -54,6 +54,14 @@ with real tool output:
 - [**From widgets to QML**](notes/examples/widgets-to-qml.md): the agent ports
   a Qt Widgets window to Qt Quick while the app runs, hot-reloading as it goes.
 
+And one to run yourself:
+
+- [**An agent that triages bug tickets**](notes/guide/ticket-triage.md): a loop
+  that claims tickets over MCP, reproduces each in the running app, cuts the
+  steps down to the ones that matter, records them with screenshots, and
+  spends a set time trying a fix. In a disposable container, since tickets
+  come from outsiders ([the code](examples/ticket-triage/)).
+
 ![A bar chart the agent drew inside the running app, showing how old each network packet was when the app handled it](notes/examples/images/packet-lag-02-age.png)
 
 *A window the agent wrote in QML during the packet-lag walkthrough: how old
@@ -142,6 +150,7 @@ full guides live in [notes/](notes/README.md):
 - [Letting an agent build, restart and check your app](notes/guide/agent-loop.md)
   (with VS Code and CLion templates)
 - [Applications in Docker containers](notes/guide/containers.md)
+- [An agent that triages bug tickets](notes/guide/ticket-triage.md)
 - [An MCP interface in release builds](notes/guide/release.md)
 - [Developing and testing](notes/guide/developing.md) and
   [reviewing changes](notes/guide/reviewing.md), for working on Sonde itself

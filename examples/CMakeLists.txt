@@ -9,6 +9,8 @@ endif()
 if(TARGET SondeWidgets)
     add_subdirectory(widgets)
     add_subdirectory(acme-orders)
+    # Chores has bugs planted on purpose, for the ticket-triage example's agent to find.
+    add_subdirectory(ticket-triage/app)
 endif()
 if(TARGET SondeQuick)
     find_package(Qt6 6.8 QUIET COMPONENTS Qml)

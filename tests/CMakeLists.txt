@@ -90,3 +90,13 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
     # The docs whose tool tables test_catalogue.cpp compares with tools/list.
     target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()
+
+# The ticket-triage example (examples/ticket-triage): its ticket server, Chores' own
+# tests, and that each bug planted in Chores still reproduces. No model or API key.
+if(TARGET chores)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME TicketTriage.Example
+        COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/examples/ticket-triage/check.py
+                $<TARGET_FILE:chores> $<TARGET_FILE:chores-tests>)
+    set_tests_properties(TicketTriage.Example PROPERTIES TIMEOUT 120)
+endif()
