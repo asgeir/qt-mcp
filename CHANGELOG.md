@@ -32,6 +32,8 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
 | Timeouts | `limits.requestTimeoutMs = 10000;`, `sessionIdleTimeoutMs`, `guiResponseTimeoutMs` | `limits.requestTimeout = 10s;`, `sessionIdleTimeout`, `guiResponseTimeout`, as `std::chrono::milliseconds` |
 | Stall threshold | `new StallEventSource(250)`; `threshold()` an `int` | `new StallEventSource(250ms)`; `threshold()` a `std::chrono::milliseconds` |
 | `app_status`'s `threading` field | `"GuiThread"` | `"ServerThread"` |
+| Asking the user to trust a template | `connect(trust, &QmlTemplateTrust::trustRequested, ...)`; `hasHandler()` | `trust->setTrustApproval(...)`; `hasApproval()` (the signal is gone) |
+| Requests before `initialize`, on the local socket | Answered | Refused with JSON-RPC error -32002, as MCP requires; `sonde` and `sonde-bridge` always send `initialize` first |
 
 ### Added
 
@@ -46,6 +48,19 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
   them also compiles with `std::expected`.
 - **Stability:** what 1.x will keep the same, in
   [using.md](notes/guide/using.md#stability).
+- **Approving clients** (design
+  [0033](notes/design/0033-approving-clients.md)):
+  `Server::setSessionApproval()` asks the application before each new client
+  gets in, with what the client says it is and, on the local socket, which
+  process it runs in (`SessionPeer`, with its parent, for a client behind
+  `sonde-bridge`). Until it answers, the client gets only `ping` answered; with
+  no answer within `ServerLimits::approvalTimeout` (2 minutes), it is refused.
+- **`Server::sessions()` and `endSession()`:** the connected clients, and a
+  way to disconnect one.
+- **[examples/notebook/](examples/notebook/):** an automation interface done
+  the way [release.md](notes/guide/release.md) says a release build should,
+  with its tests: `Sonde::Core` only, off by default, visible while on, asking
+  before a client gets in, and confirming deletions.
 
 ### Changed
 

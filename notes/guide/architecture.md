@@ -678,8 +678,8 @@ the windows made with it.
   refused file hides what it imports, a trust request can lead to another,
   for the components it imports (at most eight per call). The component
   cache is cleared before each load, so a changed file is read and checked
-  again. `ui_open` is an async tool, so it can wait for
-  `QmlTemplateTrust::trustRequested` to be answered.
+  again. `ui_open` is an async tool, so it can wait for the application's
+  `QmlTemplateTrust::setTrustApproval()` handler to answer.
 - **Marking.** A dynamic property, `sondeCreatedWindow`, marks the window.
   `window_list` reports it, and `defaultWindow()` in `guiintegration.cpp`
   skips it, so input and screenshots without a `window` argument still go to

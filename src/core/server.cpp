@@ -248,7 +248,9 @@ void ServerPrivate::endSession(const QString &id)
     }
     if (http)
         http->sessionEnded(id);
-    if (!s->protocolVersion.isEmpty()) {
+    if (s->pendingApproval) // the client went away while the application was asked
+        s->pendingApproval->settle(false, QStringLiteral("The client went away"), false);
+    if (s->admission == Session::Admission::Admitted) {
         // Signals are emitted on the server's thread, whichever thread the session lived on.
         homeLink->run([server = QPointer<Server>(q), id] {
             if (server)
@@ -267,7 +269,7 @@ void ServerPrivate::broadcast(const QString &method, const QJsonObject &params)
 {
     const auto all = sessions;
     for (const SessionPtr &s : all) {
-        if (!s->protocolVersion.isEmpty())
+        if (s->admission == Session::Admission::Admitted)
             notify(*s, method, params);
     }
 }
@@ -670,7 +672,7 @@ void ServerPrivate::sendLogMessage(LogLevel level, const QString &logger, const 
     ioLink->run([d = this, level, params] {
         const auto all = d->sessions;
         for (const SessionPtr &s : all) {
-            if (!s->protocolVersion.isEmpty() && level >= s->logLevel)
+            if (s->admission == Session::Admission::Admitted && level >= s->logLevel)
                 d->notify(*s, QStringLiteral("notifications/message"), params);
         }
     });

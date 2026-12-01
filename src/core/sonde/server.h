@@ -4,6 +4,7 @@
 /// @brief Sonde::Server, the embeddable MCP server.
 
 #include <sonde/privateptr.h>
+#include <sonde/session.h>
 #include <sonde/types.h>
 
 #include <QtCore/QObject>
@@ -58,6 +59,9 @@ struct SONDE_CORE_EXPORT ServerLimits
     ///        explanation that the thread seems blocked. 0 waits forever. Raise it
     ///        for applications that do long work on their GUI thread on purpose.
     std::chrono::milliseconds guiResponseTimeout{ 5000 };
+    /// @brief How long a client asking to start a session waits for the application's
+    ///        approval (see Server::setSessionApproval()) before it is refused.
+    std::chrono::milliseconds approvalTimeout{ 2 * 60 * 1000 };
 };
 
 /// @brief An embeddable Model Context Protocol server.
@@ -212,6 +216,23 @@ public:
 
     /// @brief Number of connected sessions (initialized or not).
     int sessionCount() const;
+
+    /// @brief Asks @p approval, on the server's thread, before each new client is let in
+    ///        (design 0033).
+    ///
+    /// It is called when a client sends its first initialize. Until it calls
+    /// SessionRequest::approve() or deny(), the client gets only ping answered; with
+    /// neither within limits().approvalTimeout, the client is refused. Without an
+    /// approval (the default, or an empty one), every client is let in at once. Applies
+    /// to clients that start afterwards: set it before listening.
+    void setSessionApproval(SessionApproval approval);
+
+    /// @brief The connected clients that were let in, oldest first.
+    QList<SessionInfo> sessions() const;
+    /// @brief Ends session @p id as if its client had disconnected: its calls are
+    ///        cancelled, and its connection closed. sessionEnded follows.
+    /// @return Whether there was such a session.
+    bool endSession(const QString &id);
 
     /// @brief The threads the server uses (chosen when it was created).
     ServerThreading threading() const;

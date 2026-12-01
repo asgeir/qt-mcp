@@ -6,6 +6,11 @@ if(WIN32 AND NOT BUILD_SHARED_LIBS)
     unset(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
 endif()
 
+# A release-build automation interface: Sonde::Core and Qt Widgets only.
+find_package(Qt6 6.8 QUIET COMPONENTS Widgets)
+if(Qt6Widgets_FOUND)
+    add_subdirectory(notebook)
+endif()
 if(TARGET SondeWidgets)
     add_subdirectory(widgets)
     add_subdirectory(acme-orders)

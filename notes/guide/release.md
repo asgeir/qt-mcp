@@ -83,7 +83,9 @@ A release-build CI job can check this. For example, it can check that
 ## Step 2: make it an explicit opt-in
 
 The person running the application should decide to turn the interface on,
-and should be able to see that it is on.
+should be able to see that it is on, and should decide which clients may use
+it. [examples/notebook/](../../examples/notebook/) does all of this in a small
+note-taking application, with tests; copy from it.
 
 ```cpp
 #include <sonde/server.h>
@@ -109,9 +111,33 @@ Do:
 - Leave it **off by default**. Turn it on from a setting the user changes, or
   from a command-line option.
 - **Show that it is on**, for example with a status-bar note or an icon.
-- **Log sessions.** Connect to `Server::sessionStarted` and `sessionEnded`,
-  and show or log which client connected (`clientInfo` holds its name and
-  version).
+- **Ask before a client gets in.** `setSessionApproval()`, before listening,
+  is called on your thread when a client sends `initialize`. Show the user
+  what `SessionRequest` knows, and call `approve()` or `deny()`, now or after
+  a dialog: the client gets nothing but `ping` answered until then, and is
+  refused after `approvalTimeout` (2 minutes). Say plainly that the client
+  names itself, so the user lets in only what they just started:
+
+  ```cpp
+  mcp.setSessionApproval([&window](const Sonde::SessionRequest &request) {
+      // request.clientName(), clientVersion(): what the client says it is.
+      // request.peer(): on the local socket, the process at the other end and its
+      // parent (behind sonde-bridge, the agent that started the bridge).
+      auto *box = new QMessageBox(QMessageBox::Question, "Let an assistant in?",
+                                  request.clientName() + " wants to use this application.",
+                                  QMessageBox::Yes | QMessageBox::No, &window);
+      box->setAttribute(Qt::WA_DeleteOnClose);
+      QObject::connect(box, &QMessageBox::finished, box, [request](int result) {
+          result == QMessageBox::Yes ? request.approve() : request.deny();
+      });
+      request.onCancelled([box = QPointer(box)] { if (box) box->close(); }); // client gone
+      box->open();
+  });
+  ```
+- **Show who is connected.** `sessions()` lists the clients that were let in,
+  with what they said and what the system says about them;
+  `sessionStarted` and `sessionEnded` say when that changes, and
+  `endSession()` disconnects one. Log them, too.
 
 Don't:
 
@@ -350,6 +376,9 @@ Before you ship:
       `install...Integration` or `listenFromEnvironment` in release code.
 - [ ] No `LogEventSource`, unless reviewed and intended.
 - [ ] Off by default, and visible when on.
+- [ ] `setSessionApproval()` set before listening, asking the user (or applying
+      your own rule), and a way to see and disconnect clients (`sessions()`,
+      `endSession()`).
 - [ ] Local socket, or HTTP on `127.0.0.1` with a random per-run token that is never logged.
 - [ ] `setLimits()` called with values chosen for your API.
 - [ ] Every tool is narrow, goes through the UI's own code paths, and checks

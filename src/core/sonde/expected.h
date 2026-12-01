@@ -296,19 +296,19 @@ public:
     const E &error() const &
     {
         Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
-        return *m_error;
+        return m_error.value(); // checked: an error() on success is a bug
     }
     /// @brief The error; it must hold one.
     E &error() &
     {
         Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
-        return *m_error;
+        return m_error.value();
     }
     /// @brief The error, moved out; it must hold one.
     E &&error() &&
     {
         Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
-        return std::move(*m_error);
+        return std::move(m_error).value();
     }
 
 private:

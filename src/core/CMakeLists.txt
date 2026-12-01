@@ -33,10 +33,14 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     sonde/global.h
     sonde/expected.h
     sonde/privateptr.h
+    sonde/session.h
     ${CMAKE_CURRENT_BINARY_DIR}/sonde/version.h
     global.cpp
     threadcheck_p.h
     threadcheck.cpp
+    peer_p.h
+    peer.cpp
+    sessions.cpp
     sonde/server.h
     sonde/types.h
     sonde/eventsource.h

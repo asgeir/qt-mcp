@@ -336,7 +336,7 @@ private:
     {
         const QString name = call.arguments().value(QStringLiteral("template")).toString();
         const Locations where = locate();
-        if (round >= kMaxTrustRounds || !m_trust->hasHandler()) {
+        if (round >= kMaxTrustRounds || !m_trust->hasApproval()) {
             call.fail(untrustedReply(name, files, where));
             return;
         }
@@ -369,7 +369,7 @@ private:
                               .arg(kTrustAnswerMs / 60000));
         });
         call.onCancelled([request] { TrustRequestPrivate::expire(request); });
-        Q_EMIT m_trust->trustRequested(request);
+        TrustRequestPrivate::ask(m_trust, request);
     }
 
     /// @brief The objects to give a window: @p defaults (a template's), replaced or added

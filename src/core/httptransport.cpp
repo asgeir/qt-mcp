@@ -279,8 +279,10 @@ SessionPtr HttpTransport::sessionFor(QTcpSocket *socket, const Request &req,
                               QStringLiteral("initialize must not be part of a batch"), req);
             return nullptr;
         }
-        if (SessionPtr session = d->createSession(QStringLiteral("http")))
+        if (SessionPtr session = d->createSession(QStringLiteral("http"))) {
+            session->peer.address = socket->peerAddress(); // for the application (design 0033)
             return session;
+        }
         writeJsonRpcError(socket, 503, JsonRpc::InternalError, QStringLiteral("Too many sessions"),
                           req);
         return nullptr;

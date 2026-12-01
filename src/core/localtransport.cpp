@@ -4,6 +4,7 @@
 // Newline-delimited JSON-RPC over QLocalServer (the MCP stdio framing, on a
 // local socket). Each connection is one MCP session.
 
+#include "peer_p.h"
 #include "server_p.h"
 
 #include <QtCore/QJsonDocument>
@@ -73,6 +74,15 @@ QString LocalTransport::serverName() const
     return m_server->serverName();
 }
 
+void LocalTransport::closeSession(const QString &id)
+{
+    const auto sockets = m_server->findChildren<QLocalSocket *>();
+    for (QLocalSocket *socket : sockets) {
+        if (socket->property("sonde_session").toString() == id)
+            socket->disconnectFromServer(); // after what is written: a refusal's reason
+    }
+}
+
 /// @brief Per-connection state: the socket, its session, and data not yet split into lines.
 struct LocalTransport::Connection
 {
@@ -102,6 +112,11 @@ void LocalTransport::onNewConnection()
             connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
             continue;
         }
+        // Who is at the other end, for the application to see (design 0033).
+        session->peer.pid = Peer::localSocketPeer(socket->socketDescriptor());
+        session->peer.executable = Peer::executableOf(session->peer.pid);
+        session->peer.parentPid = Peer::parentOf(session->peer.pid);
+        session->peer.parentExecutable = Peer::executableOf(session->peer.parentPid);
         const auto conn = std::make_shared<Connection>();
         conn->socket = socket;
         conn->sessionId = session->id;

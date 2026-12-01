@@ -3,6 +3,7 @@
 
 #include "instance_p.h"
 #include "qmltemplates_p.h"
+#include "threadcheck_p.h"
 #include "trust_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -71,9 +72,23 @@ void TrustRequest::deny() const
 
 QmlTemplateTrust::QmlTemplateTrust(QObject *parent) : QObject(parent) { }
 
-bool QmlTemplateTrust::hasHandler() const
+QmlTemplateTrust::~QmlTemplateTrust() = default;
+
+void QmlTemplateTrust::setTrustApproval(TrustApproval approval)
 {
-    return isSignalConnected(QMetaMethod::fromSignal(&QmlTemplateTrust::trustRequested));
+    SONDE_CHECK_THREAD(this);
+    m_approval = std::move(approval);
+}
+
+bool QmlTemplateTrust::hasApproval() const
+{
+    return static_cast<bool>(m_approval);
+}
+
+void TrustRequestPrivate::ask(const QmlTemplateTrust *trust, const TrustRequest &request)
+{
+    if (trust && trust->m_approval)
+        trust->m_approval(request);
 }
 
 namespace QmlTemplates {

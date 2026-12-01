@@ -360,26 +360,26 @@ TEST_F(QmlTemplateTest, QmlOrTemplateNotBoth)
 TEST_F(QmlTemplateTest, TheApplicationCanAskItsUser)
 {
     ASSERT_NE(trust, nullptr);
-    EXPECT_FALSE(trust->hasHandler());
+    EXPECT_FALSE(trust->hasApproval());
     writeFile(projectDir() + QStringLiteral("/components/Badge.qml"), badge());
     writeFile(projectDir() + QStringLiteral("/badge.qml"), badgeTemplate());
 
     QList<QStringList> asked;
-    const auto connection = QObject::connect(trust, &QmlTemplateTrust::trustRequested,
-                                             [&asked](const TrustRequest &request) {
-                                                 QStringList names;
-                                                 for (const TrustFile &f : request.files()) {
-                                                     names << f.name;
-                                                     EXPECT_FALSE(f.source.isEmpty());
-                                                     EXPECT_EQ(f.reason, QStringLiteral("new"));
-                                                 }
-                                                 asked << names;
-                                                 request.grant();
-                                                 EXPECT_TRUE(request.isAnswered());
-                                             });
-    EXPECT_TRUE(trust->hasHandler());
+    trust->setTrustApproval([&asked](const TrustRequest &request) {
+        QStringList names;
+        for (const TrustFile &f : request.files()) {
+            names << f.name;
+            EXPECT_FALSE(f.source.isEmpty());
+            EXPECT_EQ(f.reason, QStringLiteral("new"));
+        }
+        asked << names;
+        request.grant();
+        EXPECT_TRUE(request.isAnswered());
+    });
+    EXPECT_TRUE(trust->hasApproval());
     const QJsonObject r = open(QStringLiteral("badge"));
-    QObject::disconnect(connection);
+    trust->setTrustApproval({ });
+    EXPECT_FALSE(trust->hasApproval());
     ASSERT_FALSE(isError(r)) << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("The user trusted it")));
     // The template first; the component it imports once the engine could read the template.
@@ -397,10 +397,9 @@ TEST_F(QmlTemplateTest, TheApplicationCanAskItsUser)
 TEST_F(QmlTemplateTest, TheUserCanDecline)
 {
     writeFile(projectDir() + QStringLiteral("/direct.qml"), checkTemplate());
-    const auto connection = QObject::connect(trust, &QmlTemplateTrust::trustRequested,
-                                             [](const TrustRequest &request) { request.deny(); });
+    trust->setTrustApproval([](const TrustRequest &request) { request.deny(); });
     const QJsonObject r = open(QStringLiteral("direct"));
-    QObject::disconnect(connection);
+    trust->setTrustApproval({ });
     ASSERT_TRUE(isError(r));
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("declined"))) << resultText(r).toStdString();
     EXPECT_TRUE(trustEntries().isEmpty());

@@ -32,6 +32,8 @@ public:
                                Answer answer);
     /// @brief Answers @p request (if it wasn't yet), without calling its answer function.
     static void expire(const TrustRequest &request);
+    /// @brief Gives @p request to @p trust's approval, if it has one.
+    static void ask(const QmlTemplateTrust *trust, const TrustRequest &request);
 
     QString templateName; ///< See TrustRequest::templateName().
     QList<TrustFile> files; ///< See TrustRequest::files().

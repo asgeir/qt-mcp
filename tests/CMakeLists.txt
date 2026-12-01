@@ -46,6 +46,7 @@ sonde_add_test(sonde_core_tests
     core/main.cpp
     core/test_types.cpp
     core/test_expected.cpp
+    core/test_sessions.cpp
     core/test_server.cpp
     core/test_toolcall.cpp
     core/test_http.cpp
@@ -71,6 +72,15 @@ if(TARGET sonde_cli)
     )
     target_link_libraries(sonde_cli_tests PRIVATE sonde_cli)
     target_include_directories(sonde_cli_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+endif()
+
+# The notebook example's automation interface (examples/notebook/, design 0033).
+if(TARGET notebook-core)
+    sonde_add_test(sonde_notebook_tests
+        core/main.cpp
+        notebook/test_notebook.cpp
+    )
+    target_link_libraries(sonde_notebook_tests PRIVATE notebook-core)
 endif()
 
 if(TARGET SondeWidgets AND TARGET SondeQuick)

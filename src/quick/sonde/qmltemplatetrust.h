@@ -10,6 +10,7 @@
 #include <QtCore/QObject>
 #include <QtCore/QString>
 
+#include <functional>
 #include <memory>
 
 namespace Sonde {
@@ -76,13 +77,16 @@ private:
     std::shared_ptr<TrustRequestPrivate> d; ///< Shared request state.
 };
 
+/// @brief Decides about a request for trust: calls grant() or deny() on @p request, at
+///        once or later (after asking the user, say).
+using TrustApproval = std::function<void(const TrustRequest &request)>;
+
 /// @brief Lets the application ask its own user to trust a QML template.
 ///
 /// installQmlWindowTools() returns it. When ui_open is asked to open a
-/// template whose files aren't trusted, and something is connected to
-/// trustRequested(), the call waits (up to two minutes) for the request to be
-/// answered. With nothing connected, the call fails at once and tells the
-/// client to have the user run `sonde trust`.
+/// template whose files aren't trusted, and an approval is set (setTrustApproval()),
+/// the call waits (up to two minutes) for the request to be answered. Without one,
+/// the call fails at once and tells the client to have the user run `sonde trust`.
 ///
 /// How to ask is the application's choice: a dialog, a banner. Show the files'
 /// sources, or their paths, so the user can read what they trust. The agent
@@ -92,8 +96,7 @@ private:
 ///
 /// @code
 /// auto *trust = Sonde::installQmlWindowTools(server);
-/// QObject::connect(trust, &Sonde::QmlTemplateTrust::trustRequested, window,
-///                  [window](const Sonde::TrustRequest &request) {
+/// trust->setTrustApproval([window](const Sonde::TrustRequest &request) {
 ///     QStringList lines;
 ///     for (const Sonde::TrustFile &f : request.files())
 ///         lines << f.path + " (" + f.reason + ")";
@@ -107,15 +110,19 @@ class SONDE_QUICK_EXPORT QmlTemplateTrust : public QObject
 public:
     /// @brief Created by installQmlWindowTools(), as a child of the server.
     explicit QmlTemplateTrust(QObject *parent = nullptr);
+    /// @brief Destroys it.
+    ~QmlTemplateTrust() override;
 
-    /// @brief Whether anything is connected to trustRequested(), so a request
-    ///        would reach the user.
-    bool hasHandler() const;
+    /// @brief Asks @p approval, on the server's thread, when a template needs the user's
+    ///        trust before it can open (design 0033 made this a handler: exactly one
+    ///        decides). An empty one removes it.
+    void setTrustApproval(TrustApproval approval);
+    /// @brief Whether an approval is set, so a request would reach the user.
+    bool hasApproval() const;
 
-Q_SIGNALS:
-    /// @brief A template needs the user's trust before it can open; answer
-    ///        @p request with grant() or deny().
-    void trustRequested(const Sonde::TrustRequest &request);
+private:
+    friend class TrustRequestPrivate;
+    TrustApproval m_approval; ///< Asked for each request; empty if none.
 };
 
 } // namespace Sonde

@@ -53,6 +53,9 @@ enum ErrorCode {
     MethodNotFound = -32601, ///< Unknown method.
     InvalidParams = -32602, ///< Invalid method parameters.
     InternalError = -32603, ///< Internal error.
+    /// A request before the session was admitted (LSP's "server not initialized"; MCP
+    /// defines none): initialize wasn't sent, or the client waits for approval (design 0033).
+    NotAdmitted = -32002,
 };
 /// @brief A success response.
 QJsonObject result(const QJsonValue &id, const QJsonValue &result);
@@ -74,11 +77,57 @@ using ReplyFunction = std::function<void(const QJsonObject &response)>;
 using NotifyFunction = std::function<void(const QJsonObject &message)>;
 
 class ToolCallPrivate;
+class HomeLink;
+
+/// @brief Shared state behind SessionRequest handles (design 0033). Answered once: by the
+///        application (approve, deny), the timeout, or the client going away.
+class SessionRequestPrivate
+{
+public:
+    /// @brief What happens on an answer: run on the sessions' thread, with whether the
+    ///        client is let in and, if not, why.
+    using Continuation = std::function<void(bool approved, const QString &reason)>;
+
+    QJsonObject clientInfo; ///< From initialize.
+    QString transport; ///< "local" or "http".
+    SessionPeer peer; ///< What the operating system says.
+
+    /// @brief Answers the request, unless it already was. @p byApplication is false for
+    ///        the timeout and a client that went away, which run the cancel callbacks.
+    /// @return Whether this was the answer.
+    bool settle(bool approved, const QString &reason, bool byApplication);
+    /// @brief Whether it was answered.
+    bool isAnswered() const;
+    /// @brief Adds a callback for an answer that isn't the application's.
+    void onCancelled(std::function<void()> callback);
+    /// @brief Sets what happens on the answer, and where cancel callbacks run.
+    void arm(Continuation continuation, std::shared_ptr<HomeLink> home);
+    /// @brief A handle on @p state, for the application.
+    static SessionRequest handle(std::shared_ptr<SessionRequestPrivate> state)
+    {
+        return SessionRequest(std::move(state));
+    }
+
+private:
+    mutable std::mutex m_mutex; ///< Guards everything below.
+    bool m_answered = false; ///< Whether it was answered.
+    Continuation m_continuation; ///< What the answer does.
+    std::shared_ptr<HomeLink> m_home; ///< Where cancel callbacks run.
+    QList<std::function<void()>> m_cancelHandlers; ///< Run when it ends without an answer.
+};
 
 /// @brief State of one MCP session (one local connection, or one HTTP Mcp-Session-Id).
 struct Session
 {
+    /// @brief How far a session is from being answered (design 0033).
+    enum class Admission {
+        New, ///< initialize not sent yet: only initialize and ping are answered.
+        Waiting, ///< initialize sent; the application hasn't approved the client yet.
+        Admitted, ///< initialize answered: every request is.
+    };
+
     QString id; ///< Session id (a UUID).
+    Admission admission = Admission::New; ///< Whether its requests are answered.
     QString transport; ///< "http" or "local".
     QString protocolVersion; ///< Negotiated version; empty until initialize.
     QJsonObject clientInfo; ///< clientInfo from initialize.
@@ -90,6 +139,10 @@ struct Session
     QHash<QString, std::weak_ptr<ToolCallPrivate>>
             activeCalls; ///< In-flight tool calls by request key.
     QElapsedTimer lastActivity; ///< Time since the last message (for expiry).
+    SessionPeer peer; ///< What the operating system says about the client.
+    QDateTime started; ///< When it was admitted.
+    /// @brief The application's decision while admission is Waiting (design 0033).
+    std::shared_ptr<SessionRequestPrivate> pendingApproval;
 };
 /// @brief Sessions are shared between the registry and in-flight calls.
 using SessionPtr = std::shared_ptr<Session>;
@@ -439,6 +492,19 @@ public:
     SessionPtr createSession(const QString &transport);
     /// @brief Ends a session: cancels its calls, closes its stream, emits sessionEnded.
     void endSession(const QString &id);
+    /// @brief endSession(), and closes its connection: for a session the server ends
+    ///        (Server::endSession(), a refused client), not one whose client went.
+    void closeSession(const QString &id);
+    /// @brief Answers initialize, after asking the application's approval first if it
+    ///        set one and this is the session's first (design 0033). Sessions' thread.
+    void handleInitializeRequest(const SessionPtr &session, const QJsonValue &id,
+                                 const QJsonObject &params, const ReplyFunction &reply);
+    /// @brief Lets @p session in: its requests are answered from now on, and
+    ///        sessionStarted is emitted. Sessions' thread.
+    void admit(Session &session) const;
+
+    SessionApproval approval; ///< Asked before a client is let in (server's thread).
+    std::atomic<bool> hasApproval{ false }; ///< Whether approval is set (any thread).
     /// @brief Dispatches one JSON-RPC message.
     /// @param session The sending session.
     /// @param message The message.
@@ -607,6 +673,9 @@ public:
     QString fullServerName() const;
     /// @brief The name passed to listen().
     QString serverName() const;
+    /// @brief Closes the connection that carries session @p id, once what was written to
+    ///        it has been sent.
+    void closeSession(const QString &id);
 
 private:
     struct Connection;

@@ -960,15 +960,14 @@ application sees.
 
 **Asking inside the application.** Instead of the command, your application
 can ask its user when a template isn't trusted. `installQmlTools()` and
-`installQmlWindowTools()` return a `QmlTemplateTrust`; connect to its
-`trustRequested` signal, show the files (`TrustRequest::files()` has each
+`installQmlWindowTools()` return a `QmlTemplateTrust`; give it a handler with
+`setTrustApproval()`, show the files (`TrustRequest::files()` has each
 one's path, reason and source), and answer with `grant()` or `deny()`.
 `ui_open` waits up to two minutes for the answer.
 
 ```cpp
 auto *trust = Sonde::installQmlTools(mcp);
-QObject::connect(trust, &Sonde::QmlTemplateTrust::trustRequested, &window,
-                 [&window](const Sonde::TrustRequest &request) {
+trust->setTrustApproval([&window](const Sonde::TrustRequest &request) {
     QStringList lines;
     for (const Sonde::TrustFile &f : request.files())
         lines << f.path + " (" + f.reason + ")";

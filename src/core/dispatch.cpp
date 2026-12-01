@@ -210,6 +210,22 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
                              QStringLiteral("Invalid JSON-RPC message")));
         return;
     }
+    // MCP requires initialize first, and a client waiting for approval gets nothing else
+    // either (design 0033).
+    if (session->admission != Session::Admission::Admitted
+        && method != QLatin1StringView("initialize") && method != QLatin1StringView("ping")) {
+        reply(JsonRpc::error(
+                id, JsonRpc::NotAdmitted,
+                session->admission == Session::Admission::Waiting
+                        ? QStringLiteral("The application hasn't approved this client yet: "
+                                         "wait for the answer to initialize")
+                        : QStringLiteral("Send initialize first")));
+        return;
+    }
+    if (method == QLatin1StringView("initialize")) {
+        handleInitializeRequest(session, id, params, reply); // may answer later
+        return;
+    }
     if (method == QLatin1StringView("tools/call")) {
         handleToolsCall(session, id, params, reply); // may answer later
         return;
@@ -276,19 +292,6 @@ QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method
         return QJsonObject();
     };
     static const QHash<QString, Handler> handlers{
-        { QStringLiteral("initialize"),
-          [](ServerPrivate *d, Session &s, const QJsonObject &p) -> QJsonValue {
-              const bool first = s.protocolVersion.isEmpty();
-              QJsonObject result = d->handleInitialize(s, p);
-              if (first) {
-                  d->homeLink->run(
-                          [server = QPointer<Server>(d->q), id = s.id, info = s.clientInfo] {
-                              if (server)
-                                  Q_EMIT server->sessionStarted(id, info);
-                          });
-              }
-              return result;
-          } },
         { QStringLiteral("ping"), empty },
         { QStringLiteral("tools/list"),
           [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
