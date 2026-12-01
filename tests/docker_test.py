@@ -25,80 +25,19 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from mcptest import ROOT, StdioClient, check, initialize, report, text_of
+
 IMAGE = "sonde-dev"
 LABEL = f"sonde.test={os.getpid()}"
 SOCKET = "acme-orders-mcp"
 DOCKER_BRIDGE = [sys.executable, os.path.join(ROOT, "tools", "sonde"), "bridge", "--docker"]
 
-failures = 0
-
-
-def check(cond, what):
-    global failures
-    print(("  ok   " if cond else "  FAIL ") + what)
-    if not cond:
-        failures += 1
-
 
 def docker(*args, **kwargs):
     return subprocess.run(["docker", *args], capture_output=True, text=True, **kwargs)
 
-
-def initialize():
-    return {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                       "clientInfo": {"name": "docker-test", "version": "1"}}}
-
-
-class StdioClient:
-    """An MCP client talking to a command over stdin/stdout."""
-
-    def __init__(self, command):
-        self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE, text=True, bufsize=1)
-        self.responses = {}
-        self.next_id = 100
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self):
-        for line in self.proc.stdout:
-            message = json.loads(line)
-            if "id" in message:
-                self.responses[message["id"]] = (time.time(), message)
-
-    def send(self, message):
-        self.proc.stdin.write(json.dumps(message) + "\n")
-        self.proc.stdin.flush()
-
-    def wait(self, msg_id, timeout=30):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if msg_id in self.responses:
-                return self.responses[msg_id][1]
-            time.sleep(0.05)
-        return None
-
-    def call(self, tool, arguments=None, timeout=30):
-        self.next_id += 1
-        self.send({"jsonrpc": "2.0", "id": self.next_id, "method": "tools/call",
-                   "params": {"name": tool, "arguments": arguments or {}}})
-        response = self.wait(self.next_id, timeout)
-        return response["result"] if response else None
-
-    def close(self):
-        self.proc.stdin.close()
-        try:
-            self.proc.wait(10)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-
-
-def text_of(result):
-    return "\n".join(c.get("text", "") for c in result["content"] if c["type"] == "text")
 
 
 def run_container(*extra):
@@ -121,7 +60,7 @@ def test_stdio_and_tools():
     print("stdio through sonde bridge --docker")
     # The client starts first; the container appears later, as after an IDE relaunch.
     client = StdioClient([*DOCKER_BRIDGE, f"label={LABEL}", SOCKET])
-    client.send(initialize())
+    client.send(initialize("docker-test"))
     time.sleep(2)
     container = run_container()
     init = client.wait(1, 60)
@@ -172,7 +111,7 @@ def test_http():
                               "-p", f"127.0.0.1:{port}:8765")
     wait_for_socket(container)
     time.sleep(0.5)
-    body = json.dumps(initialize())
+    body = json.dumps(initialize("docker-test"))
 
     def post(headers):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
@@ -192,7 +131,7 @@ def test_wrong_user():
     container = run_container()
     wait_for_socket(container)
     out = subprocess.run([*DOCKER_BRIDGE, container, SOCKET, "--user", "nobody"],
-                         input=json.dumps(initialize()) + "\n", capture_output=True, text=True, timeout=30)
+                         input=json.dumps(initialize("docker-test")) + "\n", capture_output=True, text=True, timeout=30)
     check(out.returncode == 1 and "permission denied" in out.stderr,
           "a bridge running as another user gets a clear error")
 
@@ -221,8 +160,7 @@ def main():
         ids = docker("ps", "-aq", "--filter", f"label={LABEL}").stdout.split()
         if ids:
             docker("rm", "-f", *ids)
-    print(f"\n{'PASSED' if failures == 0 else f'{failures} FAILURE(S)'}")
-    return 1 if failures else 0
+    return report()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,267 @@
+"""The transports: Streamable HTTP with its event stream, and the local socket through
+sonde-bridge, with and without --reconnect."""
+
+import base64
+import http.client
+import json
+import subprocess
+import threading
+import time
+
+from mcptest import HttpClient, StdioClient, check, initialize, sse_listener, text_of
+from smoke.common import BRIDGE, DEMO, LOCAL, PORT, SHOT, program
+
+
+def run_http():
+    print("HTTP transport")
+    c = HttpClient(PORT)
+
+    status, _, body = c.post({"jsonrpc": "2.0", "id": 0, "method": "tools/list"})
+    check(status == 400, "request without session is rejected (400)")
+
+    init = c.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                    "clientInfo": {"name": "smoke", "version": "1"}})
+    check(c.session is not None, "initialize returns Mcp-Session-Id")
+    check(init["result"]["protocolVersion"] == "2025-06-18", "protocol version negotiated")
+    check("instructions" in init["result"], "server provides instructions")
+    check(c.notify("notifications/initialized") == 202, "notification answered with 202")
+
+    events, stop = [], threading.Event()
+    t = threading.Thread(target=sse_listener, args=(PORT, c.session, events, stop), daemon=True)
+    t.start()
+    c.request("logging/setLevel", {"level": "debug"})
+
+    tools = {t["name"] for t in c.request("tools/list")["result"]["tools"]}
+    expected = {"app_info", "window_list", "window_screenshot", "object_at", "object_tree", "object_inspect",
+                "object_set", "object_invoke", "input_click", "input_move", "input_drag",
+                "input_scroll", "input_keys", "input_text", "event_read", "event_wait", "signal_watch",
+                "signal_unwatch", "action_list", "model_read", "model_locate", "state_wait", "state_snapshot",
+                "state_diff", "layout_explain", "app_status", "window_resize", "layout_overflow"}
+    check(expected <= tools, f"all tools registered ({len(tools)})")
+
+    r, text = c.call("action_list")
+    check('"Clear history"  Ctrl+L  [File]' in text, f"action_list finds the closed File menu's actions: {text}")
+
+    r, text = c.call("app_status")
+    check(r["structuredContent"]["mainThreadResponding"], f"app_status: {text}")
+
+    r, text = c.call("app_info")
+    check(r["structuredContent"]["applicationName"] == "sonde-widgets-demo", "app_info")
+
+    r, text = c.call("window_list")
+    wins = r["structuredContent"]["windows"]
+    check(any(w["title"] == "Sonde Widgets Demo" for w in wins), "window_list finds main window")
+
+    r, text = c.call("window_screenshot")
+    imgs = [x for x in r["content"] if x["type"] == "image"]
+    png = base64.b64decode(imgs[0]["data"]) if imgs else b""
+    check(png.startswith(b"\x89PNG"), f"screenshot returns PNG ({len(png)} bytes): {text}")
+    if SHOT and png:
+        open(SHOT, "wb").write(png)
+
+    r, text = c.call("window_screenshot", object="greetButton")
+    check(not r.get("isError") and "QPushButton" in text, "screenshot of a single widget")
+
+    r, text = c.call("object_tree", root="mainWindow", depth=3)
+    check("QPushButton#greetButton" in text, "object_tree shows widgets")
+
+    r, text = c.call("input_text", object="nameEdit", text="Ada")
+    check("Typed 3" in text, f"input_text: {text}")
+    r, text = c.call("object_inspect", object="nameEdit", methods=False)
+    check('text: QString = "Ada"' in text, "line edit received typed text")
+
+    r, text = c.call("signal_watch", object="greetButton", signal="clicked")
+    check(not r.get("isError"), f"signal_watch: {text}")
+    watch = r["structuredContent"]["watch"]
+    r, text = c.call("event_read")
+    last = r["structuredContent"]["lastSequence"]
+
+    r, text = c.call("input_click", object="QPushButton[text=Greet]")
+    check("QPushButton#greetButton" in text, f"input_click hits button: {text}")
+    check("press: " in text and "Note:" not in text, "input_click reports the press reached the button")
+    r, text = c.call("event_wait", sinceSequence=last, sources=["signals"], timeoutMs=2000)
+    check(r["structuredContent"]["matched"] and "clicked(false)" in text, f"signal_watch saw clicked(): {text}")
+    r, text = c.call("signal_unwatch", watch=watch)
+    check(not r.get("isError"), f"signal_unwatch: {text}")
+    r, text = c.call("state_wait", object="greetingLabel", property="text", contains="Ada", timeoutMs=2000)
+    check(r["structuredContent"]["met"], f"state_wait sees the greeting: {text}")
+    r, text = c.call("object_inspect", object="greetingLabel", methods=False)
+    check("Hello, Ada!" in text, "click triggered the slot")
+
+    r, text = c.call("event_wait", sinceSequence=last, contains="Greeted", timeoutMs=2000)
+    check(r["structuredContent"]["matched"] and "Greeted" in text, f"event_wait sees log line: {text}")
+
+    # Async wait satisfied by a later event: start waiting, then trigger.
+    result_box = {}
+    def waiter():
+        w = HttpClient(PORT)
+        w.session, w.next_id = c.session, 1000
+        result_box["r"] = w.call("event_wait", contains="History cleared", timeoutMs=5000)
+    wt = threading.Thread(target=waiter)
+    wt.start()
+    time.sleep(0.3)
+    r, text = c.call("input_keys", keys="Ctrl+L")
+    wt.join(10)
+    check("r" in result_box and result_box["r"][0]["structuredContent"]["matched"],
+          "event_wait resolves when shortcut (Ctrl+L) fires")
+    r, text = c.call("object_inspect", object="historyList", methods=False)
+    check("count: int = 0" in text, "shortcut cleared the list")
+    r, text = c.call("object_invoke", object="nameEdit", method="setText", args=["Eve"])
+    r2, text2 = c.call("object_inspect", object="nameEdit", methods=False)
+    check('text: QString = "Eve"' in text2, f"object_invoke with arguments: {text}")
+
+    r, text = c.call("input_keys", object="nameEdit", keys="Backspace", repeat=3)
+    r, text = c.call("input_text", text="Bob\n")
+    r, text = c.call("object_inspect", object="greetingLabel", methods=False)
+    check("Hello, Bob!" in text, "Backspace + Return via keyboard")
+
+    r, text = c.call("object_set", object="shoutCheck", property="checked", value=True)
+    check("true" in text, f"set_property: {text}")
+    c.call("input_click", object="greetButton")
+    r, text = c.call("object_inspect", object="greetingLabel", methods=False)
+    check("HELLO, BOB!" in text, "property change affects behaviour")
+
+    r, text = c.call("object_set", object="colorCombo", property="currentIndex", value=2)
+    r, text = c.call("event_read", contains="Color changed", limit=5)
+    check("Blue" in text, "debug-level category logging captured")
+
+    r, text = c.call("input_drag", object="volumeSlider", x=2, y=5, toObject="volumeSlider", toX=1000, toY=5)
+    check(r.get("isError"), "drag outside the window is rejected")
+    r, text = c.call("object_tree", root="volumeSlider", depth=0)
+    sl = c.call("object_inspect", object="volumeSlider", methods=False)[1]
+    geo = [l for l in sl.splitlines() if l.strip().startswith("geometry:")][0]
+    width = json.loads(geo.split("=", 1)[1])["width"]
+    r, text = c.call("input_drag", object="volumeSlider", x=3, y=8, toObject="volumeSlider", toX=width - 2, toY=8)
+    r, text = c.call("object_inspect", object="volumeSlider", methods=False)
+    check("value: int = 100" in text or "value: int = 99" in text, "input_drag moves the slider")
+    r, text = c.call("event_read", minLevel="warning")
+    check("dangerously high" in text, "warning from slider captured")
+
+    r, text = c.call("input_scroll", object="volumeSlider", deltaY=3)
+    r, text2 = c.call("object_inspect", object="volumeSlider", methods=False)
+    check("value: int = 100" not in text2, f"input_scroll changes the slider ({text})")
+
+    r, text = c.call("object_at", x=10, y=10)
+    check(not r.get("isError"), f"object_at: {text.splitlines()[0]}")
+
+    r, text = c.call("input_click", object="doesNotExist")
+    check(r.get("isError") and "No object matches" in text, "unknown object gives a helpful error")
+    r, text = c.call("input_click", x="nope", y=1)
+    check(r.get("isError") and "Invalid arguments" in text, "schema validation")
+    r = c.request("tools/call", {"name": "nope"})
+    check("error" in r, "unknown tool is a JSON-RPC error")
+
+    rl = c.request("resources/list")["result"]["resources"]
+    check(any(x["uri"] == "events://log" for x in rl), "events://log resource listed")
+    rr = c.request("resources/read", {"uri": "events://log"})["result"]["contents"][0]["text"]
+    check("Greeted" in rr, "events://log readable")
+
+    time.sleep(0.5)
+    stop.set()
+    msgs = [m for kind, m in events if kind == "message"]
+    check(events and events[0] == ("status", 200), "SSE stream opened")
+    check(any(m.get("method") == "notifications/message" for m in msgs),
+          f"log notifications streamed over SSE ({len(msgs)} messages)")
+
+    # Origin protection and session deletion.
+    status, _, _ = c.post({"jsonrpc": "2.0", "id": 99, "method": "ping"}, {"Origin": "http://evil.example"})
+    check(status == 403, "foreign Origin rejected")
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+    conn.request("DELETE", "/mcp", headers={"Mcp-Session-Id": c.session})
+    check(conn.getresponse().status == 200, "DELETE ends session")
+    status, _, _ = c.post({"jsonrpc": "2.0", "id": 100, "method": "ping"})
+    check(status == 404, "deleted session gives 404")
+
+
+def run_bridge():
+    print("Local socket via sonde-bridge")
+    # --wait is a flag; it must not swallow the socket name.
+    bridge = StdioClient([program(BRIDGE), "--wait", LOCAL], stderr=subprocess.DEVNULL)
+    bridge.send(initialize("smoke", protocol="2024-11-05"))
+    init = bridge.wait(1)
+    check(init is not None and init["result"]["protocolVersion"] == "2024-11-05",
+          "initialize over bridge (old protocol)")
+    bridge.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    r = bridge.call("window_list")
+    check(r is not None and "Sonde Widgets Demo" in text_of(r), "tools/call over bridge")
+    check(bridge.close(5) == 0, "bridge exits cleanly on EOF")
+
+    # Requests piped in with stdin closed straight away are still delivered and answered.
+    lines = [json.dumps(initialize("smoke")),
+             json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+             json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+             json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})]
+    piped = subprocess.run([program(BRIDGE), LOCAL],
+                           input=("\n".join(lines) + "\n").encode(), capture_output=True, timeout=30)
+    answered = {json.loads(l).get("id") for l in piped.stdout.decode().splitlines() if l.strip()}
+    check(piped.returncode == 0 and answered == {1, 2, 3},
+          f"bridge answers every piped request after stdin closes (got ids {sorted(answered)})")
+
+
+def run_reconnect(env):
+    """sonde-bridge --reconnect: one client connection across application restarts."""
+    print("sonde-bridge --reconnect")
+    local = LOCAL + "-reconnect"
+    demo_command = [program(DEMO), "--local", local]
+
+    def start_demo():
+        return subprocess.Popen(demo_command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    demo = start_demo()
+    bridge = StdioClient([program(BRIDGE), "--reconnect", "--hold", "2", local], stderr=subprocess.DEVNULL)
+    send, receive = bridge.send, bridge.receive
+
+    try:
+        send(initialize("smoke"))
+        r, _ = receive(lambda m: m.get("id") == 1)
+        check(r is not None and "result" in r, "initialize through a --reconnect bridge")
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        send({"jsonrpc": "2.0", "id": 2, "method": "logging/setLevel", "params": {"level": "debug"}})
+        receive(lambda m: m.get("id") == 2)
+
+        # A request in flight when the application exits gets an error, not silence.
+        send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+              "params": {"name": "event_wait", "arguments": {"contains": "never", "timeoutMs": 20000}}})
+        time.sleep(0.5)
+        demo.kill()
+        demo.wait(5)
+        r, _ = receive(lambda m: m.get("id") == 3)
+        check(r is not None and r.get("error", {}).get("code") == -32000,
+              f"a request left unanswered by the exit gets an error ({r})")
+        check(bridge.proc.poll() is None, "the bridge keeps running while the application is away")
+
+        # A request sent while the application is away is held until it is back.
+        send({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "app_info", "arguments": {}}})
+        time.sleep(1)
+        demo = start_demo()
+        r, seen = receive(lambda m: m.get("id") == 4)
+        check(r is not None and "sonde-widgets-demo" in json.dumps(r), "a held request is answered after the restart")
+        methods = {m.get("method") for m in seen}
+        check("notifications/tools/list_changed" in methods, "the client is told the tool list may have changed")
+        check(not any(str(m.get("id", "")).startswith("sonde-bridge:") for m in seen),
+              "answers to the replayed handshake are not passed to the client")
+
+        # The replayed handshake set the session up: the new copy accepts calls as normal.
+        send({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "window_list", "arguments": {}}})
+        r, _ = receive(lambda m: m.get("id") == 5)
+        check(r is not None and "Sonde Widgets Demo" in json.dumps(r), "tools work on the restarted application")
+
+        # Held too long (--hold 2): an error after the hold time.
+        demo.kill()
+        demo.wait(5)
+        time.sleep(0.5)
+        send({"jsonrpc": "2.0", "id": 6, "method": "ping"})
+        r, _ = receive(lambda m: m.get("id") == 6, timeout=10)
+        check(r is not None and "waited 2 s" in r.get("error", {}).get("message", ""),
+              f"a request held past --hold gets an error ({r})")
+
+        # The client leaves while the application is away: held requests are answered, then it exits.
+        send({"jsonrpc": "2.0", "id": 7, "method": "ping"})
+        time.sleep(0.2)
+    finally:
+        status = bridge.close()
+        demo.terminate()
+        demo.wait(5)
+    r, _ = receive(lambda m: m.get("id") == 7, timeout=2)
+    check(r is not None and "error" in r, "closing stdin while reconnecting answers held requests")
+    check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")

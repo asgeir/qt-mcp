@@ -236,10 +236,14 @@ There are two kinds:
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
 | The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
-| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application, `sonde-bridge` and `tools/sonde` as separate processes | `python3 tests/smoke_test.py build` |
+| End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project) | The demo application, `sonde-bridge` and `tools/sonde` as separate processes | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
 | Chaos test (only in its container) | `tests/chaos/` | Random changes to an application while random tool calls, cancellations and disconnections hit it ([below](#the-chaos-test)) | `python3 tests/chaos/run.py` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
+
+The Python tests share `tests/mcptest.py`: `check()` and the summary, MCP clients
+over HTTP and over a command's stdio, and a line reader with a timeout. They use only
+the standard library.
 
 The unit tests are built into two programs:
 
@@ -250,8 +254,11 @@ The unit tests are built into two programs:
   (transports), `test_events.cpp`, `test_objecttree.cpp` and
   `test_introspection.cpp`.
 - `sonde_gui_tests` tests `Gui`, `Widgets` and `Quick` with real windows on
-  Qt's `offscreen` platform. Its files: `test_windows.cpp`, `test_input.cpp`,
-  `test_widgets.cpp` and `test_quick.cpp`.
+  Qt's `offscreen` platform. Its files include `test_windows.cpp`,
+  `test_input.cpp`, `test_widgets.cpp`, `test_quick.cpp`, and
+  `test_catalogue.cpp`, which keeps the tool list within its size budget and
+  checks that the tool tables in `README.md` and `using.md` name every tool and
+  no other.
 
 ### Running tests
 

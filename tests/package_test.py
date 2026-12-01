@@ -19,26 +19,14 @@ Uses only the standard library.
 
 import json
 import os
-import queue
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = ".exe" if os.name == "nt" else ""
-
-failures = 0
-
-
-def check(cond, what):
-    global failures
-    print(("  ok   " if cond else "  FAIL ") + what, flush=True)
-    if not cond:
-        failures += 1
+import mcptest
+from mcptest import EXE, ROOT, check, initialize, line_reader
 
 
 def run(command, **kwargs):
@@ -62,23 +50,6 @@ def project_version():
     return int(m.group(1)), int(m.group(2))
 
 
-def line_reader(stream):
-    """A function returning stream's next line, or None at its end or after timeout seconds."""
-    lines = queue.Queue()
-
-    def pump():
-        for line in stream:
-            lines.put(line)
-        lines.put(None)
-    threading.Thread(target=pump, daemon=True).start()
-
-    def next_line(timeout):
-        try:
-            return lines.get(timeout=max(0.0, timeout))
-        except queue.Empty:
-            return None
-    return next_line
-
 
 def app_info_through_bridge(bridge, name):
     """(app_info's structured result or None, what the bridge wrote to stderr), asked through
@@ -87,9 +58,7 @@ def app_info_through_bridge(bridge, name):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     info = None
     try:
-        for message in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                         "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                                    "clientInfo": {"name": "package-test", "version": "1"}}},
+        for message in (initialize("package-test"),
                         {"jsonrpc": "2.0", "method": "notifications/initialized"},
                         {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                          "params": {"name": "app_info", "arguments": {}}}):
@@ -150,7 +119,7 @@ def main():
         check(os.path.isfile(os.path.join(prefix, "include", "sonde", "server.h"))
               and not any(f.endswith("_p.h") for f in os.listdir(os.path.join(prefix, "include", "sonde"))),
               "public headers installed, private ones not")
-        if failures:
+        if mcptest.failures():
             return 1
 
         print("find_package")
@@ -210,8 +179,7 @@ def main():
             is_refused, out = refused(prefix, qt_dir, f"{major}.{minor - 1} REQUIRED")
             check(is_refused, f"{major}.{minor - 1} is refused: 0.x minor releases may change the API")
 
-    print("PASSED" if failures == 0 else f"FAILED ({failures})")
-    return 0 if failures == 0 else 1
+    return mcptest.report()
 
 
 if __name__ == "__main__":
