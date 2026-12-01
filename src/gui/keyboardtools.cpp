@@ -1,0 +1,327 @@
+/// @file keyboardtools.cpp
+/// @brief input_keys and input_text: keys, shortcuts and typed text.
+
+// Key events are fed through the same QPA entry points QtTest uses
+// (qt_handleMouseEvent / qt_handleKeyEvent, exported from QtGui), so they go
+// through QGuiApplication's normal processing: button state tracking,
+// double-click synthesis, enter/leave, popup handling, modal blocking and
+// shortcut matching. The functions are not public API but QtTest depends on
+// them, which keeps them stable across Qt 6 releases.
+
+#include "inputtools_p.h"
+
+#include <sonde/guiintegration.h>
+#include <sonde/guitools.h>
+#include <sonde/objecttree.h>
+#include <sonde/schema.h>
+
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QPointer>
+#include <QtCore/QTimer>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QKeySequence>
+#include <QtGui/QWindow>
+
+#include <array>
+#include <climits>
+#include <cmath>
+
+QT_BEGIN_NAMESPACE
+/// @brief QtGui entry point used by QtTest: delivers a mouse event synchronously through QGuiApplication.
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow *window, const QPointF &local, const QPointF &global,
+                                      Qt::MouseButtons state, Qt::MouseButton button,
+                                      QEvent::Type type, Qt::KeyboardModifiers mods, int timestamp);
+/// @brief QtGui entry point used by QtTest: delivers a key event synchronously through QGuiApplication (shortcuts included).
+Q_GUI_EXPORT void qt_handleKeyEvent(QWindow *w, QEvent::Type t, int k, Qt::KeyboardModifiers mods,
+                                    const QString &text, bool autorep, ushort count);
+QT_END_NAMESPACE
+
+namespace Sonde {
+
+using namespace ObjectTree;
+using namespace Input;
+
+namespace {
+
+// --- keyboard ------------------------------------------------------------------
+
+/// @brief The text a key press produces (empty with Ctrl/Alt/Meta or for non-printing keys).
+QString textForKey(int key, Qt::KeyboardModifiers mods)
+{
+    if (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+        return { };
+    switch (key) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        return QStringLiteral("\r");
+    case Qt::Key_Tab:
+        return QStringLiteral("\t");
+    case Qt::Key_Space:
+        return QStringLiteral(" ");
+    default:
+        break;
+    }
+    const bool printable = (key >= 0x21 && key < 0x7f) || (key >= 0xa0 && key < 0x01000000);
+    if (!printable)
+        return { };
+    // Qt key codes for letters are upper case; the text follows Shift.
+    const auto ucs = static_cast<char32_t>(key);
+    const QString s = QString::fromUcs4(&ucs, 1);
+    return (mods & Qt::ShiftModifier) ? s.toUpper() : s.toLower();
+}
+
+/// @brief Delivers one key event to @p w (if it still exists).
+void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods,
+             const QString &text)
+{
+    if (!w)
+        return;
+    // Modifier keys on their own are left out of the delivery report: they rarely matter, and the
+    // chain they produce (ignored by every widget) would distract from the key that does.
+    const bool modifierOnly = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt
+            || key == Qt::Key_Meta;
+    DeliveryRecorder::mark(modifierOnly ? QEvent::None : type);
+    qt_handleKeyEvent(w, type, key, mods, text, false, 1);
+}
+
+/// @brief Presses the modifiers, presses and releases the key, then releases the modifiers (as QTest does).
+void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &text)
+{
+    const QPointer<QWindow> win(w);
+    Qt::KeyboardModifiers held;
+    static constexpr std::array<std::pair<Qt::KeyboardModifier, int>, 4> order{
+        { { Qt::ShiftModifier, Qt::Key_Shift },
+          { Qt::ControlModifier, Qt::Key_Control },
+          { Qt::AltModifier, Qt::Key_Alt },
+          { Qt::MetaModifier, Qt::Key_Meta } }
+    };
+    for (const auto &[mod, modKey] : order) {
+        if (mods & mod) {
+            sendKey(win, QEvent::KeyPress, modKey, held, { });
+            held |= mod;
+        }
+    }
+    sendKey(win, QEvent::KeyPress, key, mods, text);
+    sendKey(win, QEvent::KeyRelease, key, mods, text);
+    for (auto it = order.crbegin(); it != order.crend(); ++it) {
+        if (mods & it->first) {
+            held &= ~it->first;
+            sendKey(win, QEvent::KeyRelease, it->second, held, { });
+        }
+    }
+}
+
+/// @brief The window that receives keys: the "object" argument's window (after
+///        giving that object focus), or the "window" argument's.
+/// @return The window, or nullptr with @p error set.
+QWindow *keyboardTarget(const QJsonObject &args, QString *error)
+{
+    if (!args.contains(QStringLiteral("object")))
+        return Gui::findWindow(args.value(QStringLiteral("window")).toString(), error);
+    QObject *o = find(args.value(QStringLiteral("object")).toString(), error);
+    if (!o)
+        return nullptr;
+    QWindow *w = nullptr;
+    QRectF rect;
+    if (!Gui::objectGeometry(o, &w, &rect) || !w) {
+        *error = QStringLiteral("%1 is not shown in a window").arg(describe(o));
+        return nullptr;
+    }
+    // QQuickItem::forceActiveFocus() or QWidget::setFocus(), found by name to avoid linking either module.
+    const QMetaObject *mo = o->metaObject();
+    if (mo->indexOfMethod("forceActiveFocus()") >= 0) {
+        QMetaObject::invokeMethod(o, "forceActiveFocus");
+    } else if (mo->indexOfMethod("setFocus()") >= 0) {
+        QMetaObject::invokeMethod(o, "setFocus");
+    }
+    return w;
+}
+
+/// @brief Keyboard events only reach Qt Quick's focus item while its window is
+///        active (Qt Widgets does not care), so the window is activated first
+///        and the platform gets this long to do it.
+constexpr int kActivationTimeoutMs = 500;
+
+/// @brief Runs @p action once @p window is active (or the activation timeout passed).
+void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
+                const std::function<void()> &action)
+{
+    if (!window || window->isActive()) {
+        action();
+        return;
+    }
+    window->requestActivate();
+    auto *poll = new QTimer(call.context());
+    const auto elapsed = std::make_shared<QElapsedTimer>();
+    elapsed->start();
+    QObject::connect(poll, &QTimer::timeout, poll, [poll, window, elapsed, action] {
+        if (window && !window->isActive() && !elapsed->hasExpired(kActivationTimeoutMs))
+            return;
+        poll->stop();
+        action();
+    });
+    poll->start(5);
+}
+
+/// @brief Parses a QKeySequence in portable syntax, rejecting unknown key names.
+std::optional<QKeySequence> parseKeys(const QString &keys)
+{
+    QKeySequence seq = QKeySequence::fromString(keys, QKeySequence::PortableText);
+    if (seq.isEmpty())
+        return std::nullopt;
+    for (int i = 0; i < seq.count(); ++i) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
+        if (seq[static_cast<uint>(i)].key() == Qt::Key_unknown)
+            return std::nullopt;
+    }
+    return seq;
+}
+
+/// @brief Presses every combination of @p seq, @p repeat times.
+void pressSequence(const QPointer<QWindow> &w, const QKeySequence &seq, int repeat)
+{
+    for (int r = 0; r < repeat && w; ++r) {
+        for (int i = 0; i < seq.count() && w; ++i) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
+            const QKeyCombination kc = seq[static_cast<uint>(i)];
+            const int key = static_cast<int>(kc.key());
+            keyClick(w, key, kc.keyboardModifiers(), textForKey(key, kc.keyboardModifiers()));
+        }
+    }
+}
+
+/// @brief The input_keys tool.
+void keyPress(const ToolCall &call)
+{
+    const QJsonObject args = call.arguments();
+    const QString keys = args.value(QStringLiteral("keys")).toString();
+    const auto seq = parseKeys(keys);
+    if (!seq) {
+        call.fail(QStringLiteral("Cannot parse key sequence '%1'").arg(keys));
+        return;
+    }
+    QString error;
+    const QPointer<QWindow> w = keyboardTarget(args, &error);
+    if (!w) {
+        call.fail(error);
+        return;
+    }
+    const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
+    whenActive(call, w, [call, w, seq = *seq, repeat] {
+        QString delivery;
+        {
+            const DeliveryRecorder recorder;
+            pressSequence(w, seq, repeat);
+            delivery = recorder.report();
+        }
+        finishAfterSettle(call,
+                          [pressed = seq.toString(QKeySequence::PortableText),
+                           where = windowText(w), repeat, delivery] {
+                              const QString times =
+                                      repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
+                              return QStringLiteral("Pressed %1%2 in %3. %4")
+                                             .arg(pressed, times, where, focusSummary())
+                                      + delivery;
+                          });
+    });
+}
+
+/// @brief The key code, modifiers and event text that type one character (@p chunk:
+///        a code unit, or a surrogate pair).
+struct TypedKey
+{
+    int key = Qt::Key_unknown; ///< Qt key code.
+    Qt::KeyboardModifiers mods; ///< Shift for upper-case letters.
+    QString text; ///< Event text.
+};
+
+/// @brief How to type @p chunk (one character) as a key event.
+TypedKey keyForCharacter(const QString &chunk)
+{
+    const QChar c = chunk.at(0);
+    TypedKey k;
+    k.text = chunk;
+    if (c == QLatin1Char('\n') || c == QLatin1Char('\r')) {
+        k.key = Qt::Key_Return;
+        k.text = QStringLiteral("\r");
+    } else if (c == QLatin1Char('\t')) {
+        k.key = Qt::Key_Tab;
+    } else if (c == QLatin1Char(' ')) {
+        k.key = Qt::Key_Space;
+    } else if (chunk.size() == 1) {
+        k.key = c.toUpper().unicode();
+        if (c.isLetter() && c.isUpper())
+            k.mods = Qt::ShiftModifier;
+    }
+    return k;
+}
+
+/// @brief Sends @p text as key events and finishes the call after settling.
+void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text)
+{
+    int typed = 0;
+    QString delivery;
+    {
+        const DeliveryRecorder recorder;
+        for (qsizetype i = 0; i < text.size() && w; ++i) {
+            QString chunk(text.at(i));
+            if (text.at(i).isHighSurrogate() && i + 1 < text.size())
+                chunk += text.at(++i);
+            const TypedKey k = keyForCharacter(chunk);
+            sendKey(w, QEvent::KeyPress, k.key, k.mods, k.text);
+            sendKey(w, QEvent::KeyRelease, k.key, k.mods, k.text);
+            ++typed;
+        }
+        delivery = recorder.report();
+    }
+    finishAfterSettle(call, [typed, where = windowText(w), delivery] {
+        return QStringLiteral("Typed %1 character(s) in %2. %3")
+                       .arg(typed)
+                       .arg(where, focusSummary())
+                + delivery;
+    });
+}
+
+/// @brief The input_text tool.
+void typeTextTool(const ToolCall &call)
+{
+    const QJsonObject args = call.arguments();
+    QString error;
+    const QPointer<QWindow> w = keyboardTarget(args, &error);
+    if (!w) {
+        call.fail(error);
+        return;
+    }
+    whenActive(call, w, [call, w, text = args.value(QStringLiteral("text")).toString()] {
+        typeText(call, w, text);
+    });
+}
+
+} // namespace
+
+void Input::installKeyboardTools(Server &server)
+{
+    addTool(server, "input_keys", "Press keys",
+            QStringLiteral(
+                    "Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', "
+                    "'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, "
+                    "Ctrl+C'. 'Ctrl' is Qt's ControlModifier (Command on macOS), so it matches the "
+                    "application's shortcuts, which fire. Keys go to the target window's focused "
+                    "object; the reply says which objects, or which shortcut, took them."),
+            keyboardSchema(
+                    QStringLiteral("keys"),
+                    Schema::property("string", QStringLiteral("Key sequence.")),
+                    { { QStringLiteral("repeat"),
+                        Schema::property("integer",
+                                         QStringLiteral("Times to press it (default 1).")) } }),
+            keyPress);
+    addTool(server, "input_text", "Type text",
+            QStringLiteral(
+                    "Type text into the focused object as key events ('\\n' presses Return, '\\t' "
+                    "Tab). Give object to focus a field first."),
+            keyboardSchema(QStringLiteral("text"),
+                           Schema::property("string", QStringLiteral("Text to type."))),
+            typeTextTool);
+}
+
+} // namespace Sonde

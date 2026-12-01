@@ -58,7 +58,9 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/sonde/types.h`, `types.cpp` | Value types: `ToolDefinition`, `ToolResult`, `ToolCall`, `ResourceDefinition`, `ResourceContents`, `Event`, `LogLevel` |
 | `src/core/sonde/server.h` | The public `Server` class |
 | `src/core/server_p.h` | Internal declarations shared by the core `.cpp` files: `ServerPrivate`, `Session`, `ToolCallPrivate`, `EventFilter`, `HttpTransport`, `LocalTransport`, `JsonRpc` helpers |
-| `src/core/server.cpp` | `Server` methods, JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call`, argument validation, `ToolCall` |
+| `src/core/server.cpp` | `Server` methods, and `ServerPrivate`'s worker thread, sessions and notifications |
+| `src/core/dispatch.cpp` | JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call` with argument validation, resources, the published catalog, and the `JsonRpc` helpers |
+| `src/core/toolcall.cpp` | `ToolCall` and `ToolCallPrivate`: one call's result, progress and cancellation |
 | `src/core/httpparser_p.h`, `httpparser.cpp` | `Sonde::Http`: the HTTP/1.1 request parser, chunked decoding and the constant-time token check. Pure functions with no sockets, so they can be unit-tested and fuzzed directly |
 | `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts |
 | `src/core/localtransport.cpp` | The local socket transport |
@@ -79,12 +81,15 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
 | `src/gui/actiontools.cpp` | `action_list`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
-| `src/gui/inputtools.cpp` | Mouse and keyboard tools, and `DeliveryRecorder`, which reports where their events went |
+| `src/gui/inputtools_p.h` | `Sonde::Input`: what the mouse and keyboard tools share, including `DeliveryRecorder`, which reports where their events went |
+| `src/gui/inputtools.cpp` | The mouse tools, the shared parts (targets, schemas, waiting for the application to settle), and `installInputTools()` |
+| `src/gui/keyboardtools.cpp` | `input_keys` and `input_text` |
 | `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
 | `src/quick/sonde/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
 | `src/quick/qmlbindingtools.cpp` | `qml_binding` (design 0022) |
 | `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: Sonde's own client of Qt's QML engine debug service, in the same process (design 0022) |
-| `src/quick/sonde/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open` / `ui_close`: windows the client writes in QML; `ui_template_list`, `ui_template_save`, `ui_template_delete` (design 0023) |
+| `src/quick/sonde/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open` / `ui_close`: windows the client writes in QML, and `installQmlWindowTools()` |
+| `src/quick/qmltemplatetools.cpp` | `ui_template_list`, `ui_template_save`, `ui_template_delete` (design 0023) |
 | `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
 | `tools/bridge/main.cpp` | `sonde-bridge` |
 | `tools/sonde` | The `sonde` command (Python, standard library only; design 0028): builds, (re)starts and stops an application for an agent and waits until Sonde listens; the bridge for this checkout, or into a container; calling tools by hand; trusting templates; `migrate` (see [agent-loop.md](agent-loop.md)) |

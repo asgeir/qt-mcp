@@ -5,7 +5,9 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     windowtools.cpp
     overflowtools_p.h
     overflowtools.cpp
+    inputtools_p.h
     inputtools.cpp
+    keyboardtools.cpp
     actiontools.cpp
     modeltools.cpp
 )

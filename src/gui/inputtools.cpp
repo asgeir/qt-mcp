@@ -1,5 +1,6 @@
 /// @file inputtools.cpp
-/// @brief Mouse and keyboard injection tools.
+/// @brief The input tools' shared parts, the mouse tools, and installInputTools(). The keyboard
+///        tools are in keyboardtools.cpp.
 
 // Events are fed through the same QPA entry points QtTest uses
 // (qt_handleMouseEvent / qt_handleKeyEvent, exported from QtGui), so they go
@@ -8,6 +9,8 @@
 // shortcut matching. The functions are not public API but QtTest depends on
 // them, which keeps them stable across Qt 6 releases.
 
+#include "inputtools_p.h"
+
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
 #include <sonde/objecttree.h>
@@ -15,12 +18,9 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
-#include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
-#include <QtGui/QKeySequence>
-#include <QtGui/QPointingDevice>
 #include <QtGui/QStyleHints>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
@@ -42,6 +42,7 @@ QT_END_NAMESPACE
 namespace Sonde {
 
 using namespace ObjectTree;
+using namespace Input;
 
 namespace {
 
@@ -129,23 +130,6 @@ QJsonObject pointerSchema(const QJsonObject &extra)
     for (auto it = extra.begin(); it != extra.end(); ++it)
         props.insert(it.key(), it.value());
     return Schema::object(props);
-}
-
-/// @brief The argument schema of a keyboard tool: @p main (required), window, object, settleMs, plus @p extra.
-QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
-                           const QJsonObject &extra = { })
-{
-    QJsonObject props{
-        { main, mainProperty },
-        { QStringLiteral("window"),
-          Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
-        { QStringLiteral("object"),
-          Schema::property("string", QStringLiteral("Object spec to focus first (optional).")) },
-        { QStringLiteral("settleMs"), settleProperty() },
-    };
-    for (auto it = extra.begin(); it != extra.end(); ++it)
-        props.insert(it.key(), it.value());
-    return Schema::object(props, { main });
 }
 
 // --- argument parsing ------------------------------------------------------
@@ -280,195 +264,6 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
     return t;
 }
 
-// --- delivery report -------------------------------------------------------
-
-/// @brief Most deliveries one recorder keeps (input_text of a long string stops here).
-constexpr qsizetype kMaxDeliveries = 256;
-
-/// @brief Whether @p o is @p ancestor or below it, following Qt Quick's visual
-///        parent ("parent" property) where there is one, else the QObject parent.
-bool isWithin(const QObject *o, const QObject *ancestor)
-{
-    for (int depth = 0; o && depth < 1000; ++depth) {
-        if (o == ancestor)
-            return true;
-        const QObject *visual = o->property("parent").value<QObject *>();
-        o = visual ? visual : o->parent();
-    }
-    return false;
-}
-
-/// @brief Records which objects receive the events the input tools inject.
-///
-/// While it exists it is an application event filter. Those see every event
-/// QCoreApplication delivers in the main thread, including each step when Qt
-/// Widgets passes an ignored event on to the parent widget, and when Qt Quick
-/// offers an event to one item after another. Qt only offers an event to the
-/// next object when the previous one ignored it, so in each chain every object
-/// but the last ignored the event. (The last one accepted it, or was the last
-/// candidate.) Windows are left out: every event reaches its window first.
-///
-/// The tools call mark() before injecting each event, which starts a new chain.
-/// Only the "primary" event types are recorded (presses, wheel, key presses and
-/// shortcuts), and only main-thread objects, which is all an application filter
-/// sees. Receivers are described when the event arrives, so a receiver that is
-/// deleted by its own handler is still reported correctly.
-class DeliveryRecorder : public QObject
-{
-public:
-    /// @brief Starts recording; @p target (optional) is the object the tool aimed at.
-    explicit DeliveryRecorder(const QObject *target = nullptr)
-        : m_previous(s_current), m_target(target)
-    {
-        s_current = this;
-        QCoreApplication::instance()->installEventFilter(this);
-    }
-    /// @brief Stops recording.
-    ~DeliveryRecorder() override
-    {
-        s_current = m_previous;
-        if (QCoreApplication *app = QCoreApplication::instance())
-            app->removeEventFilter(this);
-    }
-    Q_DISABLE_COPY_MOVE(DeliveryRecorder)
-
-    /// @brief Starts a new chain for an injected event of @p type (no-op without a recorder).
-    static void mark(QEvent::Type type)
-    {
-        if (s_current)
-            s_current->m_chains.append({ labelFor(type), { }, false });
-    }
-
-    /// @brief What the first recorded chain was: "press", "wheel event", "key" ("press" if none).
-    QString firstChainEvent() const
-    {
-        for (const Chain &c : m_chains) {
-            if (!c.label.isEmpty()) {
-                return c.label == QLatin1StringView("wheel") ? QStringLiteral("wheel event")
-                                                             : c.label;
-            }
-        }
-        return QStringLiteral("press");
-    }
-
-    /// @brief Whether the first chain (the first press) reached the target or something inside it.
-    bool firstChainReachedTarget() const
-    {
-        for (const Chain &c : m_chains) {
-            if (!c.receivers.isEmpty() || c.label == QLatin1StringView("press"))
-                return c.reachedTarget;
-        }
-        return true;
-    }
-
-    /// @brief The report: one line per run of identical chains, e.g.
-    ///        "press, release: @0x1 QLabel#toast -> @0x2 QWidget#central".
-    QString report() const
-    {
-        QStringList lines;
-        QStringList labels;
-        const QStringList *previous = nullptr;
-        const auto flush = [&] {
-            if (!previous)
-                return;
-            const QString who = previous->isEmpty() ? QStringLiteral("no object (only the window)")
-                                                    : previous->join(QStringLiteral(" -> "));
-            lines << QStringLiteral("  %1: %2").arg(compactLabels(labels), who);
-            labels.clear();
-        };
-        for (const Chain &c : m_chains) {
-            if (c.label.isEmpty())
-                continue;
-            if (previous && *previous != c.receivers)
-                flush();
-            previous = &c.receivers;
-            labels << c.label;
-        }
-        flush();
-        if (lines.isEmpty())
-            return { };
-        QString text =
-                QStringLiteral(
-                        "\nDelivered to (in order; each object before the last ignored the event "
-                        "and Qt passed it on):\n")
-                + lines.join(QLatin1Char('\n'));
-        if (m_count >= kMaxDeliveries)
-            text += QStringLiteral("\n  (later deliveries not recorded)");
-        return text;
-    }
-
-    /// @brief Records @p receiver if @p event is one of the recorded types.
-    bool eventFilter(QObject *receiver, QEvent *event) override
-    {
-        const QString label = labelFor(event->type());
-        if (label.isEmpty() || m_chains.isEmpty() || m_count >= kMaxDeliveries
-            || receiver->isWindowType())
-            return false;
-        Chain &chain = m_chains.last();
-        if (chain.label.isEmpty())
-            return false; // an event this recorder doesn't follow (a release, say)
-        QString who = describeBrief(receiver);
-        if (label != chain.label) {
-            who = QStringLiteral("(%1) ").arg(label)
-                    + who; // e.g. a key press that became a shortcut
-        }
-        chain.receivers << who;
-        if (m_target && isWithin(receiver, m_target))
-            chain.reachedTarget = true;
-        ++m_count;
-        return false;
-    }
-
-private:
-    /// @brief One injected event and the objects it reached.
-    struct Chain
-    {
-        QString label; ///< "press", "key", ...; empty for events that aren't recorded.
-        QStringList receivers; ///< describeBrief() of each receiver, in order.
-        bool reachedTarget = false; ///< Whether a receiver was the target or inside it.
-    };
-
-    /// @brief The report label of a recorded event type, or an empty string.
-    static QString labelFor(QEvent::Type type)
-    {
-        switch (type) {
-        case QEvent::MouseButtonPress:
-            return QStringLiteral("press");
-        case QEvent::MouseButtonDblClick:
-            return QStringLiteral("double-click");
-        case QEvent::Wheel:
-            return QStringLiteral("wheel");
-        case QEvent::KeyPress:
-            return QStringLiteral("key");
-        case QEvent::Shortcut:
-            return QStringLiteral("shortcut");
-        default:
-            return { };
-        }
-    }
-
-    /// @brief "press x2, double-click" from a list of labels.
-    static QString compactLabels(const QStringList &labels)
-    {
-        QStringList out;
-        qsizetype i = 0;
-        while (i < labels.size()) {
-            qsizetype n = 1;
-            while (i + n < labels.size() && labels.at(i + n) == labels.at(i))
-                ++n;
-            out << (n > 1 ? QStringLiteral("%1 x%2").arg(labels.at(i)).arg(n) : labels.at(i));
-            i += n;
-        }
-        return out.join(QStringLiteral(", "));
-    }
-
-    static inline DeliveryRecorder *s_current = nullptr; ///< The innermost live recorder.
-    DeliveryRecorder *m_previous = nullptr; ///< The recorder this one hides, if nested.
-    const QObject *m_target = nullptr; ///< Compared by address only, never dereferenced.
-    QList<Chain> m_chains; ///< One per injected event.
-    qsizetype m_count = 0; ///< Deliveries recorded so far.
-};
-
 /// @brief A note when the tool aimed at an object that the press never reached.
 QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
 {
@@ -506,12 +301,6 @@ QString hitDescription(QWindow *w, const QPointF &pos)
     if (const QObject *o = Gui::objectAt(w, pos))
         return describe(o);
     return Gui::describeWindow(w);
-}
-
-/// @brief describeWindow(), or "(window closed)" for a null window.
-QString windowText(QWindow *w)
-{
-    return w ? Gui::describeWindow(w) : QStringLiteral("(window closed)");
 }
 
 /// @brief "(x, y) in <window>".
@@ -563,30 +352,6 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     call.finish(ToolResult::text(text));
 }
 
-/// @brief Finishes @p call after its settleMs and once scrolling views have stopped,
-///        with the text @p summary returns at that point.
-///
-/// The summary is computed after the wait, so it reports the application's
-/// state after it reacted (and must cope with windows that closed meanwhile).
-/// With settleMs 0 the tool replies at once, and only reports views still scrolling.
-void finishAfterSettle(const ToolCall &call, std::function<QString()> summary)
-{
-    const int settle = qBound(
-            0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
-    const int maxWait = settle == 0 ? 0 : kMaxScrollWaitMs;
-    if (settle == 0) {
-        QElapsedTimer waited;
-        waited.start();
-        finishWhenStill(call, summary, waited, maxWait);
-        return;
-    }
-    QTimer::singleShot(settle, call.context(), [call, summary = std::move(summary), maxWait] {
-        QElapsedTimer waited;
-        waited.start();
-        finishWhenStill(call, summary, waited, maxWait);
-    });
-}
-
 /// @brief A note if the press at @p t lands on a view that is still scrolling, which
 ///        takes the press to stop itself; empty otherwise. Call before pressing.
 QString movingViewNote(const Target &t)
@@ -602,13 +367,6 @@ QString movingViewNote(const Target &t)
         }
     }
     return { };
-}
-
-/// @brief "Focus: <object>" for the current focus object.
-QString focusSummary()
-{
-    const QObject *f = QGuiApplication::focusObject();
-    return f ? QStringLiteral("Focus: ") + describe(f) : QStringLiteral("Focus: none");
 }
 
 // --- mouse tools -------------------------------------------------------------
@@ -796,273 +554,7 @@ void mouseScroll(const ToolCall &call)
     });
 }
 
-// --- keyboard ------------------------------------------------------------------
-
-/// @brief The text a key press produces (empty with Ctrl/Alt/Meta or for non-printing keys).
-QString textForKey(int key, Qt::KeyboardModifiers mods)
-{
-    if (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
-        return { };
-    switch (key) {
-    case Qt::Key_Return:
-    case Qt::Key_Enter:
-        return QStringLiteral("\r");
-    case Qt::Key_Tab:
-        return QStringLiteral("\t");
-    case Qt::Key_Space:
-        return QStringLiteral(" ");
-    default:
-        break;
-    }
-    const bool printable = (key >= 0x21 && key < 0x7f) || (key >= 0xa0 && key < 0x01000000);
-    if (!printable)
-        return { };
-    // Qt key codes for letters are upper case; the text follows Shift.
-    const auto ucs = static_cast<char32_t>(key);
-    const QString s = QString::fromUcs4(&ucs, 1);
-    return (mods & Qt::ShiftModifier) ? s.toUpper() : s.toLower();
-}
-
-/// @brief Delivers one key event to @p w (if it still exists).
-void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods,
-             const QString &text)
-{
-    if (!w)
-        return;
-    // Modifier keys on their own are left out of the delivery report: they rarely matter, and the
-    // chain they produce (ignored by every widget) would distract from the key that does.
-    const bool modifierOnly = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt
-            || key == Qt::Key_Meta;
-    DeliveryRecorder::mark(modifierOnly ? QEvent::None : type);
-    qt_handleKeyEvent(w, type, key, mods, text, false, 1);
-}
-
-/// @brief Presses the modifiers, presses and releases the key, then releases the modifiers (as QTest does).
-void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &text)
-{
-    const QPointer<QWindow> win(w);
-    Qt::KeyboardModifiers held;
-    static constexpr std::array<std::pair<Qt::KeyboardModifier, int>, 4> order{
-        { { Qt::ShiftModifier, Qt::Key_Shift },
-          { Qt::ControlModifier, Qt::Key_Control },
-          { Qt::AltModifier, Qt::Key_Alt },
-          { Qt::MetaModifier, Qt::Key_Meta } }
-    };
-    for (const auto &[mod, modKey] : order) {
-        if (mods & mod) {
-            sendKey(win, QEvent::KeyPress, modKey, held, { });
-            held |= mod;
-        }
-    }
-    sendKey(win, QEvent::KeyPress, key, mods, text);
-    sendKey(win, QEvent::KeyRelease, key, mods, text);
-    for (auto it = order.crbegin(); it != order.crend(); ++it) {
-        if (mods & it->first) {
-            held &= ~it->first;
-            sendKey(win, QEvent::KeyRelease, it->second, held, { });
-        }
-    }
-}
-
-/// @brief The window that receives keys: the "object" argument's window (after
-///        giving that object focus), or the "window" argument's.
-/// @return The window, or nullptr with @p error set.
-QWindow *keyboardTarget(const QJsonObject &args, QString *error)
-{
-    if (!args.contains(QStringLiteral("object")))
-        return Gui::findWindow(args.value(QStringLiteral("window")).toString(), error);
-    QObject *o = find(args.value(QStringLiteral("object")).toString(), error);
-    if (!o)
-        return nullptr;
-    QWindow *w = nullptr;
-    QRectF rect;
-    if (!Gui::objectGeometry(o, &w, &rect) || !w) {
-        *error = QStringLiteral("%1 is not shown in a window").arg(describe(o));
-        return nullptr;
-    }
-    // QQuickItem::forceActiveFocus() or QWidget::setFocus(), found by name to avoid linking either module.
-    const QMetaObject *mo = o->metaObject();
-    if (mo->indexOfMethod("forceActiveFocus()") >= 0) {
-        QMetaObject::invokeMethod(o, "forceActiveFocus");
-    } else if (mo->indexOfMethod("setFocus()") >= 0) {
-        QMetaObject::invokeMethod(o, "setFocus");
-    }
-    return w;
-}
-
-/// @brief Keyboard events only reach Qt Quick's focus item while its window is
-///        active (Qt Widgets does not care), so the window is activated first
-///        and the platform gets this long to do it.
-constexpr int kActivationTimeoutMs = 500;
-
-/// @brief Runs @p action once @p window is active (or the activation timeout passed).
-void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
-                const std::function<void()> &action)
-{
-    if (!window || window->isActive()) {
-        action();
-        return;
-    }
-    window->requestActivate();
-    auto *poll = new QTimer(call.context());
-    const auto elapsed = std::make_shared<QElapsedTimer>();
-    elapsed->start();
-    QObject::connect(poll, &QTimer::timeout, poll, [poll, window, elapsed, action] {
-        if (window && !window->isActive() && !elapsed->hasExpired(kActivationTimeoutMs))
-            return;
-        poll->stop();
-        action();
-    });
-    poll->start(5);
-}
-
-/// @brief Parses a QKeySequence in portable syntax, rejecting unknown key names.
-std::optional<QKeySequence> parseKeys(const QString &keys)
-{
-    QKeySequence seq = QKeySequence::fromString(keys, QKeySequence::PortableText);
-    if (seq.isEmpty())
-        return std::nullopt;
-    for (int i = 0; i < seq.count(); ++i) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
-        if (seq[static_cast<uint>(i)].key() == Qt::Key_unknown)
-            return std::nullopt;
-    }
-    return seq;
-}
-
-/// @brief Presses every combination of @p seq, @p repeat times.
-void pressSequence(const QPointer<QWindow> &w, const QKeySequence &seq, int repeat)
-{
-    for (int r = 0; r < repeat && w; ++r) {
-        for (int i = 0; i < seq.count() && w; ++i) {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
-            const QKeyCombination kc = seq[static_cast<uint>(i)];
-            const int key = static_cast<int>(kc.key());
-            keyClick(w, key, kc.keyboardModifiers(), textForKey(key, kc.keyboardModifiers()));
-        }
-    }
-}
-
-/// @brief The input_keys tool.
-void keyPress(const ToolCall &call)
-{
-    const QJsonObject args = call.arguments();
-    const QString keys = args.value(QStringLiteral("keys")).toString();
-    const auto seq = parseKeys(keys);
-    if (!seq) {
-        call.fail(QStringLiteral("Cannot parse key sequence '%1'").arg(keys));
-        return;
-    }
-    QString error;
-    const QPointer<QWindow> w = keyboardTarget(args, &error);
-    if (!w) {
-        call.fail(error);
-        return;
-    }
-    const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
-    whenActive(call, w, [call, w, seq = *seq, repeat] {
-        QString delivery;
-        {
-            const DeliveryRecorder recorder;
-            pressSequence(w, seq, repeat);
-            delivery = recorder.report();
-        }
-        finishAfterSettle(call,
-                          [pressed = seq.toString(QKeySequence::PortableText),
-                           where = windowText(w), repeat, delivery] {
-                              const QString times =
-                                      repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-                              return QStringLiteral("Pressed %1%2 in %3. %4")
-                                             .arg(pressed, times, where, focusSummary())
-                                      + delivery;
-                          });
-    });
-}
-
-/// @brief The key code, modifiers and event text that type one character (@p chunk:
-///        a code unit, or a surrogate pair).
-struct TypedKey
-{
-    int key = Qt::Key_unknown; ///< Qt key code.
-    Qt::KeyboardModifiers mods; ///< Shift for upper-case letters.
-    QString text; ///< Event text.
-};
-
-/// @brief How to type @p chunk (one character) as a key event.
-TypedKey keyForCharacter(const QString &chunk)
-{
-    const QChar c = chunk.at(0);
-    TypedKey k;
-    k.text = chunk;
-    if (c == QLatin1Char('\n') || c == QLatin1Char('\r')) {
-        k.key = Qt::Key_Return;
-        k.text = QStringLiteral("\r");
-    } else if (c == QLatin1Char('\t')) {
-        k.key = Qt::Key_Tab;
-    } else if (c == QLatin1Char(' ')) {
-        k.key = Qt::Key_Space;
-    } else if (chunk.size() == 1) {
-        k.key = c.toUpper().unicode();
-        if (c.isLetter() && c.isUpper())
-            k.mods = Qt::ShiftModifier;
-    }
-    return k;
-}
-
-/// @brief Sends @p text as key events and finishes the call after settling.
-void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text)
-{
-    int typed = 0;
-    QString delivery;
-    {
-        const DeliveryRecorder recorder;
-        for (qsizetype i = 0; i < text.size() && w; ++i) {
-            QString chunk(text.at(i));
-            if (text.at(i).isHighSurrogate() && i + 1 < text.size())
-                chunk += text.at(++i);
-            const TypedKey k = keyForCharacter(chunk);
-            sendKey(w, QEvent::KeyPress, k.key, k.mods, k.text);
-            sendKey(w, QEvent::KeyRelease, k.key, k.mods, k.text);
-            ++typed;
-        }
-        delivery = recorder.report();
-    }
-    finishAfterSettle(call, [typed, where = windowText(w), delivery] {
-        return QStringLiteral("Typed %1 character(s) in %2. %3")
-                       .arg(typed)
-                       .arg(where, focusSummary())
-                + delivery;
-    });
-}
-
-/// @brief The input_text tool.
-void typeTextTool(const ToolCall &call)
-{
-    const QJsonObject args = call.arguments();
-    QString error;
-    const QPointer<QWindow> w = keyboardTarget(args, &error);
-    if (!w) {
-        call.fail(error);
-        return;
-    }
-    whenActive(call, w, [call, w, text = args.value(QStringLiteral("text")).toString()] {
-        typeText(call, w, text);
-    });
-}
-
 // --- registration ------------------------------------------------------------
-
-/// @brief Registers an asynchronous tool from its parts.
-void addTool(Server &server, const char *name, const char *title, const QString &description,
-             const QJsonObject &schema, AsyncToolHandler handler)
-{
-    ToolDefinition def;
-    def.name = QString::fromLatin1(name);
-    def.title = QString::fromLatin1(title);
-    def.description = description;
-    def.inputSchema = schema;
-    server.addAsyncTool(def, std::move(handler));
-}
 
 /// @brief Registers the four mouse tools.
 void installMouseTools(Server &server)
@@ -1130,33 +622,74 @@ void installMouseTools(Server &server)
             mouseScroll);
 }
 
-/// @brief Registers input_keys and input_text.
-void installKeyboardTools(Server &server)
+} // namespace
+
+bool Input::isWithin(const QObject *o, const QObject *ancestor)
 {
-    addTool(server, "input_keys", "Press keys",
-            QStringLiteral(
-                    "Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', "
-                    "'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, "
-                    "Ctrl+C'. 'Ctrl' is Qt's ControlModifier (Command on macOS), so it matches the "
-                    "application's shortcuts, which fire. Keys go to the target window's focused "
-                    "object; the reply says which objects, or which shortcut, took them."),
-            keyboardSchema(
-                    QStringLiteral("keys"),
-                    Schema::property("string", QStringLiteral("Key sequence.")),
-                    { { QStringLiteral("repeat"),
-                        Schema::property("integer",
-                                         QStringLiteral("Times to press it (default 1).")) } }),
-            keyPress);
-    addTool(server, "input_text", "Type text",
-            QStringLiteral(
-                    "Type text into the focused object as key events ('\\n' presses Return, '\\t' "
-                    "Tab). Give object to focus a field first."),
-            keyboardSchema(QStringLiteral("text"),
-                           Schema::property("string", QStringLiteral("Text to type."))),
-            typeTextTool);
+    for (int depth = 0; o && depth < 1000; ++depth) {
+        if (o == ancestor)
+            return true;
+        const QObject *visual = o->property("parent").value<QObject *>();
+        o = visual ? visual : o->parent();
+    }
+    return false;
 }
 
-} // namespace
+QJsonObject Input::keyboardSchema(const QString &main, const QJsonObject &mainProperty,
+                                  const QJsonObject &extra)
+{
+    QJsonObject props{
+        { main, mainProperty },
+        { QStringLiteral("window"),
+          Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
+        { QStringLiteral("object"),
+          Schema::property("string", QStringLiteral("Object spec to focus first (optional).")) },
+        { QStringLiteral("settleMs"), settleProperty() },
+    };
+    for (auto it = extra.begin(); it != extra.end(); ++it)
+        props.insert(it.key(), it.value());
+    return Schema::object(props, { main });
+}
+
+QString Input::windowText(QWindow *w)
+{
+    return w ? Gui::describeWindow(w) : QStringLiteral("(window closed)");
+}
+
+void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary)
+{
+    const int settle = qBound(
+            0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
+    const int maxWait = settle == 0 ? 0 : kMaxScrollWaitMs;
+    if (settle == 0) {
+        QElapsedTimer waited;
+        waited.start();
+        finishWhenStill(call, summary, waited, maxWait);
+        return;
+    }
+    QTimer::singleShot(settle, call.context(), [call, summary = std::move(summary), maxWait] {
+        QElapsedTimer waited;
+        waited.start();
+        finishWhenStill(call, summary, waited, maxWait);
+    });
+}
+
+QString Input::focusSummary()
+{
+    const QObject *f = QGuiApplication::focusObject();
+    return f ? QStringLiteral("Focus: ") + describe(f) : QStringLiteral("Focus: none");
+}
+
+void Input::addTool(Server &server, const char *name, const char *title, const QString &description,
+                    const QJsonObject &schema, AsyncToolHandler handler)
+{
+    ToolDefinition def;
+    def.name = QString::fromLatin1(name);
+    def.title = QString::fromLatin1(title);
+    def.description = description;
+    def.inputSchema = schema;
+    server.addAsyncTool(def, std::move(handler));
+}
 
 void installInputTools(Server &server)
 {
@@ -1169,7 +702,7 @@ void installInputTools(Server &server)
             "that went to an overlay or a disabled widget's parent shows. Check the result with "
             "window_screenshot, object_inspect or event_read rather than assuming it worked."));
     installMouseTools(server);
-    installKeyboardTools(server);
+    Input::installKeyboardTools(server);
 }
 
 } // namespace Sonde

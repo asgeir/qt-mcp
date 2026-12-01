@@ -6,6 +6,7 @@ qt_add_library(SondeQuick ${SONDE_LIBRARY_TYPE}
     quickintegration_p.h
     quickintegration.cpp
     qmlwindowtools.cpp
+    qmltemplatetools.cpp
     qmltools.cpp
     qmltemplates_p.h
     qmltemplates.cpp

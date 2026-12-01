@@ -473,6 +473,64 @@ QUrl LibraryGuard::intercept(const QUrl &path, DataType type)
     return QUrl::fromLocalFile(file + QStringLiteral(".untrusted-by-sonde"));
 }
 
+LibraryFile readLibraryFile(const Locations &where, const QString &name, Library library,
+                            bool component)
+{
+    LibraryFile f;
+    f.name = name;
+    f.library = library;
+    f.component = component;
+    f.path = filePath(where.directory(library), name, component);
+    QFile file(f.path);
+    if (file.open(QIODevice::ReadOnly))
+        f.data = file.readAll();
+    if (!component) {
+        f.header = parseHeader(QString::fromUtf8(f.data), &f.headerError);
+    }
+    const QString canonical = Instance::canonicalPath(f.path);
+    f.untrusted = TrustStore(where.trustFile)
+                          .untrustedReason(canonical, sha256(f.data), where.scopeKey());
+    return f;
+}
+
+bool checkName(const QString &name, bool component, QString *error)
+{
+    if (component ? isComponentName(name) : isTemplateName(name))
+        return true;
+    *error = component
+            ? QStringLiteral("'%1' can't be a component's name: use a QML type name, a capital "
+                             "letter then letters, digits or _ (at most 64), e.g. 'Plot'")
+                      .arg(name)
+            : QStringLiteral("'%1' can't be a template's name: use lower-case letters, digits "
+                             "and '-' (at most 64), e.g. 'frame-times'")
+                      .arg(name);
+    return false;
+}
+
+QString untrustedReply(const QString &templateName, const QList<TrustFile> &files,
+                       const Locations &where)
+{
+    QString text = QStringLiteral("Template '%1' can't open: these files aren't trusted here "
+                                  "(design 0023):\n")
+                           .arg(templateName);
+    QStringList project;
+    QStringList user;
+    const QString userDir = Instance::canonicalPath(where.user);
+    for (const TrustFile &f : files) {
+        text += QStringLiteral("- %1: %2\n").arg(f.path, f.reason);
+        (!userDir.isEmpty() && f.path.startsWith(userDir + u'/') ? user : project) << f.name;
+    }
+    text += QStringLiteral("Trusting them is the user's decision: ask them to read the files, "
+                           "then to run");
+    if (!project.isEmpty())
+        text += QStringLiteral("\n  sonde trust ") + project.join(u' ');
+    if (!user.isEmpty())
+        text += QStringLiteral("\n  sonde trust --user ") + user.join(u' ');
+    return text
+            + QStringLiteral("\nThen open it again. Files it imports that aren't trusted either "
+                             "are named then.");
+}
+
 } // namespace QmlTemplates
 
 } // namespace Sonde

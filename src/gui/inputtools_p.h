@@ -1,0 +1,231 @@
+#pragma once
+
+/// @file inputtools_p.h
+/// @brief Private: what the mouse tools (inputtools.cpp) and the keyboard tools
+///        (keyboardtools.cpp) share.
+
+#include <sonde/objecttree.h>
+#include <sonde/server.h>
+#include <sonde/types.h>
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QEvent>
+#include <QtCore/QJsonObject>
+#include <QtCore/QList>
+#include <QtCore/QObject>
+#include <QtCore/QString>
+
+#include <functional>
+
+QT_BEGIN_NAMESPACE
+class QWindow;
+QT_END_NAMESPACE
+
+namespace Sonde::Input {
+
+// --- delivery report -------------------------------------------------------
+
+/// @brief Most deliveries one recorder keeps (input_text of a long string stops here).
+constexpr qsizetype kMaxDeliveries = 256;
+
+/// @brief Whether @p o is @p ancestor or below it, following Qt Quick's visual
+///        parent ("parent" property) where there is one, else the QObject parent.
+bool isWithin(const QObject *o, const QObject *ancestor);
+
+/// @brief Records which objects receive the events the input tools inject.
+///
+/// While it exists it is an application event filter. Those see every event
+/// QCoreApplication delivers in the main thread, including each step when Qt
+/// Widgets passes an ignored event on to the parent widget, and when Qt Quick
+/// offers an event to one item after another. Qt only offers an event to the
+/// next object when the previous one ignored it, so in each chain every object
+/// but the last ignored the event. (The last one accepted it, or was the last
+/// candidate.) Windows are left out: every event reaches its window first.
+///
+/// The tools call mark() before injecting each event, which starts a new chain.
+/// Only the "primary" event types are recorded (presses, wheel, key presses and
+/// shortcuts), and only main-thread objects, which is all an application filter
+/// sees. Receivers are described when the event arrives, so a receiver that is
+/// deleted by its own handler is still reported correctly.
+class DeliveryRecorder : public QObject
+{
+public:
+    /// @brief Starts recording; @p target (optional) is the object the tool aimed at.
+    explicit DeliveryRecorder(const QObject *target = nullptr)
+        : m_previous(s_current), m_target(target)
+    {
+        s_current = this;
+        QCoreApplication::instance()->installEventFilter(this);
+    }
+    /// @brief Stops recording.
+    ~DeliveryRecorder() override
+    {
+        s_current = m_previous;
+        if (QCoreApplication *app = QCoreApplication::instance())
+            app->removeEventFilter(this);
+    }
+    Q_DISABLE_COPY_MOVE(DeliveryRecorder)
+
+    /// @brief Starts a new chain for an injected event of @p type (no-op without a recorder).
+    static void mark(QEvent::Type type)
+    {
+        if (s_current)
+            s_current->m_chains.append({ labelFor(type), { }, false });
+    }
+
+    /// @brief What the first recorded chain was: "press", "wheel event", "key" ("press" if none).
+    QString firstChainEvent() const
+    {
+        for (const Chain &c : m_chains) {
+            if (!c.label.isEmpty()) {
+                return c.label == QLatin1StringView("wheel") ? QStringLiteral("wheel event")
+                                                             : c.label;
+            }
+        }
+        return QStringLiteral("press");
+    }
+
+    /// @brief Whether the first chain (the first press) reached the target or something inside it.
+    bool firstChainReachedTarget() const
+    {
+        for (const Chain &c : m_chains) {
+            if (!c.receivers.isEmpty() || c.label == QLatin1StringView("press"))
+                return c.reachedTarget;
+        }
+        return true;
+    }
+
+    /// @brief The report: one line per run of identical chains, e.g.
+    ///        "press, release: @0x1 QLabel#toast -> @0x2 QWidget#central".
+    QString report() const
+    {
+        QStringList lines;
+        QStringList labels;
+        const QStringList *previous = nullptr;
+        const auto flush = [&] {
+            if (!previous)
+                return;
+            const QString who = previous->isEmpty() ? QStringLiteral("no object (only the window)")
+                                                    : previous->join(QStringLiteral(" -> "));
+            lines << QStringLiteral("  %1: %2").arg(compactLabels(labels), who);
+            labels.clear();
+        };
+        for (const Chain &c : m_chains) {
+            if (c.label.isEmpty())
+                continue;
+            if (previous && *previous != c.receivers)
+                flush();
+            previous = &c.receivers;
+            labels << c.label;
+        }
+        flush();
+        if (lines.isEmpty())
+            return { };
+        QString text =
+                QStringLiteral(
+                        "\nDelivered to (in order; each object before the last ignored the event "
+                        "and Qt passed it on):\n")
+                + lines.join(QLatin1Char('\n'));
+        if (m_count >= kMaxDeliveries)
+            text += QStringLiteral("\n  (later deliveries not recorded)");
+        return text;
+    }
+
+    /// @brief Records @p receiver if @p event is one of the recorded types.
+    bool eventFilter(QObject *receiver, QEvent *event) override
+    {
+        const QString label = labelFor(event->type());
+        if (label.isEmpty() || m_chains.isEmpty() || m_count >= kMaxDeliveries
+            || receiver->isWindowType())
+            return false;
+        Chain &chain = m_chains.last();
+        if (chain.label.isEmpty())
+            return false; // an event this recorder doesn't follow (a release, say)
+        QString who = ObjectTree::describeBrief(receiver);
+        if (label != chain.label) {
+            who = QStringLiteral("(%1) ").arg(label)
+                    + who; // e.g. a key press that became a shortcut
+        }
+        chain.receivers << who;
+        if (m_target && isWithin(receiver, m_target))
+            chain.reachedTarget = true;
+        ++m_count;
+        return false;
+    }
+
+private:
+    /// @brief One injected event and the objects it reached.
+    struct Chain
+    {
+        QString label; ///< "press", "key", ...; empty for events that aren't recorded.
+        QStringList receivers; ///< describeBrief() of each receiver, in order.
+        bool reachedTarget = false; ///< Whether a receiver was the target or inside it.
+    };
+
+    /// @brief The report label of a recorded event type, or an empty string.
+    static QString labelFor(QEvent::Type type)
+    {
+        switch (type) {
+        case QEvent::MouseButtonPress:
+            return QStringLiteral("press");
+        case QEvent::MouseButtonDblClick:
+            return QStringLiteral("double-click");
+        case QEvent::Wheel:
+            return QStringLiteral("wheel");
+        case QEvent::KeyPress:
+            return QStringLiteral("key");
+        case QEvent::Shortcut:
+            return QStringLiteral("shortcut");
+        default:
+            return { };
+        }
+    }
+
+    /// @brief "press x2, double-click" from a list of labels.
+    static QString compactLabels(const QStringList &labels)
+    {
+        QStringList out;
+        qsizetype i = 0;
+        while (i < labels.size()) {
+            qsizetype n = 1;
+            while (i + n < labels.size() && labels.at(i + n) == labels.at(i))
+                ++n;
+            out << (n > 1 ? QStringLiteral("%1 x%2").arg(labels.at(i)).arg(n) : labels.at(i));
+            i += n;
+        }
+        return out.join(QStringLiteral(", "));
+    }
+
+    static inline DeliveryRecorder *s_current = nullptr; ///< The innermost live recorder.
+    DeliveryRecorder *m_previous = nullptr; ///< The recorder this one hides, if nested.
+    const QObject *m_target = nullptr; ///< Compared by address only, never dereferenced.
+    QList<Chain> m_chains; ///< One per injected event.
+    qsizetype m_count = 0; ///< Deliveries recorded so far.
+};
+
+/// @brief The argument schema of a keyboard tool: @p main (required), window, object, settleMs, plus @p extra.
+QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
+                           const QJsonObject &extra = { });
+
+/// @brief describeWindow(), or "(window closed)" for a null window.
+QString windowText(QWindow *w);
+
+/// @brief Finishes @p call after its settleMs and once scrolling views have stopped,
+///        with the text @p summary returns at that point.
+///
+/// The summary is computed after the wait, so it reports the application's
+/// state after it reacted (and must cope with windows that closed meanwhile).
+/// With settleMs 0 the tool replies at once, and only reports views still scrolling.
+void finishAfterSettle(const ToolCall &call, std::function<QString()> summary);
+
+/// @brief "Focus: <object>" for the current focus object.
+QString focusSummary();
+
+/// @brief Registers an asynchronous tool from its parts.
+void addTool(Server &server, const char *name, const char *title, const QString &description,
+             const QJsonObject &schema, AsyncToolHandler handler);
+
+/// @brief Registers input_keys and input_text (keyboardtools.cpp).
+void installKeyboardTools(Server &server);
+
+} // namespace Sonde::Input

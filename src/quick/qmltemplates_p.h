@@ -4,6 +4,7 @@
 /// @brief The QML template libraries, their headers, and the trust store (design 0023).
 
 #include <sonde/qmltemplatetrust.h>
+#include <sonde/server.h>
 
 #include <QtCore/QDateTime>
 #include <QtCore/QList>
@@ -152,6 +153,44 @@ private:
     Locations m_where; ///< The libraries and store being checked against.
     QList<TrustFile> m_untrusted; ///< What was refused since begin().
 };
+
+/// @brief A template or component found in a library.
+struct LibraryFile
+{
+    QString name; ///< Template name, or component type name.
+    Library library = Library::Project; ///< Which library it is in.
+    QString path; ///< Its file.
+    bool component = false; ///< Whether it is a component.
+    QByteArray data; ///< Its content.
+    std::optional<Header> header; ///< A template's header, if it parses.
+    QString headerError; ///< Why a template's header doesn't parse.
+    QString untrusted; ///< Why it isn't trusted here; empty if it is.
+    bool hidden = false; ///< A user template hidden by a project one of the same name.
+};
+
+/// @brief Reads template or component @p name of @p library, with its header and trust.
+LibraryFile readLibraryFile(const Locations &where, const QString &name, Library library,
+                            bool component);
+
+/// @brief Checks that @p name suits a template, or a component if @p component.
+bool checkName(const QString &name, bool component, QString *error);
+
+/// @brief The refusal for @p files, with the commands that trust them.
+QString untrustedReply(const QString &templateName, const QList<TrustFile> &files,
+                       const Locations &where);
+
+/// @brief What the template tools need from ui_open's windows (qmlwindowtools.cpp).
+struct TemplateEngine
+{
+    /// @brief Whether QML compiles as the file at a path would; if not, why, in the third argument.
+    std::function<bool(const QByteArray &, const QString &, QString *)> compiles;
+    /// @brief Forgets compiled QML, so the next load reads the files again.
+    std::function<void()> clearCache;
+};
+
+/// @brief Registers ui_template_list, ui_template_save and ui_template_delete
+///        (qmltemplatetools.cpp).
+void installTemplateTools(Server &server, const TemplateEngine &engine);
 
 } // namespace QmlTemplates
 
