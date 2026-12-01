@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
+| **Implemented in** | "Rename QtMcp to Sonde" (2026-12-01), "Read the old QTMCP_ environment variables until 0.6" (2026-12-01), "Use the old configuration directory until the new one exists" (2026-12-01), "Keep the old qtmcp name in QML windows and template headers until 0.6" (2026-12-01) |
 | **Related** | [0025](0025-installing-as-a-package.md) (the CMake package), [0011](0011-qml-windows.md) and [0023](0023-qml-template-library.md) (names inside QML windows and templates), [0010](0010-agent-loop.md) and [0018](0018-endpoints-per-checkout.md) (the agent loop) |
 
 ## Summary
@@ -132,6 +133,28 @@ working.
   first line and wherever Qt needs naming with it. The design documents keep
   their history: their text is updated to the new names, and commit subjects
   quoted in them stay as they were written.
+
+## Implementation notes
+
+- **The rename script** replaced `QtMcp`, `QTMCP`, `qtmcp` and `qt-mcp` in
+  172 files and moved 21, after protecting quoted commit subjects,
+  `qtmcp-run`, `qtmcp-docker-bridge` and the `.qtmcp` directory. It also
+  rewrote this document, which must keep the old names; it was restored from
+  the commit before. "Sonde" has as many letters as "QtMcp", so the rename
+  changed no line's formatting.
+- **The widgets-to-QML walkthrough** quotes a template's sha256, which
+  changed with the template's header line, and was updated.
+- **`app_info` gained a `notes` field** for the old environment variables in
+  use. `qml_templates` has the same `notes` for the old configuration
+  directory.
+- **GCC's `-Wshadow` failed the first CI run,** on a test's local variable
+  called `list` that shadowed a fixture member. Clang and MSVC don't report
+  that. Fixed in "Fix a GCC -Wshadow error in a template test" (2026-12-01).
+- **Doxygen crashed instead of reporting** three undocumented members of
+  the new `environment.cpp`, when run through CMake (a bus error, with no
+  warning printed). `check.py` retries a crash without output, so the
+  warnings only showed when Doxygen was run directly. Worth a look in
+  `check.py`: a crash that repeats should be reported as such.
 
 ## Alternatives considered
 
