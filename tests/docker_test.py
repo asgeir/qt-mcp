@@ -32,7 +32,10 @@ from mcptest import ROOT, StdioClient, check, initialize, report, text_of
 IMAGE = "sonde-dev"
 LABEL = f"sonde.test={os.getpid()}"
 SOCKET = "acme-orders-mcp"
-DOCKER_BRIDGE = [sys.executable, os.path.join(ROOT, "tools", "sonde"), "bridge", "--docker"]
+# SONDE_TEST_SONDE names a sonde program to test instead of tools/sonde: the C++ one in the
+# build directory (design 0030).
+DOCKER_BRIDGE = ([os.environ["SONDE_TEST_SONDE"]] if os.environ.get("SONDE_TEST_SONDE")
+                 else [sys.executable, os.path.join(ROOT, "tools", "sonde")]) + ["bridge", "--docker"]
 
 
 def docker(*args, **kwargs):

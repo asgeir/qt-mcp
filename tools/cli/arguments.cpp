@@ -11,17 +11,64 @@ namespace Sonde::Cli {
 
 namespace {
 
-/// @brief The usage line of @p spec.
+/// @brief How wide argparse makes its text: $COLUMNS (else 80), less 2.
+qsizetype textWidth()
+{
+    bool ok = false;
+    const int columns = qEnvironmentVariableIntValue("COLUMNS", &ok);
+    return (ok && columns > 0 ? columns : 80) - 2;
+}
+
+/// @brief @p parts in lines of at most textWidth(), each line after the first starting with
+///        @p indent; the first starts after @p prefix, which isn't included. As argparse's
+///        usage formatter does it.
+QStringList usageLines(const QStringList &parts, const QString &indent, const QString &prefix)
+{
+    QStringList lines;
+    QStringList line;
+    qsizetype length = prefix.isNull() ? indent.size() - 1 : prefix.size() - 1;
+    for (const QString &part : parts) {
+        if (length + 1 + part.size() > textWidth() && !line.isEmpty()) {
+            lines.append(indent + line.join(u' '));
+            line.clear();
+            length = indent.size() - 1;
+        }
+        line.append(part);
+        length += part.size() + 1;
+    }
+    if (!line.isEmpty())
+        lines.append(indent + line.join(u' '));
+    if (!prefix.isNull() && !lines.isEmpty())
+        lines.first() = lines.first().mid(indent.size());
+    return lines;
+}
+
+/// @brief The usage of @p spec, wrapped as argparse wraps it.
 QString usage(const ArgumentSpec &spec)
 {
-    QString out = QStringLiteral("usage: %1 [-h]").arg(spec.prog);
+    QStringList options{ QStringLiteral("[-h]") };
     for (const auto &flag : spec.flags)
-        out += QStringLiteral(" [%1]").arg(flag.first);
+        options.append(QStringLiteral("[%1]").arg(flag.first));
     for (const ValueOption &option : spec.values)
-        out += QStringLiteral(" [%1 %2]").arg(option.name, option.metavar);
-    if (!spec.positional.isEmpty())
-        out += QStringLiteral(" [%1 ...]").arg(spec.positional);
-    return out;
+        options.append(QStringLiteral("[%1 %2]").arg(option.name, option.metavar));
+    QStringList positionals;
+    if (!spec.positional.isEmpty()) {
+        positionals.append(spec.positionalOptional
+                                   ? QStringLiteral("[%1]").arg(spec.positional)
+                                   : QStringLiteral("[%1 ...]").arg(spec.positional));
+    }
+    const QString prefix = QStringLiteral("usage: ");
+    QString line = prefix
+            + QStringList{ spec.prog, options.join(u' '), positionals.join(u' ') }
+                      .join(u' ')
+                      .trimmed();
+    if (line.size() <= textWidth())
+        return line;
+    const QString indent(prefix.size() + spec.prog.size() + 1, u' ');
+    QStringList lines = usageLines(QStringList{ spec.prog } + options, indent, prefix);
+    if (!positionals.isEmpty())
+        lines += usageLines(positionals, indent, QString());
+    return prefix + lines.join(u'\n');
 }
 
 /// @brief Prints the usage and @p message, and exits with 2, as argparse's error() does.
@@ -152,17 +199,26 @@ QString helpText(const ArgumentSpec &spec)
     for (const ValueOption &option : spec.values) {
         options.append({ QStringLiteral("%1 %2").arg(option.name, option.metavar), option.help });
     }
-    qsizetype width = 0;
+    // argparse puts the help in a column after the longest name, but no further than 24.
+    qsizetype longest = spec.positional.size();
     for (const auto &option : std::as_const(options))
-        width = qMax(width, option.first.size());
+        longest = qMax(longest, option.first.size());
+    const qsizetype column = qMin<qsizetype>(longest + 4, 24);
+    const auto entry = [column](const QString &name, const QString &help) {
+        if (help.isEmpty())
+            return QStringLiteral("  %1\n").arg(name);
+        if (name.size() + 4 <= column)
+            return QStringLiteral("  %1%2\n").arg(name.leftJustified(column - 2), help);
+        return QStringLiteral("  %1\n%2%3\n").arg(name, QString(column, u' '), help);
+    };
     QString out = usage(spec) + u'\n';
-    if (!spec.positional.isEmpty())
-        out += QStringLiteral("\npositional arguments:\n  %1\n").arg(spec.positional);
-    out += QStringLiteral("\noptions:\n");
-    for (const auto &[name, help] : std::as_const(options)) {
-        out += help.isEmpty() ? QStringLiteral("  %1\n").arg(name)
-                              : QStringLiteral("  %1  %2\n").arg(name.leftJustified(width), help);
+    if (!spec.positional.isEmpty()) {
+        out += QStringLiteral("\npositional arguments:\n")
+                + entry(spec.positional, spec.positionalHelp);
     }
+    out += QStringLiteral("\noptions:\n");
+    for (const auto &[name, help] : std::as_const(options))
+        out += entry(name, help);
     return out;
 }
 
@@ -180,7 +236,8 @@ Arguments parseArguments(const ArgumentSpec &spec, const QStringList &args)
             continue;
         }
         if (onlyPositionals || !arg.startsWith(u'-') || arg.size() == 1 || isNegativeNumber(arg)) {
-            if (!spec.positional.isEmpty() && (inRun || !positionalsTaken)) {
+            const bool room = !spec.positionalOptional || out.positionals.isEmpty();
+            if (!spec.positional.isEmpty() && room && (inRun || !positionalsTaken)) {
                 inRun = true;
                 positionalsTaken = true;
                 out.positionals.append(arg);

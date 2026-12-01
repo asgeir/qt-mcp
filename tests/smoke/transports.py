@@ -4,7 +4,10 @@ sonde-bridge, with and without --reconnect."""
 import base64
 import http.client
 import json
+import os
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -198,17 +201,25 @@ def run_bridge():
           f"bridge answers every piped request after stdin closes (got ids {sorted(answered)})")
 
 
-def run_reconnect(env):
-    """sonde-bridge --reconnect: one client connection across application restarts."""
-    print("sonde-bridge --reconnect")
+def run_reconnect(env, cpp=False):
+    """sonde-bridge --reconnect: one client connection across application restarts. With cpp,
+    the same bridge in the C++ sonde's process: `sonde bridge` on a project (design 0030)."""
+    print("sonde bridge (C++, in its process)" if cpp else "sonde-bridge --reconnect")
     local = LOCAL + "-reconnect"
     demo_command = [program(DEMO), "--local", local]
 
     def start_demo():
         return subprocess.Popen(demo_command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    work = tempfile.mkdtemp() if cpp else None
+    if cpp:  # no "bridge": sonde runs the bridge itself
+        os.makedirs(os.path.join(work, ".sonde"))
+        with open(os.path.join(work, ".sonde", "config.json"), "w") as f:
+            json.dump({"run": [program(DEMO)], "local": local}, f)
     demo = start_demo()
-    bridge = StdioClient([program(BRIDGE), "--reconnect", "--hold", "2", local], stderr=subprocess.DEVNULL)
+    command = ([program("sonde"), "bridge", "--hold", "2"] if cpp
+               else [program(BRIDGE), "--reconnect", "--hold", "2", local])
+    bridge = StdioClient(command, stderr=subprocess.DEVNULL, cwd=work)
     send, receive = bridge.send, bridge.receive
 
     try:
@@ -265,3 +276,5 @@ def run_reconnect(env):
     r, _ = receive(lambda m: m.get("id") == 7, timeout=2)
     check(r is not None and "error" in r, "closing stdin while reconnecting answers held requests")
     check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
+    if work:
+        shutil.rmtree(work, ignore_errors=True)

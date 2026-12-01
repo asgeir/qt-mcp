@@ -309,7 +309,8 @@ def run_instances(cpp=False):
             holder.close()
 
             # sonde bridge reaches the same copy, through the local socket.
-            bridge = subprocess.Popen([*sonde_command(False), "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
+            # With "bridge" in the configuration, the C++ sonde runs that program.
+            bridge = subprocess.Popen([*launcher, "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             try:
                 for message in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -503,6 +504,46 @@ def compare_start_failures():
             if holder:
                 holder.terminate()
                 holder.wait(5)
+
+
+def compare_bridge_commands():
+    """Design 0030: the C++ sonde's `bridge` arguments, and `--docker` with a stand-in docker
+    (POSIX), against the Python one's."""
+    print("sonde bridge, C++ and Python")
+    with tempfile.TemporaryDirectory() as work:
+        env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
+        with open(config_file(work), "w") as f:
+            json.dump({"run": ["app"], "http": 1234}, f)
+        for args in (["bridge", "-h"], ["bridge", "a", "b"], ["bridge", "--timeout", "x"], ["bridge"],
+                     ["bridge", "--docker", "label=x"]):
+            both_sondes(work, env, *args)
+        if os.name == "nt":
+            return
+        # A docker that finds a container by label only, and whose exec exits with 7.
+        bin_dir = os.path.join(work, "bin")
+        os.makedirs(bin_dir)
+        log = os.path.join(work, "docker.log")
+        with open(os.path.join(bin_dir, "docker"), "w") as f:
+            f.write(f"""#!/bin/sh
+echo "$@" >> '{log}'
+case "$1" in
+ps) case "$4" in label=*) echo abc123 ;; esac ;;
+exec) echo "exec $*"; exit 7 ;;
+esac
+""")
+        os.chmod(os.path.join(bin_dir, "docker"), 0o755)
+        docker_env = dict(env, PATH=bin_dir + os.pathsep + env.get("PATH", ""))
+        both_sondes(work, docker_env, "bridge", "--docker", "label=app=1", "sock", "--user", "me",
+                    what="bridge --docker, found by label")
+        both_sondes(work, docker_env, "bridge", "--docker", "nope", "sock", "--timeout", "1",
+                    what="bridge --docker, with no such container")
+        with open(log) as f:
+            calls = f.read().splitlines()
+        check(calls.count("exec -i --user me abc123 sonde-bridge --wait sock") == 2
+              and "ps -q --filter name=^/nope$" in calls and "ps -q --filter id=nope" in calls,
+              f"and they ask docker the same: {sorted(set(calls))}")
+        both_sondes(work, dict(env, PATH=os.path.join(work, "nothing")), "bridge", "--docker", "x", "sock",
+                    what="bridge --docker, without docker")
 
 
 def run_example_configs():

@@ -60,8 +60,8 @@ if(SONDE_BUILD_GUI)
     endif()
 endif()
 
-if(SONDE_BUILD_BRIDGE)
-    add_subdirectory(tools/bridge)
+if(SONDE_BUILD_BRIDGE OR SONDE_BUILD_CLI)
+    add_subdirectory(tools/bridge) # the bridge, which the sonde command runs too
 endif()
 
 if(SONDE_BUILD_CLI)

@@ -3,6 +3,7 @@
 ///        and 0030). The options before the command, and which command runs.
 
 #include "arguments.h"
+#include "bridgecommand.h"
 #include "client.h"
 #include "common.h"
 #include "endpoints.h"
@@ -79,7 +80,7 @@ bool isApplicationCommand(const QString &command)
 ///        arguments after it in @p rest, on the project of @p options.
 void applicationCommand(const Options &options, const QString &command, const QStringList &rest)
 {
-    ArgumentSpec spec{ QStringLiteral("sonde ") + command, { }, { }, { } };
+    ArgumentSpec spec{ QStringLiteral("sonde ") + command, { }, { }, { }, false, { } };
     const bool starts =
             command == QLatin1StringView("start") || command == QLatin1StringView("restart");
     if (starts)
@@ -133,7 +134,7 @@ int run(QStringList args)
     } else if (isApplicationCommand(command)) {
         applicationCommand(options, command, rest);
     } else if (command == QLatin1StringView("bridge")) {
-        fail(QStringLiteral("`bridge` is not ported to C++ yet; use tools/sonde"));
+        bridgeCommand(options, rest);
     } else {
         return runExternal(command, rest);
     }

@@ -2,6 +2,7 @@
 // names, endpoints, and output written as the Python sonde wrote it.
 
 #include "arguments.h"
+#include "bridge.h"
 #include "common.h"
 #include "describe.h"
 #include "endpoints.h"
@@ -154,6 +155,8 @@ TEST(Cli, ArgumentHelpIsArgparses)
     const ArgumentSpec spec{ QStringLiteral("sonde trust"),
                              { { QStringLiteral("--user"), QStringLiteral("the user library") } },
                              QStringLiteral("names"),
+                             { },
+                             false,
                              { } };
     EXPECT_EQ(helpText(spec),
               QStringLiteral("usage: sonde trust [-h] [--user] [names ...]\n\n"
@@ -317,7 +320,9 @@ TEST(Cli, ValueOptionsAsArgparseReadThem)
     const ArgumentSpec spec{ QStringLiteral("sonde log"),
                              { },
                              { },
-                             { { QStringLiteral("-n"), QStringLiteral("N"), QString(), true } } };
+                             { { QStringLiteral("-n"), QStringLiteral("N"), QString(), true } },
+                             false,
+                             { } };
     EXPECT_EQ(parseArguments(spec, { QStringLiteral("-n"), QStringLiteral("7") })
                       .values.value(QStringLiteral("-n")),
               QStringLiteral("7"));
@@ -362,4 +367,38 @@ TEST(Cli, ThisProcessIsAliveAndHasAStartTime)
     EXPECT_FALSE(started.isEmpty());
     EXPECT_EQ(processStartTime(self), started); // the same every time
     EXPECT_FALSE(processAlive(0));
+}
+
+TEST(Cli, HoldSecondsAreBetween0And3600)
+{
+    EXPECT_EQ(Sonde::Bridge::holdSeconds(QStringLiteral("0")), 0);
+    EXPECT_EQ(Sonde::Bridge::holdSeconds(QStringLiteral("3600")), 3600);
+    EXPECT_FALSE(Sonde::Bridge::holdSeconds(QStringLiteral("3601")).has_value());
+    EXPECT_FALSE(Sonde::Bridge::holdSeconds(QStringLiteral("-1")).has_value());
+    EXPECT_FALSE(Sonde::Bridge::holdSeconds(QStringLiteral("soon")).has_value());
+}
+
+TEST(Cli, LongUsageIsWrappedAsArgparseWrapsIt)
+{
+    const QByteArray columns = qgetenv("COLUMNS");
+    qunsetenv("COLUMNS");
+    const ArgumentSpec spec{
+        QStringLiteral("sonde bridge"),
+        { },
+        QStringLiteral("socket"),
+        { { QStringLiteral("--hold"), QStringLiteral("HOLD"), QStringLiteral("passed on"), false },
+          { QStringLiteral("--docker"), QStringLiteral("CONTAINER"), QString(), false },
+          { QStringLiteral("--user"), QStringLiteral("USER"), QString(), false },
+          { QStringLiteral("--timeout"), QStringLiteral("TIMEOUT"), QString(), true } },
+        true,
+        QStringLiteral("the socket")
+    };
+    EXPECT_TRUE(helpText(spec).startsWith(QStringLiteral(
+            "usage: sonde bridge [-h] [--hold HOLD] [--docker CONTAINER] [--user USER]\n"
+            "                    [--timeout TIMEOUT]\n"
+            "                    [socket]\n\n"
+            "positional arguments:\n"
+            "  socket              the socket\n")));
+    if (!columns.isNull())
+        qputenv("COLUMNS", columns);
 }

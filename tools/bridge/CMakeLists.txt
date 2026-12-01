@@ -1,3 +1,11 @@
-qt_add_executable(sonde-bridge main.cpp)
-target_link_libraries(sonde-bridge PRIVATE Qt6::Core Qt6::Network)
-set_target_properties(sonde-bridge PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+# The bridge between stdio and a local socket, which sonde-bridge and `sonde bridge` both run
+# (design 0030). QtCore and QtNetwork only: sonde-bridge runs in containers. Added for either.
+add_library(sonde_bridge_core STATIC bridge.h bridge.cpp)
+target_include_directories(sonde_bridge_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(sonde_bridge_core PUBLIC Qt6::Core Qt6::Network)
+
+if(SONDE_BUILD_BRIDGE)
+    qt_add_executable(sonde-bridge main.cpp)
+    target_link_libraries(sonde-bridge PRIVATE sonde_bridge_core)
+    set_target_properties(sonde-bridge PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+endif()

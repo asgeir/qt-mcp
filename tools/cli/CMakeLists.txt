@@ -5,6 +5,8 @@
 add_library(sonde_cli STATIC
     arguments.h
     arguments.cpp
+    bridgecommand.h
+    bridgecommand.cpp
     client.h
     client.cpp
     common.h
@@ -25,6 +27,8 @@ add_library(sonde_cli STATIC
     processstop.cpp
     project.h
     project.cpp
+    replaceprocess.h
+    replaceprocess.cpp
     run.h
     run.cpp
     trustcommand.h
@@ -33,7 +37,7 @@ add_library(sonde_cli STATIC
 target_include_directories(sonde_cli
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
-target_link_libraries(sonde_cli PUBLIC Qt6::Core Qt6::Network Sonde::Core)
+target_link_libraries(sonde_cli PUBLIC Qt6::Core Qt6::Network Sonde::Core sonde_bridge_core)
 target_compile_definitions(sonde_cli PRIVATE SONDE_VERSION_STRING="${PROJECT_VERSION}")
 
 # Named sonde-cli, so it can't clash with an application's own sonde target; the program is

@@ -14,7 +14,7 @@ import sys
 
 from mcptest import report, wait_for_port
 from smoke.common import DEMO, LOCAL, PORT, program
-from smoke.project import (compare_start_failures, run_example_configs, run_instances, run_launcher, run_old_names,
+from smoke.project import (compare_bridge_commands, compare_start_failures, run_example_configs, run_instances, run_launcher, run_old_names,
                            run_templates)
 from smoke.transports import run_bridge, run_http, run_reconnect
 
@@ -35,11 +35,13 @@ def main():
         demo.terminate()
         demo.wait(5)
     run_reconnect(env)
+    run_reconnect(env, cpp=True)
     run_launcher()
     run_launcher(cpp=True)
     run_instances()
     run_instances(cpp=True)
     compare_start_failures()
+    compare_bridge_commands()
     run_templates()
     run_old_names()
     run_example_configs()

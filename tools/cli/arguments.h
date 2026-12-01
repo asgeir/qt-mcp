@@ -30,6 +30,9 @@ struct ArgumentSpec
     QList<std::pair<QString, QString>> flags; ///< Each flag ("--all") and its help text.
     QString positional; ///< The name of its positional arguments ("names"), or empty for none.
     QList<ValueOption> values; ///< The options with a value, listed after the flags.
+    bool positionalOptional = false; ///< Whether it takes at most one positional argument
+    ///< (argparse's nargs="?") instead of any number.
+    QString positionalHelp; ///< The positional arguments' help text, or empty.
 };
 
 /// @brief The arguments read.
