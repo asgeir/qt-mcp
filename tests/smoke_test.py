@@ -28,8 +28,14 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def program(path):
-    """Absolute path of a program in the build directory (with .exe on Windows)."""
-    return os.path.abspath(os.path.join(BUILD, path)) + EXE
+    """Absolute path of a program in the build directory (with .exe on Windows). Exits with
+    what the directory holds instead if it isn't there, which says more than CreateProcess."""
+    full = os.path.abspath(os.path.join(BUILD, path)) + EXE
+    if not os.path.isfile(full):
+        folder = os.path.dirname(full)
+        found = sorted(os.listdir(folder)) if os.path.isdir(folder) else "(no such directory)"
+        sys.exit(f"smoke_test.py: {full} is missing. Was it built? {folder} holds: {found}")
+    return full
 
 
 def local_listening(name):
