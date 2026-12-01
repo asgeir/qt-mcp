@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(Sonde
-    VERSION 0.4.1
+    VERSION 0.5.0
     DESCRIPTION "Embeddable Model Context Protocol server for Qt applications"
     LANGUAGES CXX)
 

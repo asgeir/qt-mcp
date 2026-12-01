@@ -1,0 +1,124 @@
+# Changelog
+
+What changed in each release of Sonde (called QtMcp before 0.5). The design
+documents in [notes/design/](notes/design/README.md) say why.
+
+## 0.5.0 (2026-12-01)
+
+The project is now **Sonde** ("Sonde for Qt"), and almost every name a user
+sees has changed: the project, the CMake package, the C++ namespace and
+headers, the environment variables, the tools, the command-line tools and the
+project files. 0.5 still accepts every old name, with a note saying what to
+use instead. **0.6, released right after, removes them.** If you are on 0.4,
+upgrade to 0.5 first, follow its notes, then go to 0.6.
+
+### Upgrading from 0.4
+
+| What | 0.4 | 0.5 | Old name in 0.5 |
+|------|-----|-----|-----------------|
+| Project and repository | QtMcp, `asgeir/qt-mcp` | Sonde, `asgeir/sonde` | GitHub redirects |
+| CMake | `QtMcp::Widgets`, ... (`add_subdirectory`, FetchContent) | `Sonde::Widgets`, ...; also `find_package(Sonde 0.5)` | not kept |
+| C++ | `namespace QtMcp`, `<qtmcp/server.h>`, `QTMCP_*_EXPORT` | `namespace Sonde`, `<sonde/server.h>`, `SONDE_*_EXPORT` | not kept |
+| CMake options | `QTMCP_BUILD_*`, ... | `SONDE_BUILD_*`, ... | not kept |
+| Environment variables | `QTMCP_HTTP`, `QTMCP_LOCAL`, `QTMCP_TOKEN`, ... | `SONDE_HTTP`, `SONDE_LOCAL`, `SONDE_TOKEN`, ... | read when the new one isn't set, with a warning (also in `app_info`'s `notes`) |
+| Configuration directory | `~/.config/qtmcp/` | `~/.config/sonde/` | used while the new one doesn't exist; never moved |
+| In agent-made QML windows | `qtmcp` | `sonde` | both work; `ui_open` warns |
+| Template header | `// qtmcp-template` | `// sonde-template` | read, with a note |
+| Bridge program | `qtmcp-bridge` | `sonde-bridge` | not kept |
+| Command-line tools | `qtmcp-run`, `mcpcall.py`, `qtmcp-docker-bridge` | `sonde` (`sonde start`, `sonde call`, `sonde bridge --docker`, ...) | run `sonde`, with a note |
+| Project files | `.qtmcp-run.json`, `.qtmcp-run.local.json`, `.qtmcp-run/`, `.qtmcp/qml/` | `.sonde/config.json`, `.sonde/local.json`, `.sonde/state/`, `.sonde/qml/` | read, with a note; `sonde migrate` moves them |
+| Tools | `list_windows`, `screenshot`, `object_set_property`, `object_layout`, `list_actions`, `mouse_click`, `mouse_move`, `mouse_drag`, `mouse_scroll`, `key_press`, `type_text`, `wait_until`, `signal_trace`, `events_read`, `events_wait`, `ui_open_qml`, `qml_templates`, `qml_template_save`, `qml_template_delete` | `window_list`, `window_screenshot`, `object_set`, `layout_explain`, `action_list`, `input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text`, `state_wait`, `signal_trace_start`, `event_read`, `event_wait`, `ui_open`, `ui_template_list`, `ui_template_save`, `ui_template_delete` | accepted, not listed; the result says the new name |
+
+To upgrade a project: change the CMake target names, includes and namespace;
+run `sonde migrate` in the project (it moves the files with `git mv`, and keeps
+your template trust grants); change `qtmcp-run` to `sonde` in IDE
+configurations, `.mcp.json` and agent instructions; and rename any `QTMCP_`
+variables you set. Then run the application once and read the notes it prints.
+
+### Added
+
+- **Installing as a CMake package** ([0025](notes/design/0025-installing-as-a-package.md)):
+  `cmake --install` installs the libraries, headers, package files,
+  `sonde-bridge`, `sonde` and the files they read, and an application uses
+  `find_package(Sonde 0.5 REQUIRED COMPONENTS Widgets)`. Static and shared,
+  Debug and Release (side by side on Windows), relocatable.
+- **The `sonde` command** ([0028](notes/design/0028-one-command-and-one-directory.md)):
+  everything `qtmcp-run`, `mcpcall.py` and `qtmcp-docker-bridge` did, as
+  subcommands; `sonde TOOL` calls a tool; `sonde migrate`; `sonde --version`;
+  `sonde-NAME` from `PATH` for commands it doesn't know.
+- **`.sonde/`,** one directory for a project's files, which ignores its own
+  machine-specific files.
+- **Continuous integration** on Linux (Qt 6.8, GCC), macOS (Qt 6.12) and
+  Windows (Qt 6.8, MSVC), with lint, the Docker test, and an application
+  built against each install ([0024](notes/design/0024-continuous-integration.md)).
+- **`app_info`** reports `toolCatalogue` (2), `sondeVersion`, and `notes`
+  for old names in use.
+
+### Changed
+
+- **Tool names are `<group>_<verb>`,** in twelve groups that match the install
+  functions ([0027](notes/design/0027-tool-names-and-token-cost.md)).
+- **The tool list costs 20% fewer tokens** (about 9,700 to 7,750 per
+  session): ideas the tools share are explained once, in the server's
+  instructions, and every description is shorter. A unit test keeps the list
+  within a budget. The guide lists what each group costs.
+- **`XDG_CONFIG_HOME`** now applies on Windows too, when it is set.
+- `Schema::property()` and the other schema builders leave out an empty
+  description.
+
+### Fixed
+
+- `model_locate` on a Qt Quick view whose model had just changed said the row
+  wasn't shown: the view hadn't laid out its model yet.
+- On Windows, `qtmcp-run status` killed the application it asked about
+  (`os.kill(pid, 0)` is `TerminateProcess` there); `stop` now ends the process
+  tree, and a reused pid is told apart by its start time.
+- On Windows, the command-line tools and the application computed different
+  instance keys, so `{instance}` endpoints and trust grants didn't work: the
+  separators differed, and so did paths with 8.3 short names (`RUNNER~1`).
+- The installed `sonde-bridge` couldn't find a Qt outside the system paths:
+  the install now keeps an RPATH to Qt's library directory.
+- The GCC build with strict warnings failed on shadowed names in tests.
+- Several tests assumed timings that a busy machine doesn't keep (a fixed
+  wait, a port shared with a parallel copy, a callback on another thread).
+
+## 0.4.1 (2026-11-30)
+
+- Clicking a QML item in an agent-made window of a Qt Widgets application
+  works ("is not shown in a window" before).
+- The widgets-to-QML walkthrough, with the parts-bin example.
+
+## 0.4.0 (2026-11-30)
+
+- A library of QML templates for `ui_open_qml`, in the project and the user's
+  configuration directory, opened by name once the user trusts their files
+  ([0023](notes/design/0023-qml-template-library.md)).
+- `signal_trace`: every signal a subtree emits while you act, without naming
+  them first ([0021](notes/design/0021-signal-traces.md)).
+- `qml_binding`: which properties are bound now, to find a binding an
+  assignment broke ([0022](notes/design/0022-qml-binding-inspection.md)).
+
+## 0.3.0 (2026-11-30)
+
+- Input tools wait for scrolling views to stop before replying, and
+  `screenshot` names the popups it can't show
+  ([0020](notes/design/0020-scrolling-views-and-popup-windows.md)).
+
+## 0.2.1 (2026-11-30)
+
+- Sonde's own targets build with strict warnings as errors, and the warnings
+  they found are fixed.
+
+## 0.2.0 (2026-11-30)
+
+- `{instance}` ports avoid clashes between checkouts, and two key mismatches
+  between the application and `qtmcp-run` are fixed
+  ([0019](notes/design/0019-avoiding-port-clashes.md)).
+
+## 0.1.0 (2026-11-30)
+
+The first tagged version: the server (Streamable HTTP and a local socket, on
+the main thread or a worker), the object, window, input, model, state, layout,
+action, signal and QML tools, events and stall detection, `qtmcp-bridge`,
+`qtmcp-run` and `mcpcall.py`, `{instance}` endpoints for several checkouts,
+the container workflow, hardening and fuzzing, and the walkthroughs.
