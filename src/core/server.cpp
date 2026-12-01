@@ -506,7 +506,7 @@ void ServerPrivate::runOnIo(const std::function<void()> &fn) const
     // queued call copies it after any lock we could hold; found by the chaos test, design
     // 0029). The promise orders fn's writes before we read them.
     std::promise<void> done;
-    std::future<void> finished = done.get_future();
+    const std::future<void> finished = done.get_future();
     {
         const std::scoped_lock lock(HomeLink::handOverMutex());
         QMetaObject::invokeMethod(

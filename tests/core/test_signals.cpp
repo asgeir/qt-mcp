@@ -183,7 +183,7 @@ TEST_F(SignalTest, WatchingDestroyedNamesTheObjectByItsId)
 {
     // Found by the chaos test (design 0029): the argument of destroyed(QObject*) is the object
     // being destroyed, and taking a QPointer to it was a use-after-free (AddressSanitizer).
-    auto *temp = new TestObject(object, QStringLiteral("doomed"));
+    const auto *temp = new TestObject(object, QStringLiteral("doomed"));
     const QString id = ObjectTree::idFor(temp);
     const QJsonObject w = watch(QStringLiteral("doomed"), QStringLiteral("destroyed(QObject*)"));
     ASSERT_FALSE(w.isEmpty());
