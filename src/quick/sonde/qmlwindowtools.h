@@ -27,7 +27,7 @@ namespace Sonde {
 /// other tools work on the windows' items, but not QML debugging.
 ///
 /// Windows can also be saved as named templates, in the project library
-/// (`.qtmcp/qml/` in the checkout) or the user library (`~/.config/sonde/qml/`),
+/// (`.sonde/qml/` in the checkout) or the user library (`~/.config/sonde/qml/`),
 /// and opened again by name. A template opens only if the user trusts its
 /// files' content: see QmlTemplateTrust and design 0023.
 ///

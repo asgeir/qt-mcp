@@ -79,7 +79,7 @@ protected:
     /// @brief Uses the project library of checkout @p checkout.
     void useProject(const QString &checkout)
     {
-        const QString dir = tmp.filePath(checkout + QStringLiteral("/.qtmcp/qml"));
+        const QString dir = tmp.filePath(checkout + QStringLiteral("/.sonde/qml"));
         QDir().mkpath(dir);
         qputenv("SONDE_QML_LIBRARY", dir.toUtf8());
     }
@@ -87,7 +87,7 @@ protected:
     /// @brief The project library of checkout @p checkout.
     QString projectDir(const QString &checkout = QStringLiteral("a")) const
     {
-        return tmp.filePath(checkout + QStringLiteral("/.qtmcp/qml"));
+        return tmp.filePath(checkout + QStringLiteral("/.sonde/qml"));
     }
     /// @brief The user library.
     QString userDir() const { return tmp.filePath(QStringLiteral("config/sonde/qml")); }
@@ -458,4 +458,24 @@ TEST_F(QmlTemplateTest, TheOldHeaderLineIsStillRead)
             << listing.toStdString();
     EXPECT_TRUE(listing.contains(QStringLiteral("change it to '// sonde-template'")))
             << listing.toStdString();
+}
+
+TEST_F(QmlTemplateTest, TheOldProjectLibraryIsFoundUntilItIsMoved)
+{
+    // Design 0028: .qtmcp/qml is found by searching, as .sonde/qml is, with a note.
+    const QString oldRoot = tmp.filePath(QStringLiteral("older-checkout"));
+    writeFile(oldRoot + QStringLiteral("/.qtmcp/qml/kept.qml"), checkTemplate());
+    qunsetenv("SONDE_QML_LIBRARY");
+    const QString before = QDir::currentPath();
+    ASSERT_TRUE(QDir::setCurrent(oldRoot));
+    const QJsonObject r = call(QStringLiteral("ui_template_list"));
+    QDir::setCurrent(before);
+    const QString library = r.value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("projectLibrary"))
+                                    .toString();
+    EXPECT_TRUE(library.endsWith(QStringLiteral("/older-checkout/.qtmcp/qml")))
+            << library.toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("run `sonde migrate`")))
+            << resultText(r).toStdString();
 }

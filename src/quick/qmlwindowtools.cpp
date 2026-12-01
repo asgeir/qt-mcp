@@ -252,8 +252,8 @@ QJsonObject listJson(const LibraryFile &f)
 QString projectLibraryLine(const Locations &where)
 {
     if (where.project.isEmpty()) {
-        return QStringLiteral("Project library: none (no checkout, a directory with .qtmcp, "
-                              ".qtmcp-run.json or .git, above the executable or the working "
+        return QStringLiteral("Project library: none (no checkout, a directory with .sonde "
+                              "or .git, above the executable or the working "
                               "directory; set SONDE_QML_LIBRARY)");
     }
     return QStringLiteral("Project library: %1 (%2%3)")
@@ -437,10 +437,15 @@ public:
                                 { QStringLiteral("trustFile"), where.trustFile },
                                 { QStringLiteral("templates"), templatesJson },
                                 { QStringLiteral("components"), componentsJson } };
-        if (!where.configNote.isEmpty()) {
-            text += QStringLiteral("\n\nNote: ") + where.configNote;
-            structured.insert(QStringLiteral("notes"), QJsonArray{ where.configNote });
+        QJsonArray notes;
+        for (const QString &note : { where.configNote, where.projectNote }) {
+            if (!note.isEmpty()) {
+                text += QStringLiteral("\n\nNote: ") + note;
+                notes.append(note);
+            }
         }
+        if (!notes.isEmpty())
+            structured.insert(QStringLiteral("notes"), notes);
         return ToolResult::text(text).setStructuredContent(structured);
     }
 
@@ -1153,7 +1158,7 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
     addLibraryTools(server, windows);
     server.appendInstructions(QStringLiteral(
             "ui_open shows a window you write in QML inside the application, bound to live "
-            "objects. Saved windows are templates, in a library: 'project' (.qtmcp/qml/ in the "
+            "objects. Saved windows are templates, in a library: 'project' (.sonde/qml/ in the "
             "checkout, committed with the code) or 'user' (~/.config/sonde/qml/, for windows that "
             "suit any application). A template's name is lower case, digits and '-'; a component "
             "(in components/, imported with import \"components\") has a QML type name such as "

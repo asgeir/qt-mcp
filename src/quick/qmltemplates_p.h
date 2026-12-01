@@ -42,7 +42,7 @@ constexpr qsizetype kMaxFileBytes = qsizetype{ 256 } * 1024;
 
 /// @brief The two libraries.
 enum class Library {
-    Project, ///< `.qtmcp/qml/` in the checkout.
+    Project, ///< `.sonde/qml/` in the checkout.
     User, ///< `sonde/qml/` in the user's configuration directory.
 };
 
@@ -86,6 +86,7 @@ struct Locations
     QString user; ///< The user library's directory (may not exist yet).
     QString trustFile; ///< The trust store's file (may not exist yet).
     QString configNote; ///< Set when the old configuration directory is in use (design 0026).
+    QString projectNote; ///< Set when the project library has its old name (design 0028).
 
     /// @brief The directory of @p library (empty for a project library that wasn't found).
     QString directory(Library library) const

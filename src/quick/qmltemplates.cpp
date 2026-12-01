@@ -313,22 +313,41 @@ Locations locate()
         { QCoreApplication::applicationDirPath(), QStringLiteral("above the executable") },
         { QDir::currentPath(), QStringLiteral("above the working directory") },
     };
-    const auto hasLibrary = [](const QDir &d) {
-        return QFileInfo(d.filePath(QStringLiteral(".qtmcp/qml"))).isDir();
+    // An existing library first (the old .qtmcp/qml until 0.6, design 0028), then the
+    // checkout's root, where a new library goes.
+    struct Search
+    {
+        std::function<bool(const QDir &)> matches; ///< Whether a directory is the one.
+        QString library; ///< The library, relative to that directory.
+        bool old; ///< Whether that is the name before 0.5.
     };
-    const auto isCheckout = [](const QDir &d) {
-        return d.exists(QStringLiteral(".qtmcp")) || d.exists(QStringLiteral(".qtmcp-run.json"))
-                || d.exists(QStringLiteral(".git"));
+    const QList<Search> searches{
+        { [](const QDir &d) { return QFileInfo(d.filePath(QStringLiteral(".sonde/qml"))).isDir(); },
+          QStringLiteral("/.sonde/qml"), false },
+        { [](const QDir &d) { return QFileInfo(d.filePath(QStringLiteral(".qtmcp/qml"))).isDir(); },
+          QStringLiteral("/.qtmcp/qml"), true },
+        { [](const QDir &d) {
+             return d.exists(QStringLiteral(".sonde")) || d.exists(QStringLiteral(".git"))
+                     || d.exists(QStringLiteral(".qtmcp"))
+                     || d.exists(QStringLiteral(".qtmcp-run.json"));
+         },
+          QStringLiteral("/.sonde/qml"), false },
     };
-    for (const auto &matches : { std::function<bool(const QDir &)>(hasLibrary),
-                                 std::function<bool(const QDir &)>(isCheckout) }) {
+    for (const Search &search : searches) {
         for (const auto &[start, how] : starts) {
-            const QString root = searchUp(start, matches);
+            const QString root = searchUp(start, search.matches);
             if (root.isEmpty())
                 continue;
             where.checkoutRoot = canonicalOrClean(root);
-            where.project = where.checkoutRoot + QStringLiteral("/.qtmcp/qml");
+            where.project = where.checkoutRoot + search.library;
             where.projectFoundBy = how;
+            if (search.old) {
+                where.projectNote =
+                        QStringLiteral("the project library %1 has its name from before Sonde "
+                                       "0.5, read until 0.6: run `sonde migrate` to move it to "
+                                       ".sonde/qml")
+                                .arg(where.project);
+            }
             return where;
         }
     }
