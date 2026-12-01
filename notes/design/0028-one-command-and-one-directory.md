@@ -170,6 +170,12 @@ One Python file, `tools/sonde`, standard library only, installed in `bin/`
   diverged more than once. It keeps the same commands, so it was left for
   after 0.6.
 
+- **0.6 removed the old scripts and the old project layout.** `sonde`
+  refuses a project that still has `.qtmcp-run.json`, naming `sonde
+  migrate`, which stays: it is how a project set up before 0.5 gets to 0.6.
+  The library no longer looks for `.qtmcp/qml` or the old checkout markers.
+  Removed in "Remove the old scripts and the old project layout from sonde" (2026-12-01) and "Remove the library's old names: QTMCP_ variables, tools and QML names" (2026-12-01).
+
 ## Alternatives considered
 
 - **A Python package** (`tools/sonde/` with modules): easier to split up,

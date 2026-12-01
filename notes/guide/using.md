@@ -57,7 +57,7 @@ Or fetch it at configure time:
 include(FetchContent)
 FetchContent_Declare(sonde
     GIT_REPOSITORY https://github.com/asgeir/sonde.git
-    GIT_TAG        v0.5.0)
+    GIT_TAG        v0.6.0)
 FetchContent_MakeAvailable(sonde)
 ```
 
@@ -81,7 +81,7 @@ cmake --install sonde/build --prefix ~/opt/sonde
 
 ```cmake
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
-find_package(Sonde 0.5 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
+find_package(Sonde 0.6 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
 ```
 
 Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to know:
@@ -91,8 +91,8 @@ Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to kno
 - **Find Qt first.** Sonde's package then finds the same Qt for its
   components, and checks it is at least the version Sonde was built with:
   Sonde built against Qt 6.12 can't be used with Qt 6.8.
-- **The version you ask for must match the minor version** (`0.5` finds
-  0.5.x, not 0.6). Until 1.0, a minor release may change the API.
+- **The version you ask for must match the minor version** (`0.6` finds
+  0.6.x, not 0.7). Until 1.0, a minor release may change the API.
 - **On Windows, install a Debug and a Release build into the same prefix.**
   MSVC can't link a debug library into a release application, so Debug
   libraries are named with a `d` (`SondeCored.lib`), as Qt's are, and CMake
@@ -219,13 +219,9 @@ The two demo applications are complete examples:
 
 It returns `true` if at least one listener started.
 
-**Old names.** Before 0.5, Sonde was called QtMcp, and its variables started
-with `QTMCP_`. Until 0.6, a `QTMCP_` variable is still read when the `SONDE_`
-one isn't set, with a warning on Qt's log and in `app_info`'s `notes`. The same
-goes for the old configuration directory (`~/.config/qtmcp`), the `qtmcp`
-object in [agent-made QML windows](#windows-the-agent-writes-in-qml), and the
-`// qtmcp-template` header line. See
-[design 0026](../design/0026-renaming-to-sonde.md).
+**Coming from QtMcp (0.4 or earlier)?** Its variables started with `QTMCP_`,
+and they are no longer read: use the `SONDE_` names. The
+[changelog](../../CHANGELOG.md#upgrading-from-04) lists every renamed thing.
 
 **Several checkouts.** In a development setup with several checkouts of the
 same project, such as git worktrees, `{instance}` gives each its own
@@ -406,8 +402,8 @@ call only the install functions it wants. Measured for 0.5:
 Ideas several tools share, such as object specs and how input targets an
 object, are explained once, in the server's MCP instructions (about 700
 tokens), not in every tool. A unit test (`tests/gui/test_catalogue.cpp`) keeps
-the whole list within a budget. Tools were renamed in 0.5; the old names
-(`list_windows`, `mouse_click`, ...) still work until 0.6, unlisted. See
+the whole list within a budget. Tools were renamed in 0.5 (the
+[changelog](../../CHANGELOG.md#upgrading-from-04) has the old names). See
 [design 0027](../design/0027-tool-names-and-token-cost.md).
 
 ### Which tool answers my question?

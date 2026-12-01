@@ -156,6 +156,11 @@ working.
   warnings only showed when Doxygen was run directly. Worth a look in
   `check.py`: a crash that repeats should be reported as such.
 
+- **0.6 removed the old names,** right after 0.5, so that new users don't
+  start with them: the `QTMCP_` variables (and `app_info`'s notes about
+  them), `~/.config/qtmcp`, the `qtmcp` object in QML windows and the
+  `// qtmcp-template` header. Removed in "Remove the library's old names: QTMCP_ variables, tools and QML names" (2026-12-01).
+
 ## Alternatives considered
 
 - **Keeping QtMcp and asking The Qt Company** (brand@qt.io): possible, but it

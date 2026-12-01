@@ -59,7 +59,7 @@ spike (red).*
 
 ```cmake
 add_subdirectory(sonde)            # or FetchContent, or an installed Sonde:
-# find_package(Sonde 0.5 REQUIRED COMPONENTS Widgets)
+# find_package(Sonde 0.6 REQUIRED COMPONENTS Widgets)
 target_link_libraries(myapp PRIVATE Sonde::Widgets)   # or Sonde::Quick / Sonde::Gui / Sonde::Core
 ```
 
@@ -119,7 +119,8 @@ sit in separate libraries, so you link only what your app already uses.
 ## Documentation
 
 This README is a quick overview. What changed in each release is in
-[CHANGELOG.md](CHANGELOG.md); upgrading from 0.4 (QtMcp) is covered there. The
+[CHANGELOG.md](CHANGELOG.md); upgrading from 0.4 (QtMcp) is covered there (go
+through 0.5). The
 full guides live in [notes/](notes/README.md):
 
 - [Using the library](notes/guide/using.md)
@@ -135,8 +136,7 @@ full guides live in [notes/](notes/README.md):
 
 Tool names are `<group>_<verb>`. Each group comes from one install function, so
 an application can leave out what it doesn't use (see
-[design 0027](notes/design/0027-tool-names-and-token-cost.md); the names before
-0.5 still work until 0.6).
+[design 0027](notes/design/0027-tool-names-and-token-cost.md)).
 
 | Group | Tools | What they do |
 |-------|-------|--------------|

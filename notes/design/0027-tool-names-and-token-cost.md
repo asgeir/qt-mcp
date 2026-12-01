@@ -248,6 +248,9 @@ budget" (2026-12-01). Where it differs from the design above:
 - **The groups' cost** is in [using.md](../guide/using.md#groups-and-what-they-cost),
   for applications that install only some.
 
+- **0.6 removed the old tool names:** a call by one is an unknown tool, as
+  for any other name. Removed in "Remove the library's old names: QTMCP_ variables, tools and QML names" (2026-12-01).
+
 ## Alternatives considered
 
 - **A version in every name** (`v2_window_list`): it costs tokens in every

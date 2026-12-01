@@ -3,6 +3,30 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## 0.6.0 (2026-12-01)
+
+The names from before 0.5 are gone, so that Sonde starts clean for new users.
+Everything else is as in 0.5. **Coming from 0.4 (QtMcp)? Upgrade to 0.5
+first**, and follow the notes it prints: 0.6 no longer recognises the old
+names, so it can't tell you about them. The table in
+[Upgrading from 0.4](#upgrading-from-04) has every rename.
+
+### Removed
+
+- The `QTMCP_` environment variables (use `SONDE_HTTP`, `SONDE_LOCAL`, ...),
+  and `app_info`'s `notes` about them.
+- The 19 tool names from before 0.5 (`list_windows`, `mouse_click`, ...): a
+  call by one is an unknown tool.
+- `~/.config/qtmcp` (use `~/.config/sonde`, by renaming the directory).
+- The `qtmcp` object in agent-made QML windows (use `sonde`), and the
+  `// qtmcp-template` header line (use `// sonde-template`).
+- `qtmcp-run`, `mcpcall.py` and `qtmcp-docker-bridge` (use `sonde`).
+- The old project files: `sonde` refuses a project with `.qtmcp-run.json`
+  and names `sonde migrate`, which moves it to `.sonde/`. The library no
+  longer looks for `.qtmcp/qml`.
+
+`sonde migrate` stays, for projects set up before 0.5.
+
 ## 0.5.0 (2026-12-01)
 
 The project is now **Sonde** ("Sonde for Qt"), and almost every name a user

@@ -88,7 +88,6 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
 | `tools/bridge/main.cpp` | `sonde-bridge` |
 | `tools/sonde` | The `sonde` command (Python, standard library only; design 0028): builds, (re)starts and stops an application for an agent and waits until Sonde listens; the bridge for this checkout, or into a container; calling tools by hand; trusting templates; `migrate` (see [agent-loop.md](agent-loop.md)) |
-| `tools/qtmcp-run`, `tools/mcpcall.py`, `tools/qtmcp-docker-bridge` | The names before 0.5, which run `sonde`; removed in 0.6 |
 | `templates/` | Files for users to copy: `sonde-config.json` (for `.sonde/config.json`), VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. |

@@ -63,8 +63,7 @@ gets a socket and port of its own: see [Several checkouts](#several-checkouts).
 > [0028](../design/0028-one-command-and-one-directory.md)). Run `sonde migrate`
 > in your project to move `.qtmcp-run.json`, `.qtmcp-run.local.json` and
 > `.qtmcp/qml/` there (with `git mv`, keeping your trust grants), then change
-> `qtmcp-run` to `sonde` in your IDE configurations and `.mcp.json`. The old
-> names keep working until 0.6, with a note.
+> `qtmcp-run` to `sonde` in your IDE configurations and `.mcp.json`.
 
 ### 1. Make debug builds listen when asked
 
