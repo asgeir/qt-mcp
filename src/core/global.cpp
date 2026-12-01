@@ -13,13 +13,12 @@ const char *version()
 
 namespace Detail {
 
-void badExpectedAccess(const char *what, const QString &message)
+void badExpectedAccess(const char *what, const QString &problem)
 {
     // std::expected throws bad_expected_access here. Sonde is built without relying on
     // exceptions, and asking an error for its value is a bug in the caller, so stop
     // loudly, with the error that was ignored (design 0031).
-    qFatal("%s called on an error%s%s", what, message.isEmpty() ? "" : ": ",
-           qUtf8Printable(message));
+    qFatal("%s %s", what, qUtf8Printable(problem));
 }
 
 } // namespace Detail

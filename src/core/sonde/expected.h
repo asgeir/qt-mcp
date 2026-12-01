@@ -81,7 +81,8 @@ inline Unexpected<Error> notHandled()
 
 namespace Detail {
 /// @brief Stops the program: value() or error() was asked of the wrong alternative.
-[[noreturn]] SONDE_CORE_EXPORT void badExpectedAccess(const char *what, const QString &message);
+///        @p what is the function, @p problem what was wrong.
+[[noreturn]] SONDE_CORE_EXPORT void badExpectedAccess(const char *what, const QString &problem);
 } // namespace Detail
 
 /// @brief A value of type @p T, or an error of type @p E, as std::expected.
@@ -193,7 +194,9 @@ private:
     void check() const
     {
         if (!has_value())
-            Detail::badExpectedAccess("Sonde::Expected::value()", messageOf(*std::get_if<1>(&m_v)));
+            Detail::badExpectedAccess("Sonde::Expected::value()",
+                                      QStringLiteral("called on an error: ")
+                                              + messageOf(*std::get_if<1>(&m_v)));
     }
     /// @brief The value, asserting that there is one.
     const T *valuePointer() const
@@ -280,9 +283,12 @@ public:
     {
         if (m_error) {
             if constexpr (std::is_same_v<E, Error>) {
-                Detail::badExpectedAccess("Sonde::Expected<void>::value()", m_error->message);
+                Detail::badExpectedAccess("Sonde::Expected<void>::value()",
+                                          QStringLiteral("called on an error: ")
+                                                  + m_error->message);
             } else {
-                Detail::badExpectedAccess("Sonde::Expected<void>::value()", { });
+                Detail::badExpectedAccess("Sonde::Expected<void>::value()",
+                                          QStringLiteral("called on an error"));
             }
         }
     }
@@ -292,23 +298,29 @@ public:
         Q_ASSERT_X(has_value(), "Sonde::Expected<void>::operator*", "it holds an error");
     }
 
-    /// @brief The error; it must hold one.
+    /// @brief The error; it must hold one (stops the program if it succeeded).
     const E &error() const &
     {
-        Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
-        return m_error.value(); // checked: an error() on success is a bug
+        if (!m_error) // asking success for its error is a bug
+            Detail::badExpectedAccess("Sonde::Expected<void>::error()",
+                                      QStringLiteral("called on success"));
+        return *m_error;
     }
-    /// @brief The error; it must hold one.
+    /// @brief The error; it must hold one (stops the program if it succeeded).
     E &error() &
     {
-        Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
-        return m_error.value();
+        if (!m_error) // asking success for its error is a bug
+            Detail::badExpectedAccess("Sonde::Expected<void>::error()",
+                                      QStringLiteral("called on success"));
+        return *m_error;
     }
-    /// @brief The error, moved out; it must hold one.
+    /// @brief The error, moved out; it must hold one (stops the program if it succeeded).
     E &&error() &&
     {
-        Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
-        return std::move(m_error).value();
+        if (!m_error) // asking success for its error is a bug
+            Detail::badExpectedAccess("Sonde::Expected<void>::error()",
+                                      QStringLiteral("called on success"));
+        return std::move(*m_error);
     }
 
 private:

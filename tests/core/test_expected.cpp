@@ -147,6 +147,12 @@ TEST(ExpectedVoidDeathTest, ValueOfAnErrorStopsLoudly)
     EXPECT_DEATH(e.value(), "refused");
 }
 
+TEST(ExpectedVoidDeathTest, ErrorOfASuccessStopsLoudly)
+{
+    const Expected<void> e;
+    EXPECT_DEATH((void)e.error(), "called on success");
+}
+
 // --- PrivatePtr ----------------------------------------------------------
 
 static_assert(std::is_same_v<decltype(std::declval<PrivatePtr<int> &>().get()), int *>);
