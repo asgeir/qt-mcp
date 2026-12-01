@@ -422,3 +422,26 @@ TEST_F(QmlTemplateTest, TrustFileCanBeChosen)
     EXPECT_EQ(info.value(QStringLiteral("projectFoundBy")).toString(),
               QStringLiteral("SONDE_QML_LIBRARY"));
 }
+
+TEST_F(QmlTemplateTest, TheOldConfigurationDirectoryIsUsedUntilTheNewOneExists)
+{
+    // Design 0026: ~/.config/qtmcp is read while ~/.config/sonde doesn't exist, and never moved.
+    const QString oldUser = tmp.filePath(QStringLiteral("config/qtmcp/qml"));
+    writeFile(oldUser + QStringLiteral("/kept.qml"), checkTemplate());
+    const QJsonObject r = call(QStringLiteral("qml_templates"));
+    const QJsonObject s = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(s.value(QStringLiteral("userLibrary")).toString(), oldUser);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("using the old configuration directory")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("- kept (user")));
+
+    QDir().mkpath(tmp.filePath(QStringLiteral("config/sonde")));
+    const QJsonObject after = call(QStringLiteral("qml_templates"));
+    EXPECT_EQ(after.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("userLibrary"))
+                      .toString(),
+              userDir());
+    EXPECT_FALSE(resultText(after).contains(QStringLiteral("old configuration directory")));
+    EXPECT_TRUE(QFileInfo::exists(oldUser + QStringLiteral("/kept.qml"))); // not moved
+}

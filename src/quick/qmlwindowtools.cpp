@@ -421,19 +421,23 @@ public:
             (f.component ? componentsJson : templatesJson).append(listJson(f));
         }
         const QString none = QStringLiteral("- none");
-        const QString text =
+        QString text =
                 QStringLiteral("%1\nUser library: %2\nTrust file: %3\n\nTemplates (open one "
                                "with ui_open_qml {\"template\": \"<name>\"}):\n%4\n\nComponents "
                                "(templates import them with `import \"components\"`):\n%5")
                         .arg(projectLibraryLine(where), where.user, where.trustFile,
                              templates.isEmpty() ? none : templates.join(u'\n'),
                              components.isEmpty() ? none : components.join(u'\n'));
-        return ToolResult::text(text).setStructuredContent(
-                { { QStringLiteral("projectLibrary"), where.project },
-                  { QStringLiteral("userLibrary"), where.user },
-                  { QStringLiteral("trustFile"), where.trustFile },
-                  { QStringLiteral("templates"), templatesJson },
-                  { QStringLiteral("components"), componentsJson } });
+        QJsonObject structured{ { QStringLiteral("projectLibrary"), where.project },
+                                { QStringLiteral("userLibrary"), where.user },
+                                { QStringLiteral("trustFile"), where.trustFile },
+                                { QStringLiteral("templates"), templatesJson },
+                                { QStringLiteral("components"), componentsJson } };
+        if (!where.configNote.isEmpty()) {
+            text += QStringLiteral("\n\nNote: ") + where.configNote;
+            structured.insert(QStringLiteral("notes"), QJsonArray{ where.configNote });
+        }
+        return ToolResult::text(text).setStructuredContent(structured);
     }
 
     /// @brief The qml_template_save tool.

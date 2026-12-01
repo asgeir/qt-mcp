@@ -90,7 +90,11 @@ constexpr QStringView kEverywhere = u"everywhere";
 /// @brief Sonde's configuration directory: `$XDG_CONFIG_HOME/sonde` if that is set to an
 ///        absolute path (on every platform), otherwise `~/.config/sonde` (Linux and macOS
 ///        alike) or `%LOCALAPPDATA%/sonde` (Windows).
-QString configDirectory()
+///
+/// Until 0.6 (design 0026): if that doesn't exist and the old `qtmcp` directory beside it
+/// does, the old one, with @p note saying so. It is never moved: it holds the user's trust
+/// decisions.
+QString configDirectory(QString *note)
 {
     const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
     QString base;
@@ -103,7 +107,15 @@ QString configDirectory()
         base = QDir::homePath() + QStringLiteral("/.config");
 #endif
     }
-    return QDir::cleanPath(base + QStringLiteral("/sonde"));
+    const QString current = QDir::cleanPath(base + QStringLiteral("/sonde"));
+    const QString old = QDir::cleanPath(base + QStringLiteral("/qtmcp"));
+    if (!QFileInfo::exists(current) && QFileInfo(old).isDir()) {
+        *note = QStringLiteral("using the old configuration directory %1, until Sonde 0.6: rename "
+                               "it to %2 to keep its templates and trust decisions")
+                        .arg(old, current);
+        return old;
+    }
+    return current;
 }
 
 /// @brief @p path made canonical if it exists, otherwise only absolute and clean.
@@ -276,7 +288,7 @@ QString Locations::scopeKey() const
 Locations locate()
 {
     Locations where;
-    const QString config = configDirectory();
+    const QString config = configDirectory(&where.configNote);
     where.user = config + QStringLiteral("/qml");
     const QString trustFile = Environment::string("SONDE_TRUST_FILE");
     where.trustFile = trustFile.isEmpty() ? config + QStringLiteral("/trust.json")

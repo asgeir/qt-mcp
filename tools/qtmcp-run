@@ -769,7 +769,14 @@ def config_dir():
         base = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
     else:
         base = os.path.join(os.path.expanduser("~"), ".config")
-    return os.path.join(base, "sonde")
+    current, old = os.path.join(base, "sonde"), os.path.join(base, "qtmcp")
+    if not os.path.exists(current) and os.path.isdir(old):
+        # Until Sonde 0.6, as the application does (design 0026). Never moved: it holds the
+        # user's trust decisions.
+        print(f"note: using the old configuration directory {old}, until Sonde 0.6: rename it to "
+              f"{current} to keep its templates and trust decisions", file=sys.stderr)
+        return old
+    return current
 
 
 def project_library():

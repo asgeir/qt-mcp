@@ -84,6 +84,7 @@ struct Locations
     QString projectFoundBy; ///< How the project library was found, for the reply.
     QString user; ///< The user library's directory (may not exist yet).
     QString trustFile; ///< The trust store's file (may not exist yet).
+    QString configNote; ///< Set when the old configuration directory is in use (design 0026).
 
     /// @brief The directory of @p library (empty for a project library that wasn't found).
     QString directory(Library library) const
