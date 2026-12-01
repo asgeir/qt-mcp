@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
+| **Implemented in** | "Install QtMcp as a CMake package" (2026-12-01), "Keep Qt's RPATH in an install, and resolve short Windows paths as qtmcp-run does" (2026-12-01) |
 | **Related** | [0007](0007-limits-hardening-fuzzing.md) (release builds), [0010](0010-agent-loop.md) (`qtmcp-run`, `qtmcp-bridge`), [0024](0024-continuous-integration.md) (CI) |
 
 ## Summary
