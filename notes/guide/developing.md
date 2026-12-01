@@ -141,11 +141,17 @@ hooks.
 - **Why a job failed** is on the run's summary page: `check.py` also prints a
   failing step's output as an error annotation there. The full logs need a
   GitHub sign-in.
-- **Flaky tests warn, and don't fail.** When unit tests fail, `check.py` runs
-  the failed ones again on their own. If they pass, the step passes with a
-  "Flaky tests" warning (an annotation in CI) that names them. A test that
-  fails again fails the step. This applies to the hooks too. Fix a flaky test
-  when it shows up: it usually waits for something too briefly under load.
+- **A test that fails now and then is a bug, not noise.** When unit tests
+  fail, `check.py` shows each failed test's own output, then runs the failed
+  ones again on their own. The step fails either way. If they pass the second
+  time, it says so: look for a timing assumption, in the test or in the
+  code. So far each has been one:
+  - a fixed wait (`QTest::qWait(50)`) for something that takes longer on a
+    busy machine. Wait for the condition with `waitUntil()` instead, or
+    better, make the code under test not need the wait;
+  - a port or file that a test running at the same time also uses. ctest
+    runs each test and its `QTMCP_THREADED` copy in parallel;
+  - a callback that runs on another thread, or later, than the test assumed.
 - **The smoke test has a time limit** of 5 minutes, after which it is ended
   with everything it started. In CI its output goes to the log as it runs.
 - **Not in CI:** coverage, the sanitizers and the fuzzers. Run them yourself

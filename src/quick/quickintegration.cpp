@@ -371,6 +371,10 @@ public:
         // TableView takes a QModelIndex; ListView and GridView take a row.
         const bool table = view->inherits("QQuickTableView");
         const QVariant arg = table ? QVariant::fromValue(index) : QVariant(index.row());
+        // A view whose model just changed has not laid it out yet: there are no delegates
+        // to find, and nothing to scroll. Finish that layout first (ListView, GridView and
+        // TableView all have forceLayout()).
+        QMetaObject::invokeMethod(view, "forceLayout");
         if (scroll) {
             positionAt(view, arg, table);
             // TableView applies the new position at its next polish; lay out now so the

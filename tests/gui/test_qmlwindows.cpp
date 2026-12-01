@@ -279,8 +279,13 @@ TEST_F(QmlWindowTest, EventSourcesAddedLaterReachTheQml)
     ASSERT_FALSE(w.isNull());
     auto *late = new EventSource(QStringLiteral("late"));
     server.addEventSource(late);
-    QTest::qWait(1200);
-    late->emitEvent(LogLevel::Info, QStringLiteral("added afterwards"));
-    EXPECT_EQ(child(w, "lateSink")->property("last").toString(),
-              QStringLiteral("added afterwards"));
+    // Open windows look for new sources once a second: keep emitting until one gets through,
+    // rather than assume how long that takes on a busy machine.
+    QObject *sink = child(w, "lateSink");
+    EXPECT_TRUE(waitUntil(
+            [&] {
+                late->emitEvent(LogLevel::Info, QStringLiteral("added afterwards"));
+                return sink->property("last").toString() == QStringLiteral("added afterwards");
+            },
+            10000));
 }

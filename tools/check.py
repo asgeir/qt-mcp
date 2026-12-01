@@ -68,16 +68,6 @@ def step(name):
     return time.monotonic()
 
 
-def show_flaky(tests):
-    """Reports tests that failed in the parallel run and passed alone: as a warning annotation on
-    GitHub Actions."""
-    print("\n".join(["    flaky (failed in the parallel run, passed on their own):",
-                     *("      " + t for t in tests)]))
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        text = "Failed in the parallel run and passed on their own:%0A" + "%0A".join(tests)
-        print(f"::warning title=Flaky tests::{text}", flush=True)
-
-
 def show_failure(lines):
     """Prints the end of a failed command's output; on GitHub Actions, also as an error annotation,
     which the run's summary page shows without signing in (its logs need a sign-in)."""
@@ -205,6 +195,25 @@ def build():
     return done(start, run(["cmake", "--build", str(build_dir())]))
 
 
+def failed_test_output(ctest_output):
+    """The output of each failed test in a ctest --output-on-failure run: the result line and
+    the block printed under it, which ctest keeps together even in a parallel run."""
+    result_line = re.compile(r"^\s*\d+/\d+ Test\s+#\d+:")
+    blocks, current = [], None
+    for line in ctest_output.splitlines():
+        if result_line.match(line) or re.match(r"^\s*Start\s+\d+:", line) \
+                or re.match(r"^\d+% tests passed", line):
+            if current:
+                blocks.append(current)
+            current = [line] if result_line.match(line) and "Passed" not in line \
+                and "Not Run" not in line else None
+        elif current is not None:
+            current.append(line)
+    if current:
+        blocks.append(current)
+    return [line for block in blocks for line in block]
+
+
 def unit_tests():
     start = step("unit tests (ctest)")
     jobs = str(os.cpu_count() or 4)
@@ -212,18 +221,17 @@ def unit_tests():
     result = subprocess.run([*command, "-j", jobs], cwd=ROOT, capture_output=True, text=True)
     if result.returncode == 0:
         return done(start)
-    # The failures' output is spread through the parallel run's: run only the failed
-    # tests again, one at a time, so their output is together (and, if they pass now,
-    # it shows they are flaky; the step still fails).
+    # A failure fails the step, even if the test passes when run again: a test that fails
+    # under the parallel run's load and passes alone almost always has a timing assumption
+    # (a fixed wait, a shared port or file, a callback on another thread) that is worth
+    # finding. Running the failed tests again on their own only says which kind it is.
     failed = [line.strip() for line in result.stdout.splitlines() if line.strip().endswith("(Failed)")]
     rerun = subprocess.run([*command, "--rerun-failed"], cwd=ROOT, capture_output=True, text=True)
-    if rerun.returncode == 0 and failed:
-        # Flaky: failed under the parallel run's load, passed alone. Reported, not fatal, so one
-        # timing-sensitive test doesn't block every commit and CI run; fix it all the same.
-        show_flaky(failed)
-        return done(start, True, f"({len(failed)} flaky)")
-    show_failure(["Failed:", *failed, "They failed again when run on their own.", "", "Run again:",
-                  *(rerun.stdout + rerun.stderr).splitlines()[-80:]])
+    hint = ("They failed again when run on their own." if rerun.returncode != 0 else
+            "They passed when run again on their own: look for a timing assumption, such as a "
+            "fixed wait, a port or file shared with a test running at the same time, or a "
+            "callback that runs on another thread.")
+    show_failure(["Failed:", *failed, hint, "", *failed_test_output(result.stdout)[-120:]])
     return done(start, False)
 
 

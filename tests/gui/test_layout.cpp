@@ -72,7 +72,6 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     squeezed->setObjectName(QStringLiteral("squeezed"));
     squeezed->setFixedWidth(20);
     form->layout()->addWidget(squeezed);
-    QTest::qWait(20);
     const QString notes = notesOf(layoutOf(client.get(), QStringLiteral("squeezed")));
     EXPECT_TRUE(notes.contains(QStringLiteral("smaller than its minimumSizeHint")))
             << notes.toStdString();

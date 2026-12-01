@@ -248,7 +248,7 @@ TEST_F(GuiTest, QuickViewsWithCppModels)
     auto *qtable = item->findChild<QObject *>(QStringLiteral("qtable"));
     qlist->setProperty("model", QVariant::fromValue<QObject *>(&names));
     qtable->setProperty("model", QVariant::fromValue<QObject *>(&grid));
-    QTest::qWait(50); // let the views create their delegates
+    // No wait for the views to create their delegates: the tools must not need one.
 
     EXPECT_TRUE(text(QStringLiteral("model_read"),
                      { { QStringLiteral("object"), QStringLiteral("qlist") } })
@@ -291,7 +291,9 @@ TEST_F(GuiTest, QuickTableViewScrollsRowsIntoView)
     ASSERT_TRUE(view) << component.errorString().toStdString();
     qobject_cast<QQuickItem *>(view.get())->setParentItem(quick->contentItem());
     view->setProperty("model", QVariant::fromValue<QObject *>(&rows));
-    QTest::qWait(50);
+    // No wait: the view has not laid out its new model yet, and model_locate must cope with
+    // that (an agent can ask right after the model changes). A fixed wait here hid that, and
+    // made the test fail now and then on slow machines.
 
     const QJsonObject r = call(QStringLiteral("model_locate"),
                                { { QStringLiteral("object"), QStringLiteral("tall") },

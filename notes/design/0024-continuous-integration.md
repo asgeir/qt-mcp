@@ -154,12 +154,24 @@ they fail instead.
   until the end, so the cancelled run's log showed nothing. Reads in the
   smoke test now time out. `check.py` streams the smoke test's output in CI
   and ends it after 5 minutes.
-- **Three tests were flaky on the slower runners,** each failing in one run
-  and passing on rerun: a cancellation test (it checked a flag before the
-  handler that follows it had run), a port test (its threaded copy ran at the
-  same time with the same ports) and a Quick table view test. The first two
-  are fixed. Rather than fail a whole run on a timing problem, `check.py` now
-  reports a test that passes on rerun as a "Flaky tests" warning.
+- **Three tests failed now and then on the slower runners,** each passing
+  when run again, and each had a wrong assumption:
+  - a cancellation test checked a flag before the handler that follows it
+    had run, which in `QTMCP_THREADED` mode is later, on another thread;
+  - a port test's threaded copy ran at the same time, on the same ports;
+  - a Quick table view test waited a fixed 50 ms for the view to lay out its
+    new model. Without the wait it failed every time: `model_locate` said the
+    row wasn't shown, because the view hadn't laid out its model yet. That
+    was a bug in the library, which an agent asking right after a model
+    change would hit too. `cellGeometry()` now finishes a pending layout
+    first. Fixed in "Fix model_locate on a view that hasn't laid out its
+    model yet" (2026-12-01), with two more fixed waits in the tests.
+
+  For a while `check.py` reported a test that passed on rerun as a warning
+  instead of a failure. That hid exactly these bugs, so it was reverted:
+  a failure fails the step, and the rerun only says it was a timing
+  problem. `check.py` now also shows the first failure's own output, which
+  the rerun-only output had lost.
 - **install-qt-action installs its own Python** (3.15 at the time) and puts
   it first on PATH, so the Windows jobs ran on that, not the pinned 3.13.
   Its `setup-python: false` keeps the pinned one.
