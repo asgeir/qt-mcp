@@ -22,6 +22,12 @@
 
 namespace SondeTest {
 
+/// @brief For the tests' main(): on Windows, sends the C runtime's reports (qFatal() and
+///        failed assertions in a debug build) to stderr, and stops abort() from asking
+///        Windows Error Reporting, so a test that dies (a death test, or an assertion) ends
+///        at once instead of waiting for a click on a dialog. Does nothing elsewhere.
+void reportCrashesOnStderr();
+
 /// @brief Runs the event loop until @p predicate is true or @p timeoutMs expires.
 /// @return Whether the predicate became true.
 bool waitUntil(const std::function<bool()> &predicate, int timeoutMs = 5000);

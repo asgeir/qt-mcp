@@ -21,11 +21,11 @@ class ServerPrivate;
 /// @brief Which threads the server uses (see Server's constructors).
 enum class ServerThreading {
     /// Everything on the server's thread (normally the GUI thread): the default.
-    ServerThread,
+    ServerThread = 0,
     /// The transports, sessions and JSON-RPC dispatch on a worker thread called
     /// "sonde-io"; tool handlers and resource readers still on the server's
     /// thread. The protocol keeps answering while the server's thread is busy.
-    WorkerThread,
+    WorkerThread = 1,
 #if SONDE_DEPRECATED_SINCE(0, 9)
     /// The old name of ServerThread: the server's thread need not be the GUI thread.
     GuiThread SONDE_DEPRECATED("Use ServerThreading::ServerThread") = ServerThread,

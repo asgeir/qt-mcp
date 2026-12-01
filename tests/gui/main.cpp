@@ -3,10 +3,13 @@
 
 #include <QtWidgets/QApplication>
 
+#include "testsupport.h"
+
 #include <gtest/gtest.h>
 
 int main(int argc, char **argv)
 {
+    SondeTest::reportCrashesOnStderr();
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
     const QApplication app(argc, argv);

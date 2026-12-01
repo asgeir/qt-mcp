@@ -48,8 +48,9 @@ private:
 QString processStartTime(qint64 pid);
 
 /// @brief Whether process @p pid exists and is ours to signal: not gone, not another user's,
-///        and not a zombie. A process that is exiting is alive until it is a zombie: until
-///        then it may still hold its sockets.
+///        and not a zombie. A process that is exiting is alive until it is a zombie with no
+///        thread left but its main one (on Linux the main thread is a zombie as soon as it
+///        has exited, while the others end): until then it may still hold its sockets.
 bool processAlive(qint64 pid);
 
 /// @brief Stops the application's process group (POSIX: SIGTERM, or SIGKILL if @p kill), or

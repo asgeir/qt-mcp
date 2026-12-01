@@ -1,6 +1,11 @@
 /// @file testsupport.cpp
 /// @brief Implementation of the test helpers in testsupport.h.
 
+#ifdef _MSC_VER
+#  include <crtdbg.h>
+#  include <cstdlib>
+#endif
+
 #include "testsupport.h"
 
 #include <QtCore/QAtomicInt>
@@ -8,6 +13,17 @@
 #include <algorithm>
 
 namespace SondeTest {
+
+void reportCrashesOnStderr()
+{
+#ifdef _MSC_VER
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    for (const int type : { _CRT_WARN, _CRT_ERROR, _CRT_ASSERT }) {
+        _CrtSetReportMode(type, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(type, _CRTDBG_FILE_STDERR);
+    }
+#endif
+}
 
 bool waitUntil(const std::function<bool()> &predicate, int timeoutMs)
 {

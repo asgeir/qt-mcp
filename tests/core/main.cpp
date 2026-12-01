@@ -3,10 +3,13 @@
 
 #include <QtCore/QCoreApplication>
 
+#include "testsupport.h"
+
 #include <gtest/gtest.h>
 
 int main(int argc, char **argv)
 {
+    SondeTest::reportCrashesOnStderr();
     const QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("sonde-core-tests"));
     QCoreApplication::setApplicationVersion(QStringLiteral("9.9"));

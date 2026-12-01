@@ -106,14 +106,20 @@ std::optional<ProcessInfo> info(qint64 pid)
         return std::nullopt;
     const QByteArray text = f.readAll();
     // After the command's name, which may hold spaces and parentheses: the state, then from
-    // the fourth field on; the start time (in clock ticks after boot) is the 22nd.
+    // the fourth field on; the number of threads is the 20th, the start time (in clock ticks
+    // after boot) the 22nd.
     const QList<QByteArray> fields = text.mid(text.lastIndexOf(')') + 2).split(' ');
+    constexpr qsizetype kThreads = 20 - 3;
     constexpr qsizetype kStartTime = 22 - 3;
     if (fields.size() <= kStartTime)
         return std::nullopt;
     const long hz = sysconf(_SC_CLK_TCK);
     ProcessInfo out;
-    out.zombie = fields.at(0) == "Z" || fields.at(0) == "X";
+    // The main thread shows Z as soon as it has exited, while the process's other threads
+    // (Sonde's "sonde-io" worker, say) may still be ending, with its files and sockets still
+    // open. Only when they are gone too has the process let go of its endpoints.
+    out.zombie =
+            (fields.at(0) == "Z" || fields.at(0) == "X") && fields.at(kThreads).toLongLong() <= 1;
     if (hz > 0)
         out.started = lstart(bootTime() + fields.at(kStartTime).toLongLong() / hz);
     return out;
