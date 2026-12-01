@@ -6,6 +6,10 @@
 name: TSan
 
 on:
+  # TEMPORARY: until the workflow is on master, where it can be started by hand. Remove
+  # before merging.
+  push:
+    branches: [claude/tsan-ci-6ecc56]
   schedule:
     - cron: "41 2 * * 0"   # Sundays
   workflow_dispatch:
@@ -39,8 +43,16 @@ jobs:
       - name: Build with ThreadSanitizer, unit tests and smoke tests
         shell: bash
         env:
-          TAG: ${{ inputs.tag || '6.8.5' }}
+          TAG: ${{ inputs.tag }}
         run: |
+          # By hand, the tag asked for; otherwise master's image, or a branch's own, named as
+          # tsan-image.yml names it.
+          if [ -z "$TAG" ]; then
+            TAG=6.8.5
+            if [ "$GITHUB_REF" != refs/heads/master ]; then
+              TAG="$TAG-$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9_.\n-' - | cut -c1-80)"
+            fi
+          fi
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sonde-tsan-qt:$TAG"
           python3 tests/tsan/run.py --image "$image"
 
