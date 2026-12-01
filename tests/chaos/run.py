@@ -60,9 +60,20 @@ def main():
     ]
     print(f"running {len(seeds)} seeds x {len(modes.split())} modes, {args.steps} steps each "
           f"({args.variant})...", flush=True)
-    run = subprocess.run(command)
-    print("\nPASSED" if run.returncode == 0 else f"\nFAILED (logs in {os.path.relpath(out, ROOT)}/)")
-    return 0 if run.returncode == 0 else 1
+    # Streamed as it comes; on GitHub Actions each failing seed also becomes an annotation.
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               errors="replace")
+    failures = []
+    for line in process.stdout:
+        print(line, end="", flush=True)
+        if line.startswith("seed ") and ("FAILED" in line or " failed with status" in line):
+            failures.append(line.strip())
+    status = process.wait()
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for failure in failures:
+            print(f"::error title=Chaos test ({args.variant})::{failure}", flush=True)
+    print("\nPASSED" if status == 0 else f"\nFAILED (logs in {os.path.relpath(out, ROOT)}/)")
+    return 0 if status == 0 else 1
 
 
 if __name__ == "__main__":

@@ -165,6 +165,50 @@ this, for whoever deliberately wants it elsewhere.
 - **Locally:** `python3 tests/chaos/run.py`, or `mise run chaos`, with
   Docker.
 
+## Implementation notes
+
+"Add the chaos test, which runs only in a disposable container" (2026-12-01).
+Where it differs from the design above, and what it found:
+
+- **What it found, on its first runs:**
+  - **A use-after-free in `signal_watch` and `signal_trace`,** under
+    AddressSanitizer. A random watch on a selection model's `destroyed()` met
+    the deletion of its view. The recorder made a `QPointer` to the object
+    whose destructor was running, which touches data already freed. Fixed in
+    "Fix a use-after-free when watching or tracing destroyed()" (2026-12-01),
+    with a regression test.
+  - **An ordering ThreadSanitizer couldn't see** in the server's hand-over to
+    its worker thread (`runOnIo`): Qt copies the posted closure after any lock
+    the sender can hold across a blocking call. It now posts under the
+    hand-over lock and waits on a promise, as `HomeLink::run` already did.
+    Fixed in "Make the worker thread's hand-over visible to ThreadSanitizer"
+    (2026-12-01).
+  - **A bug in the test itself:** reading the clients `std::remove_if` had
+    already moved from. Every run crashed until it used `stable_partition`.
+- **ThreadSanitizer is by hand only,** not weekly as decided above. Against
+  Debian's Qt, which isn't built with it, it reports races inside Qt's own
+  threads (the QML type loader, QtGui's helpers, GLib's wake-ups), with only
+  Qt's frames on top. `tests/chaos/tsan.supp` silences the ones seen, as
+  narrowly as possible, but new ones keep appearing, and suppressing them by
+  library would hide Sonde's races too (nearly every stack runs through Qt).
+  A useful weekly run needs a Qt built with ThreadSanitizer: a separate, much
+  larger image, left for later. The image and the suppressions are kept for
+  runs by hand, and `QT_NO_GLIB=1` takes GLib's dispatcher out.
+- **The driver uses the local socket only.** HTTP sessions and event streams
+  aren't driven yet; the design's driver list includes them. Adding them is
+  the next step for the test.
+- **The clients are the test's own,** not the GoogleTest helpers: an
+  asynchronous client that counts every response per request id, so a second
+  response, or one never asked for, is caught.
+- **`object_invoke` and `qml_eval` draw from safe lists** (`update`, `click`,
+  `close`, ...; `1 + 1`, `objectName`, ...), so a random call can't quit the
+  application. `ui_template_save` and `ui_template_delete` aren't called:
+  they write into the libraries.
+- **Each run reports what it did:** about 230 calls in 300 steps, half of
+  them tool errors (stale ids and made-up arguments), 15 to 25
+  cancellations, a few disconnections and about 120 changes to the
+  application.
+
 ## Alternatives considered
 
 - **Running it on the host, isolated with namespaces** (`unshare`,

@@ -6,6 +6,7 @@
 #           the install (tests/package_test.py)
 #   lint    formatting, clang-tidy, Doxygen and the documentation links, with the
 #           tool versions the pre-push hook uses
+#   chaos   the chaos test, in a disposable container (design 0029)
 #   docker  Debian's packaged Qt 6.8, and the container workflows (tests/docker_test.py)
 
 name: CI
@@ -171,6 +172,28 @@ jobs:
 
       - name: clang-tidy, Doxygen and links
         run: python tools/check.py lint
+
+  chaos:
+    # Design 0029: random actions, only in disposable, locked-down containers.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Chaos test (3 fixed and 3 random seeds, both threading modes)
+        run: python tests/chaos/run.py --steps 300 --random 3
+
+      - name: Keep the failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-logs
+          path: build-chaos-out/
+          if-no-files-found: ignore
 
   docker:
     runs-on: ubuntu-24.04

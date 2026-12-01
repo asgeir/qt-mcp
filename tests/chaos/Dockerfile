@@ -35,5 +35,6 @@ RUN case "$SANITIZER" in \
 # The marker sonde_chaos_tests checks: without it, it refuses to run.
 ENV LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen SONDE_CHAOS_CONTAINER=1 SONDE_CHAOS_OUT=/out \
     ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1 \
-    TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
+    TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=/home/chaos/sonde/tests/chaos/tsan.supp \
+    QT_NO_GLIB=1
 ENTRYPOINT ["sh", "/home/chaos/run-in-container.sh"]

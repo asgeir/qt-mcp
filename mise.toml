@@ -56,6 +56,10 @@ run = "python tests/fuzz/run.py"
 description = "Install Sonde from build/, and build and run an application against the install"
 run = "python tests/package_test.py build"
 
+[tasks.chaos]
+description = "Run the chaos test in its disposable container (needs Docker)"
+run = "python tests/chaos/run.py"
+
 [tasks.docker-test]
 description = "Build and test in a Qt 6.8 container, and test the container workflows (needs Docker)"
 run = "python tests/docker_test.py"

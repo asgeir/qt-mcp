@@ -1,0 +1,63 @@
+# The chaos test under the sanitizers (design 0029): AddressSanitizer and
+# UndefinedBehaviorSanitizer nightly, and any variant by hand. ThreadSanitizer is by hand
+# only for now: against Debian's Qt, which isn't built with it, it reports races inside Qt's
+# own threads (see design 0029's implementation notes).
+# Every CI run already runs a short plain chaos test (ci.yml); this goes longer and deeper.
+
+name: Chaos
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # nightly: address
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Build"
+        type: choice
+        options: [address, thread, none]
+        default: address
+      seeds:
+        description: "Random seeds"
+        default: "16"
+      steps:
+        description: "Steps per seed"
+        default: "800"
+
+permissions:
+  contents: read
+
+jobs:
+  chaos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Choose the build
+        id: pick
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo "variant=${{ inputs.variant }}" >> "$GITHUB_OUTPUT"
+            echo "seeds=${{ inputs.seeds }}" >> "$GITHUB_OUTPUT"
+            echo "steps=${{ inputs.steps }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "variant=address" >> "$GITHUB_OUTPUT"; echo "seeds=16" >> "$GITHUB_OUTPUT"; echo "steps=800" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Chaos test (${{ steps.pick.outputs.variant }})
+        run: >
+          python tests/chaos/run.py --variant ${{ steps.pick.outputs.variant }}
+          --steps ${{ steps.pick.outputs.steps }} --random ${{ steps.pick.outputs.seeds }}
+
+      - name: Keep the failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-logs-${{ steps.pick.outputs.variant }}
+          path: build-chaos-out/
+          if-no-files-found: ignore

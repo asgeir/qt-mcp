@@ -15,6 +15,7 @@ checks every change must pass, and two worked examples. Read
 - [Static analysis with clang-tidy](#static-analysis-with-clang-tidy)
 - [Sanitizers](#sanitizers)
 - [Fuzzing](#fuzzing)
+- [The chaos test](#the-chaos-test)
 - [Documentation comments](#documentation-comments)
 - [Worked example: adding a tool](#worked-example-adding-a-tool)
 - [Worked example: fixing a bug](#worked-example-fixing-a-bug)
@@ -30,7 +31,7 @@ clang-format version the code is formatted with:
 ```bash
 mise install        # the pinned tools, into mise's own directory
 mise run setup      # configure build/ (Debug, Ninja) and install the git hooks
-mise tasks          # build, test, format, lint, check, fuzz, package-test, docker-test
+mise tasks          # build, test, format, lint, check, fuzz, chaos, package-test, docker-test
 ```
 
 mise doesn't install Qt or LLVM. Get those as described below.
@@ -132,6 +133,7 @@ hooks.
 |-----|------|-------|
 | test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.18) | Linux with Qt 6.12 and Clang 23 |
+| chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([below](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 
 - **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
@@ -236,6 +238,7 @@ There are two kinds:
 | The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
 | End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application, `sonde-bridge` and `tools/sonde` as separate processes | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
+| Chaos test (only in its container) | `tests/chaos/` | Random changes to an application while random tool calls, cancellations and disconnections hit it ([below](#the-chaos-test)) | `python3 tests/chaos/run.py` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
 
 The unit tests are built into two programs:
@@ -524,6 +527,49 @@ created once.
 
 Run the fuzzers for a few minutes after any change to `httpparser.cpp`,
 JSON-RPC dispatch, argument validation, or the JSON conversion code.
+
+## The chaos test
+
+The *chaos test* (design [0029](../design/0029-randomised-tests.md)) changes a
+running application at random (widgets, Qt Quick items, windows, models, short
+stalls of the main thread) while clients call tools with arguments drawn from
+their schemas, cancel calls and disconnect. After every step it checks that
+each request got exactly one well-formed answer, and that a tool's failure is
+a tool error, not a protocol error. At the end it checks that the main thread
+answers and nothing is left behind.
+
+**It runs only in a disposable container,** never on your machine: nobody has
+read what a given seed will do. The program is built only with
+`SONDE_BUILD_CHAOS`, which a normal build leaves off, and refuses to start
+without its image's marker.
+
+```bash
+python3 tests/chaos/run.py                         # 3 fixed + 3 random seeds, both modes, 300 steps
+python3 tests/chaos/run.py --variant address 42    # one seed, with AddressSanitizer and UBSan
+python3 tests/chaos/run.py --steps 1000 --random 10
+mise run chaos
+```
+
+`run.py` builds the image (`sonde-chaos-none`, `-address` or `-thread`) and
+runs the seeds in one new container, with `--rm`, no network, no
+capabilities, no new privileges, a read-only root filesystem, and limits on
+memory, CPUs and processes. Only `build-chaos-out/` is mounted.
+
+- **Each run reports what it did** (calls, tool errors, cancellations,
+  disconnections, changes to the application), so a run that passed because
+  nothing happened shows.
+- **A failure prints the seed** and the last 200 operations, as JSON lines,
+  also in `build-chaos-out/`. Rerun it with `python3 tests/chaos/run.py
+  --modes 1 <seed>` (the mode it failed in). The timing isn't reproducible, so
+  a seed may not fail every time; the operation log is what turns the bug
+  into an ordinary test, which is where a chaos failure should end up.
+- **CI runs it on every push** (the `chaos` job), and nightly with
+  AddressSanitizer (the Chaos workflow, which can also be run by hand with
+  another variant).
+- **ThreadSanitizer is by hand only.** Debian's Qt isn't built with it, so it
+  reports races inside Qt's own threads; `tests/chaos/tsan.supp` silences the
+  ones seen so far, narrowly. Treat a report whose frames are all Qt's as
+  noise, and one with Sonde frames on top as real.
 
 ## Documentation comments
 
