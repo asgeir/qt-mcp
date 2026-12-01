@@ -60,8 +60,10 @@ Checks: >
 WarningsAsErrors: '*'
 
 # Only report on our own headers (not Qt, GoogleTest or generated code).
-HeaderFilterRegex: '.*/sonde/(src|tools|examples|tests)/.*'
-ExcludeHeaderFilterRegex: '.*_autogen/.*'
+# Not '.*/sonde/...': that held only in a checkout called "sonde" (CI's), so a checkout under
+# another name never checked a header. The build's fetched dependencies are excluded instead.
+HeaderFilterRegex: '.*/(src|tools|examples|tests)/.*'
+ExcludeHeaderFilterRegex: '.*(_autogen|_deps)/.*'
 
 CheckOptions:
   - key: readability-function-cognitive-complexity.Threshold

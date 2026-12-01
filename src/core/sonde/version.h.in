@@ -5,6 +5,7 @@
 
 #include <sonde/sonde_core_export.h>
 
+// NOLINTBEGIN(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum): macros, for #if
 /// @brief The major version of the Sonde headers.
 #define SONDE_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
 /// @brief The minor version of the Sonde headers.
@@ -13,6 +14,7 @@
 #define SONDE_VERSION_PATCH @PROJECT_VERSION_PATCH@
 /// @brief The version of the Sonde headers as a string, e.g. "0.9.0".
 #define SONDE_VERSION_STR "@PROJECT_VERSION@"
+// NOLINTEND(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
 
 /// @brief A version as one number, to compare with SONDE_VERSION:
 ///        `#if SONDE_VERSION >= SONDE_VERSION_CHECK(0, 9, 0)`.
