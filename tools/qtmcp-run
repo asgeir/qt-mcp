@@ -47,7 +47,8 @@ With {instance}, a port that is taken is skipped: the application takes the
 next free one in the range (default 28600-29599), and qtmcp-run asks it which.
 The resolved endpoints are written to .qtmcp-run/endpoint.json,
 which mcpcall.py reads. "bridge" is the path of qtmcp-bridge, for `qtmcp-run
-bridge` (default: QtMcp's build/tools/bridge, then PATH).
+bridge` (default: QtMcp's build directory, then next to qtmcp-run, as installed,
+then PATH).
 
 .qtmcp-run.local.json, next to the configuration and not in git, holds this
 machine's settings: its keys replace the shared ones, and its "env" adds to
@@ -86,8 +87,13 @@ import time
 CONFIG_NAME = ".qtmcp-run.json"
 LOCAL_CONFIG_NAME = ".qtmcp-run.local.json"
 STATE_DIR = ".qtmcp-run"
-QTMCP_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-WORDLIST = os.path.join(QTMCP_ROOT, "src", "core", "wordlist", "bip39-english.txt")
+HERE = os.path.dirname(os.path.realpath(__file__))
+QTMCP_ROOT = os.path.dirname(HERE)  # a checkout of QtMcp, or the prefix it is installed in
+# In a checkout, next to the library's sources; installed, in share/ (design 0025).
+WORDLIST = next((path for path in (os.path.join(QTMCP_ROOT, "src", "core", "wordlist", "bip39-english.txt"),
+                                   os.path.join(QTMCP_ROOT, "share", "qtmcp", "wordlist", "bip39-english.txt"))
+                 if os.path.isfile(path)),
+                os.path.join(QTMCP_ROOT, "src", "core", "wordlist", "bip39-english.txt"))
 DEFAULT_PORTS = (28600, 29599)  # design 0019: away from common development ports
 INSTANCE_PORT = re.compile(r"\{instance(?::(\d+)-(\d+))?\}")
 
@@ -703,9 +709,13 @@ def find_bridge(config, root):
     if config.get("bridge"):
         return os.path.join(root, config["bridge"])
     exe = "qtmcp-bridge.exe" if os.name == "nt" else "qtmcp-bridge"
-    built = os.path.join(QTMCP_ROOT, "build", "tools", "bridge", exe)
-    if os.path.isfile(built):
-        return built
+    # A checkout's build (Qt puts executables at the top of the build directory on
+    # Windows), then next to this script, which is where an install puts both.
+    for candidate in (os.path.join(QTMCP_ROOT, "build", "tools", "bridge", exe),
+                      os.path.join(QTMCP_ROOT, "build", exe),
+                      os.path.join(HERE, exe)):
+        if os.path.isfile(candidate):
+            return candidate
     found = shutil.which("qtmcp-bridge")
     if not found:
         fail('cannot find qtmcp-bridge: set "bridge" to its path, or build QtMcp with QTMCP_BUILD_BRIDGE')

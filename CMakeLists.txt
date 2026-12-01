@@ -18,6 +18,7 @@ option(QTMCP_BUILD_TESTS    "Build the GoogleTest unit tests" ${PROJECT_IS_TOP_L
 option(QTMCP_COVERAGE       "Instrument for source-based code coverage (Clang) and add a 'coverage' target" OFF)
 option(QTMCP_BUILD_FUZZERS  "Build libFuzzer targets (Clang with libFuzzer; see tests/fuzz)" OFF)
 option(QTMCP_STRICT_WARNINGS "Build QtMcp's own targets with strict warnings, as errors" ${PROJECT_IS_TOP_LEVEL})
+option(QTMCP_INSTALL        "Add install rules and the CMake package (off when QtMcp is part of another build)" ${PROJECT_IS_TOP_LEVEL})
 
 # Static by default so the server can be dropped into an application without
 # shipping extra libraries; set BUILD_SHARED_LIBS=ON for shared libraries.
@@ -31,6 +32,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network)
 qt_standard_project_setup()
 
 include(GenerateExportHeader)
+include(GNUInstallDirs)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(QtMcpTooling)
 include(QtMcpWarnings)
@@ -75,3 +77,9 @@ endif()
 
 qtmcp_add_tooling_targets()
 qtmcp_apply_warnings()
+
+include(QtMcpInstall)
+qtmcp_set_library_properties()
+if(QTMCP_INSTALL)
+    qtmcp_install()
+endif()

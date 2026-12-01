@@ -2,7 +2,8 @@
 # for what runs where, and why.
 #
 #   test    build, unit tests and the smoke test (also with QTMCP_THREADED=1) on
-#           Linux, macOS and Windows
+#           Linux, macOS and Windows; then install, and build an application against
+#           the install (tests/package_test.py)
 #   lint    formatting, clang-tidy, Doxygen and the documentation links, with the
 #           tool versions the pre-push hook uses
 #   docker  Debian's packaged Qt 6.8, and the container workflows (tests/docker_test.py)
@@ -42,15 +43,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # second: another build of the libraries for the package test (design 0025).
+          # Linux checks a shared build on its own; Windows installs a Release build
+          # beside the Debug one, which the Debug postfix allows.
           - name: Linux, Qt 6.8, GCC
             os: ubuntu-24.04
             qt: "6.8.*"
+            second: -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=ON
           - name: macOS, Qt 6.12, Apple Clang
             os: macos-15
             qt: "6.12.*"
           - name: Windows, Qt 6.8, MSVC
             os: windows-2025
             qt: "6.8.*"
+            second: -DCMAKE_BUILD_TYPE=Release
     steps:
       - uses: actions/checkout@v5
 
@@ -81,6 +87,26 @@ jobs:
 
       - name: Smoke test with QTMCP_THREADED=1
         run: python tools/check.py smoke-threaded
+
+      - name: Install, and build an application against the install
+        run: python tests/package_test.py build
+
+      - name: Build the libraries again (${{ matrix.second }})
+        if: matrix.second
+        run: >
+          cmake -S . -B build-second -G Ninja ${{ matrix.second }}
+          -DQTMCP_BUILD_EXAMPLES=OFF -DQTMCP_BUILD_TESTS=OFF
+          && cmake --build build-second
+
+      - name: Install the second build, and build an application against it
+        if: matrix.second
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python tests/package_test.py build build-second   # Debug and Release in one prefix
+          else
+            python tests/package_test.py build-second
+          fi
 
       # What was built, and where: the build's own output is only shown when it fails.
       - name: List the built programs

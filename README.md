@@ -56,7 +56,8 @@ spike (red).*
 ## Drop it in
 
 ```cmake
-add_subdirectory(qt-mcp)            # or FetchContent
+add_subdirectory(qt-mcp)            # or FetchContent, or an installed QtMcp:
+# find_package(QtMcp 0.4 REQUIRED COMPONENTS Widgets)
 target_link_libraries(myapp PRIVATE QtMcp::Widgets)   # or QtMcp::Quick / QtMcp::Gui / QtMcp::Core
 ```
 

@@ -52,6 +52,10 @@ run = "python tools/check.py pre-push"
 description = "Run the libFuzzer targets in a container (needs Docker)"
 run = "python tests/fuzz/run.py"
 
+[tasks.package-test]
+description = "Install QtMcp from build/, and build and run an application against the install"
+run = "python tests/package_test.py build"
+
 [tasks.docker-test]
 description = "Build and test in a Qt 6.8 container, and test the container workflows (needs Docker)"
 run = "python tests/docker_test.py"

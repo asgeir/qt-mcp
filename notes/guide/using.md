@@ -66,7 +66,43 @@ is newest when each machine first configures, so two machines, or a machine
 and CI, could build different versions of QtMcp. For the same reason, pin a
 submodule to a tagged commit.
 
-When QtMcp is not the top-level project, its examples and tests are not built.
+When QtMcp is not the top-level project, its examples and tests are not built,
+and it adds nothing to your own `cmake --install` or CPack package (unless you
+set `QTMCP_INSTALL=ON`), so a debug server can't end up in a release package by
+accident.
+
+Or install QtMcp once, and find it like any other package:
+
+```bash
+cmake -S qt-mcp -B qt-mcp/build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build qt-mcp/build
+cmake --install qt-mcp/build --prefix ~/opt/qtmcp
+```
+
+```cmake
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
+find_package(QtMcp 0.4 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
+```
+
+Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/qtmcp`. Things to know:
+
+- **The targets are the same** as with `add_subdirectory` or FetchContent
+  (below), so the rest of your CMake doesn't change.
+- **Find Qt first.** QtMcp's package then finds the same Qt for its
+  components, and checks it is at least the version QtMcp was built with:
+  QtMcp built against Qt 6.12 can't be used with Qt 6.8.
+- **The version you ask for must match the minor version** (`0.4` finds
+  0.4.x, not 0.5). Until 1.0, a minor release may change the API.
+- **On Windows, install a Debug and a Release build into the same prefix.**
+  MSVC can't link a debug library into a release application, so Debug
+  libraries are named with a `d` (`QtMcpCored.lib`), as Qt's are, and CMake
+  picks the one that matches your build. On Linux and macOS one build is
+  enough.
+- **The install also has `qtmcp-bridge`, `qtmcp-run` and `mcpcall.py`** in
+  `bin/`, and the [agent-loop](agent-loop.md) templates in
+  `share/qtmcp/templates/`.
+
+Design: [0025](../design/0025-installing-as-a-package.md).
 
 Then link the library that matches your application:
 

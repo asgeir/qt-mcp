@@ -32,7 +32,10 @@ What we want the agent to be able to do on its own, as often as it needs:
 Steps 1, 2 and 4 are where agents usually get stuck. They start the
 application in the foreground and block. They start a second copy while the
 first still runs. They lose their connection on every restart. Or they never
-notice that the build failed. `tools/qtmcp-run` deals with all of that.
+notice that the build failed. `tools/qtmcp-run` deals with all of that. (If
+you [installed QtMcp](using.md#step-1-add-qtmcp-to-your-build), it is in the
+install's `bin/`, with `qtmcp-bridge`; the paths below are for a copy of
+QtMcp in `third_party/`.)
 
 ## Two ways to run the application
 
@@ -94,7 +97,7 @@ Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
 | `local` | Local socket name; sets `QTMCP_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
 | `http` | Port; sets `QTMCP_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
 | `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `qtmcp-run` runs the binary inside it. |
-| `bridge` | The path of `qtmcp-bridge`, for `qtmcp-run bridge`. Optional: by default, QtMcp's `build/tools/bridge`, then `PATH`. |
+| `bridge` | The path of `qtmcp-bridge`, for `qtmcp-run bridge`. Optional: by default, QtMcp's build directory, then next to `qtmcp-run` (where an install puts both), then `PATH`. |
 | `readyTimeout` | Seconds to wait for the listeners (default 30). |
 
 Add `.qtmcp-run/` and `.qtmcp-run.local.json` to your `.gitignore`. The
