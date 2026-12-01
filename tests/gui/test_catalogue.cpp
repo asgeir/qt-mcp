@@ -2,9 +2,12 @@
 
 #include "guifixture.h"
 
+#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QRegularExpression>
+
+#include <QtCore/QSet>
 
 #include <algorithm>
 
@@ -39,6 +42,40 @@ std::string sizeTable(const QJsonArray &tools)
     for (const auto &[size, name] : std::as_const(sizes))
         table += QStringLiteral("  %1 %2\n").arg(name, -24).arg(size);
     return table.toStdString();
+}
+
+/// @brief The tool names in the Markdown table of @p file that starts with the line @p header.
+/// They are the backticked words in column @p column (0 is the first) of each row.
+QSet<QString> documentedTools(const QString &file, const QString &header, int column)
+{
+    QFile f(QStringLiteral(SONDE_SOURCE_DIR "/") + file);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return { };
+    static const QRegularExpression name(QStringLiteral("`([a-z]+(?:_[a-z]+)+)`"));
+    QSet<QString> names;
+    bool inTable = false;
+    for (const QString &line : QString::fromUtf8(f.readAll()).split(u'\n')) {
+        if (!inTable) {
+            inTable = line.trimmed() == header;
+            continue;
+        }
+        if (!line.startsWith(u'|'))
+            break;
+        const QStringList cells = line.split(u'|');
+        if (cells.size() <= column + 1)
+            continue;
+        for (auto it = name.globalMatch(cells.at(column + 1)); it.hasNext();)
+            names.insert(it.next().captured(1));
+    }
+    return names;
+}
+
+/// @brief @p names, sorted and joined, for a failure message.
+std::string listed(const QSet<QString> &names)
+{
+    QStringList sorted(names.begin(), names.end());
+    sorted.sort();
+    return sorted.join(u' ').toStdString();
 }
 
 } // namespace
@@ -86,4 +123,38 @@ TEST_F(GuiTest, AppInfoSaysWhichCatalogueThisIs)
             call(QStringLiteral("app_info")).value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(info.value(QStringLiteral("toolCatalogue")).toInt(), 2);
     EXPECT_FALSE(info.value(QStringLiteral("sondeVersion")).toString().isEmpty());
+}
+
+TEST_F(GuiTest, DocsListEveryToolAndNoOther)
+{
+    // The tool tables in README.md and using.md, against what the server registers.
+    const QJsonArray tools = client->request(QStringLiteral("tools/list"))
+                                     .value(QStringLiteral("result"))
+                                     .toObject()
+                                     .value(QStringLiteral("tools"))
+                                     .toArray();
+    QSet<QString> registered;
+    for (const auto &t : tools)
+        registered.insert(t.toObject().value(QStringLiteral("name")).toString());
+
+    /// @brief A tool table: its file, its header line, and the column of tool names.
+    struct Table
+    {
+        QString file; ///< Relative to the source directory.
+        QString header; ///< The table's first line.
+        int column; ///< Which column names the tools (0 is the first).
+    };
+    const QList<Table> tables{
+        { QStringLiteral("README.md"), QStringLiteral("| Group | Tools | What they do |"), 1 },
+        { QStringLiteral("notes/guide/using.md"), QStringLiteral("| Tool | Purpose |"), 0 },
+    };
+    for (const auto &table : tables) {
+        const QSet<QString> documented = documentedTools(table.file, table.header, table.column);
+        ASSERT_FALSE(documented.isEmpty()) << "no tool table in " << table.file.toStdString();
+        EXPECT_TRUE((registered - documented).isEmpty())
+                << table.file.toStdString() << " doesn't list " << listed(registered - documented);
+        EXPECT_TRUE((documented - registered).isEmpty())
+                << table.file.toStdString()
+                << " lists tools that don't exist: " << listed(documented - registered);
+    }
 }

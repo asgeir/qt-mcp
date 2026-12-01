@@ -76,4 +76,6 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_catalogue.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
+    # The docs whose tool tables test_catalogue.cpp compares with tools/list.
+    target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()
