@@ -134,13 +134,19 @@ class Chores:
         os.makedirs(os.path.join(self.root, ".sonde"))
         config = {"run": [executable, "--file", "chores.json"],
                   "env": {"QT_QPA_PLATFORM": "offscreen"},
-                  "http": "{instance}"}
+                  "local": f"chores-check-{os.getpid()}-{{instance}}", "http": "{instance}"}
         with open(os.path.join(self.root, ".sonde", "config.json"), "w") as f:
             json.dump(config, f)
         self.restart()
 
     def sonde(self, *args):
-        result = subprocess.run([SONDE, *args], cwd=self.root, capture_output=True, text=True, timeout=60)
+        try:
+            result = subprocess.run([SONDE, *args], cwd=self.root, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired as e:
+            log = subprocess.run([SONDE, "log", "-n", "40"], cwd=self.root, capture_output=True, text=True,
+                                 timeout=10)
+            raise RuntimeError(f"sonde {' '.join(args)} timed out:\n{e.stdout or ''}{e.stderr or ''}\n"
+                               f"sonde log:\n{log.stdout}{log.stderr}") from None
         if result.returncode != 0:
             raise RuntimeError(f"sonde {' '.join(args)} failed:\n{result.stdout}{result.stderr}")
         return result.stdout
