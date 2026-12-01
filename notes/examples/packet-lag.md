@@ -12,7 +12,7 @@ old each network packet is when the application handles it.
 - correlating an application's behaviour with what a server sent;
 - testing a theory in the running process (`object_invoke`, `signal_watch`)
   before changing any code;
-- `tools/qtmcp-run` for building and restarting, and checking the fix with
+- `tools/sonde` for building and restarting, and checking the fix with
   the same visualization.
 
 **Who it's for:** anyone curious what the QML window tools are for. It reads
@@ -54,13 +54,13 @@ of readings, and prints every packet it sends:
 python3 examples/pump-monitor/hub.py > hub.log &
 ```
 
-The example has a `.qtmcp-run.json`, so the agent can build and start the
-monitor with [qtmcp-run](../guide/agent-loop.md):
+The example has a `.sonde/config.json`, so the agent can build and start the
+monitor with [sonde](../guide/agent-loop.md):
 
 ```bash
-cd examples/pump-monitor && python3 ../../tools/qtmcp-run start && cd ../..
+cd examples/pump-monitor && python3 ../../tools/sonde start && cd ../..
 export SONDE_URL=http://127.0.0.1:8799/mcp
-mcp() { python3 tools/mcpcall.py "$@"; }
+mcp() { python3 tools/sonde "$@"; }
 ```
 
 ```
@@ -292,7 +292,7 @@ void readPending()
 ## Step 6: check the fix the same way
 
 ```bash
-cd examples/pump-monitor && python3 ../../tools/qtmcp-run restart && cd ../..
+cd examples/pump-monitor && python3 ../../tools/sonde restart && cd ../..
 mcp ui_open '{"qml": "<the same QML>", "objects": {"hub": "hub"}, "title": "Packet age"}'
 ```
 
@@ -352,6 +352,6 @@ sent #31 pump-2 4.1
 ## Cleaning up
 
 ```bash
-cd examples/pump-monitor && python3 ../../tools/qtmcp-run stop && cd ../..
+cd examples/pump-monitor && python3 ../../tools/sonde stop && cd ../..
 kill %1    # the hub, if you started it from this shell
 ```

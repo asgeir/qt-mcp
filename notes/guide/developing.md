@@ -234,7 +234,7 @@ There are two kinds:
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
 | The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
-| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application, `sonde-bridge` and `tools/qtmcp-run` as separate processes | `python3 tests/smoke_test.py build` |
+| End-to-end smoke test (Python) | `tests/smoke_test.py` | The demo application, `sonde-bridge` and `tools/sonde` as separate processes | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
 
@@ -625,7 +625,7 @@ Suppose `input_keys` with `"é"` types `É`. This really happened. The process:
 
 ## Debugging tips
 
-- **Call tools by hand** with `python3 tools/mcpcall.py <tool> '<json>'`
+- **Call tools by hand** with `python3 tools/sonde <tool> '<json>'`
   (see [using.md](using.md#trying-it-by-hand)).
 - **See the protocol traffic.** Use the curl commands in
   [using.md](using.md#trying-it-by-hand), or the MCP Inspector.

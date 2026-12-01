@@ -12,16 +12,16 @@
 ## Summary
 
 In 0018, `{instance}` in `SONDE_HTTP` picks a port from a range by the
-instance key, and when two checkouts get the same port, `qtmcp-run` reports
+instance key, and when two checkouts get the same port, `sonde` reports
 it and one checkout has to be configured differently. This design avoids
 the clash instead:
 - the hashed port is the application's first choice, and if it is taken,
   the application takes the next free port in the range;
-- `qtmcp-run` asks the running copy which port it got, and writes that to
-  `.qtmcp-run/endpoint.json`, which `mcpcall.py` reads.
+- `sonde` asks the running copy which port it got, and writes that to
+  `.sonde/state/endpoint.json`, which `sonde` reads.
 
 It also moves the default range to 28600-29599, away from common development
-ports, and adds `.qtmcp-run.local.json` for settings that belong to one
+ports, and adds `.sonde/local.json` for settings that belong to one
 machine rather than the project.
 
 ## Motivation
@@ -30,11 +30,11 @@ Feedback on 0018 from an agent that used it on several worktrees:
 - **A clash is permanent for that pair of checkouts.** The key depends only
   on the executable's path, so the same two checkouts clash every time. The
   fix 0018 gave, "one checkout's local configuration", means editing the
-  committed `.qtmcp-run.json` in exactly that case, and then the one
+  committed `.sonde/config.json` in exactly that case, and then the one
   configuration no longer fits every checkout.
 - **A per-checkout override wouldn't be enough on its own.** A copy started
   from the IDE computes the hashed port itself. With an override in one
-  checkout, that checkout's IDE copy and `qtmcp-run` copy would disagree
+  checkout, that checkout's IDE copy and `sonde` copy would disagree
   about the port.
 - **The default range, 8765-9764, overlaps ports developers use:** 8888
   (Jupyter), 9000 and 9090 among them.
@@ -45,7 +45,7 @@ can't realistically collide (33 bits of key).
 Goals:
 - Two checkouts whose keys give the same port both work, with no change to
   any configuration.
-- Every client still reaches the copy it means: `mcpcall.py` through
+- Every client still reaches the copy it means: `sonde` through
   `endpoint.json`, the bridge through the socket.
 - The default range is unlikely to meet another service.
 
@@ -53,7 +53,7 @@ Non-goals:
 - Ports without `{instance}`. A fixed port that is taken still fails, as it
   always has: the configuration asked for that port.
 - Finding the port of a copy that has no local socket and isn't the one
-  `qtmcp-run` started. Its port is still the hashed one, or one of the next.
+  `sonde` started. Its port is still the hashed one, or one of the next.
 
 ## Design
 
@@ -63,7 +63,7 @@ With `{instance}` in `SONDE_HTTP`, `listenFromEnvironment()` tries the
 hashed port first, then the following ports in the range, wrapping around
 at its end, and listens on the first one that is free. It tests each port
 with a throwaway `QTcpServer` before calling `listenHttp()`: a failed
-`listenHttp()` prints "Sonde: cannot listen", which `qtmcp-run` rightly
+`listenHttp()` prints "Sonde: cannot listen", which `sonde` rightly
 treats as an error, so taken ports must be skipped quietly. If every port in
 the range is taken, it prints one warning and listens on none.
 
@@ -72,32 +72,32 @@ A fixed port keeps its old behaviour: one attempt, and a warning if it fails.
 ### Which port it got
 
 `app_info`'s `endpoints` already gives the URL the server listens on (0018).
-`qtmcp-run`:
+`sonde`:
 - **after starting the application,** waits for the local socket, then asks
   the copy for `app_info` over it, and writes the HTTP URL it reports to
   `endpoint.json`. The `ready:` line shows that URL. Without a local socket,
   it looks for its own copy on the hashed port and the ones after it,
   recognized by its executable and process id in `app_info`: another
   checkout's copy may be on one of those ports.
-- **for `qtmcp-run endpoint`,** asks a running copy the same way, so the
+- **for `sonde endpoint`,** asks a running copy the same way, so the
   file is right for a copy started from the IDE too. With nothing running,
   it gives the hashed port, marked as the first choice.
 - **`endpoint.json` only records a URL a running copy confirmed.** A first
-  choice nobody confirmed may be another checkout's port, and `mcpcall.py`
+  choice nobody confirmed may be another checkout's port, and `sonde`
   would then talk to the wrong copy.
 - **before starting,** no longer counts a taken port as a reason to refuse
   when the port comes from `{instance}`: the new copy will take the next one.
   A taken socket name still stops it, since that is the same checkout's
   copy, or names a fixed port that is taken.
 
-### `mcpcall.py` checks the build
+### `sonde` checks the build
 
 `endpoint.json` can still go stale: a copy started from the IDE after
-`qtmcp-run` wrote it may have taken another port, and another checkout's
-copy the recorded one. So when `mcpcall.py` starts a session with a URL
+`sonde` wrote it may have taken another port, and another checkout's
+copy the recorded one. So when `sonde` starts a session with a URL
 from `endpoint.json`, it calls `app_info` and compares the `executable`
 with the one `endpoint.json` records. If they differ, it stops and says
-which build it reached, and that `qtmcp-run endpoint` finds the right one.
+which build it reached, and that `sonde endpoint` finds the right one.
 That is one extra call per session, not per command. A URL given with
 `--url` or `SONDE_URL` isn't checked: it means what it says.
 
@@ -109,13 +109,13 @@ registry it is one of the quietest blocks of 1000 below 30000: two ports are
 assigned, 29000 and 29167. None of the well-known development ports checked
 (MongoDB, CockroachDB, RethinkDB, RabbitMQ, Minecraft and others) are in it.
 
-### Settings for one machine: `.qtmcp-run.local.json`
+### Settings for one machine: `.sonde/local.json`
 
-Next to `.qtmcp-run.json`, and ignored by git. Its keys replace those of
-`.qtmcp-run.json`, except `env`, whose variables are added to the shared
+Next to `.sonde/config.json`, and ignored by git. Its keys replace those of
+`.sonde/config.json`, except `env`, whose variables are added to the shared
 ones. For things that differ per machine or per person: another port
 range, `QT_QPA_PLATFORM`, a different build directory. It only affects
-`qtmcp-run` and what it starts; a copy started from the IDE doesn't read
+`sonde` and what it starts; a copy started from the IDE doesn't read
 it, which the guide says.
 
 ## Alternatives considered
@@ -135,12 +135,12 @@ it, which the guide says.
 
 - **Both of 0018's key mismatches,** found by the same feedback, are fixed
   in the same commit and recorded in 0018's implementation notes:
-  `qtmcp-run` now reads the on-disk spelling of the executable's path on
+  `sonde` now reads the on-disk spelling of the executable's path on
   macOS, and runs the binary inside an `.app` bundle.
 
 ## References
 
 - `src/core/instance.cpp`, `src/core/server.cpp` (`listenFromEnvironment()`)
-- `tools/qtmcp-run`, `tools/mcpcall.py`
+- `tools/sonde`, `tools/sonde`
 - [agent-loop.md](../guide/agent-loop.md#several-checkouts)
 - `tests/core/test_server.cpp`, `tests/smoke_test.py` (`run_instances`)

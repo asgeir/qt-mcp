@@ -1,9 +1,9 @@
-<!-- Copy this .run folder into your project. Runs qtmcp-run restart: build,
+<!-- Copy this .run folder into your project. Runs sonde restart: build,
      stop the agent's copy, start a new one, wait until Sonde listens.
      Adjust the path if Sonde is not in third_party/sonde. -->
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Restart app for agent" type="ShConfigurationType">
-    <option name="SCRIPT_TEXT" value="python3 third_party/sonde/tools/qtmcp-run restart" />
+    <option name="SCRIPT_TEXT" value="python3 third_party/sonde/tools/sonde restart" />
     <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />

@@ -7,7 +7,7 @@ Builds examples/docker/Dockerfile (which compiles Sonde against Debian's
 Qt 6.8 and runs the unit tests), then checks the workflows described in
 notes/guide/containers.md against real containers:
 
-  * stdio through tools/qtmcp-docker-bridge (docker exec + sonde-bridge),
+  * stdio through `sonde bridge --docker` (docker exec + sonde-bridge),
     including a container that starts after the client
   * tools work in the container: screenshots, clicks, log events
   * requests wait while the application is stopped (as in a debugger)
@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMAGE = "sonde-dev"
 LABEL = f"sonde.test={os.getpid()}"
 SOCKET = "acme-orders-mcp"
-DOCKER_BRIDGE = os.path.join(ROOT, "tools", "qtmcp-docker-bridge")
+DOCKER_BRIDGE = [sys.executable, os.path.join(ROOT, "tools", "sonde"), "bridge", "--docker"]
 
 failures = 0
 
@@ -118,9 +118,9 @@ def wait_for_socket(container, timeout=15):
 
 
 def test_stdio_and_tools():
-    print("stdio through qtmcp-docker-bridge")
+    print("stdio through sonde bridge --docker")
     # The client starts first; the container appears later, as after an IDE relaunch.
-    client = StdioClient([DOCKER_BRIDGE, f"label={LABEL}", SOCKET])
+    client = StdioClient([*DOCKER_BRIDGE, f"label={LABEL}", SOCKET])
     client.send(initialize())
     time.sleep(2)
     container = run_container()
@@ -191,7 +191,7 @@ def test_wrong_user():
     print("bridge user")
     container = run_container()
     wait_for_socket(container)
-    out = subprocess.run([DOCKER_BRIDGE, "--user", "nobody", container, SOCKET],
+    out = subprocess.run([*DOCKER_BRIDGE, container, SOCKET, "--user", "nobody"],
                          input=json.dumps(initialize()) + "\n", capture_output=True, text=True, timeout=30)
     check(out.returncode == 1 and "permission denied" in out.stderr,
           "a bridge running as another user gets a clear error")

@@ -98,7 +98,7 @@ Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to kno
   libraries are named with a `d` (`SondeCored.lib`), as Qt's are, and CMake
   picks the one that matches your build. On Linux and macOS one build is
   enough.
-- **The install also has `sonde-bridge`, `qtmcp-run` and `mcpcall.py`** in
+- **The install also has `sonde-bridge`, `sonde` and `sonde`** in
   `bin/`, and the [agent-loop](agent-loop.md) templates in
   `share/sonde/templates/`.
 
@@ -233,7 +233,7 @@ endpoints from the same settings: `SONDE_LOCAL=myapp-mcp-{instance}` becomes
 `myapp-mcp-amber-falcon-tide`, three words from a hash of the executable's
 path (`Sonde::instanceKey()`), and `SONDE_HTTP={instance}` a port from 28600
 to 29599 chosen by it, or the next free one if that is taken
-(`{instance:9000-9099}` for another range). `qtmcp-run`
+(`{instance:9000-9099}` for another range). `sonde`
 and the IDE templates use it; see
 [agent-loop.md](agent-loop.md#several-checkouts). Like the rest of
 `listenFromEnvironment()`, it is for development builds only: see
@@ -331,22 +331,22 @@ equivalent entry is:
 ### Letting a coding agent run the application itself
 
 To have your coding agent build, restart and check the application on its
-own, see [agent-loop.md](agent-loop.md). It covers `tools/qtmcp-run` and has
+own, see [agent-loop.md](agent-loop.md). It covers `tools/sonde` and has
 templates for VS Code, CLion and your `CLAUDE.md` / `AGENTS.md`.
 
 ### Trying it by hand
 
-For you, at a terminal, the quickest way is `tools/mcpcall.py`, a small
+For you, at a terminal, the quickest way is `tools/sonde`, a small
 client in this repository that keeps a session between calls. (For a coding
 agent, connect the tools as an MCP server instead, so it sees them with
 their descriptions: see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects).)
 
 ```bash
 export SONDE_URL=http://127.0.0.1:8765/mcp
-python3 tools/mcpcall.py list                                        # one line per tool
-python3 tools/mcpcall.py describe layout_explain                      # its description and arguments
-python3 tools/mcpcall.py screenshot                                  # saves mcpcall-1.png
-python3 tools/mcpcall.py input_click '{"object": "QPushButton[text=OK]"}'
+python3 tools/sonde list                                        # one line per tool
+python3 tools/sonde describe layout_explain                      # its description and arguments
+python3 tools/sonde screenshot                                  # saves sonde-1.png
+python3 tools/sonde input_click '{"object": "QPushButton[text=OK]"}'
 ```
 
 [The walkthrough](../examples/invisible-overlay.md) uses it throughout.
@@ -886,13 +886,12 @@ for "a reusable window that shows ..." and it saves one with
 
 | Library | Where | For |
 |---------|-------|-----|
-| Project | `.qtmcp/qml/` in your checkout. Commit it. | Windows bound to your application's object names |
+| Project | `.sonde/qml/` in your checkout. Commit it. | Windows bound to your application's object names |
 | User | `~/.config/sonde/qml/` (`%LOCALAPPDATA%\sonde\qml` on Windows; `$XDG_CONFIG_HOME/sonde/qml` on any platform when that is set) | Windows that suit any application: an event log, a signal monitor |
 
-The application finds the project library by looking for `.qtmcp/qml/` above
+The application finds the project library by looking for `.sonde/qml/` above
 its executable, then above its working directory; failing that, it uses
-`.qtmcp/qml/` in the first directory above them with `.qtmcp`,
-`.qtmcp-run.json` or `.git`. `SONDE_QML_LIBRARY` names it directly, for a
+`.sonde/qml/` in the first directory above them with `.sonde` or `.git`. `SONDE_QML_LIBRARY` names it directly, for a
 build outside the checkout or an application in a container. `app_info`'s
 `qmlLibraries` and `ui_template_list` say what was found. A project template
 hides a user template of the same name.
@@ -943,12 +942,12 @@ content of each file it loads, the template and its components:
   reply names each file and the command to run:
 
   ```bash
-  python3 third_party/sonde/tools/qtmcp-run trust frame-times components/Plot.qml
+  python3 third_party/sonde/tools/sonde trust frame-times components/Plot.qml
   ```
 
   Read the files first. Trust follows the content: change one byte and the
   file needs trust again. Content you trusted is trusted in every checkout.
-  `qtmcp-run trust --list` shows what is trusted and whether the files still
+  `sonde trust --list` shows what is trusted and whether the files still
   match, `--revoke NAME` removes it, `--all` trusts the whole project
   library (for a repository you have reviewed), and `--user` works on the
   user library.
@@ -980,7 +979,7 @@ QObject::connect(trust, &Sonde::QmlTemplateTrust::trustRequested, &window,
 **What trust protects against, and what not.** It keeps QML that nobody
 chose to run from running by habit: a template that changed in a pull, or one
 saved while an agent was working on something else. It is not a boundary
-against the agent itself, which could run `qtmcp-run trust`, click "Trust" in
+against the agent itself, which could run `sonde trust`, click "Trust" in
 your dialog, or pass any QML to `ui_open` as text. If you don't trust
 the agent, run it somewhere isolated, such as a devcontainer. Like the rest
 of the QML window tools, templates are for debug builds only.

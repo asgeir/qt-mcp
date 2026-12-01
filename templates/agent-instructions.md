@@ -8,29 +8,29 @@ The application embeds a Sonde server in debug builds, so you can look at it
 and drive it while it runs. Use this to check your changes in the running
 application before saying they work.
 
-- **Build and (re)start:** `python3 third_party/sonde/tools/qtmcp-run restart`.
+- **Build and (re)start:** `python3 third_party/sonde/tools/sonde restart`.
   It builds, replaces the copy it started before, and waits until the
   application is ready. On a build error it prints the end of the build
   output and exits with status 2. Run it after every change you want to try.
 - **Talk to it through the `myapp` MCP tools.** They are connected through
-  `qtmcp-run bridge` (`sonde-bridge --reconnect` on this checkout's socket),
+  `sonde bridge` (`sonde-bridge --reconnect` on this checkout's socket),
   so they survive restarts. Each tool describes
   itself; read the descriptions, because there is usually a tool that checks
   what you want without asking me. A call that fails with "closed the
   connection before answering" was cut off by a restart; send it again.
 - **Only if those tools aren't connected,** use
-  `python3 third_party/sonde/tools/mcpcall.py <tool> '<json>'`. It finds
-  this checkout's copy by itself (`qtmcp-run endpoint` shows where). Run
-  `mcpcall.py describe` first to read every tool's description and
+  `python3 third_party/sonde/tools/sonde <tool> '<json>'`. It finds
+  this checkout's copy by itself (`sonde endpoint` shows where). Run
+  `sonde describe` first to read every tool's description and
   arguments. Screenshots are saved as PNG files you can open.
-- **Its output:** `python3 third_party/sonde/tools/qtmcp-run log -n 100`.
+- **Its output:** `python3 third_party/sonde/tools/sonde log -n 100`.
   `event_read` and `event_wait` give you the same Qt log, filterable.
-- **Stop it** when you are done: `qtmcp-run stop`.
+- **Stop it** when you are done: `sonde stop`.
 
 How to check a change:
 
 1. Reproduce the problem first, with the tools, and note exactly what you saw.
-2. Make the change, `qtmcp-run restart`, and repeat the same steps.
+2. Make the change, `sonde restart`, and repeat the same steps.
 3. Check the result at the Qt level, not only on screen (`layout_explain`
    explains a widget that is cut off or covered, `action_list` lists the
    menu commands): `object_inspect`
@@ -58,7 +58,7 @@ Each checkout (each git worktree) has its own socket and port, so agents in
 other worktrees don't get in your way. `app_info` gives the `executable` you
 are talking to: if it isn't in this checkout, stop and tell me.
 
-If `qtmcp-run` reports that something else is already listening, it says
+If `sonde` reports that something else is already listening, it says
 what. If it is this checkout's build, I am probably running it from my IDE,
 perhaps in the debugger. Don't stop it; ask me. If tool calls time out, the application may be paused at a
 breakpoint.

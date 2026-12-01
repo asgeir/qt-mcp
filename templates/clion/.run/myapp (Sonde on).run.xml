@@ -2,7 +2,7 @@
      Configurations. Replace "myapp" with your CMake project and target names.
      It runs (or debugs) your application with Sonde listening, so an agent can
      connect to the copy you are running. {instance} gives each checkout its
-     own socket and port, the same ones qtmcp-run uses (development only; see
+     own socket and port, the same ones sonde uses (development only; see
      Sonde's release.md). -->
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="myapp (Sonde on)" type="CMakeRunConfiguration" factoryName="Application"

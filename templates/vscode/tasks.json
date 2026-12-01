@@ -1,5 +1,5 @@
 // Copy into your project's .vscode/ folder (merge with an existing tasks.json).
-// Adjust the path to qtmcp-run if Sonde is not in third_party/sonde.
+// Adjust the path to sonde if Sonde is not in third_party/sonde.
 {
   "version": "2.0.0",
   "tasks": [
@@ -9,7 +9,7 @@
       "type": "process",
       "command": "python3",
       "windows": { "command": "python" },
-      "args": ["${workspaceFolder}/third_party/sonde/tools/qtmcp-run", "restart"],
+      "args": ["${workspaceFolder}/third_party/sonde/tools/sonde", "restart"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": ["$gcc"]
     },
@@ -18,7 +18,7 @@
       "type": "process",
       "command": "python3",
       "windows": { "command": "python" },
-      "args": ["${workspaceFolder}/third_party/sonde/tools/qtmcp-run", "stop"],
+      "args": ["${workspaceFolder}/third_party/sonde/tools/sonde", "stop"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     },
@@ -27,7 +27,7 @@
       "type": "process",
       "command": "python3",
       "windows": { "command": "python" },
-      "args": ["${workspaceFolder}/third_party/sonde/tools/qtmcp-run", "log", "-n", "200"],
+      "args": ["${workspaceFolder}/third_party/sonde/tools/sonde", "log", "-n", "200"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     }

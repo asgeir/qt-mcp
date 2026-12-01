@@ -6,7 +6,7 @@
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
 | **Implemented in** | "Install QtMcp as a CMake package" (2026-12-01), "Keep Qt's RPATH in an install, and resolve short Windows paths as qtmcp-run does" (2026-12-01) |
-| **Related** | [0007](0007-limits-hardening-fuzzing.md) (release builds), [0010](0010-agent-loop.md) (`qtmcp-run`, `sonde-bridge`), [0024](0024-continuous-integration.md) (CI) |
+| **Related** | [0007](0007-limits-hardening-fuzzing.md) (release builds), [0010](0010-agent-loop.md) (`sonde`, `sonde-bridge`), [0024](0024-continuous-integration.md) (CI) |
 
 ## Summary
 
@@ -29,7 +29,7 @@ source as part of its own build. That means:
   formulae and distribution packages all work from an install. Many teams take
   all their dependencies that way, and won't add a FetchContent download.
 - **Tools outside a build can't find it.** `sonde-bridge` is only in a build
-  directory. `qtmcp-run` looks for it in `build/` in its own checkout, or on
+  directory. `sonde` looks for it in `build/` in its own checkout, or on
   `PATH`.
 
 **Goals:**
@@ -63,8 +63,8 @@ Paths follow `GNUInstallDirs`.
 | Public headers, `sonde/*.h` | `include/sonde/` | Only the public API. Private `*_p.h` headers and the generated word list stay out |
 | Export headers, `sonde/sonde_*_export.h` | `include/sonde/` | Generated; the public headers include them |
 | `sonde-bridge` | `bin/` | If `SONDE_BUILD_BRIDGE` |
-| `qtmcp-run`, `mcpcall.py`, `qtmcp-docker-bridge` | `bin/` | The agent-loop scripts ([0010](0010-agent-loop.md)) |
-| `bip39-english.txt` and its license | `share/sonde/` | `qtmcp-run` reads it to compute instance keys, as the library does ([0018](0018-endpoints-per-checkout.md)) |
+| `sonde`, `sonde`, `sonde bridge --docker` | `bin/` | The agent-loop scripts ([0010](0010-agent-loop.md)) |
+| `bip39-english.txt` and its license | `share/sonde/` | `sonde` reads it to compute instance keys, as the library does ([0018](0018-endpoints-per-checkout.md)) |
 | `templates/` | `share/sonde/templates/` | The IDE and agent templates from [agent-loop.md](../guide/agent-loop.md) |
 | `LICENSE` | `share/doc/sonde/` | |
 | `SondeConfig.cmake`, `SondeConfigVersion.cmake`, `SondeTargets*.cmake` | `lib/cmake/Sonde/` | |
@@ -146,14 +146,14 @@ turn it on. The other `SONDE_BUILD_*` options are unchanged.
 
 ### The scripts
 
-- **`qtmcp-run` finds its word list** next to itself in a checkout
+- **`sonde` finds its word list** next to itself in a checkout
   (`../src/core/wordlist/`), or in an install (`../share/sonde/`). It fails as
   it does now if neither exists.
 - **It finds `sonde-bridge`** in this order: the configuration's `"bridge"`;
-  the checkout's `build/tools/bridge/`; the same directory as `qtmcp-run`,
+  the checkout's `build/tools/bridge/`; the same directory as `sonde`,
   which is where the install puts both; then `PATH`.
 - **The scripts are installed as they are,** with their `#!/usr/bin/env
-  python3` lines. On Windows they run as `python qtmcp-run ...`, as
+  python3` lines. On Windows they run as `python sonde ...`, as
   [agent-loop.md](../guide/agent-loop.md) already says.
 
 ### CI
@@ -164,7 +164,7 @@ steps, after the tests:
 2. Configure, build and run `tests/package/`. It is a small application that
    calls `find_package(Sonde REQUIRED COMPONENTS Widgets Quick)`, links both,
    and starts an MCP server. A script calls `app_info` on it through the
-   installed `sonde-bridge`, and checks the answer. The installed `qtmcp-run`
+   installed `sonde-bridge`, and checks the answer. The installed `sonde`
    computes its instance key, which checks that the word list was found.
 
 The Windows job also installs a Release build into the same prefix, and
@@ -206,7 +206,7 @@ design above:
   The layout under `share/sonde/` now mirrors `src/core/wordlist/`.
 - **Sonde's own license goes in `CMAKE_INSTALL_DOCDIR`,** which is
   `share/doc/Sonde` (the project's name, with its capitals).
-- **`qtmcp-run` also looks for `sonde-bridge` at the top of a checkout's
+- **`sonde` also looks for `sonde-bridge` at the top of a checkout's
   build directory,** where Qt puts executables on Windows
   ([0024](0024-continuous-integration.md)).
 - **The package test** is `tests/package_test.py`, with the application in
@@ -221,7 +221,7 @@ design above:
     the system paths. (Homebrew's Qt uses absolute paths, which hid this.)
     The bridge and the shared libraries now keep an RPATH to Qt's library
     directory (`INSTALL_RPATH_USE_LINK_PATH`).
-  - **`qtmcp-run` and the application computed different instance keys on
+  - **`sonde` and the application computed different instance keys on
     Windows** for a path with an 8.3 short name in it (`C:\Users\RUNNER~1`).
     Python's `realpath` expands short names; `QFileInfo::canonicalFilePath()`
     doesn't. The library now resolves such paths as Python does, with
@@ -230,7 +230,7 @@ design above:
     grants store.
 
   Fixed in "Keep Qt's RPATH in an install, and resolve short Windows paths
-  as qtmcp-run does" (2026-12-01).
+  as sonde does" (2026-12-01).
 
 ## Decisions
 
@@ -246,7 +246,7 @@ Settled on 2026-12-01:
 ## References
 
 - `CMakeLists.txt`, `src/*/CMakeLists.txt`, `tools/bridge/CMakeLists.txt`
-- `tools/qtmcp-run` (`WORDLIST`, `find_bridge()`)
+- `tools/sonde` (`WORDLIST`, `find_bridge()`)
 - [using.md, "Step 1: add Sonde to your build"](../guide/using.md#step-1-add-sonde-to-your-build)
 - [agent-loop.md](../guide/agent-loop.md)
 - CMake: `install(EXPORT)`, `CMakePackageConfigHelpers`, `GNUInstallDirs`

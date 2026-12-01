@@ -22,7 +22,7 @@ supersedes it.
 | [0007](0007-limits-hardening-fuzzing.md) | Limits, hardened parsing, fuzzing and release builds | Implemented | 2026-11-29 |
 | [0008](0008-input-delivery-reports.md) | Input delivery reports | Implemented | 2026-11-29 |
 | [0009](0009-signal-watches.md) | Signal watches | Implemented | 2026-11-29 |
-| [0010](0010-agent-loop.md) | The agent loop: qtmcp-run and bridge --reconnect | Implemented | 2026-11-29 |
+| [0010](0010-agent-loop.md) | The agent loop: sonde and bridge --reconnect | Implemented | 2026-11-29 |
 | [0011](0011-qml-windows.md) | Windows the agent writes in QML | Implemented | 2026-11-29 |
 | [0012](0012-discoverable-actions.md) | Discoverable actions | Implemented | 2026-11-29 |
 | [0013](0013-models-state-and-layout.md) | Models, waiting, state diffs, QML evaluation and layout | Implemented | 2026-11-29 |

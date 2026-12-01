@@ -44,12 +44,12 @@ SONDE_HTTP=8799 build/examples/acme-orders/acme-orders &
 Add `QT_QPA_PLATFORM=offscreen` in front to run it without a window on screen.
 Everything in this walkthrough still works, screenshots included.
 
-We'll talk to it with `tools/mcpcall.py`, a small command-line MCP client in
+We'll talk to it with `tools/sonde`, a small command-line MCP client in
 this repository that keeps one session between calls:
 
 ```bash
 export SONDE_URL=http://127.0.0.1:8799/mcp
-alias mcp='python3 tools/mcpcall.py'
+alias mcp='python3 tools/sonde'
 mcp list
 ```
 
@@ -74,7 +74,7 @@ mcp screenshot
 ```
 
 ```
-[image saved to mcpcall-1.png]
+[image saved to sonde-1.png]
 @0x7d8c96460 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
 ```
 

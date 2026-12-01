@@ -9,7 +9,7 @@ The short version:
 - Have the application **always listen on a local socket** in development
   builds (it costs nothing and opens no port).
 - **Label** the container, and commit an MCP config that connects with
-  `tools/qtmcp-docker-bridge`, which runs `sonde-bridge` *inside* the
+  `tools/sonde bridge --docker`, which runs `sonde-bridge` *inside* the
   container through `docker exec`.
 - When the bug appears, **leave the application as it is**, resume it if it's
   stopped in the debugger, and start the agent.
@@ -112,14 +112,14 @@ there knows how to reach the application:
 {
   "mcpServers": {
     "myapp": {
-      "command": "path/to/sonde/tools/qtmcp-docker-bridge",
-      "args": ["label=sonde.app=myapp", "myapp-mcp"]
+      "command": "path/to/sonde/tools/sonde",
+      "args": ["bridge", "--docker", "label=sonde.app=myapp", "myapp-mcp"]
     }
   }
 }
 ```
 
-[`tools/qtmcp-docker-bridge`](../../tools/qtmcp-docker-bridge) waits until a
+[`sonde bridge --docker`](../../tools/sonde) waits until a
 running container matches the label, then hands over to
 `docker exec -i <container> sonde-bridge --wait myapp-mcp`. Inside the
 container, `--wait` then waits for the application to start listening. The
@@ -179,7 +179,7 @@ The agent edits the code; you rebuild and relaunch from your IDE as usual.
   bridge before it notices (exit status 137 rather than 0). Either way, the
   agent's connection is closed.
 - Reconnect the agent's MCP server once the new build is starting. In Claude
-  Code that's `/mcp`. `qtmcp-docker-bridge` waits for the new container and
+  Code that's `/mcp`. `sonde bridge --docker` waits for the new container and
   `--wait` for the application, so you can reconnect straight away.
 - `sonde-bridge --reconnect` (see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects))
   doesn't help when the *container* restarts: the bridge runs inside it, and
@@ -210,7 +210,7 @@ docker run -e SONDE_HTTP=0.0.0.0:8765 -e SONDE_TOKEN=$(openssl rand -hex 16) \
 - **Always set a token.** Binding `0.0.0.0` also makes the server reachable
   from other containers on the same Docker network.
 - Clients must send `Authorization: Bearer <token>`. With
-  [`tools/mcpcall.py`](using.md#trying-it-by-hand), pass `--token` or set
+  [`tools/sonde`](using.md#trying-it-by-hand), pass `--token` or set
   `SONDE_TOKEN`.
 
 ### A socket on a bind mount (native Linux only)
@@ -233,12 +233,12 @@ The application in the container looks for its QML template libraries
 (see [using.md](using.md#saved-windows-templates)) and its trust file
 inside the container. To share them with the host:
 
-- mount the checkout's `.qtmcp/qml/` (it usually comes with the source mount)
+- mount the checkout's `.sonde/qml/` (it usually comes with the source mount)
   and set `SONDE_QML_LIBRARY` to where it is in the container, if the build
   isn't inside the checkout there;
 - bind-mount your trust file, `~/.config/sonde/trust.json`, and set
   `SONDE_TRUST_FILE` to its path in the container, so that what you trust
-  with `qtmcp-run trust` on the host is what the application sees.
+  with `sonde trust` on the host is what the application sees.
 
 The agent saves templates through `ui_template_save`, so it doesn't need
 to reach the container's filesystem. (Not yet checked by
@@ -252,9 +252,9 @@ Each of these was reproduced in testing.
 |---------|-------|-----|
 | Tool calls hang, then time out | The application is stopped in a debugger | Resume it; waiting requests are then answered |
 | Screenshots show empty boxes instead of text | No fonts in the image (Qt logs nothing) | Install `fontconfig` and a font package, e.g. `fonts-dejavu-core` |
-| `sonde-bridge: permission denied for '...'` | The bridge runs as a different user from the application | Run it as the application's user: `--user` for `qtmcp-docker-bridge` or `docker exec -u` |
+| `sonde-bridge: permission denied for '...'` | The bridge runs as a different user from the application | Run it as the application's user: `--user` for `sonde bridge --docker` or `docker exec -u` |
 | `sonde-bridge: waiting for '...' (... Invalid name)` and nothing more | The application isn't listening on that name (yet), or the name is wrong | Check `SONDE_LOCAL` in the container (`docker exec <c> env`); the socket is `/tmp/<name>` |
-| `qtmcp-docker-bridge: waiting for a running container matching ...` | No running container has that label | Check `docker ps --filter label=...`, and that the label is set |
+| `sonde bridge --docker: waiting for a running container matching ...` | No running container has that label | Check `docker ps --filter label=...`, and that the label is set |
 | HTTP: `Remote end closed connection without response` | The server listens on `127.0.0.1` inside the container | Use `SONDE_HTTP=0.0.0.0:<port>` (with a token) |
 | HTTP: `401` / "needs the right bearer token" | Missing or wrong token | Pass the token the container was started with |
 | `QLocalServer::listen: Unknown error 22` in the application's log | Socket on a bind-mounted folder with Docker Desktop | Use the default socket location and `docker exec` |
@@ -285,7 +285,7 @@ The test builds `examples/docker/Dockerfile`, which compiles Sonde against
 Debian's Qt 6.8 and runs all the unit tests inside the container. It then
 checks against real containers:
 
-- stdio through `qtmcp-docker-bridge`, with the client started before the
+- stdio through `sonde bridge --docker`, with the client started before the
   container;
 - that screenshots, clicks and log events work in the container;
 - that requests wait while the application is stopped and are answered when

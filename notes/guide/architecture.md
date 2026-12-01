@@ -71,7 +71,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff` (`installStateTools()`) |
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
 | `src/core/sonde/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
-| `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`; `tools/qtmcp-run` reads the same file |
+| `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`; `tools/sonde` reads the same file |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
 | `src/core/signaltrace.cpp` | `signal_trace_start`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
 | `src/gui/sonde/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
@@ -87,12 +87,11 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/quick/sonde/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open` / `ui_close`: windows the client writes in QML; `ui_template_list`, `ui_template_save`, `ui_template_delete` (design 0023) |
 | `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
 | `tools/bridge/main.cpp` | `sonde-bridge` |
-| `tools/qtmcp-docker-bridge` | Shell script: waits for a container (by name or label), then runs `sonde-bridge` in it with `docker exec` |
-| `tools/mcpcall.py` | A command-line MCP client for calling tools by hand (Python, standard library only) |
-| `tools/qtmcp-run` | Builds, (re)starts and stops an application for an agent, and waits until Sonde listens (see [agent-loop.md](agent-loop.md)) |
-| `templates/` | Files for users to copy: `.qtmcp-run.json`, VS Code tasks and launch configurations, CLion run configurations, agent instructions |
+| `tools/sonde` | The `sonde` command (Python, standard library only; design 0028): builds, (re)starts and stops an application for an agent and waits until Sonde listens; the bridge for this checkout, or into a container; calling tools by hand; trusting templates; `migrate` (see [agent-loop.md](agent-loop.md)) |
+| `tools/qtmcp-run`, `tools/mcpcall.py`, `tools/qtmcp-docker-bridge` | The names before 0.5, which run `sonde`; removed in 0.6 |
+| `templates/` | Files for users to copy: `sonde-config.json` (for `.sonde/config.json`), VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
-| `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.qtmcp/qml/` holds that walkthrough's finished QML port. |
+| `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |

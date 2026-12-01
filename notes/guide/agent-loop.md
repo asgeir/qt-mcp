@@ -32,14 +32,14 @@ What we want the agent to be able to do on its own, as often as it needs:
 Steps 1, 2 and 4 are where agents usually get stuck. They start the
 application in the foreground and block. They start a second copy while the
 first still runs. They lose their connection on every restart. Or they never
-notice that the build failed. `tools/qtmcp-run` deals with all of that. (If
+notice that the build failed. `tools/sonde` deals with all of that. (If
 you [installed Sonde](using.md#step-1-add-sonde-to-your-build), it is in the
 install's `bin/`, with `sonde-bridge`; the paths below are for a copy of
 Sonde in `third_party/`.)
 
 ## Two ways to run the application
 
-**A. The agent runs it** with `qtmcp-run`. This is what you want for the
+**A. The agent runs it** with `sonde`. This is what you want for the
 agent's own fix-and-check loop. It can restart the application as often as
 it likes, without asking you.
 
@@ -51,12 +51,20 @@ relaunch instead.
 Both use the same socket name and port, so the agent's connection settings
 work for either. Only one copy can listen at a time:
 - the IDE templates below stop the agent's copy before you launch yours;
-- `qtmcp-run` refuses to start while another copy is listening.
+- `sonde` refuses to start while another copy is listening.
 
 Another checkout, such as a second git worktree with an agent of its own,
 gets a socket and port of its own: see [Several checkouts](#several-checkouts).
 
 ## Set up once
+
+> **Set up before 0.5?** `qtmcp-run` and `mcpcall.py` are now one command,
+> `sonde`, and a project's files live in `.sonde/` (design
+> [0028](../design/0028-one-command-and-one-directory.md)). Run `sonde migrate`
+> in your project to move `.qtmcp-run.json`, `.qtmcp-run.local.json` and
+> `.qtmcp/qml/` there (with `git mv`, keeping your trust grants), then change
+> `qtmcp-run` to `sonde` in your IDE configurations and `.mcp.json`. The old
+> names keep working until 0.6, with a note.
 
 ### 1. Make debug builds listen when asked
 
@@ -73,10 +81,10 @@ mcp.listenFromEnvironment();   // SONDE_LOCAL / SONDE_HTTP
 Nothing listens unless those variables are set, so this is safe to leave in
 every debug build.
 
-### 2. Describe the application to `qtmcp-run`
+### 2. Describe the application to `sonde`
 
-Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
-`.qtmcp-run.json` at the root of your project, and edit it:
+Copy [templates/sonde-config.json](../../templates/sonde-config.json) to
+`.sonde/config.json` at the root of your project, and edit it:
 
 ```json
 {
@@ -96,21 +104,21 @@ Copy [templates/qtmcp-run.json](../../templates/qtmcp-run.json) to
 | `env` | Extra environment variables, e.g. `QT_LOGGING_RULES`, or `QT_QPA_PLATFORM: offscreen` to keep windows off your screen. |
 | `local` | Local socket name; sets `SONDE_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
 | `http` | Port; sets `SONDE_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
-| `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `qtmcp-run` runs the binary inside it. |
-| `bridge` | The path of `sonde-bridge`, for `qtmcp-run bridge`. Optional: by default, Sonde's build directory, then next to `qtmcp-run` (where an install puts both), then `PATH`. |
+| `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `sonde` runs the binary inside it. |
+| `bridge` | The path of `sonde-bridge`, for `sonde bridge`. Optional: by default, Sonde's build directory, then next to `sonde` (where an install puts both), then `PATH`. |
 | `readyTimeout` | Seconds to wait for the listeners (default 30). |
 
-Add `.qtmcp-run/` and `.qtmcp-run.local.json` to your `.gitignore`. The
+Add `.sonde/state/` and `.sonde/local.json` to your `.gitignore`. The
 directory holds the process id, the logs and `endpoint.json`. The file is
 optional and holds this machine's settings: its keys replace those of
-`.qtmcp-run.json`, and its `env` adds to the shared one. Use it for what
+`.sonde/config.json`, and its `env` adds to the shared one. Use it for what
 differs per machine, such as `QT_QPA_PLATFORM` or another port range. A copy
 started from the IDE doesn't read it.
 
 Then try it:
 
 ```bash
-python3 third_party/sonde/tools/qtmcp-run restart
+python3 third_party/sonde/tools/sonde restart
 ```
 
 ```
@@ -120,7 +128,7 @@ ready: local socket myapp-mcp-amber-falcon-tide, http://127.0.0.1:9318/mcp
 ```
 
 The other commands are `stop`, `status`, `log -n 100`, `endpoint` (this
-checkout's endpoints, with no application needed) and `bridge` (step 3). `qtmcp-run` only
+checkout's endpoints, with no application needed) and `bridge` (step 3). `sonde` only
 ever stops the process it started itself. It records the process's start
 time next to its id, so an id that the system later gives to another process
 (after a crash or a reboot) is never mistaken for the application. Output is kept
@@ -139,8 +147,8 @@ Both survive restarts.
 **As an MCP server through `sonde-bridge --reconnect` (recommended).** The
 tools appear among the agent's own tools, with their descriptions and
 argument schemas. That matters more than it seems: an agent picks the tools
-it can see. With `mcpcall.py`, it only learns what there is if it runs
-`mcpcall.py describe` and reads the output. Without that, it tends to stick to
+it can see. With `sonde`, it only learns what there is if it runs
+`sonde describe` and reads the output. Without that, it tends to stick to
 the few tools it already knows, and to ask you to check by hand what a tool
 could have checked. The bridge also needs no HTTP. Put this in
 `.mcp.json`:
@@ -150,21 +158,21 @@ could have checked. The bridge also needs no HTTP. Put this in
   "mcpServers": {
     "myapp": {
       "command": "python3",
-      "args": ["third_party/sonde/tools/qtmcp-run", "bridge"]
+      "args": ["third_party/sonde/tools/sonde", "bridge"]
     }
   }
 }
 ```
 
-`qtmcp-run bridge` runs `sonde-bridge --reconnect` on this checkout's socket
-name, from `.qtmcp-run.json`, so the same `.mcp.json` works in every
+`sonde bridge` runs `sonde-bridge --reconnect` on this checkout's socket
+name, from `.sonde/config.json`, so the same `.mcp.json` works in every
 checkout. (With a fixed name, you can run the bridge directly instead:
 `"command": "third_party/sonde/build/tools/bridge/sonde-bridge"`,
 `"args": ["--reconnect", "myapp-mcp"]`.)
 
 Claude Code reads `.mcp.json` when a session starts, from the folder it
 starts in. A worktree on a branch that doesn't have the file yet has no
-`myapp` tools until it is merged in; `mcpcall.py` works there meanwhile.
+`myapp` tools until it is merged in; `sonde` works there meanwhile.
 
 `--reconnect` keeps the bridge running when the application exits, so the
 agent's MCP connection survives restarts:
@@ -174,7 +182,7 @@ agent's MCP connection survives restarts:
   tries again.
 - **Requests sent while the application is away** are held for up to 15
   seconds (`--hold SECONDS` to change it), then answered with an error saying
-  the application isn't running. So a call made just after `qtmcp-run
+  the application isn't running. So a call made just after `sonde
   restart` simply waits until the new copy is up.
 - **When the application is back,** the bridge connects again. It replays
   the client's `initialize`, `notifications/initialized`, log level and
@@ -186,19 +194,19 @@ Without `--reconnect` (just `--wait`), the bridge exits when the application
 does, and someone has to reconnect the MCP server (in Claude Code, `/mcp`).
 Agents usually can't do that themselves.
 
-**From its shell with `mcpcall.py`,** for agents that can't add an MCP
+**From its shell with `sonde`,** for agents that can't add an MCP
 server, or whose MCP client refuses it. The agent runs
-[tools/mcpcall.py](../../tools/mcpcall.py) like any other command:
+[tools/sonde](../../tools/sonde) like any other command:
 
 ```bash
-python3 third_party/sonde/tools/mcpcall.py input_click '{"object": "saveButton"}'
+python3 third_party/sonde/tools/sonde input_click '{"object": "saveButton"}'
 ```
 
-It finds the application by itself: `qtmcp-run` writes this checkout's
-endpoints to `.qtmcp-run/endpoint.json`, and `mcpcall.py` reads the nearest
+It finds the application by itself: `sonde` writes this checkout's
+endpoints to `.sonde/state/endpoint.json`, and `sonde` reads the nearest
 one. `SONDE_URL` or `--url` still take precedence.
 
-- It survives restarts: when the application restarts, `mcpcall.py`
+- It survives restarts: when the application restarts, `sonde`
   notices the old session is gone and starts a new one.
 - It needs nothing in the agent's MCP configuration.
 - It uses HTTP on localhost. That is the agent's *shell* making the request,
@@ -206,7 +214,7 @@ one. `SONDE_URL` or `--url` still take precedence.
 
 Either route works for both ways of running the application. You can set up
 both: the template in the next step tells the agent to use the MCP tools and
-to fall back on `mcpcall.py` only when they aren't connected.
+to fall back on `sonde` only when they aren't connected.
 
 ### 4. Tell the agent
 
@@ -244,7 +252,7 @@ Copy [templates/vscode/](../../templates/vscode/) into your project's
 
 Change `third_party/sonde` and `myapp-mcp` to match your project. The
 `{instance}` placeholders stay: they give each checkout the same socket and
-port as `qtmcp-run` does.
+port as `sonde` does.
 On Windows the tasks run `python` instead of `python3`.
 
 ## CLion
@@ -259,12 +267,12 @@ appear under *Run → Edit Configurations*:
   it stop the agent's copy first, add *Restart app for agent*'s command, with
   `stop` in place of `restart`, under *Before launch*.
 - **Restart app for agent** is a Shell Script configuration that runs
-  `qtmcp-run restart`.
+  `sonde restart`.
 
 If CLion doesn't load a file, set the configuration up by hand: in your
 existing configuration, set *Environment variables* to
 `SONDE_LOCAL=myapp-mcp-{instance};SONDE_HTTP={instance}`. Then add a Shell Script
-configuration that runs `python3 third_party/sonde/tools/qtmcp-run restart`
+configuration that runs `python3 third_party/sonde/tools/sonde restart`
 in the project directory.
 
 ## What a session looks like
@@ -272,7 +280,7 @@ in the project directory.
 You ask the agent to fix "the Save button does nothing after an import". With
 the setup above, it can work through it like this, without you:
 
-1. `qtmcp-run restart`, which prints `ready`.
+1. `sonde restart`, which prints `ready`.
 2. Reproduce with the tools: import a file, then call `signal_watch` on
    `saveButton`'s `clicked`, then `input_click` on `saveButton`. The click
    reply's delivery report shows the press went to an overlay, and the
@@ -280,7 +288,7 @@ the setup above, it can work through it like this, without you:
    button names the overlay in its `siblingsAbove`.
 3. `object_tree` and `object_inspect` on the overlay: a progress widget from
    the import, left visible but fully transparent.
-4. Fix the code that should hide it, then `qtmcp-run restart` again. The
+4. Fix the code that should hide it, then `sonde restart` again. The
    build fails; it reads the error, fixes it, and restarts again.
 5. Repeat step 2: the press now reaches the button, and `clicked(false)`
    appears.
@@ -300,14 +308,14 @@ once:
 - **The instance key** is three words, such as `amber-falcon-tide`, from a
   hash of the application's executable path. Each checkout builds its own
   executable, so each has its own key. The application computes it
-  (`Sonde::instanceKey()`), and so do `qtmcp-run` and its `bridge`, so they
+  (`Sonde::instanceKey()`), and so do `sonde` and its `bridge`, so they
   all arrive at the same endpoint without being told.
 - **`SONDE_LOCAL=myapp-mcp-{instance}`** becomes
   `myapp-mcp-amber-falcon-tide`.
 - **`SONDE_HTTP={instance}`** becomes a port from 28600 to 29599 chosen by
   the key, and `{instance:9000-9099}` one from that range. A host can come
   first: `0.0.0.0:{instance}`. If the port is taken, the application takes
-  the next free one in the range, and `qtmcp-run` asks it which, so
+  the next free one in the range, and `sonde` asks it which, so
   `endpoint.json` has the port it really got.
 - **`app_info`** gives the `executable`, the `workingDirectory`, the
   `instance` and the `endpoints`, so an agent can check that it is talking to
@@ -315,15 +323,15 @@ once:
 
 Socket names won't collide in practice. Ports can, about one time in a
 hundred with five checkouts, and then the second copy simply takes the next
-port ([design 0019](../design/0019-avoiding-port-clashes.md)). `mcpcall.py`
+port ([design 0019](../design/0019-avoiding-port-clashes.md)). `sonde`
 checks, when it starts a session, that the copy at the URL in
 `endpoint.json` is this checkout's build, and says so if it isn't: a copy
-started from the IDE may since have taken another port. `qtmcp-run endpoint`
+started from the IDE may since have taken another port. `sonde endpoint`
 then finds the right one.
 
 **Spelling and bundles.** The key comes from the executable's path as the
-system reports it, so `qtmcp-run` uses the same: on macOS, the spelling the
-disk has, whatever capitals `.qtmcp-run.json` uses, and for an `.app` bundle,
+system reports it, so `sonde` uses the same: on macOS, the spelling the
+disk has, whatever capitals `.sonde/config.json` uses, and for an `.app` bundle,
 the binary inside it, which it then runs directly so that it gets the
 environment. Run the bundle, not `open`, which starts it through Launch
 Services.
@@ -336,7 +344,7 @@ Services.
 ## Things that go wrong
 
 **"something else is already listening".** Another copy holds the socket
-name or port, and `qtmcp-run` says which, from that copy's `app_info`:
+name or port, and `sonde` says which, from that copy's `app_info`:
 - *this checkout's build:* usually one you started from the IDE. Stop it, or
   have the agent connect to it instead (way B). Agents should ask before
   stopping it; the instructions template says so.
@@ -351,7 +359,7 @@ so Sonde can't answer. Continue it in the IDE.
 
 **"not listening after 30 s".** The application started but Sonde didn't
 listen. Check that it calls `listenFromEnvironment()`, and look at
-`qtmcp-run log` for Sonde warnings. If a listener can't start, `qtmcp-run`
+`sonde log` for Sonde warnings. If a listener can't start, `sonde`
 prints Sonde's warning about it.
 
 **The agent's MCP server disappeared.** The application restarted and the
@@ -362,15 +370,15 @@ reconnect the server once (in Claude Code, `/mcp`).
 **A tool call failed with "The application closed the connection before
 answering".** The application exited or restarted while the call was in
 progress. That's expected after a restart; send it again. If it happens
-without a restart, the application crashed: check `qtmcp-run log`.
+without a restart, the application crashed: check `sonde log`.
 
 **Windows pop up on your screen while the agent works.** Set
-`"env": {"QT_QPA_PLATFORM": "offscreen"}` in `.qtmcp-run.json`. Screenshots
+`"env": {"QT_QPA_PLATFORM": "offscreen"}` in `.sonde/config.json`. Screenshots
 still work, because Sonde renders them itself. Leave it out when you want to
 watch what the agent does.
 
 **The application runs in a container.** Use [containers.md](containers.md)
-instead. `qtmcp-run` starts local processes only.
+instead. `sonde` starts local processes only.
 
 ## What is tested
 
@@ -381,10 +389,10 @@ instead. `qtmcp-run` starts local processes only.
   - the client gets `list_changed`, but not the replayed handshake's answers;
   - `--hold` expires held requests;
   - closing stdin while reconnecting answers what is held, then exits.
-- **`qtmcp-run`** is covered by the end-to-end test (`tests/smoke_test.py`).
+- **`sonde`** is covered by the end-to-end test (`tests/smoke_test.py`).
   The test checks:
   - start;
-  - `mcpcall.py` across a restart;
+  - `sonde` across a restart;
   - status;
   - refusing to start while another copy holds the name;
   - stop.

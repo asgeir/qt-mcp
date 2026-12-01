@@ -10,7 +10,7 @@ a Release build to check that both configurations can share one, as on Windows. 
   * tests/package is configured and built against it, once per configuration installed,
     with find_package(Sonde <major.minor> REQUIRED COMPONENTS Widgets Quick)
   * the application runs, and the installed sonde-bridge reaches it: app_info answers
-  * the installed qtmcp-run computes the same instance key as the application (so it
+  * the installed sonde computes the same instance key as the application (so it
     found the installed word list)
   * a component that doesn't exist, and an older minor version, are refused
 
@@ -189,15 +189,19 @@ def main():
 
             project = os.path.join(work, "project")
             os.makedirs(project)
-            with open(os.path.join(project, ".qtmcp-run.json"), "w", encoding="utf-8") as f:
+            os.makedirs(os.path.join(project, ".sonde"))
+            with open(os.path.join(project, ".sonde", "config.json"), "w", encoding="utf-8") as f:
                 json.dump({"run": [consumer], "local": "x-{instance}"}, f)
-            status, out = run([sys.executable, os.path.join(bindir, "qtmcp-run"), "endpoint"], cwd=project)
+            status, out = run([sys.executable, os.path.join(bindir, "sonde"), "endpoint"], cwd=project)
             check(status == 0 and bool(key) and f"x-{key}" in out,
-                  f"the installed qtmcp-run computes the application's instance key ({key}, for "
+                  f"the installed sonde computes the application's instance key ({key}, for "
                   f"{info.get('executable')}): {out.strip()}")
         finally:
             app.terminate()
             app.wait(10)
+
+        status, out = run([sys.executable, os.path.join(bindir, "sonde"), "--version"])
+        check(status == 0 and f"sonde {major}.{minor}" in out, f"the installed sonde knows its version: {out.strip()}")
 
         print("refusals")
         is_refused, out = refused(prefix, qt_dir, "REQUIRED COMPONENTS Nope")

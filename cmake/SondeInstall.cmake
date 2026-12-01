@@ -68,9 +68,13 @@ function(sonde_install)
         install(TARGETS sonde-bridge EXPORT SondeTargets RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
 
-    # The agent loop (design 0010). qtmcp-run reads the word list to compute the same
-    # instance keys as the library, and finds sonde-bridge next to itself.
+    # The sonde command (designs 0010, 0028), with its version filled in. It reads the
+    # word list to compute the same instance keys as the library, and finds sonde-bridge
+    # next to itself. The old scripts run it, until 0.6.
+    set(SONDE_VERSION ${PROJECT_VERSION})
+    configure_file("${PROJECT_SOURCE_DIR}/tools/sonde" "${PROJECT_BINARY_DIR}/sonde" @ONLY)
     install(PROGRAMS
+        "${PROJECT_BINARY_DIR}/sonde"
         "${PROJECT_SOURCE_DIR}/tools/qtmcp-run"
         "${PROJECT_SOURCE_DIR}/tools/mcpcall.py"
         "${PROJECT_SOURCE_DIR}/tools/qtmcp-docker-bridge"

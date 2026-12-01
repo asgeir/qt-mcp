@@ -132,9 +132,9 @@ they fail instead.
   template tests on Windows" (2026-11-30).
 - **On Windows, Qt puts every executable at the top of the build directory,**
   next to the DLLs (`qt_standard_project_setup()`), not in its target's
-  directory. The smoke test looks there too. The examples' `.qtmcp-run.json`
+  directory. The smoke test looks there too. The examples' `.sonde/config.json`
   files name the Linux and macOS paths, so they don't work on Windows yet.
-- **`qtmcp-run` had never run on Windows, and three things were wrong there:**
+- **`sonde` had never run on Windows, and three things were wrong there:**
   - `os.kill(pid, 0)` is `TerminateProcess` on Windows, so asking whether the
     application was running killed it. It now asks Windows (`OpenProcess`,
     `GetExitCodeProcess`), records the creation time against reused pids, and
@@ -147,7 +147,7 @@ they fail instead.
     the named pipe.
 
   Fixed in "Make qtmcp-run's process handling work on Windows" (2026-12-01)
-  and "Fix qtmcp-run's instance keys on Windows, and stop the smoke test
+  and "Fix sonde's instance keys on Windows, and stop the smoke test
   hanging" (2026-12-01).
 - **The Windows smoke test hung** on a `readline()` from a bridge waiting for
   an application that never started, and `check.py` captured the output

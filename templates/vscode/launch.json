@@ -1,11 +1,11 @@
 // Copy into your project's .vscode/ folder (merge with an existing launch.json).
 // Both configurations debug your application with Sonde listening, so an agent
 // can connect to the copy you are debugging. They first stop the copy that
-// qtmcp-run started, because only one process can hold the socket name.
+// sonde started, because only one process can hold the socket name.
 // The program comes from the CMake Tools extension; replace it with a path if
 // you don't use that extension.
 // {instance} gives each checkout its own socket and port, the same ones
-// qtmcp-run uses, so several worktrees don't clash (development only; see
+// sonde uses, so several worktrees don't clash (development only; see
 // Sonde's release.md).
 {
   "version": "0.2.0",

@@ -15,7 +15,7 @@
 application objects that it names. The QML is gone when the window closes,
 and the next session writes it again. This document proposes keeping such
 windows as named templates:
-- in a **project library**, `.qtmcp/qml/` in the checkout, committed and
+- in a **project library**, `.sonde/qml/` in the checkout, committed and
   reviewed with the code;
 - in a **user library**, `~/.config/sonde/qml/`, for windows that suit any
   application.
@@ -66,14 +66,14 @@ Non-goals:
 
 | Library | Where | For |
 |---------|-------|-----|
-| Project | `.qtmcp/qml/` in the checkout | Windows bound to this application's object names. Committed. |
+| Project | `.sonde/qml/` in the checkout | Windows bound to this application's object names. Committed. |
 | User | `sonde/qml/` in `QStandardPaths::GenericConfigLocation` (`~/.config/sonde/qml/` on Linux and macOS) | Windows that work in any application: event logs, signal monitors, frame times. |
 
 Not `~/.cache`: anything there may be removed at any time, and templates
 are files someone wrote on purpose.
 
 **Finding the project library.** The application doesn't know where its
-checkout is. It looks for `.qtmcp/qml/` in the directory of its executable
+checkout is. It looks for `.sonde/qml/` in the directory of its executable
 and each directory above it, then in its working directory and each one
 above that. A build directory inside the checkout finds it, and so does a
 copy started from the IDE, with no configuration. `SONDE_QML_LIBRARY`
@@ -82,7 +82,7 @@ checkout or an application in a container. `app_info` gives both
 directories, or says that none was found.
 
 The project library's directory is the **checkout root** the trust store
-uses (see below): the directory that holds `.qtmcp/`.
+uses (see below): the directory that holds `.sonde/`.
 
 When a name exists in both libraries, the project's template wins, and the
 list shows the user template as hidden by it.
@@ -120,7 +120,7 @@ Names are lower case, `[a-z0-9][a-z0-9-]*`, at most 64 characters. They are
 names, never paths.
 
 **Components.** The library directory is the template's base URL, so
-`import "components"` finds `.qtmcp/qml/components/`. Templates share
+`import "components"` finds `.sonde/qml/components/`. Templates share
 pieces such as a `LogView`, a `Plot` or a `Dashboard` there: an agent can
 build a dashboard component once, and later fill a new template with the
 panels a particular bug needs. A component is a plain QML file named after
@@ -186,11 +186,11 @@ command, just as it can run `direnv allow`, and it can pass any QML to
 `SONDE_TRUST_FILE` names. That variable is for:
 - **an application in a container,** which would otherwise read the
   container's own `~/.config`. The guide shows a bind mount of the host's
-  trust file, so that `qtmcp-run trust` on the host is what the application
+  trust file, so that `sonde trust` on the host is what the application
   sees;
 - **the tests,** which use a trust file in a temporary directory.
 
-`qtmcp-run trust` reads the same variable, so both always agree. Each entry
+`sonde trust` reads the same variable, so both always agree. Each entry
 gives:
 - the SHA-256 of one file's content;
 - where it is trusted: everywhere, or in one checkout root;
@@ -209,9 +209,9 @@ A component that changed is caught even when the template that imports it
 didn't change.
 
 **Granting trust.**
-- **The user** runs `qtmcp-run trust <name>...`, which prints each file
+- **The user** runs `sonde trust <name>...`, which prints each file
   that will be trusted, its library and its hash, and records them as
-  trusted everywhere. `qtmcp-run trust --list` shows the store, with each
+  trusted everywhere. `sonde trust --list` shows the store, with each
   entry's file and whether that file still matches. `--revoke <name>`
   removes a file's entries. `--all` trusts every file in the project
   library at once, for a repository you have reviewed.
@@ -225,7 +225,7 @@ didn't change.
 
 **The refusal** says which file, why ("new", "changed since you trusted
 it", "saved in another checkout") and what to do: "read
-`.qtmcp/qml/frame-times.qml`, then run `qtmcp-run trust frame-times`". An
+`.sonde/qml/frame-times.qml`, then run `sonde trust frame-times`". An
 agent then shows the user that command, rather than working around it.
 When the application asks its user itself, the reply says that instead
 (see the next section).
@@ -276,7 +276,7 @@ Q_SIGNALS:
 - **The answer is a method on the request,** not a token: the request
   isn't a `QObject`, so it is in no object tree, and only the code that
   received the signal holds it. `grant()` writes the same entries
-  `qtmcp-run trust` would.
+  `sonde trust` would.
 - **The prompt gets no protection from the tools.** The agent could click
   "Trust" in it, as it can click anything else, and it can already show
   any UI it likes through `ui_open`. Guarding one window would suggest
@@ -331,23 +331,23 @@ differs from the design above:
 - **The configuration directory** is `$XDG_CONFIG_HOME/sonde`, or
   `~/.config/sonde`, on Linux and macOS alike, and `%LOCALAPPDATA%/sonde` on
   Windows. `GenericConfigLocation` would have been `~/Library/Preferences` on
-  macOS, which neither the design's `~/.config` nor `qtmcp-run` expected.
+  macOS, which neither the design's `~/.config` nor `sonde` expected.
   Since "Fix the QML template tests on Windows" (2026-11-30),
   `$XDG_CONFIG_HOME` also wins on Windows when it is set to an absolute path.
   Without it, the tests' temporary configuration was ignored on Windows, so
   tests running in parallel shared the user's real library and trust file,
   and failed at random. CI's first Windows run found this ([0024](0024-continuous-integration.md)).
-- **Finding the project library** has a second step. Without a `.qtmcp/qml/`
+- **Finding the project library** has a second step. Without a `.sonde/qml/`
   above the executable or the working directory, the first directory above
-  them with `.qtmcp`, `.qtmcp-run.json` or `.git` is the checkout, and its
-  `.qtmcp/qml/` (not created yet) the library. Otherwise the first
+  them with `.sonde` or `.git` is the checkout, and its
+  `.sonde/qml/` (not created yet) the library. Otherwise the first
   `ui_template_save` in a project would have nowhere to go.
 - **QML text is checked too,** for library files it loads by path: the guard
   is on the engine, so it sees every load, and a library file is a library
   file however it is reached.
 - **A grant from the application** is recorded with `"how": "app"`, beside
-  `"user"` (`qtmcp-run trust`) and `"saved"`.
-- **`qtmcp-run trust` reads only the shell's environment** for
+  `"user"` (`sonde trust`) and `"saved"`.
+- **`sonde trust` reads only the shell's environment** for
   `SONDE_QML_LIBRARY` and `SONDE_TRUST_FILE`, not the configuration's `env`:
   for an application in a container, those name paths inside the container.
   It takes a template's name, a component's type name (`Plot`) or its path
@@ -387,7 +387,7 @@ accepted the same day:
 ## References
 
 - `src/quick/qmlwindowtools.cpp`, `sonde/qmlwindowtools.h` (to be changed)
-- `tools/qtmcp-run` (the `trust` command)
+- `tools/sonde` (the `trust` command)
 - [using.md, "Windows the agent writes in QML"](../guide/using.md#windows-the-agent-writes-in-qml),
   [release.md](../guide/release.md), `templates/agent-instructions.md`
 - `tests/gui/test_qmlwindows.cpp`

@@ -36,13 +36,13 @@ one, and the totals.
 
 ## Set up
 
-The example has a `.qtmcp-run.json`, so [qtmcp-run](../guide/agent-loop.md)
+The example has a `.sonde/config.json`, so [sonde](../guide/agent-loop.md)
 builds and starts it:
 
 ```bash
-cd examples/parts-bin && python3 ../../tools/qtmcp-run start && cd ../..
+cd examples/parts-bin && python3 ../../tools/sonde start && cd ../..
 export SONDE_URL=http://127.0.0.1:8799/mcp
-mcp() { python3 tools/mcpcall.py "$@"; }
+mcp() { python3 tools/sonde "$@"; }
 ```
 
 ```
@@ -52,12 +52,12 @@ ready: local socket parts-bin-mcp, http://127.0.0.1:8799/mcp
 ```
 
 The repository already contains the finished port, in the example's own
-template library, `examples/parts-bin/.qtmcp/qml/`. qtmcp-run starts the
+template library, `examples/parts-bin/.sonde/qml/`. sonde starts the
 application in `examples/parts-bin`, so that is the project library it
 finds. To follow along from scratch, move the port out of the way first:
 
 ```bash
-mv examples/parts-bin/.qtmcp /tmp/parts-bin-sonde
+mv examples/parts-bin/.sonde/qml /tmp/parts-bin-qml
 ```
 
 Parts Bin calls `installQmlTools()`, like a Qt Quick application would. A Qt
@@ -415,8 +415,8 @@ mcp ui_template_save '{"name": "parts-bin", "library": "project", "qml": "// son
 ```
 
 ```
-Saved PartColumns to /Users/you/sonde/examples/parts-bin/.qtmcp/qml/components/PartColumns.qml. It is trusted in this checkout only. Templates in the same library use it after `import "components"`.
-Saved parts-bin to /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml. It is trusted in this checkout only. Open it with ui_open {"template": "parts-bin"}.
+Saved PartColumns to /Users/you/sonde/examples/parts-bin/.sonde/qml/components/PartColumns.qml. It is trusted in this checkout only. Templates in the same library use it after `import "components"`.
+Saved parts-bin to /Users/you/sonde/examples/parts-bin/.sonde/qml/parts-bin.qml. It is trusted in this checkout only. Open it with ui_open {"template": "parts-bin"}.
 ```
 
 The template's header names its object, so opening it needs nothing else:
@@ -439,7 +439,7 @@ mcp ui_open '{"template": "parts-bin", "acceptFocus": true}'
 ```
 Opened @0x7f7112e00 ApplicationWindow_QMLTYPE_65_QML_74 "parts-bin" (560x520). ...
 Objects: inventory = @0x7f7054510 Inventory#inventory
-Template: parts-bin (project library, /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml)
+Template: parts-bin (project library, /Users/you/sonde/examples/parts-bin/.sonde/qml/parts-bin.qml)
 ```
 
 Using it turned up one more bug. The agent added a part through the QML
@@ -468,8 +468,8 @@ what had been typed.
 
 ## Step 6: open it in another checkout
 
-The template is committed with the code, in `.qtmcp/qml/` next to the
-application's `.qtmcp-run.json`. In another clone, or for another developer,
+The template is committed with the code, in `.sonde/qml/` next to the
+application's `.sonde/config.json`. In another clone, or for another developer,
 the agent's save doesn't count. Trust is kept per user and per checkout, and
 these files are new there:
 
@@ -479,24 +479,24 @@ mcp ui_open '{"template": "parts-bin"}'
 
 ```
 Template 'parts-bin' can't open: these files aren't trusted here (design 0023):
-- /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml: new
+- /Users/you/sonde/examples/parts-bin/.sonde/qml/parts-bin.qml: new
 Trusting them is the user's decision: ask them to read the files, then to run
-  qtmcp-run trust parts-bin
+  sonde trust parts-bin
 Then open it again. Files it imports that aren't trusted either are named then.
 ```
 
-Read [parts-bin.qml](../../examples/parts-bin/.qtmcp/qml/parts-bin.qml) and
-[PartColumns.qml](../../examples/parts-bin/.qtmcp/qml/components/PartColumns.qml),
-then trust the library. `qtmcp-run trust` finds it the way the application
+Read [parts-bin.qml](../../examples/parts-bin/.sonde/qml/parts-bin.qml) and
+[PartColumns.qml](../../examples/parts-bin/.sonde/qml/components/PartColumns.qml),
+then trust the library. `sonde trust` finds it the way the application
 does, from the directory it runs in:
 
 ```bash
-cd examples/parts-bin && python3 ../../tools/qtmcp-run trust --all && cd ../..
+cd examples/parts-bin && python3 ../../tools/sonde trust --all && cd ../..
 ```
 
 ```
-trusted /Users/you/sonde/examples/parts-bin/.qtmcp/qml/parts-bin.qml (project library, sha256 7c75495adb99)
-trusted /Users/you/sonde/examples/parts-bin/.qtmcp/qml/components/PartColumns.qml (project library, sha256 c97c9c2ea8bb)
+trusted /Users/you/sonde/examples/parts-bin/.sonde/qml/parts-bin.qml (project library, sha256 7c75495adb99)
+trusted /Users/you/sonde/examples/parts-bin/.sonde/qml/components/PartColumns.qml (project library, sha256 c97c9c2ea8bb)
 ```
 
 ```bash
@@ -510,7 +510,7 @@ mcp screenshot '{"window": "parts-bin"}'
 
 Add the application to Claude Code
 (`claude mcp add --transport http parts-bin http://127.0.0.1:8799/mcp`, or
-`qtmcp-run bridge` in `.mcp.json`; see [agent-loop.md](../guide/agent-loop.md)),
+`sonde bridge` in `.mcp.json`; see [agent-loop.md](../guide/agent-loop.md)),
 then give it the request from [The request](#the-request). The steps above
 are the ones an agent takes. It's worth adding two things to the prompt:
 
@@ -553,8 +553,8 @@ current backend get us?".
 ## Cleaning up
 
 ```bash
-cd examples/parts-bin && python3 ../../tools/qtmcp-run stop && cd ../..
+cd examples/parts-bin && python3 ../../tools/sonde stop && cd ../..
 ```
 
 If you moved the finished port out of the way in [Set up](#set-up), put it
-back, or `git checkout examples/parts-bin/.qtmcp`.
+back, or `git checkout examples/parts-bin/.sonde/qml`.
