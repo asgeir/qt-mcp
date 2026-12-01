@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
+| **Implemented in** | "Add the sonde command: qtmcp-run, mcpcall.py and the docker bridge in one" (2026-12-01), "Find the project library in .sonde/qml, and .qtmcp/qml until 0.6" (2026-12-01), "Move the examples' project files to .sonde/, with sonde migrate" (2026-12-01), "Make qtmcp-run, mcpcall.py and qtmcp-docker-bridge run sonde, until 0.6" (2026-12-01), "Use sonde and .sonde/ in the templates, tests, install and guides" (2026-12-01) |
 | **Updates** | [0010](0010-agent-loop.md) (`qtmcp-run`), [0006](0006-containers.md) (`qtmcp-docker-bridge`), [0018](0018-endpoints-per-checkout.md) (`endpoint.json`), [0023](0023-qml-template-library.md) (the project library) |
 | **Related** | [0026](0026-renaming-to-sonde.md), [0027](0027-tool-names-and-token-cost.md) (the other 0.5 renames) |
 
@@ -147,6 +148,27 @@ One Python file, `tools/sonde`, standard library only, installed in `bin/`
   `.sonde/`, with `sonde migrate`, which tests it on real projects.
 - The smoke, package and Docker tests, which drive the scripts.
 - The guides and walkthroughs that show commands.
+
+## Implementation notes
+
+- **`sonde` began as a copy of `qtmcp-run`,** with `mcpcall.py`'s client and the
+  docker bridge added, so its history starts with the commit above; `git log
+  --follow tools/qtmcp-run` has what came before.
+- **The installed `sonde` knows its version:** the install fills in
+  `@SONDE_VERSION@` with `configure_file()`. A checkout's `sonde` reads it from
+  `CMakeLists.txt`.
+- **`sonde migrate` was tried on the two examples first,** which moved their
+  files with `git mv`, and on a scratch project with a trusted template, whose
+  grant still matched after the move.
+- **The starter configuration** is `templates/sonde-config.json`, for
+  `.sonde/config.json`: a hidden `templates/.sonde/` would be easy to miss.
+- **The library's own messages** say `sonde trust` where they said
+  `qtmcp-run trust`.
+- **A C++ `sonde`,** on QtCore and QtNetwork, was considered while this was
+  built: it would share the library's code for instance keys, paths, the
+  configuration directory and the trust file, where the Python copy has
+  diverged more than once. It keeps the same commands, so it was left for
+  after 0.6.
 
 ## Alternatives considered
 
