@@ -29,8 +29,14 @@ EXE = ".exe" if os.name == "nt" else ""
 
 def program(path):
     """Absolute path of a program in the build directory (with .exe on Windows). Exits with
-    what the directory holds instead if it isn't there, which says more than CreateProcess."""
+    what the directory holds instead if it isn't there, which says more than CreateProcess.
+
+    On Windows, qt_standard_project_setup() puts every executable at the top of the build
+    directory (next to the DLLs), not in its target's directory, so that is tried too."""
     full = os.path.abspath(os.path.join(BUILD, path)) + EXE
+    top = os.path.abspath(os.path.join(BUILD, os.path.basename(path))) + EXE
+    if not os.path.isfile(full) and os.name == "nt" and os.path.isfile(top):
+        return top
     if not os.path.isfile(full):
         folder = os.path.dirname(full)
         found = sorted(os.listdir(folder)) if os.path.isdir(folder) else "(no such directory)"
