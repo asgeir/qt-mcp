@@ -445,3 +445,17 @@ TEST_F(QmlTemplateTest, TheOldConfigurationDirectoryIsUsedUntilTheNewOneExists)
     EXPECT_FALSE(resultText(after).contains(QStringLiteral("old configuration directory")));
     EXPECT_TRUE(QFileInfo::exists(oldUser + QStringLiteral("/kept.qml"))); // not moved
 }
+
+TEST_F(QmlTemplateTest, TheOldHeaderLineIsStillRead)
+{
+    // Design 0026: `// qtmcp-template` is read until 0.6, with a note in the list.
+    QString old = checkTemplate();
+    old.replace(QStringLiteral("// sonde-template"), QStringLiteral("// qtmcp-template"));
+    writeFile(projectDir() + QStringLiteral("/older.qml"), old);
+    const QString list = resultText(call(QStringLiteral("qml_templates")));
+    EXPECT_TRUE(list.contains(QStringLiteral("- older (project"))
+                && !list.contains(QStringLiteral("broken header")))
+            << list.toStdString();
+    EXPECT_TRUE(list.contains(QStringLiteral("change it to '// sonde-template'")))
+            << list.toStdString();
+}

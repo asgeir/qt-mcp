@@ -14,7 +14,9 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcEnvironment, "sonde.environment")
 
+/// @brief The prefix of Sonde's environment variables.
 constexpr QByteArrayView kPrefix = "SONDE_";
+/// @brief Their prefix before the rename to Sonde (design 0026).
 constexpr QByteArrayView kOldPrefix = "QTMCP_";
 
 /// @brief The old names read so far, and their notes, guarded by mutex().
@@ -25,6 +27,7 @@ struct OldNames
     QStringList notes; ///< One line for each.
 };
 
+/// @brief The process's record of old names read.
 OldNames &oldNames()
 {
     static OldNames names;
@@ -46,7 +49,7 @@ QByteArray nameToRead(const char *name)
 {
     if (qEnvironmentVariableIsSet(name))
         return name;
-    const QByteArray old = oldName(name);
+    QByteArray old = oldName(name);
     if (old.isEmpty() || !qEnvironmentVariableIsSet(old.constData()))
         return { };
     OldNames &names = oldNames();

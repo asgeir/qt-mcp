@@ -63,6 +63,7 @@ struct Header
     QString description; ///< One line, required.
     QList<ObjectSlot> objects; ///< The objects it expects.
     QString writtenFor; ///< The application it was written for, if given.
+    bool oldMarker = false; ///< Starts with `// qtmcp-template`, read until 0.6 (design 0026).
 };
 
 /// @brief Reads the header at the top of @p qml.

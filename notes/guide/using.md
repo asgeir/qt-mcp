@@ -219,6 +219,14 @@ The two demo applications are complete examples:
 
 It returns `true` if at least one listener started.
 
+**Old names.** Before 0.5, Sonde was called QtMcp, and its variables started
+with `QTMCP_`. Until 0.6, a `QTMCP_` variable is still read when the `SONDE_`
+one isn't set, with a warning on Qt's log and in `app_info`'s `notes`. The same
+goes for the old configuration directory (`~/.config/qtmcp`), the `qtmcp`
+object in [agent-made QML windows](#windows-the-agent-writes-in-qml), and the
+`// qtmcp-template` header line. See
+[design 0026](../design/0026-renaming-to-sonde.md).
+
 **Several checkouts.** In a development setup with several checkouts of the
 same project, such as git worktrees, `{instance}` gives each its own
 endpoints from the same settings: `SONDE_LOCAL=myapp-mcp-{instance}` becomes

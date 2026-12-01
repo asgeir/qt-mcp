@@ -82,6 +82,8 @@ namespace {
 
 /// @brief The first line of every template.
 constexpr QStringView kMarker = u"// sonde-template";
+/// @brief The marker before the rename to Sonde, read until 0.6 (design 0026).
+constexpr QStringView kOldMarker = u"// qtmcp-template";
 /// @brief Longest template or component name.
 constexpr qsizetype kMaxNameLength = 64;
 /// @brief The "where" of a grant that applies in every checkout.
@@ -107,8 +109,8 @@ QString configDirectory(QString *note)
         base = QDir::homePath() + QStringLiteral("/.config");
 #endif
     }
-    const QString current = QDir::cleanPath(base + QStringLiteral("/sonde"));
-    const QString old = QDir::cleanPath(base + QStringLiteral("/qtmcp"));
+    QString current = QDir::cleanPath(base + QStringLiteral("/sonde"));
+    QString old = QDir::cleanPath(base + QStringLiteral("/qtmcp"));
     if (!QFileInfo::exists(current) && QFileInfo(old).isDir()) {
         *note = QStringLiteral("using the old configuration directory %1, until Sonde 0.6: rename "
                                "it to %2 to keep its templates and trust decisions")
@@ -153,7 +155,7 @@ bool parseObjectSlot(const QString &value, ObjectSlot *slot, QString *error)
         slot->name.chop(1);
     if (!isObjectName(slot->name)) {
         *error = QStringLiteral("'%1' can't be an object's name: use a lower-case identifier "
-                                "other than 'sonde'")
+                                "other than 'sonde' and 'qtmcp'")
                          .arg(slot->name);
         return false;
     }
@@ -228,7 +230,9 @@ QString libraryName(Library library)
 std::optional<Header> parseHeader(const QString &qml, QString *error)
 {
     const QStringList lines = qml.split(QLatin1Char('\n'));
-    if (lines.isEmpty() || QStringView(lines.first()).trimmed() != kMarker) {
+    const QStringView first =
+            lines.isEmpty() ? QStringView() : QStringView(lines.first()).trimmed();
+    if (first != kMarker && first != kOldMarker) {
         *error = QStringLiteral("A template starts with the line '// sonde-template', then "
                                 "'// description: <one line>', then optionally '// object: "
                                 "<name> = <object spec>' lines (name? for an optional one) "
@@ -236,6 +240,7 @@ std::optional<Header> parseHeader(const QString &qml, QString *error)
         return std::nullopt;
     }
     Header header;
+    header.oldMarker = first == kOldMarker;
     for (qsizetype i = 1; i < lines.size(); ++i) {
         const QString line = lines.at(i).trimmed();
         if (!line.startsWith(QLatin1StringView("//")))
@@ -276,7 +281,9 @@ bool isComponentName(const QString &name)
 bool isObjectName(const QString &name)
 {
     static const QRegularExpression pattern(QStringLiteral("^[a-z_][A-Za-z0-9_]*$"));
-    return name != QLatin1StringView("sonde") && pattern.match(name).hasMatch();
+    // Both are names the window gives its bridge object (qtmcp until 0.6, design 0026).
+    return name != QLatin1StringView("sonde") && name != QLatin1StringView("qtmcp")
+            && pattern.match(name).hasMatch();
 }
 
 QString Locations::scopeKey() const
