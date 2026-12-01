@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (the driver doesn't use HTTP yet; ThreadSanitizer is by hand only) |
+| **Status** | Implemented (ThreadSanitizer is by hand only) |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
-| **Implemented in** | "Add the chaos test, which runs only in a disposable container" (2026-12-01), "Run the chaos test in CI and nightly, and document it" (2026-12-01) |
+| **Implemented in** | "Add the chaos test, which runs only in a disposable container" (2026-12-01), "Run the chaos test in CI and nightly, and document it" (2026-12-01), "Drive HTTP sessions and event streams in the chaos test" (2026-12-01) |
 | **Related** | [0006](0006-containers.md) (containers), [0007](0007-limits-hardening-fuzzing.md) (fuzzing), [0015](0015-threaded-transport.md) (the worker thread), [0024](0024-continuous-integration.md) (CI) |
 
 ## Summary
@@ -195,9 +195,14 @@ Where it differs from the design above, and what it found:
   A useful weekly run needs a Qt built with ThreadSanitizer: a separate, much
   larger image, left for later. The image and the suppressions are kept for
   runs by hand, and `QT_NO_GLIB=1` takes GLib's dispatcher out.
-- **The driver uses the local socket only.** HTTP sessions and event streams
-  aren't driven yet; the design's driver list includes them. Adding them is
-  the next step for the test.
+- **HTTP came second,** in "Drive HTTP sessions and event streams in the
+  chaos test" (2026-12-01). The first client is always local; each later one
+  is local or HTTP, half and half. An HTTP client opens its session with
+  `initialize`, posts each message, and the driver may open or close its
+  `text/event-stream` GET, end its session with `DELETE`, or drop it without
+  ending it. At the end, sessions dropped that way are ended too, and no
+  session may be left. It found nothing new, with and without
+  AddressSanitizer.
 - **The clients are the test's own,** not the GoogleTest helpers: an
   asynchronous client that counts every response per request id, so a second
   response, or one never asked for, is caught.
@@ -205,10 +210,10 @@ Where it differs from the design above, and what it found:
   `close`, ...; `1 + 1`, `objectName`, ...), so a random call can't quit the
   application. `ui_template_save` and `ui_template_delete` aren't called:
   they write into the libraries.
-- **Each run reports what it did:** about 230 calls in 300 steps, half of
-  them tool errors (stale ids and made-up arguments), 15 to 25
-  cancellations, a few disconnections and about 120 changes to the
-  application.
+- **Each run reports what it did:** about 210 calls in 300 steps (a tenth
+  to a half of them over HTTP), half of them tool errors (stale ids and
+  made-up arguments), 10 to 25 cancellations, 5 to 15 disconnections, up to
+  about 20 event-stream toggles and about 120 changes to the application.
 
 ## Alternatives considered
 

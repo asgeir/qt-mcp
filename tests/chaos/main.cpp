@@ -25,7 +25,13 @@
 #include <QtCore/QThread>
 #include <QtGui/QStandardItemModel>
 #include <QtGui/QWindow>
+#include <QtCore/QEventLoop>
+#include <QtCore/QTimer>
 #include <QtNetwork/QLocalSocket>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkProxy>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
@@ -122,47 +128,39 @@ struct Pending
     bool cancelled = false; ///< Whether a cancellation was sent for it.
 };
 
-/// @brief An MCP client on the local socket that checks what comes back (invariants 2 and 3).
+/// @brief An MCP client that checks what comes back (invariants 2 and 3). Subclasses carry the
+///        messages: the local socket, or HTTP.
 class Client : public QObject
 {
 public:
-    /// @brief Connects to @p name; responses go to @p verdict.
-    Client(const QString &name, Verdict *verdict, QElapsedTimer *clock)
-        : m_verdict(verdict), m_clock(clock)
-    {
-        connect(&m_socket, &QLocalSocket::readyRead, this, [this] { read(); });
-        m_socket.connectToServer(name);
-        m_socket.waitForConnected(3000);
-        send(QStringLiteral("initialize"),
-             { { QStringLiteral("protocolVersion"), QStringLiteral("2025-06-18") },
-               { QStringLiteral("capabilities"), QJsonObject() },
-               { QStringLiteral("clientInfo"),
-                 QJsonObject{ { QStringLiteral("name"), QStringLiteral("chaos") },
-                              { QStringLiteral("version"), QStringLiteral("1") } } } });
-        notify(QStringLiteral("notifications/initialized"));
-    }
+    /// @brief Reports violations to @p verdict, timing requests with @p clock.
+    Client(Verdict *verdict, QElapsedTimer *clock) : m_verdict(verdict), m_clock(clock) { }
 
-    /// @brief Whether it is still connected.
-    bool connected() const { return m_socket.state() == QLocalSocket::ConnectedState; }
+    /// @brief Whether it can still send.
+    virtual bool connected() const = 0;
+    /// @brief The transport's name, for the log.
+    virtual QString kind() const = 0;
 
     /// @brief Sends a request; returns its id.
     int send(const QString &method, const QJsonObject &params = { }, const QString &tool = { })
     {
         const int id = m_nextId++;
-        write({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
-                { QStringLiteral("id"), id },
-                { QStringLiteral("method"), method },
-                { QStringLiteral("params"), params } });
         m_pending.insert(id, Pending{ method, tool, m_clock->elapsed(), false });
+        transmit({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                   { QStringLiteral("id"), id },
+                   { QStringLiteral("method"), method },
+                   { QStringLiteral("params"), params } },
+                 id);
         return id;
     }
 
     /// @brief Sends a notification.
     void notify(const QString &method, const QJsonObject &params = { })
     {
-        write({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
-                { QStringLiteral("method"), method },
-                { QStringLiteral("params"), params } });
+        transmit({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                   { QStringLiteral("method"), method },
+                   { QStringLiteral("params"), params } },
+                 -1);
     }
 
     /// @brief Cancels request @p id, if it is still pending.
@@ -182,10 +180,11 @@ public:
     {
         for (auto it = m_pending.cbegin(); it != m_pending.cend(); ++it) {
             if (!it->cancelled && m_clock->elapsed() - it->sentMs > kResponseTimeoutMs) {
-                m_verdict->fail(QStringLiteral("no response in %1 ms to %2 %3 (id %4)")
+                m_verdict->fail(QStringLiteral("no response in %1 ms to %2 %3 (id %4, %5)")
                                         .arg(kResponseTimeoutMs)
                                         .arg(it->method, it->tool)
-                                        .arg(it.key()));
+                                        .arg(it.key())
+                                        .arg(kind()));
             }
         }
     }
@@ -193,62 +192,52 @@ public:
     /// @brief Whether everything not cancelled has been answered.
     bool settled() const
     {
-        for (const Pending &p : m_pending) {
-            if (!p.cancelled)
-                return false;
-        }
-        return true;
+        return std::all_of(m_pending.cbegin(), m_pending.cend(),
+                           [](const Pending &p) { return p.cancelled; });
     }
 
-    /// @brief Disconnects; its pending requests are forgotten (no answer is owed).
-    void disconnectNow()
-    {
-        m_pending.clear();
-        m_socket.disconnectFromServer();
-    }
+    /// @brief Drops the connection: pending requests are forgotten (no answer is owed).
+    virtual void disconnectNow() { m_pending.clear(); }
 
     /// @brief The texts of the last results, for harvesting ids and window titles.
     QStringList takeTexts() { return std::exchange(m_texts, { }); }
 
-private:
-    /// @brief Writes one JSON line.
-    void write(const QJsonObject &message)
-    {
-        if (connected())
-            m_socket.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
-    }
+    QJsonArray tools; ///< The last tools/list result.
+    int results = 0; ///< tools/call results received.
+    int toolErrors = 0; ///< Of those, the ones with isError.
 
-    /// @brief Reads and checks responses.
-    void read()
-    {
-        m_buffer += m_socket.readAll();
-        qsizetype newline = 0;
-        while ((newline = m_buffer.indexOf('\n')) >= 0) {
-            const QByteArray line = m_buffer.left(newline);
-            m_buffer.remove(0, newline + 1);
-            if (!line.trimmed().isEmpty())
-                check(line);
-        }
-    }
+protected:
+    /// @brief Sends @p message; @p id is its request id, or -1 for a notification.
+    virtual void transmit(const QJsonObject &message, int id) = 0;
+
+    /// @brief Records a violation.
+    void fail(const QString &what) const { m_verdict->fail(what); }
+
+    /// @brief Forgets request @p id: its answer will never come, and none is owed.
+    void forget(int id) { m_pending.remove(id); }
 
     /// @brief Checks one message from the server.
-    void check(const QByteArray &line)
+    void handle(const QByteArray &bytes)
     {
         QJsonParseError error{ };
-        const QJsonDocument doc = QJsonDocument::fromJson(line, &error);
+        const QJsonDocument doc = QJsonDocument::fromJson(bytes, &error);
         if (error.error != QJsonParseError::NoError || !doc.isObject()) {
-            m_verdict->fail(
-                    QStringLiteral("not a JSON object: %1").arg(QString::fromUtf8(line.left(200))));
+            fail(QStringLiteral("not a JSON object (%1): %2")
+                         .arg(kind(), QString::fromUtf8(bytes.left(200))));
             return;
         }
         const QJsonObject m = doc.object();
-        if (!m.contains(QStringLiteral("id")))
+        if (!m.contains(QStringLiteral("id"))) {
+            if (!m.contains(QStringLiteral("method")))
+                fail(QStringLiteral("a message with neither id nor method (%1)").arg(kind()));
             return; // a notification
+        }
         const int id = m.value(QStringLiteral("id")).toInt(-1);
         if (!m_pending.contains(id)) {
-            m_verdict->fail(QStringLiteral("a response to id %1, which isn't pending (a second "
-                                           "response, or one never asked for)")
-                                    .arg(id));
+            fail(QStringLiteral("a response to id %1, which isn't pending (a second response, or "
+                                "one never asked for; %2)")
+                         .arg(id)
+                         .arg(kind()));
             return;
         }
         const Pending p = m_pending.take(id);
@@ -256,10 +245,10 @@ private:
             // Only dispatch may refuse a tools/call; it never does for these arguments.
             if (p.method == QLatin1StringView("tools/call")
                 || p.method == QLatin1StringView("initialize")) {
-                m_verdict->fail(QStringLiteral("a protocol error for %1 %2: %3")
-                                        .arg(p.method, p.tool,
-                                             QString::fromUtf8(QJsonDocument(m).toJson(
-                                                     QJsonDocument::Compact))));
+                fail(QStringLiteral("a protocol error for %1 %2 (%3): %4")
+                             .arg(p.method, p.tool, kind(),
+                                  QString::fromUtf8(
+                                          QJsonDocument(m).toJson(QJsonDocument::Compact))));
             }
             return;
         }
@@ -269,8 +258,8 @@ private:
             if (result.value(QStringLiteral("isError")).toBool())
                 ++toolErrors;
             if (!result.value(QStringLiteral("content")).isArray()) {
-                m_verdict->fail(
-                        QStringLiteral("a tools/call result without content, from %1").arg(p.tool));
+                fail(QStringLiteral("a tools/call result without content, from %1 (%2)")
+                             .arg(p.tool, kind()));
                 return;
             }
             for (const auto &block : result.value(QStringLiteral("content")).toArray()) {
@@ -283,19 +272,232 @@ private:
             tools = result.value(QStringLiteral("tools")).toArray();
     }
 
-public:
-    QJsonArray tools; ///< The last tools/list result.
-    int results = 0; ///< tools/call results received.
-    int toolErrors = 0; ///< Of those, the ones with isError.
+    /// @brief The initialize request's parameters.
+    static QJsonObject initializeParams()
+    {
+        return { { QStringLiteral("protocolVersion"), QStringLiteral("2025-06-18") },
+                 { QStringLiteral("capabilities"), QJsonObject() },
+                 { QStringLiteral("clientInfo"),
+                   QJsonObject{ { QStringLiteral("name"), QStringLiteral("chaos") },
+                                { QStringLiteral("version"), QStringLiteral("1") } } } };
+    }
 
 private:
-    QLocalSocket m_socket; ///< The connection.
-    QByteArray m_buffer; ///< Unread input.
     QHash<int, Pending> m_pending; ///< Requests awaiting an answer.
     QStringList m_texts; ///< Text results not yet taken.
     int m_nextId = 1; ///< Next request id.
     Verdict *m_verdict; ///< Where violations go.
     QElapsedTimer *m_clock; ///< The run's clock.
+};
+
+/// @brief A client on the local socket: newline-delimited JSON.
+class LocalClient : public Client
+{
+public:
+    /// @brief Connects to @p name and initializes.
+    LocalClient(const QString &name, Verdict *verdict, QElapsedTimer *clock)
+        : Client(verdict, clock)
+    {
+        connect(&m_socket, &QLocalSocket::readyRead, this, [this] { read(); });
+        m_socket.connectToServer(name);
+        m_socket.waitForConnected(3000);
+        send(QStringLiteral("initialize"), initializeParams());
+        notify(QStringLiteral("notifications/initialized"));
+    }
+
+    bool connected() const override { return m_socket.state() == QLocalSocket::ConnectedState; }
+    QString kind() const override { return QStringLiteral("local socket"); }
+
+    void disconnectNow() override
+    {
+        Client::disconnectNow();
+        m_socket.disconnectFromServer();
+    }
+
+protected:
+    void transmit(const QJsonObject &message, int) override
+    {
+        if (connected())
+            m_socket.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+    }
+
+private:
+    /// @brief Reads and checks whole lines.
+    void read()
+    {
+        m_buffer += m_socket.readAll();
+        qsizetype newline = 0;
+        while ((newline = m_buffer.indexOf('\n')) >= 0) {
+            const QByteArray line = m_buffer.left(newline);
+            m_buffer.remove(0, newline + 1);
+            if (!line.trimmed().isEmpty())
+                handle(line);
+        }
+    }
+
+    QLocalSocket m_socket; ///< The connection.
+    QByteArray m_buffer; ///< Unread input.
+};
+
+/// @brief A client over Streamable HTTP: a session, requests as POSTs, an optional SSE stream.
+class HttpClient : public Client
+{
+public:
+    /// @brief Starts a session with the server on 127.0.0.1:@p port.
+    HttpClient(quint16 port, Verdict *verdict, QElapsedTimer *clock)
+        : Client(verdict, clock), m_url(QStringLiteral("http://127.0.0.1:%1/mcp").arg(port))
+    {
+        m_network.setProxy(QNetworkProxy::NoProxy);
+        // initialize, waited for: every later request needs the session id it returns.
+        QNetworkReply *reply = post({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                                      { QStringLiteral("id"), 0 },
+                                      { QStringLiteral("method"), QStringLiteral("initialize") },
+                                      { QStringLiteral("params"), initializeParams() } });
+        QEventLoop loop;
+        connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+        m_session = reply->rawHeader("Mcp-Session-Id");
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        reply->deleteLater();
+        if (status != 200 || m_session.isEmpty()) {
+            fail(QStringLiteral("HTTP initialize failed: status %1").arg(status));
+            return;
+        }
+        notify(QStringLiteral("notifications/initialized"));
+    }
+
+    bool connected() const override { return !m_session.isEmpty() && !m_dropped; }
+    QString kind() const override { return QStringLiteral("HTTP"); }
+    /// @brief The session id, so the run can end a session it abandoned.
+    QByteArray session() const { return m_session; }
+
+    /// @brief Abandons every request in flight (as a client that goes away does); the session
+    ///        stays, until ended.
+    void disconnectNow() override
+    {
+        Client::disconnectNow();
+        m_dropped = true;
+        for (const QPointer<QNetworkReply> &r : std::as_const(m_inFlight)) {
+            if (r)
+                r->abort();
+        }
+        closeStream();
+    }
+
+    /// @brief Ends the session with DELETE, as a polite client does.
+    void endSession()
+    {
+        disconnectNow();
+        m_ended = true;
+        QNetworkReply *reply = m_network.sendCustomRequest(baseRequest(), "DELETE");
+        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+    }
+
+    /// @brief Whether the session was ended with DELETE.
+    bool ended() const { return m_ended; }
+
+    /// @brief Opens the SSE notification stream, or closes it if open.
+    void toggleStream()
+    {
+        if (m_stream) {
+            closeStream();
+            return;
+        }
+        QNetworkRequest request = baseRequest();
+        request.setRawHeader("Accept", "text/event-stream");
+        m_stream = m_network.get(request);
+        connect(m_stream, &QNetworkReply::readyRead, this, [this] { readStream(); });
+    }
+
+protected:
+    void transmit(const QJsonObject &message, int id) override
+    {
+        if (!connected())
+            return;
+        QNetworkReply *reply = post(message);
+        m_inFlight.append(reply);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, id] { finished(reply, id); });
+    }
+
+private:
+    /// @brief A request with the session's headers.
+    QNetworkRequest baseRequest() const
+    {
+        QNetworkRequest request{ QUrl(m_url) };
+        request.setHeader(QNetworkRequest::ContentTypeHeader,
+                          QByteArrayLiteral("application/json"));
+        request.setRawHeader("Accept", "application/json, text/event-stream");
+        if (!m_session.isEmpty())
+            request.setRawHeader("Mcp-Session-Id", m_session);
+        return request;
+    }
+
+    /// @brief POSTs @p message.
+    QNetworkReply *post(const QJsonObject &message)
+    {
+        return m_network.post(baseRequest(), QJsonDocument(message).toJson(QJsonDocument::Compact));
+    }
+
+    /// @brief Checks the answer to request @p id (-1: a notification).
+    void finished(QNetworkReply *reply, int id)
+    {
+        reply->deleteLater();
+        m_inFlight.removeIf([reply](const QPointer<QNetworkReply> &r) { return r == reply || !r; });
+        if (reply->error() == QNetworkReply::OperationCanceledError)
+            return; // abandoned by disconnectNow()
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray body = reply->readAll();
+        if (id < 0) {
+            if (status != 202)
+                fail(QStringLiteral("HTTP %1 for a notification (202 expected)").arg(status));
+            return;
+        }
+        if (status != 200) {
+            fail(QStringLiteral("HTTP %1 for request %2: %3")
+                         .arg(status)
+                         .arg(id)
+                         .arg(QString::fromUtf8(body.left(200))));
+            forget(id);
+            return;
+        }
+        handle(body);
+    }
+
+    /// @brief Checks every event on the stream: each must be a JSON-RPC notification.
+    void readStream()
+    {
+        m_streamBuffer += m_stream->readAll();
+        qsizetype end = 0;
+        while ((end = m_streamBuffer.indexOf("\n\n")) >= 0) {
+            const QByteArray event = m_streamBuffer.left(end);
+            m_streamBuffer.remove(0, end + 2);
+            for (const QByteArray &line : event.split('\n')) {
+                if (line.startsWith("data:"))
+                    handle(line.mid(5).trimmed());
+            }
+        }
+    }
+
+    /// @brief Closes the SSE stream, if open.
+    void closeStream()
+    {
+        if (m_stream) {
+            m_stream->abort();
+            m_stream->deleteLater();
+        }
+        m_stream = nullptr;
+        m_streamBuffer.clear();
+    }
+
+    QNetworkAccessManager m_network; ///< HTTP.
+    QString m_url; ///< The endpoint.
+    QByteArray m_session; ///< Mcp-Session-Id.
+    QList<QPointer<QNetworkReply>> m_inFlight; ///< Requests awaiting their reply.
+    QPointer<QNetworkReply> m_stream; ///< The SSE stream, while open.
+    QByteArray m_streamBuffer; ///< Unread stream input.
+    bool m_dropped = false; ///< Whether disconnectNow() was called.
+    bool m_ended = false; ///< Whether endSession() was called.
 };
 
 /// @brief QML for agent windows the driver opens.
@@ -800,6 +1002,10 @@ public:
         m_name = QStringLiteral("sonde-chaos-%1-%2")
                          .arg(QCoreApplication::applicationPid())
                          .arg(m_seed);
+        if (!m_server->listenHttp(QHostAddress::LocalHost, 0)) {
+            std::fprintf(stderr, "cannot listen on HTTP\n");
+            return false;
+        }
         if (!m_server->listenLocal(m_name)) {
             std::fprintf(stderr, "cannot listen on %s\n", qPrintable(m_name));
             return false;
@@ -831,11 +1037,58 @@ public:
     }
 
 private:
-    /// @brief Connects a new client.
+    /// @brief Connects a new client: on the local socket or over HTTP (the first, local).
     void connectClient()
     {
-        m_clients.push_back(std::make_unique<Client>(m_name, &m_verdict, &m_clock));
-        m_log.add(m_step, QStringLiteral("connect"));
+        if (!m_clients.empty() && m_random.chance(0.5)) {
+            m_clients.push_back(
+                    std::make_unique<HttpClient>(m_server->httpPort(), &m_verdict, &m_clock));
+        } else {
+            m_clients.push_back(std::make_unique<LocalClient>(m_name, &m_verdict, &m_clock));
+        }
+        m_log.add(m_step, QStringLiteral("connect"), m_clients.back()->kind());
+    }
+
+    /// @brief Takes @p client's counts, and remembers its HTTP session if it was abandoned.
+    void retire(Client *client)
+    {
+        m_results += client->results;
+        m_toolErrors += client->toolErrors;
+        if (auto *http = dynamic_cast<HttpClient *>(client);
+            http && !http->ended() && !http->session().isEmpty())
+            m_abandoned.append(http->session());
+    }
+
+    /// @brief An HTTP client that is connected, or nullptr.
+    HttpClient *someHttpClient()
+    {
+        QList<HttpClient *> http;
+        for (const auto &c : m_clients) {
+            if (auto *h = dynamic_cast<HttpClient *>(c.get()); h && h->connected())
+                http.append(h);
+        }
+        return http.isEmpty() ? nullptr : m_random.pick(http);
+    }
+
+    /// @brief Ends the HTTP sessions clients abandoned without DELETE, as their expiry would.
+    void endAbandonedSessions()
+    {
+        QNetworkAccessManager network;
+        network.setProxy(QNetworkProxy::NoProxy);
+        int open = 0;
+        for (const QByteArray &session : std::as_const(m_abandoned)) {
+            QNetworkRequest request{ QUrl(
+                    QStringLiteral("http://127.0.0.1:%1/mcp").arg(m_server->httpPort())) };
+            request.setRawHeader("Mcp-Session-Id", session);
+            QNetworkReply *reply = network.sendCustomRequest(request, "DELETE");
+            ++open;
+            QObject::connect(reply, &QNetworkReply::finished, reply, [reply, &open] {
+                --open;
+                reply->deleteLater();
+            });
+        }
+        settle([&] { return open == 0; }, 5000);
+        m_abandoned.clear();
     }
 
     /// @brief A connected client (connecting one if none is).
@@ -845,10 +1098,8 @@ private:
         const auto gone = std::stable_partition(
                 m_clients.begin(), m_clients.end(),
                 [](const std::unique_ptr<Client> &c) { return c->connected(); });
-        for (auto it = gone; it != m_clients.end(); ++it) {
-            m_results += (*it)->results;
-            m_toolErrors += (*it)->toolErrors;
-        }
+        for (auto it = gone; it != m_clients.end(); ++it)
+            retire(it->get());
         m_clients.erase(gone, m_clients.end());
         if (m_clients.empty())
             connectClient();
@@ -874,6 +1125,23 @@ private:
             ++m_disconnects;
             return;
         }
+        if (what == 4) {
+            if (HttpClient *h = someHttpClient()) {
+                h->toggleStream();
+                m_log.add(m_step, QStringLiteral("toggle SSE stream"));
+                ++m_streams;
+                return;
+            }
+        }
+        if (what == 5 && m_clients.size() > 1) {
+            if (HttpClient *h = someHttpClient()) {
+                m_log.add(m_step, QStringLiteral("end HTTP session"),
+                          static_cast<int>(h->pendingIds().size()));
+                h->endSession();
+                ++m_disconnects;
+                return;
+            }
+        }
         Client *c = someClient();
         const QJsonObject tool =
                 m_tools.at(m_random.between(0, static_cast<int>(m_tools.size()) - 1)).toObject();
@@ -888,6 +1156,8 @@ private:
                   QJsonObject{ { QStringLiteral("tool"), name },
                                { QStringLiteral("arguments"), args } });
         ++m_calls;
+        if (dynamic_cast<HttpClient *>(c))
+            ++m_httpCalls;
         if (what == 2 || (what == 3 && m_random.chance(0.5))) {
             spin(m_random.between(0, 10));
             c->cancel(id);
@@ -986,11 +1256,18 @@ private:
                 m_verdict.fail(QStringLiteral("an agent window is still open after ui_close all"));
         }
         for (const auto &client : m_clients) {
-            m_results += client->results;
-            m_toolErrors += client->toolErrors;
+            if (auto *http = dynamic_cast<HttpClient *>(client.get()); http && http->connected()) {
+                m_results += http->results;
+                m_toolErrors += http->toolErrors;
+                http->endSession();
+                continue;
+            }
+            retire(client.get());
             client->disconnectNow();
         }
+        spin(200); // let the DELETEs go out before the clients (and their connections) go
         m_clients.clear();
+        endAbandonedSessions();
         if (!settle([&] { return m_server->sessionCount() == 0; }, 5000))
             m_verdict.fail(QStringLiteral("%1 sessions left after every client disconnected")
                                    .arg(m_server->sessionCount()));
@@ -1001,12 +1278,14 @@ private:
     {
         const bool threaded = qEnvironmentVariableIntValue("SONDE_THREADED") != 0;
         if (m_verdict.violation.isEmpty()) {
-            std::printf(
-                    "seed %llu: %d steps, ok%s (%lld ms): %d calls (%d results, %d tool errors), "
-                    "%d cancelled, %d disconnects, %d changes to the application\n",
-                    static_cast<unsigned long long>(m_seed), m_steps, threaded ? " (threaded)" : "",
-                    static_cast<long long>(m_clock.elapsed()), m_calls, m_results, m_toolErrors,
-                    m_cancels, m_disconnects, m_mutations);
+            std::printf("seed %llu: %d steps, ok%s (%lld ms): %d calls (%d over HTTP; %d results, "
+                        "%d tool errors), "
+                        "%d cancelled, %d disconnects, %d stream toggles, %d changes to the "
+                        "application\n",
+                        static_cast<unsigned long long>(m_seed), m_steps,
+                        threaded ? " (threaded)" : "", static_cast<long long>(m_clock.elapsed()),
+                        m_calls, m_httpCalls, m_results, m_toolErrors, m_cancels, m_disconnects,
+                        m_streams, m_mutations);
             return true;
         }
         std::printf("seed %llu%s: FAILED at step %d: %s\n", static_cast<unsigned long long>(m_seed),
@@ -1051,6 +1330,9 @@ private:
     int m_cancels = 0; ///< Cancellations sent.
     int m_disconnects = 0; ///< Clients dropped with calls possibly in flight.
     int m_mutations = 0; ///< Changes made to the application.
+    int m_streams = 0; ///< SSE streams opened or closed.
+    int m_httpCalls = 0; ///< Of the calls, the ones over HTTP.
+    QList<QByteArray> m_abandoned; ///< HTTP sessions dropped without DELETE.
     int m_results = 0; ///< Results from clients already gone.
     int m_toolErrors = 0; ///< Tool errors from clients already gone.
 };
