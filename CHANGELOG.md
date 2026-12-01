@@ -3,7 +3,20 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
-## Unreleased
+## 0.8.0 (2026-12-01)
+
+### Added
+
+- **[The ticket-triage example](examples/ticket-triage/)**: an agent that takes
+  bug tickets from a tracker, reproduces each one in the running application
+  through Sonde, cuts the steps down to the ones that matter, records them on
+  the ticket with screenshots, and then spends a fixed time trying to fix it.
+  It runs in a disposable container, with a stand-in tracker and a small
+  application with three planted bugs.
+  [ticket-triage.md](notes/guide/ticket-triage.md) explains how it works, and
+  why it must run in a container. CI checks everything but the agent itself,
+  which needs an API key: the tracker, the application's tests, and that each
+  bug still reproduces.
 
 ### Changed
 
