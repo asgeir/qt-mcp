@@ -206,6 +206,11 @@ Where it differs from the design above, and what it found:
   the requests in flight while walking the list that each abort's
   `finished` handler edits, so a request could escape the abort and reach
   the server after the `DELETE`, which rightly answered 404.
+  Longer runs (1,000 steps) then found that the `DELETE` itself could be
+  lost: the client, and with it the network manager still sending it, went
+  at the next step, so a session was left at the end. A session now counts
+  as ended only once its `DELETE` is answered; any other is ended at the
+  end of the run with the abandoned ones.
 - **The clients are the test's own,** not the GoogleTest helpers: an
   asynchronous client that counts every response per request id, so a second
   response, or one never asked for, is caught.

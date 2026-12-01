@@ -393,11 +393,20 @@ public:
         disconnectNow();
         m_ended = true;
         QNetworkReply *reply = m_network.sendCustomRequest(baseRequest(), "DELETE");
-        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+        // The flag is shared, not a member: the reply can outlive this client.
+        connect(reply, &QNetworkReply::finished, reply, [reply, closed = m_closed] {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
+                *closed = true;
+            reply->deleteLater();
+        });
     }
 
-    /// @brief Whether the session was ended with DELETE.
+    /// @brief Whether endSession() was called.
     bool ended() const { return m_ended; }
+    /// @brief Whether the server answered the DELETE with 200. Until then the session may
+    ///        still be open: a DELETE still in flight goes when this client and its network
+    ///        manager go.
+    bool closed() const { return *m_closed; }
 
     /// @brief Opens the SSE notification stream, or closes it if open.
     void toggleStream()
@@ -500,6 +509,7 @@ private:
     QByteArray m_streamBuffer; ///< Unread stream input.
     bool m_dropped = false; ///< Whether disconnectNow() was called.
     bool m_ended = false; ///< Whether endSession() was called.
+    std::shared_ptr<bool> m_closed = std::make_shared<bool>(false); ///< See closed().
 };
 
 /// @brief QML for agent windows the driver opens.
@@ -1051,13 +1061,14 @@ private:
         m_log.add(m_step, QStringLiteral("connect"), m_clients.back()->kind());
     }
 
-    /// @brief Takes @p client's counts, and remembers its HTTP session if it was abandoned.
+    /// @brief Takes @p client's counts, and remembers its HTTP session unless the server
+    ///        confirmed its end: dropped without DELETE, or with a DELETE not yet answered.
     void retire(Client *client)
     {
         m_results += client->results;
         m_toolErrors += client->toolErrors;
         if (auto *http = dynamic_cast<HttpClient *>(client);
-            http && !http->ended() && !http->session().isEmpty())
+            http && !http->closed() && !http->session().isEmpty())
             m_abandoned.append(http->session());
     }
 
@@ -1257,17 +1268,25 @@ private:
             if (w->property("sondeCreatedWindow").toBool() && w->isVisible())
                 m_verdict.fail(QStringLiteral("an agent window is still open after ui_close all"));
         }
+        QList<HttpClient *> ending;
         for (const auto &client : m_clients) {
             if (auto *http = dynamic_cast<HttpClient *>(client.get()); http && http->connected()) {
-                m_results += http->results;
-                m_toolErrors += http->toolErrors;
                 http->endSession();
-                continue;
+                ending.append(http);
+            } else {
+                client->disconnectNow();
             }
-            retire(client.get());
-            client->disconnectNow();
         }
-        spin(200); // let the DELETEs go out before the clients (and their connections) go
+        // The DELETEs answered before the clients (and their connections) go; any that
+        // isn't is sent again below, with the abandoned sessions.
+        settle(
+                [&] {
+                    return std::all_of(ending.cbegin(), ending.cend(),
+                                       [](const HttpClient *h) { return h->closed(); });
+                },
+                5000);
+        for (const auto &client : m_clients)
+            retire(client.get());
         m_clients.clear();
         endAbandonedSessions();
         if (!settle([&] { return m_server->sessionCount() == 0; }, 5000))
