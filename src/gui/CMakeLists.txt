@@ -24,3 +24,5 @@ target_include_directories(SondeGui PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 target_link_libraries(SondeGui PUBLIC Sonde::Core Qt6::Gui)
+# For app_info's sondeVersion.
+target_compile_definitions(SondeGui PRIVATE SONDE_VERSION_STRING="${PROJECT_VERSION}")

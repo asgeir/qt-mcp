@@ -134,6 +134,9 @@ ToolResult appInfo(const Server &server)
         { QStringLiteral("executable"), Instance::executablePath() },
         { QStringLiteral("workingDirectory"), QDir::currentPath() },
         { QStringLiteral("instance"), instanceKey() },
+        // Which tool names to expect (design 0027): 2 since the 0.5 renames.
+        { QStringLiteral("toolCatalogue"), 2 },
+        { QStringLiteral("sondeVersion"), QStringLiteral(SONDE_VERSION_STRING) },
         { QStringLiteral("endpoints"), endpointsJson(server) },
         { QStringLiteral("screens"), screens },
     };
@@ -187,10 +190,7 @@ void installListWindows(Server &server)
     def.name = QStringLiteral("window_list");
     def.title = QStringLiteral("List windows");
     def.description = QStringLiteral(
-            "List top-level windows with id, class, title, type, global geometry, visibility and "
-            "focus. "
-            "Window ids (or titles) can be passed as 'window' to window_screenshot and the input "
-            "tools.");
+            "Top-level windows: id, class, title, type, geometry, visibility and focus.");
     def.inputSchema = Schema::object({
             { QStringLiteral("includeHidden"),
               Schema::property("boolean",
@@ -350,21 +350,19 @@ void installScreenshot(Server &server)
     def.name = QStringLiteral("window_screenshot");
     def.title = QStringLiteral("Screenshot");
     def.description = QStringLiteral(
-            "Capture a window (default: the focused or main window) or a single object "
-            "(widget / Qt Quick item) as an image. Rendered by the application itself, so it works "
-            "for occluded windows. Popups in their own window (a widget combo box's list, menus) "
-            "are not in the image; the reply names their windows.");
+            "Capture a window, or one object in it, as an image. The application draws it, so "
+            "a covered window works too. Popups in their own window (combo box lists, menus) "
+            "aren't in it; the reply names their windows.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property("string",
-                               QStringLiteral("Window id, title or objectName (optional).")) },
+              Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
             { QStringLiteral("object"),
-              Schema::property("string",
-                               QStringLiteral("Object spec; crops to that object (optional).")) },
+              Schema::property("string", QStringLiteral("Object spec to crop to (optional).")) },
             { QStringLiteral("maxSize"),
-              Schema::property("integer",
-                               QStringLiteral("Longest edge in pixels; larger captures are scaled "
-                                              "down (default 1568).")) },
+              Schema::property(
+                      "integer",
+                      QStringLiteral(
+                              "Longest edge; a larger capture is scaled down (default 1568).")) },
             { QStringLiteral("format"),
               Schema::enumProperty({ QStringLiteral("png"), QStringLiteral("jpeg") },
                                    QStringLiteral("Image format (default png).")) },
@@ -537,25 +535,19 @@ void installWindowResize(Server &server)
     def.name = QStringLiteral("window_resize");
     def.title = QStringLiteral("Resize window");
     def.description = QStringLiteral(
-            "Resize a top-level window, wait until it has the new size and its layouts have "
-            "settled, and reply with the size before and after. Use it to check how the UI "
-            "behaves at other sizes: then layout_explain, screenshot, or a state_snapshot taken "
-            "before and state_diff after to see what moved.");
+            "Resize a top-level window, wait for its layouts to settle, and reply with the "
+            "size before and after: to check the UI at other sizes (then layout_explain, "
+            "window_screenshot, or state_snapshot before and state_diff after).");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property("string",
-                               QStringLiteral("Window id, title or objectName (default: "
-                                              "focused/main window).")) },
+              Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
             { QStringLiteral("width"),
-              Schema::property("integer",
-                               QStringLiteral("New width in logical pixels (default: as now).")) },
+              Schema::property("integer", QStringLiteral("New width (default: as now).")) },
             { QStringLiteral("height"),
-              Schema::property("integer",
-                               QStringLiteral("New height in logical pixels (default: as now).")) },
+              Schema::property("integer", QStringLiteral("New height (default: as now).")) },
             { QStringLiteral("settleMs"),
               Schema::property("integer",
-                               QStringLiteral("Milliseconds to let layouts settle after the "
-                                              "resize (default %1).")
+                               QStringLiteral("Time in ms to let layouts settle (default %1).")
                                        .arg(kDefaultResizeSettleMs)) },
     });
     server.addAsyncTool(def, windowResize);
@@ -601,15 +593,13 @@ void installObjectAt(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_at");
     def.title = QStringLiteral("Object at point");
-    def.description =
-            QStringLiteral("Hit-test: the deepest widget / Qt Quick item at a window coordinate, "
-                           "with its ancestors.");
+    def.description = QStringLiteral(
+            "The deepest widget or Qt Quick item at a window coordinate, with its ancestors.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("window"),
-                      Schema::property(
-                              "string",
-                              QStringLiteral("Window id, title or objectName (optional).")) },
+                      Schema::property("string",
+                                       QStringLiteral("Window (default: the focused one).")) },
                     { QStringLiteral("x"),
                       Schema::property("number", QStringLiteral("X in window coordinates.")) },
                     { QStringLiteral("y"),
@@ -660,22 +650,15 @@ void installObjectLayout(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("layout_explain");
     def.title = QStringLiteral("Layout of an object");
-    def.description = QStringLiteral("Explain the size and placement of a widget or Qt Quick item: "
-                                     "why it is too small, cut off, hidden or "
-                                     "overlapped. Lines starting with '!' are findings (smaller "
-                                     "than its size hint, held at its maximum size, "
-                                     "clipped, overlapped by siblings stacked above it, ...). "
-                                     "Widgets: geometry, sizeHint, minimumSizeHint, "
-                                     "minimum/maximum size, sizePolicy, the layout it is in and "
-                                     "its own layout, visibleRegion, siblingsAbove. "
-                                     "Qt Quick items: geometry, scene geometry, implicit size, "
-                                     "anchors, z, opacity, clipping by an ancestor, "
-                                     "itemsAbove.");
+    def.description = QStringLiteral(
+            "Why a widget or Qt Quick item has its size and place: why it is too small, cut "
+            "off, hidden or overlapped. Lines starting with '!' are findings. Shows size "
+            "hints, policies and layouts for widgets; geometry, anchors, implicit size, z and "
+            "clipping for items; and what covers it.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string",
-                                       QStringLiteral("Object spec of a widget or item.")) },
+                      Schema::property("string", QStringLiteral("Object spec.")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
@@ -696,10 +679,11 @@ bool hasLogSource(const Server &server)
 void installWindowTools(Server &server)
 {
     server.appendInstructions(QStringLiteral(
-            "Use window_list to see the application's windows and screenshot to look at them. "
-            "Screenshot pixels map to window coordinates as stated in the screenshot's text; "
-            "mouse tools take window coordinates (logical pixels, origin at the window's top-left "
-            "content corner) or an object spec, which targets the object's center."));
+            "Use window_list to see the application's windows and window_screenshot to look at "
+            "them. Tools that take a window accept a window id from window_list, a title or an "
+            "objectName, and default to the focused window (else the main one). Coordinates are "
+            "window coordinates: logical pixels from the top-left corner of the window's content. "
+            "window_screenshot's reply says how its image pixels map to them."));
     installAppInfo(server);
     installListWindows(server);
     installWindowResize(server);

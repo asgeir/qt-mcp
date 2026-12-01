@@ -93,14 +93,9 @@ int nextTimestamp(int delta = 10)
 /// @brief Schema of the settleMs argument.
 QJsonObject settleProperty()
 {
-    return Schema::property(
-            "integer",
-            QStringLiteral("Milliseconds to let the application process the input before "
-                           "replying (default %1). After it, the tool also waits (up to %2 ms) "
-                           "for scrolling views to stop, since a press on a moving view only "
-                           "stops it. 0 replies at once.")
-                    .arg(kDefaultSettleMs)
-                    .arg(kMaxScrollWaitMs));
+    return Schema::property("integer",
+                            QStringLiteral("Settle time in ms (default %1; 0 replies at once).")
+                                    .arg(kDefaultSettleMs));
 }
 
 /// @brief Schema of the modifiers argument.
@@ -109,9 +104,8 @@ QJsonObject modifiersProperty()
     return Schema::arrayProperty(
             Schema::enumProperty({ QStringLiteral("shift"), QStringLiteral("ctrl"),
                                    QStringLiteral("alt"), QStringLiteral("meta") },
-                                 QStringLiteral("A modifier.")),
-            QStringLiteral("Keyboard modifiers held during the action. 'ctrl' is Qt's "
-                           "ControlModifier (Command on macOS)."));
+                                 QString()),
+            QStringLiteral("Modifier keys held during it."));
 }
 
 /// @brief The argument schema of a pointer tool: window, object, x, y, modifiers, settleMs, plus @p extra.
@@ -119,20 +113,16 @@ QJsonObject pointerSchema(const QJsonObject &extra)
 {
     QJsonObject props{
         { QStringLiteral("window"),
+          Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
+        { QStringLiteral("object"),
           Schema::property(
                   "string",
                   QStringLiteral(
-                          "Window id, title or objectName (default: focused/main window).")) },
-        { QStringLiteral("object"),
-          Schema::property("string",
-                           QStringLiteral("Object spec to target instead of coordinates, e.g. "
-                                          "'QPushButton[text=OK]' or an '@0x..' id. "
-                                          "With x/y, those are relative to the object's top-left "
-                                          "corner; otherwise its center is used.")) },
+                          "Object spec to target: its center, or x/y from its top-left corner.")) },
         { QStringLiteral("x"),
-          Schema::property("number", QStringLiteral("X in window coordinates (logical pixels).")) },
+          Schema::property("number", QStringLiteral("X in window coordinates.")) },
         { QStringLiteral("y"),
-          Schema::property("number", QStringLiteral("Y in window coordinates (logical pixels).")) },
+          Schema::property("number", QStringLiteral("Y in window coordinates.")) },
         { QStringLiteral("modifiers"), modifiersProperty() },
         { QStringLiteral("settleMs"), settleProperty() },
     };
@@ -148,13 +138,9 @@ QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
     QJsonObject props{
         { main, mainProperty },
         { QStringLiteral("window"),
-          Schema::property(
-                  "string",
-                  QStringLiteral(
-                          "Window id, title or objectName (default: focused/main window).")) },
+          Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
         { QStringLiteral("object"),
-          Schema::property("string",
-                           QStringLiteral("Object spec to give focus to first (optional).")) },
+          Schema::property("string", QStringLiteral("Object spec to focus first (optional).")) },
         { QStringLiteral("settleMs"), settleProperty() },
     };
     for (auto it = extra.begin(); it != extra.end(); ++it)
@@ -1082,12 +1068,10 @@ void addTool(Server &server, const char *name, const char *title, const QString 
 void installMouseTools(Server &server)
 {
     addTool(server, "input_click", "Click",
-            QStringLiteral("Click (or double-click) at a window coordinate or on an object. "
-                           "Reports what was under the "
-                           "pointer, and which objects actually received the press, in delivery "
-                           "order: when a press "
-                           "goes to an unexpected object (an overlay, a disabled widget's parent), "
-                           "this shows it."),
+            QStringLiteral(
+                    "Click (or double-click) at a window coordinate or on an object. The reply "
+                    "says "
+                    "what was under the pointer and which objects received the press, in order."),
             pointerSchema({
                     { QStringLiteral("button"),
                       Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
@@ -1095,27 +1079,27 @@ void installMouseTools(Server &server)
                                              QStringLiteral("forward") },
                                            QStringLiteral("Mouse button (default left).")) },
                     { QStringLiteral("count"),
-                      Schema::property("integer",
-                                       QStringLiteral("1 = click, 2 = double-click, 3 = "
-                                                      "triple-click (default 1).")) },
+                      Schema::property(
+                              "integer",
+                              QStringLiteral(
+                                      "1 click, 2 double-click, 3 triple-click (default 1).")) },
             }),
             mouseClick);
     addTool(server, "input_move", "Move pointer",
-            QStringLiteral("Move the mouse pointer (hover) to a window coordinate or object. "
-                           "Buttons pressed by earlier tools stay pressed."),
+            QStringLiteral(
+                    "Move the pointer (hover) to a window coordinate or an object. Buttons pressed "
+                    "earlier stay pressed."),
             pointerSchema({ }), mouseMove);
     addTool(server, "input_drag", "Drag",
-            QStringLiteral("Press at a start point, move to an end point in steps, and release. "
-                           "For sliders, "
-                           "scrollbars, splitters, selections and item dragging within the "
-                           "application. Native "
-                           "drag-and-drop (QDrag) is not supported. Both points must be in the "
-                           "same window."),
+            QStringLiteral("Press at a point, move to another in steps, and release: for sliders, "
+                           "scrollbars, splitters, selections and dragging items. Both points must "
+                           "be in one "
+                           "window; native drag and drop (QDrag) can't be driven."),
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(
                               "string",
-                              QStringLiteral("Object spec of the drop target (center).")) },
+                              QStringLiteral("Object spec of the drop target (its center).")) },
                     { QStringLiteral("toX"),
                       Schema::property("number", QStringLiteral("End X in window coordinates.")) },
                     { QStringLiteral("toY"),
@@ -1126,22 +1110,22 @@ void installMouseTools(Server &server)
                                            QStringLiteral("Mouse button (default left).")) },
                     { QStringLiteral("steps"),
                       Schema::property("integer",
-                                       QStringLiteral("Intermediate move events (default 10).")) },
+                                       QStringLiteral("Intermediate moves (default 10).")) },
             }),
             mouseDrag);
     addTool(server, "input_scroll", "Scroll",
-            QStringLiteral("Turn the mouse wheel over a window coordinate or object. Reports which "
-                           "objects "
-                           "received the wheel event."),
+            QStringLiteral("Turn the mouse wheel over a window coordinate or an object. The reply "
+                           "says which "
+                           "objects received it."),
             pointerSchema({
                     { QStringLiteral("deltaY"),
                       Schema::property("number",
-                                       QStringLiteral("Wheel notches; positive scrolls down "
-                                                      "(default 0, at most 1000).")) },
+                                       QStringLiteral("Notches; positive scrolls down (default 0, "
+                                                      "at most 1000).")) },
                     { QStringLiteral("deltaX"),
                       Schema::property("number",
-                                       QStringLiteral("Wheel notches; positive scrolls right "
-                                                      "(default 0, at most 1000).")) },
+                                       QStringLiteral("Notches; positive scrolls right (default 0, "
+                                                      "at most 1000).")) },
             }),
             mouseScroll);
 }
@@ -1150,30 +1134,23 @@ void installMouseTools(Server &server)
 void installKeyboardTools(Server &server)
 {
     addTool(server, "input_keys", "Press keys",
-            QStringLiteral("Press a key or key combination, in QKeySequence portable syntax: "
-                           "'Return', 'Escape', 'Tab', "
-                           "'Backspace', 'Delete', 'Up', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', "
-                           "'Ctrl+Shift+Z', or a "
-                           "comma-separated sequence like 'Ctrl+K, Ctrl+C'. 'Ctrl' means Qt's "
-                           "ControlModifier, which is "
-                           "Command on macOS, so it matches the application's shortcuts. Shortcuts "
-                           "are honored. "
-                           "Keys go to the focused object of the target window; the result reports "
-                           "which objects "
-                           "received them (or which shortcut took them)."),
+            QStringLiteral(
+                    "Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', "
+                    "'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, "
+                    "Ctrl+C'. 'Ctrl' is Qt's ControlModifier (Command on macOS), so it matches the "
+                    "application's shortcuts, which fire. Keys go to the target window's focused "
+                    "object; the reply says which objects, or which shortcut, took them."),
             keyboardSchema(
                     QStringLiteral("keys"),
                     Schema::property("string", QStringLiteral("Key sequence.")),
                     { { QStringLiteral("repeat"),
-                        Schema::property(
-                                "integer",
-                                QStringLiteral(
-                                        "Press the sequence this many times (default 1).")) } }),
+                        Schema::property("integer",
+                                         QStringLiteral("Times to press it (default 1).")) } }),
             keyPress);
     addTool(server, "input_text", "Type text",
-            QStringLiteral("Type text into the focused object as individual key events ('\\n' "
-                           "presses Return, "
-                           "'\\t' Tab). Pass 'object' to focus a field first."),
+            QStringLiteral(
+                    "Type text into the focused object as key events ('\\n' presses Return, '\\t' "
+                    "Tab). Give object to focus a field first."),
             keyboardSchema(QStringLiteral("text"),
                            Schema::property("string", QStringLiteral("Text to type."))),
             typeTextTool);
@@ -1183,10 +1160,14 @@ void installKeyboardTools(Server &server)
 
 void installInputTools(Server &server)
 {
-    server.appendInstructions(QStringLiteral("Input tools inject synthetic mouse and keyboard "
-                                             "events into the application. After acting, "
-                                             "check the result with screenshot, object_inspect or "
-                                             "event_read rather than assuming it worked."));
+    server.appendInstructions(QStringLiteral(
+            "The input_* tools inject synthetic mouse and keyboard events. They target an object "
+            "(its center, or x/y from its top-left corner) or window coordinates. Modifier keys "
+            "are held during the action; 'ctrl' is Qt's ControlModifier (Command on macOS). "
+            "Afterwards they give the application settleMs to process it, then wait for scrolling "
+            "views to stop. Each reply says which objects received the event, in order, so a press "
+            "that went to an overlay or a disabled widget's parent shows. Check the result with "
+            "window_screenshot, object_inspect or event_read rather than assuming it worked."));
     installMouseTools(server);
     installKeyboardTools(server);
 }

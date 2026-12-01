@@ -73,6 +73,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_overflow.cpp
         gui/test_bindings.cpp
         gui/test_qmltemplates.cpp
+        gui/test_catalogue.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
 endif()

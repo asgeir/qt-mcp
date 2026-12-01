@@ -357,26 +357,22 @@ void installSignalTools(Server &server)
     ToolDefinition watch;
     watch.name = QStringLiteral("signal_watch");
     watch.title = QStringLiteral("Watch a signal");
-    watch.description = QStringLiteral("Record every emission of a signal of an object as an event "
-                                       "(source 'signals'), with its arguments, "
-                                       "e.g. to check that clicking a button emits clicked(). "
-                                       "To find out which signals fire, without naming them "
-                                       "first, use signal_trace_start. "
-                                       "Returns a watch id and lastSequence: act (input_click, "
-                                       "input_keys, ...), then call event_wait with "
-                                       "sources=['signals'] and that sinceSequence. The watch "
-                                       "lasts until signal_unwatch or until the object is "
-                                       "destroyed, across sessions; at most %1 at once. Give "
-                                       "'signal' as a name (every overload is watched) or "
-                                       "a signature such as 'valueChanged(int)'. object_inspect "
-                                       "lists an object's signals.")
-                                .arg(kMaxWatches);
+    watch.description =
+            QStringLiteral(
+                    "Record each emission of one signal as an event (source 'signals'), with its "
+                    "arguments, e.g. to check that a click emits clicked(). Returns a watch id and "
+                    "lastSequence: act, then call event_wait with sources=['signals'] and that "
+                    "sinceSequence. Lasts until signal_unwatch or until the object goes; at most "
+                    "%1. To find out which signals fire, use signal_trace_start.")
+                    .arg(kMaxWatches);
     watch.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property("string", QStringLiteral("Object spec.")) },
                     { QStringLiteral("signal"),
-                      Schema::property("string", QStringLiteral("Signal name or signature.")) },
+                      Schema::property("string",
+                                       QStringLiteral("Signal name (every overload) or signature, "
+                                                      "e.g. 'valueChanged(int)'.")) },
             },
             { QStringLiteral("object"), QStringLiteral("signal") });
     server.addTool(watch, [&server, watches](const QJsonObject &args) {

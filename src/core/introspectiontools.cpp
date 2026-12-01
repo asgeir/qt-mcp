@@ -24,14 +24,6 @@ using namespace ObjectTree;
 
 namespace {
 
-/// @brief Object-spec syntax, appended to tool descriptions.
-constexpr QLatin1StringView kObjectSpecHelp(
-        "Object spec: an id like '@0x7f..' from object_tree, an objectName or class name (a "
-        "type written in QML matches by its QML name, e.g. 'ControlPanel'), "
-        "'Class#objectName', 'Class[property=value]' (e.g. 'QPushButton[text=OK]'), or a "
-        "'/'-separated "
-        "path of those where each part is searched below the previous one.");
-
 /// @brief Most arguments object_invoke passes (QMetaMethod::invoke's limit).
 constexpr qsizetype kMaxInvokeArguments = 10;
 
@@ -202,36 +194,30 @@ void installObjectTree(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_tree");
     def.title = QStringLiteral("Object tree");
-    def.description =
-            QStringLiteral(
-                    "Print the QObject tree as indented lines '@id Class#objectName text=\"...\"'. "
-                    "Starts from the top-level windows and application object unless 'root' is "
-                    "given. ")
-            + kObjectSpecHelp;
+    def.description = QStringLiteral(
+            "The QObject tree, as indented lines '@id Class#objectName text=\"...\"', from the "
+            "top-level windows and the application object, or from root. Hidden subtrees (closed "
+            "menus, dialogs) are skipped unless visibleOnly is false, and listed at the end.");
     def.inputSchema = Schema::object({
             { QStringLiteral("root"),
-              Schema::property("string",
-                               QStringLiteral("Object spec of the subtree root (optional).")) },
+              Schema::property("string", QStringLiteral("Object spec to start from (optional).")) },
             { QStringLiteral("depth"),
-              Schema::property("integer",
-                               QStringLiteral("Maximum depth (default 8). With className, only "
-                                              "matching objects count.")) },
+              Schema::property(
+                      "integer",
+                      QStringLiteral(
+                              "Most levels (default 8; with className, only matches count).")) },
             { QStringLiteral("maxNodes"),
-              Schema::property("integer",
-                               QStringLiteral("Maximum number of lines (default 500).")) },
+              Schema::property("integer", QStringLiteral("Most lines (default 500).")) },
             { QStringLiteral("visibleOnly"),
-              Schema::property(
-                      "boolean",
-                      QStringLiteral("Skip hidden objects and their children, such as closed menus "
-                                     "and dialogs (default true, but false "
-                                     "with className). Skipped subtrees are listed at the end.")) },
+              Schema::property("boolean",
+                               QStringLiteral("Skip hidden objects and what is below them (default "
+                                              "true, but false with "
+                                              "className).")) },
             { QStringLiteral("className"),
-              Schema::property(
-                      "string",
-                      QStringLiteral("Only print objects of this class or inheriting it, e.g. "
-                                     "'QAction', or a QML type written in QML, e.g. 'ControlPanel' "
-                                     "(their ancestors are still traversed, "
-                                     "including hidden ones unless visibleOnly is true).")) },
+              Schema::property("string",
+                               QStringLiteral("Only objects of this class or a subclass, e.g. "
+                                              "'QAction', or of a type written "
+                                              "in QML, e.g. 'ControlPanel'.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, objectTree);
@@ -344,12 +330,10 @@ void installObjectInspect(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_inspect");
     def.title = QStringLiteral("Inspect object");
-    def.description = QStringLiteral("Show an object's class hierarchy, properties with current "
-                                     "values, signals, slots and "
-                                     "invokable methods. A C++ property declared BINDABLE "
-                                     "whose value comes from a binding is marked (bound); for "
-                                     "properties declared in QML, use qml_binding. ")
-            + kObjectSpecHelp;
+    def.description =
+            QStringLiteral("An object's class hierarchy, properties with their values, signals, "
+                           "slots and invokable methods. A BINDABLE C++ property set by a binding "
+                           "is marked (bound); for properties declared in QML, use qml_binding.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -357,7 +341,8 @@ void installObjectInspect(Server &server)
                     { QStringLiteral("methods"),
                       Schema::property(
                               "boolean",
-                              QStringLiteral("Include signals/slots/invokables (default true).")) },
+                              QStringLiteral(
+                                      "Include signals, slots and invokables (default true).")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
@@ -403,13 +388,10 @@ void installObjectSetProperty(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_set");
     def.title = QStringLiteral("Set property");
-    def.description =
-            QStringLiteral(
-                    "Set a property on an object. Values are JSON: numbers, strings, booleans, "
-                    "enum key names, "
-                    "{x,y,width,height} for geometry types, object specs for QObject* properties. "
-                    "Unknown property names create dynamic properties. ")
-            + kObjectSpecHelp;
+    def.description = QStringLiteral(
+            "Set a property of an object. The value is JSON: a number, string or boolean, an enum "
+            "key name, {x, y, width, height} for geometry, or an object spec for a QObject* "
+            "property. An unknown name creates a dynamic property.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -512,11 +494,9 @@ void installObjectInvoke(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_invoke");
     def.title = QStringLiteral("Invoke method");
-    def.description = QStringLiteral("Invoke a slot, signal or Q_INVOKABLE method on an object "
-                                     "(e.g. 'click', 'close', "
-                                     "'setCurrentIndex'). Arguments are converted from JSON to the "
-                                     "parameter types; up to 10. ")
-            + kObjectSpecHelp;
+    def.description = QStringLiteral(
+            "Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or "
+            "'setCurrentIndex', with up to 10 arguments converted from JSON.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -535,12 +515,14 @@ void installObjectInvoke(Server &server)
 
 void installIntrospectionTools(Server &server)
 {
-    server.appendInstructions(QStringLiteral("Use object_tree to discover the application's "
-                                             "objects (widgets, Qt Quick items, windows) "
-                                             "and object_inspect / object_set / "
-                                             "object_invoke to examine and manipulate them. "
-                                             "Objects are addressed by specs such as '@0x..' ids, "
-                                             "objectNames or 'Class[text=Label]'."));
+    server.appendInstructions(QStringLiteral(
+            "Use object_tree to discover the application's objects (widgets, Qt Quick items, "
+            "windows) and object_inspect, object_set and object_invoke to examine and change them. "
+            "Tools that take an object accept an object spec: an id like '@0x7f..' from "
+            "object_tree; an objectName or class name (a type written in QML matches by its QML "
+            "name, e.g. 'ControlPanel'); 'Class#objectName'; 'Class[property=value]', e.g. "
+            "'QPushButton[text=OK]'; or a '/'-separated path of those, each part searched below "
+            "the previous one."));
     installObjectTree(server);
     installObjectInspect(server);
     installObjectSetProperty(server);

@@ -846,7 +846,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->session = session;
     call->sessionId = session->id;
     call->toolName = toolName;
-    call->renamedFrom = renamedFrom;
+    call->renamedFrom = std::move(renamedFrom);
     call->arguments = args;
     call->requestId = id;
     call->requestKey = requestKey(id);

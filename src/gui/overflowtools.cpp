@@ -385,34 +385,33 @@ void installLayoutOverflow(Server &server)
     def.name = QStringLiteral("layout_overflow");
     def.title = QStringLiteral("Layout overflow");
     def.description = QStringLiteral(
-            "Which widgets or Qt Quick items below an object stick out of it: the side, how far, "
-            "what placed them there (negative position or margin, larger than the parent), and "
-            "whether they are clipped or drawn outside. Lists only the items that cause the "
-            "overflow, not their descendants; then items outside their parent only, and open "
-            "popups (menus, drop-downs) from the subtree that go off their window or screen. "
-            "Overflow inside a scrolling view's content is left out unless scrollable is true.");
+            "Which widgets or Qt Quick items below an object stick out of it: the side, how "
+            "far, why (a negative position or margin, larger than the parent) and whether "
+            "they are clipped. Lists the items that cause it, not their descendants, then "
+            "open popups that run off their window or screen. Overflow a scrolling view can "
+            "reach is left out unless scrollable is true.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string",
-                                       QStringLiteral("Object spec of the box to check, e.g. a "
-                                                      "panel, or a window.")) },
+                      Schema::property(
+                              "string",
+                              QStringLiteral("Object spec of the panel or window to check.")) },
                     { QStringLiteral("depth"),
                       Schema::property("integer",
-                                       QStringLiteral("Levels below it to search (default %1).")
+                                       QStringLiteral("Levels to search (default %1).")
                                                .arg(kDefaultDepth)) },
                     { QStringLiteral("maxItems"),
                       Schema::property("integer",
                                        QStringLiteral("Most items listed (default %1).")
                                                .arg(kDefaultMaxItems)) },
                     { QStringLiteral("tolerance"),
-                      Schema::property("number",
-                                       QStringLiteral("Ignore overflow up to this many pixels "
-                                                      "(default 0.5).")) },
+                      Schema::property(
+                              "number",
+                              QStringLiteral("Ignore up to this many pixels (default 0.5).")) },
                     { QStringLiteral("scrollable"),
                       Schema::property("boolean",
-                                       QStringLiteral("Also list overflow that scrolling can "
-                                                      "reach (default false).")) },
+                                       QStringLiteral("Include overflow that scrolling can reach "
+                                                      "(default false).")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

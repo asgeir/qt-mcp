@@ -148,17 +148,12 @@ void installQmlEvalTool(Server &server)
     def.name = QStringLiteral("qml_eval");
     def.title = QStringLiteral("Evaluate QML");
     def.description =
-            QStringLiteral("Evaluate a JavaScript expression in the QML context of an object "
-                           "declared in QML, as a binding on that "
-                           "object would: its properties, the ids of its file, context properties "
-                           "and imports are in scope. E.g. "
-                           "'listView.count', 'root.currentPage.objectName', 'model.get(0).name', "
-                           "'Qt.platform.os'. Use it for state "
-                           "that lives in QML rather than in properties object_inspect can see. "
-                           "Assignments work too, and change the "
-                           "application. Runs are interrupted after timeoutMs (default %1), so a "
-                           "runaway loop can't freeze the "
-                           "application. object_inspect shows the QML file and id of QML objects.")
+            QStringLiteral(
+                    "Evaluate JavaScript in the QML context of an object declared in QML, as a "
+                    "binding on it would: its properties, its file's ids, context properties and "
+                    "imports are in scope, e.g. 'listView.count' or 'model.get(0).name'. For state "
+                    "that lives in QML, not in properties. Assignments change the application. "
+                    "Stopped after timeoutMs (default %1).")
                     .arg(kDefaultTimeoutMs);
     def.inputSchema = Schema::object(
             {

@@ -264,18 +264,17 @@ QJsonObject filterProperties(const QStringList &sourceNames)
 {
     return QJsonObject{
         { QStringLiteral("sources"),
-          Schema::arrayProperty(Schema::enumProperty(sourceNames, QStringLiteral("A source name.")),
-                                QStringLiteral("Only these event sources (default: all).")) },
+          Schema::arrayProperty(Schema::enumProperty(sourceNames, QString()),
+                                QStringLiteral("Only these sources (default: all).")) },
         { QStringLiteral("minLevel"),
-          Schema::enumProperty(logLevelNames(),
-                               QStringLiteral("Minimum severity (default: debug).")) },
+          Schema::enumProperty(logLevelNames(), QStringLiteral("Lowest level (default debug).")) },
         { QStringLiteral("contains"),
-          Schema::property("string",
-                           QStringLiteral("Case-insensitive substring of message or category.")) },
-        { QStringLiteral("regex"),
           Schema::property(
                   "string",
-                  QStringLiteral("Regular expression matched against message or category.")) },
+                  QStringLiteral("Substring of the message or category (case-insensitive).")) },
+        { QStringLiteral("regex"),
+          Schema::property("string",
+                           QStringLiteral("Regular expression on the message or category.")) },
         { QStringLiteral("limit"),
           Schema::property("integer",
                            QStringLiteral("Maximum events to return (default %1, max %2).")
@@ -410,9 +409,8 @@ void ServerPrivate::registerEventTools()
             Schema::property(
                     "integer",
                     QStringLiteral(
-                            "Only events with a sequence number greater than this, oldest first. "
-                            "Pass the lastSequence of a previous call to tail. Without it the "
-                            "newest events are returned.")));
+                            "Only events after this sequence number, oldest first (pass a previous "
+                            "lastSequence to tail); without it, the newest.")));
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
     read.title = QStringLiteral("Read events");
@@ -427,27 +425,22 @@ void ServerPrivate::registerEventTools()
                       [this](const ToolCall &call) { call.finish(eventsRead(call.arguments())); });
 
     QJsonObject waitProps = filterProps;
-    waitProps.insert(
-            QStringLiteral("sinceSequence"),
-            Schema::property(
-                    "integer",
-                    QStringLiteral("Consider events after this sequence number. Defaults to the "
-                                   "current last "
-                                   "sequence, i.e. only events that happen after the call.")));
+    waitProps.insert(QStringLiteral("sinceSequence"),
+                     Schema::property("integer",
+                                      QStringLiteral("Only events after this sequence number "
+                                                     "(default: only those after the call).")));
     waitProps.insert(QStringLiteral("timeoutMs"),
                      Schema::property("integer",
-                                      QStringLiteral("How long to wait (default %1, max %2).")
+                                      QStringLiteral("Longest wait (default %1, at most %2).")
                                               .arg(kDefaultWaitMs)
                                               .arg(kMaxWaitMs)));
     ToolDefinition wait;
     wait.name = QStringLiteral("event_wait");
     wait.title = QStringLiteral("Wait for an event");
-    wait.description = QStringLiteral("Wait until an event matching the filter occurs, then return "
-                                      "the matching events. "
-                                      "Useful after injecting input: note lastSequence from "
-                                      "event_read, act, then wait "
-                                      "with that sinceSequence. Sources: %1.")
-                               .arg(sourceList);
+    wait.description = QStringLiteral(
+            "Wait until an event matching the filter occurs, and return the matching events: note "
+            "lastSequence (from event_read or another tool's reply), act, then give it as "
+            "sinceSequence. Sources and filters as for event_read.");
     wait.inputSchema = Schema::object(waitProps);
     wait.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     addThreadSafeTool(wait, [this](const ToolCall &call) { eventsWait(call); });

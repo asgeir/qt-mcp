@@ -132,34 +132,29 @@ This README is a quick overview. The full guides live in
 
 ## Built-in tools
 
-| Tool | What it does |
-|------|--------------|
-| `app_info` | name, version, pid, Qt version, platform, screens, focus |
-| `window_list` | top-level windows: id, class, title, geometry, focus |
-| `window_resize` | resize a window and wait for its layouts to settle |
-| `window_screenshot` | PNG/JPEG of a window or a single widget/item, at logical resolution so image pixels are window coordinates |
-| `object_at` | hit-test a window coordinate |
-| `object_tree` | indented QObject / widget / Quick item tree; names the hidden subtrees it skips (closed menus first) |
-| `action_list` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
-| `object_inspect` | properties with values (bound `BINDABLE` ones marked), signals, slots, invokables |
-| `object_set` | write a property (enums by name, geometry as `{x,y,width,height}`, gadgets such as `QGeoCoordinate` as an object of their properties) |
-| `object_invoke` | call a slot or `Q_INVOKABLE` with JSON arguments |
-| `layout_explain` | why a widget or item has its size and place: hints, policies, layouts, anchors, clipping, what covers it |
-| `layout_overflow` | what sticks out of a panel or window, and why; popups that run off it |
-| `model_read` / `model_locate` | the data in tables, lists, trees and combo boxes (item models), and where a cell is on screen |
-| `app_status` | is the main thread responding, and if not, for how long (answers during a freeze in WorkerThread mode) |
-| `state_wait` | wait for a property value, or for an object to appear or go |
-| `state_snapshot` / `state_diff` | what an action changed: new and destroyed objects, changed property values |
-| `qml_eval` | evaluate JavaScript in a QML object's context (Sonde::Quick) |
-| `qml_binding` | which properties of a QML object are bound now, to find a binding an assignment broke (Sonde::Quick) |
-| `signal_watch` / `signal_unwatch` | record each emission of a signal (with its arguments) as an event |
-| `signal_trace_start` / `signal_trace_stop` | record every signal a subtree emits while you act, without naming them, and summarize what fired |
-| `ui_open` / `ui_close` | open a window of the agent's own, written in QML and bound to live objects, e.g. to visualize what the app is doing (Sonde::Quick, `installQmlTools()`) |
-| `ui_template_list` / `ui_template_save` / `ui_template_delete` | keep such windows as named templates in the project or the user's library, and open them again by name once the user trusts them |
-| `input_click` / `input_move` / `input_drag` / `input_scroll` | pointer input at coordinates or on an object; reports which objects actually received the press or wheel event, and says so when the targeted object didn't |
-| `input_keys` | `QKeySequence` syntax (`Ctrl+S`, `Shift+Tab`, `Ctrl+K, Ctrl+C`); shortcuts fire; reports which object or shortcut took the keys |
-| `input_text` | type a string into the focused (or given) object |
-| `event_read` / `event_wait` | read the event buffer, or wait for a matching event |
+Tool names are `<group>_<verb>`. Each group comes from one install function, so
+an application can leave out what it doesn't use (see
+[design 0027](notes/design/0027-tool-names-and-token-cost.md); the names before
+0.5 still work until 0.6).
+
+| Group | Tools | What they do |
+|-------|-------|--------------|
+| `app` | `app_info`, `app_status` | name, version, pid, Qt version, platform, screens, focus, which build this is; whether the main thread is responding (answers during a freeze in WorkerThread mode) |
+| `window` | `window_list`, `window_resize`, `window_screenshot` | top-level windows; resize one and wait for its layouts; a PNG/JPEG of a window or one widget/item, at logical resolution so image pixels are window coordinates |
+| `object` | `object_tree`, `object_at`, `object_inspect`, `object_set`, `object_invoke` | the QObject / widget / Quick item tree (naming the hidden subtrees it skips); hit-testing; properties, signals, slots and invokables; writing a property (enums by name, geometry as `{x,y,width,height}`, gadgets as an object of their properties); calling a slot or `Q_INVOKABLE` |
+| `layout` | `layout_explain`, `layout_overflow` | why a widget or item has its size and place (hints, policies, layouts, anchors, clipping, what covers it); what sticks out of a panel or window, and why |
+| `model` | `model_read`, `model_locate` | the data in tables, lists, trees and combo boxes (item models), and where a cell is on screen |
+| `action` | `action_list` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
+| `input` | `input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text` | pointer and keyboard input at coordinates or on an object (`QKeySequence` syntax, shortcuts fire); each reports which objects actually received the event |
+| `state` | `state_wait`, `state_snapshot`, `state_diff` | wait for a property value or an object to appear or go; what an action changed |
+| `signal` | `signal_watch`, `signal_unwatch`, `signal_trace_start`, `signal_trace_stop` | record each emission of one signal as an event; record every signal a subtree emits while you act, and summarize what fired |
+| `event` | `event_read`, `event_wait` | read the event buffer (log, stalls, signals, your own sources), or wait for a matching event |
+| `qml` | `qml_eval`, `qml_binding` | evaluate JavaScript in a QML object's context; which properties are bound now, to find a binding an assignment broke (Sonde::Quick) |
+| `ui` | `ui_open`, `ui_close`, `ui_template_list`, `ui_template_save`, `ui_template_delete` | a window of the agent's own, written in QML and bound to live objects; saved as templates in the project or user library, opened by name once the user trusts them (Sonde::Quick, `installQmlTools()`) |
+
+The ideas the tools share (object specs, windows and coordinates, input
+targeting) are explained once, in the server's MCP instructions, rather than in
+every tool. All of it together costs an agent about 7,800 tokens per session.
 
 Objects are addressed by *specs*: an `@0x…` id from `object_tree`, an
 objectName or class name, `Class#name`, `Class[prop=value]` (for example

@@ -21,32 +21,40 @@
 ///        server's argument check understands: type, enum, required).
 namespace Sonde::Schema {
 
+/// @brief @p schema with "description" set to @p description, unless that is empty: a
+///        description that says nothing (an array's items, say) costs tokens in every session.
+inline QJsonObject described(QJsonObject schema, const QString &description)
+{
+    if (!description.isEmpty())
+        schema.insert(QStringLiteral("description"), description);
+    return schema;
+}
+
 /// @brief A property of a JSON @p type ("string", "integer", "number", "boolean", "array" or "object").
+///        An empty @p description is left out, as in the builders below.
 inline QJsonObject property(const char *type, const QString &description)
 {
-    return QJsonObject{ { QStringLiteral("type"), QString::fromLatin1(type) },
-                        { QStringLiteral("description"), description } };
+    return described({ { QStringLiteral("type"), QString::fromLatin1(type) } }, description);
 }
 
 /// @brief A property of any JSON type.
 inline QJsonObject anyProperty(const QString &description)
 {
-    return QJsonObject{ { QStringLiteral("description"), description } };
+    return described({ }, description);
 }
 
 /// @brief A string property restricted to @p values.
 inline QJsonObject enumProperty(const QStringList &values, const QString &description)
 {
-    return QJsonObject{ { QStringLiteral("type"), QStringLiteral("string") },
-                        { QStringLiteral("enum"), QJsonArray::fromStringList(values) },
-                        { QStringLiteral("description"), description } };
+    return described({ { QStringLiteral("type"), QStringLiteral("string") },
+                       { QStringLiteral("enum"), QJsonArray::fromStringList(values) } },
+                     description);
 }
 
 /// @brief An array property whose elements match @p items (an empty object allows anything).
 inline QJsonObject arrayProperty(const QJsonObject &items, const QString &description)
 {
-    QJsonObject p{ { QStringLiteral("type"), QStringLiteral("array") },
-                   { QStringLiteral("description"), description } };
+    QJsonObject p = described({ { QStringLiteral("type"), QStringLiteral("array") } }, description);
     if (!items.isEmpty())
         p.insert(QStringLiteral("items"), items);
     return p;

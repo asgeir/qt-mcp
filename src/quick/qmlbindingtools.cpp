@@ -175,26 +175,21 @@ void installQmlBindingTool(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("qml_binding");
     def.title = QStringLiteral("QML bindings");
-    def.description =
-            QStringLiteral(
-                    "Which properties of an object are bound now, i.e. set by a binding such as "
-                    "'enabled: form.valid', and which aren't: to find bindings broken by an "
-                    "assignment (button.enabled = false replaces the binding, and the property "
-                    "stops "
-                    "following form.valid). Covers properties declared in QML and C++ properties "
-                    "(through the QML engine debug service, which Sonde's Quick integration "
-                    "turns on), and C++ properties declared BINDABLE. Also gives the file, line "
-                    "and column the object is declared at. It can't give a binding's expression: "
-                    "read it in the file. Give 'property' for one property. ")
-            + brokenBindingsHint();
+    def.description = QStringLiteral(
+            "Which properties of an object are bound now (set by a binding such as 'enabled: "
+            "form.valid') and which aren't: to find a binding an assignment broke. Covers "
+            "properties declared in QML, C++ properties and BINDABLE ones, and says where the "
+            "object is declared (file, line, column), but not a binding's expression. Broken "
+            "bindings are also reported as they happen: event_read with "
+            "contains='qt.qml.binding.removal'.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property("string", QStringLiteral("Object spec.")) },
                     { QStringLiteral("property"),
-                      Schema::property("string",
-                                       QStringLiteral("One property to ask about (default: "
-                                                      "list the bound ones).")) },
+                      Schema::property(
+                              "string",
+                              QStringLiteral("One property (default: list the bound ones).")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

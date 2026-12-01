@@ -376,10 +376,39 @@ be used (not yet tested with Sonde): choose the "Streamable HTTP" transport and 
 ## The built-in tools
 
 `installStandardTools()` registers all of these except `qml_eval`,
-`qml_binding`, `ui_open`, `ui_close` and the `qml_template*` tools, which
+`qml_binding`, `ui_open`, `ui_close` and the `ui_template_*` tools, which
 need Qt Quick (see below). Each tool's
 description and argument schema are sent to the client, so an AI agent can
 read how to use them.
+
+### Groups, and what they cost
+
+Tool names are `<group>_<verb>`. The client sends every tool's description and
+schema to the model in each session, so each group costs tokens whether the
+agent uses it or not. Instead of `installStandardTools()`, an application can
+call only the install functions it wants. Measured for 0.5:
+
+| Group | Tools | Install function | About (tokens) |
+|-------|------:|------------------|------:|
+| `input` | 6 | `installInputTools()` | 1,350 |
+| `ui` | 5 | `installQmlTools()` (Sonde::Quick) | 1,000 |
+| `object` | 5 | `installIntrospectionTools()`, `installWindowTools()` (`object_at`) | 750 |
+| `signal` | 4 | `installSignalTools()` | 600 |
+| `state` | 3 | `installStateTools()` | 600 |
+| `event` | 2 | added by the server with its first event source | 600 |
+| `model` | 2 | `installModelTools()` | 500 |
+| `window` | 3 | `installWindowTools()` | 450 |
+| `layout` | 2 | `installWindowTools()` | 350 |
+| `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 350 |
+| `app` | 2 | `installWindowTools()`, `installStateTools()` | 200 |
+| `action` | 1 | `installActionTools()` | 200 |
+
+Ideas several tools share, such as object specs and how input targets an
+object, are explained once, in the server's MCP instructions (about 700
+tokens), not in every tool. A unit test (`tests/gui/test_catalogue.cpp`) keeps
+the whole list within a budget. Tools were renamed in 0.5; the old names
+(`list_windows`, `mouse_click`, ...) still work until 0.6, unlisted. See
+[design 0027](../design/0027-tool-names-and-token-cost.md).
 
 ### Which tool answers my question?
 

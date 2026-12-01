@@ -1038,57 +1038,45 @@ void addOpenTool(Server &server, QmlWindows *windows)
     open.title = QStringLiteral("Open a QML window");
     open.description =
             QStringLiteral(
-                    "Open a window of your own inside the application, written in QML, e.g. to "
-                    "visualize live state next to the real UI. Give the QML in 'qml', or the "
-                    "name of a saved template in 'template' (see ui_template_list; look there "
-                    "before writing a new window). The root must be a Window or an Item "
-                    "(wrapped in a window). Pass application objects in 'objects' as {name: "
-                    "object spec}; the QML can then bind to their properties (`text: "
-                    "orders.count`), react to their signals (`Connections { target: orders; "
-                    "function onChanged() {} }`), or show their models. A template's header "
-                    "gives default specs; 'objects' replaces them by name. A name becomes null "
-                    "if its object is destroyed. `sonde` is also available: `Connections { "
-                    "target: sonde; function onEvent(e) { ... } }` receives every Sonde event "
-                    "(Qt log, signal watches, ...) as {source, level, category, message, data}. "
-                    "The window doesn't take focus (unless acceptFocus) and stays above its "
-                    "application window. QML errors come back with line and column. Use "
-                    "'replace' with a window's id or title to update it in place. At most %1 "
-                    "windows. A template opens only if the user trusts its files; if not, the "
-                    "reply says what they should run.")
+                    "Open a window of your own inside the application, written in QML: give qml, "
+                    "or the name of a saved template (look in ui_template_list before writing "
+                    "one). The root is a Window or an Item. Pass application objects in objects, "
+                    "{name: object spec}; the QML can bind to their properties, connect to their "
+                    "signals and show their models (a destroyed object becomes null). `sonde` "
+                    "gives the application's events: `Connections { target: sonde; function "
+                    "onEvent(e) {} }`, with e {source, level, category, message, data}. The window "
+                    "stays above the application's without taking focus, unless acceptFocus. QML "
+                    "errors come back with line and column. replace updates a window in place. At "
+                    "most %1 windows.")
                     .arg(kMaxWindows);
     open.inputSchema = Schema::object({
             { QStringLiteral("qml"),
-              Schema::property("string",
-                               QStringLiteral("QML document, e.g. \"import QtQuick\\nRectangle { "
-                                              "width: 200; height: 80; Text { text: x.count } "
-                                              "}\". Give this or 'template'.")) },
+              Schema::property("string", QStringLiteral("QML document. Give this or template.")) },
             { QStringLiteral("template"),
               Schema::property("string",
-                               QStringLiteral("Name of a saved template (ui_template_list lists "
-                                              "them). Give this or 'qml'.")) },
+                               QStringLiteral("Name of a saved template. Give this or qml.")) },
             { QStringLiteral("objects"),
               Schema::property("object",
-                               QStringLiteral("Application objects to pass in: {\"name\": "
-                                              "\"object spec\"}. Names are lower-case "
-                                              "identifiers.")) },
+                               QStringLiteral("Application objects to pass in: {\"name\": \"object "
+                                              "spec\"}, names in lower "
+                                              "case. A template's header gives defaults.")) },
             { QStringLiteral("title"),
-              Schema::property("string",
-                               QStringLiteral("Window title (default: the QML's, else the "
-                                              "template's name or 'Sonde window N').")) },
+              Schema::property(
+                      "string",
+                      QStringLiteral(
+                              "Window title (default: the QML's, else the template's name).")) },
             { QStringLiteral("width"),
-              Schema::property("integer",
-                               QStringLiteral("Window width (default: the QML's, or 400).")) },
+              Schema::property("integer", QStringLiteral("Width (default: the QML's, or 400).")) },
             { QStringLiteral("height"),
-              Schema::property("integer",
-                               QStringLiteral("Window height (default: the QML's, or 300).")) },
+              Schema::property("integer", QStringLiteral("Height (default: the QML's, or 300).")) },
             { QStringLiteral("replace"),
               Schema::property("string",
                                QStringLiteral("Id or title of a window opened earlier to replace "
                                               "(kept if the new QML has errors).")) },
             { QStringLiteral("acceptFocus"),
               Schema::property("boolean",
-                               QStringLiteral("Let the window take keyboard focus, for "
-                                              "interactive controls (default false).")) },
+                               QStringLiteral("Let it take keyboard focus, for interactive "
+                                              "controls (default false).")) },
     });
     server.addAsyncTool(open, [windows](const ToolCall &call) { windows->open(call); });
 }
@@ -1097,27 +1085,19 @@ void addOpenTool(Server &server, QmlWindows *windows)
 void addLibraryTools(Server &server, QmlWindows *windows)
 {
     const auto nameProperty = Schema::property(
-            "string",
-            QStringLiteral("A template's name (lower case, digits and '-'), or with 'component' "
-                           "a component's QML type name (e.g. 'Plot')."));
+            "string", QStringLiteral("Template name, or with component a component's type name."));
     const auto componentProperty = Schema::property(
             "boolean",
-            QStringLiteral("A component in the library's components/ directory, not a template "
-                           "(default false)."));
-    const auto libraryProperty = Schema::property(
-            "string",
-            QStringLiteral("'project' (.qtmcp/qml/ in the checkout, committed with the code) or "
-                           "'user' (~/.config/sonde/qml/, for windows that suit any "
-                           "application)."));
+            QStringLiteral("A component (in components/), not a template (default false)."));
+    const auto libraryProperty = Schema::property("string", QStringLiteral("'project' or 'user'."));
 
     ToolDefinition list;
     list.name = QStringLiteral("ui_template_list");
     list.title = QStringLiteral("List saved QML windows");
     list.description = QStringLiteral(
-            "List the saved QML windows (templates) and components in the project and user "
-            "libraries: each template's description, the objects it expects with their default "
-            "specs, and whether it is trusted here. With 'name', return that file's source. "
-            "Look here before writing a new window for ui_open.");
+            "The saved QML windows (templates) and components in the project and user "
+            "libraries: each template's description, the objects it expects, and whether it "
+            "is trusted here. With name, that file's source.");
     list.inputSchema = Schema::object({ { QStringLiteral("name"), nameProperty },
                                         { QStringLiteral("component"), componentProperty },
                                         { QStringLiteral("library"), libraryProperty } });
@@ -1127,18 +1107,17 @@ void addLibraryTools(Server &server, QmlWindows *windows)
     save.name = QStringLiteral("ui_template_save");
     save.title = QStringLiteral("Save a QML window");
     save.description = QStringLiteral(
-            "Save a QML window as a template, to open later with ui_open {\"template\": "
-            "name}, or a component that templates in the same library import with `import "
-            "\"components\"`. A template starts with a header of comment lines: '// "
-            "sonde-template', '// description: <one line>', then optionally '// object: <name> = "
-            "<default object spec>' (name? if it may be missing) and '// written-for: "
-            "<application>'. The QML is compiled first and not saved if it has errors. What "
-            "you save is trusted in this checkout only; elsewhere the user has to trust it. "
-            "Save when the user asks for something reusable.");
+            "Save a QML window as a template, to open with ui_open {\"template\": name}, or a "
+            "component for the templates of the same library. A template starts with comment "
+            "lines: '// sonde-template', '// description: <one line>', then optionally '// "
+            "object: <name> = <object spec>' (name? if it may be missing) and '// "
+            "written-for: <application>'. It is compiled first, and not saved if it has "
+            "errors. What you save is trusted in this checkout only. Save when the user asks "
+            "for something reusable.");
     save.inputSchema = Schema::object(
             { { QStringLiteral("name"), nameProperty },
               { QStringLiteral("qml"),
-                Schema::property("string", QStringLiteral("The QML, at most 256 KiB.")) },
+                Schema::property("string", QStringLiteral("The QML (at most 256 KiB).")) },
               { QStringLiteral("library"), libraryProperty },
               { QStringLiteral("component"), componentProperty },
               { QStringLiteral("replace"),
@@ -1172,6 +1151,14 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
     auto *windows = new QmlWindows(&server);
     addOpenTool(server, windows);
     addLibraryTools(server, windows);
+    server.appendInstructions(QStringLiteral(
+            "ui_open shows a window you write in QML inside the application, bound to live "
+            "objects. Saved windows are templates, in a library: 'project' (.qtmcp/qml/ in the "
+            "checkout, committed with the code) or 'user' (~/.config/sonde/qml/, for windows that "
+            "suit any application). A template's name is lower case, digits and '-'; a component "
+            "(in components/, imported with import \"components\") has a QML type name such as "
+            "'Plot'. A template opens only once the user trusts its files; the reply says what "
+            "they should run."));
 
     ToolDefinition close;
     close.name = QStringLiteral("ui_close");

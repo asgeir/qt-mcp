@@ -235,19 +235,13 @@ void installActionTools(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("action_list");
     def.title = QStringLiteral("List actions");
-    def.description =
-            QStringLiteral("List the application's commands: every QAction (and Qt Quick Controls "
-                           "Action) owned by an object in the "
-                           "object tree, including those in closed menus, as '@id Class#name "
-                           "\"text\"  shortcut  [Menu > Submenu] "
-                           "(checked) (disabled)'. Separators, the entries that open menus, and "
-                           "actions with neither text nor "
-                           "shortcut are left out. To run one: object_invoke with "
-                           "method 'trigger' (it runs the command without opening the menu, and "
-                           "does nothing if the action is "
-                           "disabled), or input_keys with its shortcut (which goes through Qt's "
-                           "shortcut handling). Read the text "
-                           "before triggering anything that deletes, quits or overwrites.");
+    def.description = QStringLiteral(
+            "List the application's commands: every QAction and Qt Quick Controls Action, "
+            "closed menus included, as '@id Class#name \"text\"  shortcut  [Menu > Submenu] "
+            "(checked) (disabled)'. Separators and entries that open menus are left out. Run "
+            "one with object_invoke method 'trigger' (no menu opens; a disabled one does "
+            "nothing) or with input_keys and its shortcut. Read the text before triggering "
+            "anything that deletes, quits or overwrites.");
     def.inputSchema = Schema::object({
             { QStringLiteral("text"),
               Schema::property(
@@ -255,9 +249,7 @@ void installActionTools(Server &server)
                       QStringLiteral(
                               "Only actions whose text contains this (case-insensitive).")) },
             { QStringLiteral("window"),
-              Schema::property("string",
-                               QStringLiteral("Only actions belonging to this window (id, title or "
-                                              "objectName).")) },
+              Schema::property("string", QStringLiteral("Only this window's actions.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, listActions);

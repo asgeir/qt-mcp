@@ -401,16 +401,14 @@ QJsonObject commonProperties()
 {
     return {
         { QStringLiteral("object"),
-          Schema::property(
-                  "string",
-                  QStringLiteral("Object spec of a view (QTableView, QListView, QTreeView, "
-                                 "QComboBox, Qt Quick ListView/TableView/GridView) "
-                                 "or of an item model itself.")) },
+          Schema::property("string",
+                           QStringLiteral("Object spec of a view (item view, combo box, Qt Quick "
+                                          "ListView, GridView or "
+                                          "TableView) or of a model.")) },
         { QStringLiteral("parent"),
-          Schema::arrayProperty(
-                  Schema::property("integer", QStringLiteral("A row.")),
-                  QStringLiteral("For trees: the row path to the parent item, e.g. [2, 0] is the "
-                                 "first child of row 2 (default: the top level).")) },
+          Schema::arrayProperty(Schema::property("integer", QString()),
+                                QStringLiteral("For trees: the row path to the parent, e.g. [2, 0] "
+                                               "(default: the top level).")) },
     };
 }
 
@@ -427,36 +425,32 @@ void installModelTools(Server &server)
     ToolDefinition read;
     read.name = QStringLiteral("model_read");
     read.title = QStringLiteral("Read an item model");
-    read.description =
-            QStringLiteral("Read the data of an item model (QAbstractItemModel) through the view "
-                           "that shows it, or the model itself: "
-                           "row and column counts, header labels, and the cells of a range of "
-                           "rows, as text and as JSON. By default "
-                           "each cell gives its display text plus the model's own roles (as QML "
-                           "models use); pass 'roles' to choose "
-                           "(display, edit, toolTip, statusTip, whatsThis, checkState, decoration, "
-                           "textAlignment, or the model's role "
-                           "names). 'find' returns only the rows where some column's display text "
-                           "contains it. For trees, 'parent' "
-                           "picks the rows under an item; rows with children say how many.");
+    read.description = QStringLiteral(
+            "Read an item model, through the view that shows it or directly: row and column "
+            "counts, headers, and a range of rows as text and JSON. Each cell gives its "
+            "display text and the model's own roles, unless roles says otherwise. 'find' "
+            "keeps the rows that contain it; for trees, 'parent' picks the rows under an "
+            "item.");
     QJsonObject readProps = commonProperties();
     readProps.insert(QStringLiteral("row"),
                      Schema::property("integer", QStringLiteral("First row (default 0).")));
     readProps.insert(QStringLiteral("rows"),
                      Schema::property("integer",
-                                      QStringLiteral("How many rows (default %1, at most %2).")
+                                      QStringLiteral("Rows to read (default %1, at most %2).")
                                               .arg(kDefaultRows)
                                               .arg(kMaxRows)));
     readProps.insert(
             QStringLiteral("roles"),
             Schema::arrayProperty(
-                    Schema::property("string", QStringLiteral("A role name.")),
+                    Schema::property("string", QString()),
                     QStringLiteral(
-                            "Roles to read (default: display plus the model's own roles).")));
+                            "Roles to read: display, edit, toolTip, checkState, decoration, ... or "
+                            "the "
+                            "model's own role names (default: display and the model's own).")));
     readProps.insert(QStringLiteral("find"),
                      Schema::property("string",
-                                      QStringLiteral("Only rows whose display text contains this, "
-                                                     "in any column (case-insensitive).")));
+                                      QStringLiteral("Only rows with this in some column's display "
+                                                     "text (case-insensitive).")));
     read.inputSchema = Schema::object(readProps, { QStringLiteral("object") });
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(read, modelRead);
@@ -464,12 +458,10 @@ void installModelTools(Server &server)
     ToolDefinition locate;
     locate.name = QStringLiteral("model_locate");
     locate.title = QStringLiteral("Locate a cell");
-    locate.description = QStringLiteral("Find where a cell of a view is on screen, scrolling it "
-                                        "into view first (unless scroll is false), and return "
-                                        "its rectangle and center in window coordinates for "
-                                        "input_click / input_drag. Works for Qt Widgets item "
-                                        "views and for Qt Quick ListView, GridView and TableView "
-                                        "(whose delegates only exist while visible).");
+    locate.description = QStringLiteral(
+            "Where a cell of a view is on screen, in window coordinates, for input_click and "
+            "input_drag. Scrolls it into view first unless scroll is false. Works for widget "
+            "item views and for Qt Quick ListView, GridView and TableView.");
     QJsonObject locateProps = commonProperties();
     locateProps.insert(QStringLiteral("row"), Schema::property("integer", QStringLiteral("Row.")));
     locateProps.insert(QStringLiteral("column"),
@@ -477,7 +469,7 @@ void installModelTools(Server &server)
     locateProps.insert(
             QStringLiteral("scroll"),
             Schema::property("boolean",
-                             QStringLiteral("Scroll the cell into view first (default true).")));
+                             QStringLiteral("Scroll it into view first (default true).")));
     locate.inputSchema =
             Schema::object(locateProps, { QStringLiteral("object"), QStringLiteral("row") });
     server.addTool(locate, modelLocate);

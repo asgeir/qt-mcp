@@ -449,12 +449,10 @@ void installAppStatus(Server &server)
     def.name = QStringLiteral("app_status");
     def.title = QStringLiteral("Is the application responding?");
     def.description = QStringLiteral(
-            "Whether the application's main thread is responding, and if not, for how long it has "
-            "been blocked, how many tool calls are waiting for it, how long the oldest has "
-            "waited, and the last few blocks that ended (the stalls events). In WorkerThread mode "
-            "(SONDE_THREADED=1) this answers even while the main "
-            "thread is blocked: use it when other tools time out with \"has not responded\". "
-            "The stalls events say afterwards how long each block lasted.");
+            "Whether the main thread is responding; if not, how long it has been blocked, how "
+            "many tool calls wait for it, and the last few blocks that ended. With "
+            "SONDE_THREADED=1 it answers even while the main thread is blocked: use it when "
+            "other tools time out with \"has not responded\".");
     def.inputSchema = Schema::object({ });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     ServerPrivate *d = ServerPrivate::get(&server);
@@ -467,17 +465,12 @@ void installWaitUntil(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("state_wait");
     def.title = QStringLiteral("Wait for a condition");
-    def.description = QStringLiteral("Wait until a condition holds, instead of sleeping and "
-                                     "polling: a property of an object has a value "
-                                     "(object + property, with equals / notEquals / contains, or "
-                                     "none to wait until it is true: true, non-zero "
-                                     "or non-empty), an object exists (exists: object spec, e.g. a "
-                                     "dialog appearing, \"[windowTitle=Export]\"), "
-                                     "or no longer exists (gone: object spec). The object is "
-                                     "looked up again each time, so it may appear later. "
-                                     "Checks every %1 ms. A timeout is not an error: the result "
-                                     "says met=false and what was seen last.")
-                              .arg(kPollMs);
+    def.description = QStringLiteral(
+            "Wait until a condition holds, instead of sleeping: a property has a value (object and "
+            "property, with equals, notEquals or contains; with none of them, until it is true, "
+            "non-zero or non-empty), an object exists (exists), or none is left (gone). Objects "
+            "are looked up again each time. A timeout isn't an error: the reply says met=false and "
+            "what it saw last.");
     def.inputSchema = Schema::object({
             { QStringLiteral("object"),
               Schema::property("string", QStringLiteral("Object spec whose property to watch.")) },
@@ -485,20 +478,16 @@ void installWaitUntil(Server &server)
               Schema::property("string",
                                QStringLiteral("Property name, e.g. 'enabled' or 'text'.")) },
             { QStringLiteral("equals"),
-              Schema::anyProperty(
-                      QStringLiteral("Wait until the property equals this JSON value.")) },
+              Schema::anyProperty(QStringLiteral("Until the property equals this JSON value.")) },
             { QStringLiteral("notEquals"),
-              Schema::anyProperty(
-                      QStringLiteral("Wait until the property differs from this value.")) },
+              Schema::anyProperty(QStringLiteral("Until the property differs from this value.")) },
             { QStringLiteral("contains"),
               Schema::anyProperty(
-                      QStringLiteral("Wait until the property (text or list) contains this.")) },
+                      QStringLiteral("Until the property (text or list) contains this.")) },
             { QStringLiteral("exists"),
-              Schema::property("string",
-                               QStringLiteral("Wait until an object matching this spec exists.")) },
+              Schema::property("string", QStringLiteral("Until an object matches this spec.")) },
             { QStringLiteral("gone"),
-              Schema::property("string",
-                               QStringLiteral("Wait until no object matches this spec.")) },
+              Schema::property("string", QStringLiteral("Until no object matches this spec.")) },
             { QStringLiteral("timeoutMs"),
               Schema::property("integer",
                                QStringLiteral("Longest wait (default %1, at most %2).")
@@ -556,7 +545,7 @@ void installSnapshots(Server &server)
                               QStringLiteral("Later snapshot to compare with (default: now).")) },
                     { QStringLiteral("ignore"),
                       Schema::arrayProperty(
-                              Schema::property("string", QStringLiteral("A property name.")),
+                              Schema::property("string", QString()),
                               QStringLiteral("Property names to leave out, e.g. ['geometry'].")) },
                     { QStringLiteral("maxChanges"),
                       Schema::property(

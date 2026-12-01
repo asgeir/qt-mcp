@@ -206,6 +206,47 @@ tool descriptions that point at each other.
 agent instruction that depends on particular names can check it. It changes
 only when tools are renamed or removed, not when one is added.
 
+## Implementation notes
+
+"Rename 19 tools to <group>_<verb>, keeping the old names until 0.6"
+(2026-12-01) and "Explain shared ideas once, and keep the tool list within a
+budget" (2026-12-01). Where it differs from the design above:
+
+- **The numbers.** Measured as the server sends it (compact JSON), with every
+  tool installed:
+
+  | | Before | After |
+  |---|---:|---:|
+  | Tool list | 37,290 bytes | 28,253 bytes (-24%) |
+  | Largest tool | `ui_open_qml`, 2,306 | `ui_open`, 1,640 |
+  | Tool descriptions | 14,468 | about 9,100 |
+  | Argument descriptions | 9,877 | about 6,500 |
+  | Instructions | 1,551 | 2,781 |
+  | Together | 38,841 bytes, about 9,700 tokens | 31,034 bytes, about 7,750 tokens (-20%) |
+
+- **The 24 KB goal was missed,** and the budget was set at what was reached:
+  29,000 bytes for the list, 1,700 per tool, 3,500 for the instructions. With
+  the repetition gone, the largest part is the JSON structure itself
+  (property names, types, enums, titles, annotations): about 12 KB that only
+  removing arguments or tools would shrink. The goal assumed the
+  descriptions were most of the list; they were 63% of it.
+- **No new API for the sections.** `Server::appendInstructions()` already
+  existed, and six tool sets already added a paragraph with it. The shared
+  ideas went into those paragraphs (objects, windows, input), plus new ones
+  for the agent's windows. The event tools' paragraph wasn't needed: their
+  sources stay in `event_read`'s description, because the server builds that
+  list from the sources added at run time.
+- **The descriptions were replaced by script:** a table from each tool and
+  argument to its new text, matched against the C++ string literals that
+  produce the old text. Sixteen texts are built at run time (with `.arg()`,
+  or with the object-spec paragraph appended); those were edited by hand.
+- **`Schema::property()` and the other builders leave out an empty
+  description,** so array items (which said "A modifier.", "A row.") have
+  none.
+- **`app_info` reports `toolCatalogue` (2) and `sondeVersion`.**
+- **The groups' cost** is in [using.md](../guide/using.md#groups-and-what-they-cost),
+  for applications that install only some.
+
 ## Alternatives considered
 
 - **A version in every name** (`v2_window_list`): it costs tokens in every
