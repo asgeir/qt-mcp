@@ -3,6 +3,27 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## 0.6.1 (2026-12-01)
+
+### Fixed
+
+- **A use-after-free in `signal_watch` and `signal_trace`** when the watched
+  or traced object emitted `destroyed()`: the recorder made a guarded pointer
+  to the object whose destructor was running. An agent watching an object
+  being deleted could crash the application. `destroyed()`'s argument is now
+  recorded as the object's id.
+- **The worker thread's hand-over** (`SONDE_THREADED=1`) is now visible to
+  ThreadSanitizer, which couldn't see the ordering through Qt's blocking
+  queued call.
+
+### Added
+
+- **The chaos test** ([0029](notes/design/0029-randomised-tests.md)), which
+  found both: random changes to a running application while random tool
+  calls, cancellations and disconnections hit its server, checked after every
+  step. It runs only in a disposable, locked-down container, on every CI run,
+  and nightly with AddressSanitizer.
+
 ## 0.6.0 (2026-12-01)
 
 The names from before 0.5 are gone, so that Sonde starts clean for new users.
