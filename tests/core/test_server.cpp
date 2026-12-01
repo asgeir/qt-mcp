@@ -655,6 +655,23 @@ TEST(ServerEnvironment, InstancePlaceholders)
     }
 }
 
+TEST(ServerEnvironment, InstancePlaceholdersForAnotherExecutable)
+{
+    // What the sonde command computes for the application it starts.
+    const QString path = QStringLiteral("/work/viewer-a/build/viewer");
+    const quint64 bits = Instance::keyBits(path); // 5193094552
+    QString error;
+    const auto range = Instance::portRange(QStringLiteral("{instance:21000-21999}"), path, &error);
+    ASSERT_TRUE(range.has_value()) << error.toStdString();
+    EXPECT_EQ(range->low, 21000);
+    EXPECT_EQ(range->high, 21999);
+    EXPECT_EQ(range->first, 21000 + bits % 1000);
+    EXPECT_EQ(Instance::expandHttp(QStringLiteral("{instance}"), path, &error),
+              QString::number(Instance::kDefaultPortLow + bits % 1000));
+    EXPECT_FALSE(Instance::portRange(QStringLiteral("8123"), path, &error).has_value());
+    EXPECT_TRUE(error.isEmpty());
+}
+
 TEST(ServerEnvironment, InstanceInTheEnvironment)
 {
     const QString n = uniqueName(QStringLiteral("env-{instance}"));

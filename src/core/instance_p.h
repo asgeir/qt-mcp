@@ -47,6 +47,11 @@ QString expandLocal(const QString &value);
 ///         set if the range is invalid.
 std::optional<PortRange> portRange(const QString &value, QString *error);
 
+/// @brief portRange() for the executable at @p executable (canonical) instead of this one:
+///        what the `sonde` command computes for the application it starts.
+SONDE_CORE_EXPORT std::optional<PortRange> portRange(const QString &value,
+                                                     const QString &executable, QString *error);
+
 /// @brief The first port of @p range, from its first choice on and wrapping around, that
 ///        @p host can listen on right now, or 0 if none. Tested quietly, with a throwaway
 ///        QTcpServer, so taken ports print nothing (design 0019).
@@ -56,5 +61,9 @@ quint16 freePort(const QHostAddress &host, const PortRange &range);
 ///        first-choice port.
 /// @return The expanded value, or std::nullopt with @p error set if the range is invalid.
 std::optional<QString> expandHttp(const QString &value, QString *error);
+
+/// @brief expandHttp() for the executable at @p executable (canonical) instead of this one.
+SONDE_CORE_EXPORT std::optional<QString> expandHttp(const QString &value, const QString &executable,
+                                                    QString *error);
 
 } // namespace Sonde::Instance

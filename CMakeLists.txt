@@ -13,6 +13,7 @@ option(SONDE_BUILD_GUI      "Build the Sonde::Gui window/input/screenshot tools"
 option(SONDE_BUILD_WIDGETS  "Build the Sonde::Widgets integration (if Qt6::Widgets is available)" ON)
 option(SONDE_BUILD_QUICK    "Build the Sonde::Quick integration (if Qt6::Quick is available)" ON)
 option(SONDE_BUILD_BRIDGE   "Build sonde-bridge (stdio <-> QLocalSocket)" ON)
+option(SONDE_BUILD_CLI      "Build the sonde command (at the top of the build directory)" ON)
 option(SONDE_BUILD_EXAMPLES "Build the example applications" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_BUILD_TESTS    "Build the GoogleTest unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_COVERAGE       "Instrument for source-based code coverage (Clang) and add a 'coverage' target" OFF)
@@ -61,6 +62,10 @@ endif()
 
 if(SONDE_BUILD_BRIDGE)
     add_subdirectory(tools/bridge)
+endif()
+
+if(SONDE_BUILD_CLI)
+    add_subdirectory(tools/cli)
 endif()
 
 if(SONDE_BUILD_EXAMPLES)

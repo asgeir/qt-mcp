@@ -109,6 +109,11 @@ const QRegularExpression &placeholder()
 
 std::optional<PortRange> portRange(const QString &value, QString *error)
 {
+    return portRange(value, executablePath(), error);
+}
+
+std::optional<PortRange> portRange(const QString &value, const QString &executable, QString *error)
+{
     error->clear();
     const QRegularExpressionMatch m = placeholder().match(value);
     if (!m.hasMatch())
@@ -123,8 +128,7 @@ std::optional<PortRange> portRange(const QString &value, QString *error)
             return std::nullopt;
         }
     }
-    const QString path = executablePath();
-    const quint64 first = low + keyBits(path) % (quint64{ high } - low + 1);
+    const quint64 first = low + keyBits(executable) % (quint64{ high } - low + 1);
     return PortRange{ static_cast<quint16>(low), static_cast<quint16>(high),
                       static_cast<quint16>(first) };
 }
@@ -143,7 +147,12 @@ quint16 freePort(const QHostAddress &host, const PortRange &range)
 
 std::optional<QString> expandHttp(const QString &value, QString *error)
 {
-    const auto range = portRange(value, error);
+    return expandHttp(value, executablePath(), error);
+}
+
+std::optional<QString> expandHttp(const QString &value, const QString &executable, QString *error)
+{
+    const auto range = portRange(value, executable, error);
     if (!range)
         return error->isEmpty() ? std::optional<QString>(value) : std::nullopt;
     QString out = value;

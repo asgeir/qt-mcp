@@ -1,0 +1,297 @@
+// The sonde command's pure parts (design 0030): the configuration, the library's file
+// names, endpoints, and output written as the Python sonde wrote it.
+
+#include "arguments.h"
+#include "common.h"
+#include "describe.h"
+#include "endpoints.h"
+#include "instance_p.h"
+#include "project.h"
+#include "trustcommand.h"
+
+#include <sonde/instance.h>
+
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QTemporaryDir>
+
+#include <gtest/gtest.h>
+
+using namespace Sonde::Cli;
+
+namespace {
+
+/// @brief Writes @p data to @p path, creating its directory.
+void writeFile(const QString &path, const QByteArray &data)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(data);
+}
+
+/// @brief The JSON object in @p json.
+QJsonObject object(const char *json)
+{
+    return QJsonDocument::fromJson(json).object();
+}
+
+/// @brief The message of the Exit that @p f throws, or "(no exit)".
+template <typename F>
+QString failure(F f)
+{
+    try {
+        f();
+    } catch (const Exit &exit) {
+        return exit.message;
+    }
+    return QStringLiteral("(no exit)");
+}
+
+} // namespace
+
+TEST(Cli, LocalConfigReplacesKeysAndAddsToEnv)
+{
+    const QJsonObject merged = mergeConfig(
+            object(R"({"run": ["app"], "http": 8000, "env": {"A": "1", "B": "2"}})"),
+            object(R"({"http": "{instance}", "env": {"B": "3", "C": "4"}, "local": "x"})"));
+    EXPECT_EQ(merged, object(R"({"run": ["app"], "http": "{instance}", "local": "x",
+                                 "env": {"A": "1", "B": "3", "C": "4"}})"));
+    // Without "env" anywhere, there is none afterwards.
+    EXPECT_FALSE(mergeConfig(object(R"({"run": ["a"]})"), object(R"({"http": 1})"))
+                         .contains(QStringLiteral("env")));
+}
+
+TEST(Cli, ConfigValidation)
+{
+    const QString path = QStringLiteral("p/config.json");
+    EXPECT_EQ(configError(object(R"({"run": ["a"], "local": "x"})"), path), QString());
+    EXPECT_EQ(configError(object(R"({"run": ["a"], "http": null, "build": null})"), path),
+              QString());
+    EXPECT_EQ(configError(object(R"({"run": [], "local": "x"})"), path),
+              QStringLiteral("p/config.json: \"run\" must be a non-empty list of strings"));
+    EXPECT_EQ(configError(object(R"({"run": "a", "local": "x"})"), path),
+              QStringLiteral("p/config.json: \"run\" must be a non-empty list of strings"));
+    EXPECT_EQ(configError(object(R"({"run": ["a", 1], "local": "x"})"), path),
+              QStringLiteral("p/config.json: \"run\" must be a non-empty list of strings"));
+    EXPECT_EQ(configError(object(R"({"run": ["a"], "build": "make", "local": "x"})"), path),
+              QStringLiteral("p/config.json: \"build\" must be a list of strings"));
+    EXPECT_EQ(configError(object(R"({"run": ["a"]})"), path),
+              QStringLiteral(
+                      "p/config.json: set \"local\" (a socket name) and/or \"http\" (a port)"));
+}
+
+TEST(Cli, ReadJsonObjectFailsOnAnythingElse)
+{
+    const QTemporaryDir tmp;
+    const QString path = tmp.filePath(QStringLiteral("c.json"));
+    writeFile(path, "[1]");
+    EXPECT_EQ(failure([&] { readJsonObject(path); }),
+              QDir::toNativeSeparators(path) + QStringLiteral(": expected a JSON object"));
+    writeFile(path, "{nope");
+    EXPECT_TRUE(failure([&] { readJsonObject(path); }).startsWith(QStringLiteral("cannot read ")));
+    writeFile(path, R"({"a": 1})");
+    EXPECT_EQ(readJsonObject(path), object(R"({"a": 1})"));
+}
+
+TEST(Cli, FindProjectLooksUpwards)
+{
+    const QTemporaryDir tmp;
+    const QString root = Sonde::Instance::canonicalPath(tmp.path());
+    writeFile(root + QStringLiteral("/.sonde/config.json"), "{}");
+    QDir().mkpath(root + QStringLiteral("/a/b"));
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(root + QStringLiteral("/a/b"));
+    EXPECT_EQ(findProject(QString()).root, root);
+    EXPECT_EQ(findProject(QStringLiteral("../../.sonde/config.json")).root, root);
+    EXPECT_EQ(failure([] { findProject(QStringLiteral("../../nope.json")); }),
+              QStringLiteral("no configuration file ../../nope.json"));
+    QDir::setCurrent(before);
+}
+
+TEST(Cli, LibraryFilesAreNamedAsTheApplicationNamesThem)
+{
+    EXPECT_EQ(libraryRelativePath(QStringLiteral("frame-times")),
+              QStringLiteral("frame-times.qml"));
+    EXPECT_EQ(libraryRelativePath(QStringLiteral("Plot")), QStringLiteral("components/Plot.qml"));
+    EXPECT_EQ(libraryRelativePath(QStringLiteral("components/Plot.qml")),
+              QStringLiteral("components/Plot.qml"));
+    EXPECT_EQ(libraryRelativePath(QStringLiteral("lib/util.js")), QStringLiteral("lib/util.js"));
+
+    EXPECT_EQ(libraryFileName(QStringLiteral("frame-times.qml")), QStringLiteral("frame-times"));
+    EXPECT_EQ(libraryFileName(QStringLiteral("components/Plot.qml")),
+              QStringLiteral("components/Plot.qml"));
+    EXPECT_EQ(libraryFileName(QStringLiteral("qmldir")), QStringLiteral("qmldir"));
+    EXPECT_EQ(libraryFileName(QStringLiteral("util.js")), QStringLiteral("util.js"));
+}
+
+TEST(Cli, TrustArgumentsAsArgparseReadThem)
+{
+    TrustRequest r = parseTrustArguments(
+            { QStringLiteral("--rev"), QStringLiteral("a"), QStringLiteral("b") });
+    EXPECT_TRUE(r.revoke);
+    EXPECT_FALSE(r.list);
+    EXPECT_EQ(r.names, QStringList({ QStringLiteral("a"), QStringLiteral("b") }));
+    r = parseTrustArguments({ QStringLiteral("--"), QStringLiteral("--list") });
+    EXPECT_FALSE(r.list);
+    EXPECT_EQ(r.names, QStringList({ QStringLiteral("--list") }));
+    // A second run of names isn't taken, as argparse doesn't.
+    try {
+        parseTrustArguments({ QStringLiteral("a"), QStringLiteral("--all"), QStringLiteral("b") });
+        ADD_FAILURE() << "no exit";
+    } catch (const Exit &exit) {
+        EXPECT_EQ(exit.status, 2);
+    }
+}
+
+TEST(Cli, ArgumentHelpIsArgparses)
+{
+    const ArgumentSpec spec{ QStringLiteral("sonde trust"),
+                             { { QStringLiteral("--user"), QStringLiteral("the user library") } },
+                             QStringLiteral("names") };
+    EXPECT_EQ(helpText(spec),
+              QStringLiteral("usage: sonde trust [-h] [--user] [names ...]\n\n"
+                             "positional arguments:\n  names\n\noptions:\n"
+                             "  -h, --help  show this help message and exit\n"
+                             "  --user      the user library\n"));
+}
+
+TEST(Cli, ValuesAsPythonWritesThem)
+{
+    const QJsonValue v = object(R"({"b": [1, 2.5, true, null], "a": "it's \"q\"\n"})")
+                                 .value(QStringLiteral("b"));
+    EXPECT_EQ(pyRepr(v), QStringLiteral("[1, 2.5, True, None]"));
+    EXPECT_EQ(pyJson(v), QStringLiteral("[1, 2.5, true, null]"));
+    EXPECT_EQ(pyRepr(QJsonValue(QStringLiteral("it's"))), QStringLiteral("\"it's\""));
+    EXPECT_EQ(pyRepr(QJsonValue(QStringLiteral("a\\b\n"))), QStringLiteral("'a\\\\b\\n'"));
+    EXPECT_EQ(pyRepr(object(R"({"b": 1, "a": "x"})")), QStringLiteral("{'a': 'x', 'b': 1}"));
+    EXPECT_EQ(pyJson(QJsonValue(QStringLiteral("café \"x\""))),
+              QStringLiteral("\"caf\\u00e9 \\\"x\\\"\""));
+    EXPECT_EQ(pyStr(QJsonValue(8765)), QStringLiteral("8765"));
+    EXPECT_EQ(pyStr(QJsonValue(QStringLiteral("{instance}"))), QStringLiteral("{instance}"));
+
+    QString error;
+    EXPECT_EQ(parseJson("\"x\"", &error), QJsonValue(QStringLiteral("x")));
+    EXPECT_EQ(parseJson("[1]", &error), QJsonValue(QJsonArray{ 1 }));
+    EXPECT_FALSE(parseJson("{bad", &error).has_value());
+    EXPECT_FALSE(parseJson("1, 2", &error).has_value());
+}
+
+TEST(Cli, WrapsAsTextwrap)
+{
+    // Python's textwrap.wrap() gives these.
+    EXPECT_EQ(wrap(QStringLiteral("Capture a window, or one object in it, as an image. Long-winded "
+                                  "well-known text with a-b hyphens and "
+                                  "averyveryveryveryveryverylongwordthatwillnotfitonanylineatall"
+                                  "becauseitistoolong end."),
+                   30, QStringLiteral("  "), QStringLiteral("  ")),
+              QStringList({ QStringLiteral("  Capture a window, or one"),
+                            QStringLiteral("  object in it, as an image."),
+                            QStringLiteral("  Long-winded well-known text"),
+                            QStringLiteral("  with a-b hyphens and averyve"),
+                            QStringLiteral("  ryveryveryveryverylongwordth"),
+                            QStringLiteral("  atwillnotfitonanylineatallbe"),
+                            QStringLiteral("  causeitistoolong end.") }));
+    EXPECT_EQ(wrap(QStringLiteral("    name (string, required): the object-name of a top-level "
+                                  "window to look in"),
+                   40, QString(), QStringLiteral("        ")),
+              QStringList({ QStringLiteral("    name (string, required): the object-"),
+                            QStringLiteral("        name of a top-level window to"),
+                            QStringLiteral("        look in") }));
+    EXPECT_EQ(wrap(QString(), 78, QStringLiteral("  "), QStringLiteral("  ")), QStringList());
+}
+
+TEST(Cli, DescribesATool)
+{
+    EXPECT_EQ(firstSentence(QStringLiteral("Does a thing.  Then\n another. ")),
+              QStringLiteral("Does a thing."));
+    const QJsonObject tool = object(R"({
+        "name": "do_it", "title": "Do it", "description": "Does it.",
+        "inputSchema": {"required": ["who"], "properties": {
+            "a": {"type": "array", "items": {"enum": ["x", "y"]}},
+            "how": {"enum": ["fast", 2]},
+            "who": {"type": "string", "description": "Who does it."}}}})");
+    EXPECT_EQ(describeTool(tool),
+              QStringLiteral("do_it: Do it\n  Does it.\n  Arguments:\n"
+                             "    who (string, required): Who does it.\n"
+                             "    a (array of \"x\" | \"y\")\n"
+                             "    how (\"fast\" | 2)"));
+}
+
+TEST(Cli, EndpointsResolveTheInstance)
+{
+    const QTemporaryDir tmp;
+    const QString root = Sonde::Instance::canonicalPath(tmp.path());
+    writeFile(root + QStringLiteral("/build/app"), "binary");
+    const QString exe = root + QStringLiteral("/build/app");
+    const QString key = Sonde::instanceKeyFor(exe);
+    const Endpoints ends(object(R"({"run": ["build/app"], "local": "app-{instance}",
+                              "http": "{instance:21000-21999}"})"),
+                         root);
+    EXPECT_EQ(ends.instance(), key);
+    EXPECT_EQ(ends.executable(), exe);
+    EXPECT_EQ(ends.local(), QStringLiteral("app-") + key);
+    EXPECT_EQ(ends.port(), 21000 + Sonde::Instance::keyBits(exe) % 1000);
+    ASSERT_TRUE(ends.portRange().has_value());
+    EXPECT_EQ(ends.candidatePorts().size(), 1000);
+    EXPECT_EQ(ends.candidatePorts().first(), ends.port());
+
+    // Nothing confirmed the first choice: endpoint.json leaves the URL out.
+    ends.write(root + QStringLiteral("/endpoint.json"));
+    QFile f(root + QStringLiteral("/endpoint.json"));
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly | QIODevice::Text));
+    EXPECT_EQ(QString::fromUtf8(f.readAll()),
+              QStringLiteral("{\n  \"instance\": \"%1\",\n  \"executable\": \"%2\",\n"
+                             "  \"local\": \"app-%1\"\n}\n")
+                      .arg(key, exe));
+
+    const Endpoints fixed(object(R"({"run": ["nowhere-to-be-found"], "http": "0.0.0.0:8123"})"),
+                          root);
+    EXPECT_EQ(fixed.instance(), QString());
+    EXPECT_EQ(fixed.url(), QStringLiteral("http://127.0.0.1:8123/mcp"));
+    EXPECT_EQ(fixed.describe(), QStringList({ QStringLiteral("http://127.0.0.1:8123/mcp") }));
+
+    EXPECT_EQ(failure([&] { Endpoints(object(R"({"run": ["a"], "http": "x"})"), root); }),
+              QStringLiteral("\"http\": 'x' is not a port, \"<host>:<port>\", or an {instance} "
+                             "placeholder"));
+    EXPECT_EQ(failure([&] { Endpoints(object(R"({"run": ["a"], "http": 70000})"), root); }),
+              QStringLiteral("\"http\": 70000 is not a port, \"<host>:<port>\", or an {instance} "
+                             "placeholder"));
+    EXPECT_EQ(failure([&] {
+                  Endpoints(object(R"({"run": ["build/app"], "http": "{instance:9-1}"})"), root);
+              }),
+              QStringLiteral("\"http\": invalid port range in {instance:9-1}"));
+    EXPECT_TRUE(failure([&] {
+                    Endpoints(object(R"({"run": ["nowhere-to-be-found"], "local": "{instance}"})"),
+                              root);
+                }).startsWith(QStringLiteral("cannot find the executable nowhere-to-be-found")));
+}
+
+TEST(Cli, RealPathResolvesTheExistingPart)
+{
+    const QTemporaryDir tmp;
+    const QString canonical = Sonde::Instance::canonicalPath(tmp.path());
+    EXPECT_EQ(realPath(tmp.path() + QStringLiteral("/not/yet")),
+              canonical + QStringLiteral("/not/yet"));
+    EXPECT_EQ(realPath(tmp.path()), canonical);
+}
+
+TEST(Cli, BundleBinaryReadsInfoPlist)
+{
+    const QTemporaryDir tmp;
+    const QString bundle = tmp.filePath(QStringLiteral("Fake.app"));
+    QDir().mkpath(bundle + QStringLiteral("/Contents/MacOS"));
+    EXPECT_EQ(bundleBinary(bundle), bundle + QStringLiteral("/Contents/MacOS/Fake"));
+    writeFile(bundle + QStringLiteral("/Contents/Info.plist"),
+              R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Other</string>
+<key>CFBundleExecutable</key><string>fakedemo</string>
+</dict></plist>
+)");
+    EXPECT_EQ(bundleBinary(bundle), bundle + QStringLiteral("/Contents/MacOS/fakedemo"));
+    EXPECT_EQ(bundleBinary(tmp.path()), tmp.path());
+}

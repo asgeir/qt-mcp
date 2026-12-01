@@ -70,11 +70,12 @@ function(sonde_install)
 
     # The sonde command (designs 0010, 0028), with its version filled in. It reads the
     # word list to compute the same instance keys as the library, and finds sonde-bridge
-    # next to itself.
+    # next to itself. Configured into a directory of its own: the C++ sonde is built at the
+    # top of the build directory (design 0030).
     set(SONDE_VERSION ${PROJECT_VERSION})
-    configure_file("${PROJECT_SOURCE_DIR}/tools/sonde" "${PROJECT_BINARY_DIR}/sonde" @ONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/tools/sonde" "${PROJECT_BINARY_DIR}/python/sonde" @ONLY)
     install(PROGRAMS
-        "${PROJECT_BINARY_DIR}/sonde"
+        "${PROJECT_BINARY_DIR}/python/sonde"
         DESTINATION "${CMAKE_INSTALL_BINDIR}")
     install(FILES
         "${PROJECT_SOURCE_DIR}/src/core/wordlist/bip39-english.txt"

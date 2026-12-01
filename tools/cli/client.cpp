@@ -1,0 +1,325 @@
+/// @file client.cpp
+/// @brief Calling tools from the command line over HTTP (was mcpcall.py).
+
+#include "client.h"
+
+#include "common.h"
+#include "describe.h"
+#include "project.h"
+
+#include <QtCore/QCryptographicHash>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+
+#include <utility>
+
+namespace Sonde::Cli {
+
+namespace {
+
+/// @brief How long a request may take, in milliseconds: a tool may wait for up to 5 minutes.
+constexpr int kRequestTimeoutMs = 330'000;
+
+/// @brief The server `sonde` calls when nothing else names one.
+constexpr QLatin1StringView kDefaultUrl{ "http://127.0.0.1:8765/mcp" };
+
+/// @brief A JSON-RPC request.
+QJsonObject rpc(int id, const QString &method, const QJsonObject &params)
+{
+    return { { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+             { QStringLiteral("id"), id },
+             { QStringLiteral("method"), method },
+             { QStringLiteral("params"), params } };
+}
+
+/// @brief The "url" and "executable" of the nearest endpoint.json, from here upwards:
+///        `sonde` writes it with this checkout's endpoints, so with several checkouts each
+///        reaches its own copy. Nothing if there is none with a URL.
+std::optional<std::pair<QString, std::optional<QString>>> endpointRecord()
+{
+    QDir here = QDir::current();
+    while (true) {
+        QFile f(here.filePath(QStringLiteral(".sonde/state/endpoint.json")));
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
+            const QString url = record.value(QStringLiteral("url")).toString();
+            if (!url.isEmpty()) {
+                const QJsonValue executable = record.value(QStringLiteral("executable"));
+                return std::pair(url,
+                                 executable.isString() ? std::optional(executable.toString())
+                                                       : std::nullopt);
+            }
+        }
+        if (!here.cdUp())
+            return std::nullopt;
+    }
+}
+
+/// @brief The client `sonde` uses with @p options: --url, $SONDE_URL, this checkout's
+///        endpoint.json, or the default.
+Client clientFrom(const Options &options)
+{
+    QString url = options.url.value_or(QString());
+    if (url.isEmpty())
+        url = qEnvironmentVariable("SONDE_URL");
+    std::optional<QString> expected;
+    if (url.isEmpty()) {
+        if (const auto record = endpointRecord()) {
+            url = record->first;
+            expected = record->second;
+        } else {
+            url = kDefaultUrl;
+        }
+    }
+    const QString token = options.token ? *options.token : qEnvironmentVariable("SONDE_TOKEN");
+    return { url, token, expected };
+}
+
+/// @brief Prints the content of tool result @p result: text as it is, images saved to
+///        files (the first one to @p image, if given). Exits with 1 if it is an error.
+void printResult(const QJsonObject &result, const QString &image)
+{
+    int images = 0;
+    for (const auto &v : result.value(QStringLiteral("content")).toArray()) {
+        const QJsonObject block = v.toObject();
+        const QString type = block.value(QStringLiteral("type")).toString();
+        if (type == QLatin1StringView("text")) {
+            print(block.value(QStringLiteral("text")).toString());
+        } else if (type == QLatin1StringView("image")) {
+            ++images;
+            const QString ext = block.value(QStringLiteral("mimeType")).toString()
+                            == QLatin1StringView("image/jpeg")
+                    ? QStringLiteral("jpg")
+                    : QStringLiteral("png");
+            const QString path = !image.isEmpty() && images == 1
+                    ? image
+                    : QStringLiteral("sonde-%1.%2").arg(images).arg(ext);
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                fail(QStringLiteral("cannot write %1: %2").arg(path, f.errorString()), 1);
+            }
+            f.write(QByteArray::fromBase64(
+                    block.value(QStringLiteral("data")).toString().toLatin1()));
+            print(QStringLiteral("[image saved to %1]").arg(path));
+        }
+    }
+    if (result.value(QStringLiteral("isError")).toBool())
+        exitWith(1);
+}
+
+/// @brief `sonde describe`: each named tool (or every tool) in full.
+void describeTools(Client &client, const QStringList &names)
+{
+    const QJsonArray tools = client.request(QStringLiteral("tools/list"), { })
+                                     .value(QStringLiteral("tools"))
+                                     .toArray();
+    QStringList known;
+    for (const auto &t : tools)
+        known.append(t.toObject().value(QStringLiteral("name")).toString());
+    QStringList unknown;
+    for (const QString &n : names) {
+        if (!known.contains(n))
+            unknown.append(n);
+    }
+    if (!unknown.isEmpty()) {
+        fail(QStringLiteral("no such tool: %1 (see `sonde tools`)")
+                     .arg(unknown.join(QStringLiteral(", "))),
+             1);
+    }
+    QStringList out;
+    for (const auto &t : tools) {
+        const QJsonObject tool = t.toObject();
+        if (names.isEmpty() || names.contains(tool.value(QStringLiteral("name")).toString()))
+            out.append(describeTool(tool));
+    }
+    print(out.join(QStringLiteral("\n\n")));
+}
+
+} // namespace
+
+Client::Client(QString url, QString token, std::optional<QString> expectedExecutable)
+    : m_url(std::move(url)),
+      m_token(std::move(token)),
+      m_expectedExecutable(std::move(expectedExecutable))
+{
+}
+
+QString Client::sessionFile() const
+{
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    const QString directory = !runtime.isEmpty() && QFileInfo(runtime).isDir()
+            ? runtime
+            : QDir::homePath() + QStringLiteral("/.cache/sonde");
+    if (!QFileInfo::exists(directory)) {
+        QDir().mkpath(QFileInfo(directory).path());
+        QDir().mkdir(directory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    const QByteArray hash = QCryptographicHash::hash(m_url.toUtf8(), QCryptographicHash::Sha1);
+    return QStringLiteral("%1/sonde-%2.session")
+            .arg(directory, QString::fromLatin1(hash.toHex().left(12)));
+}
+
+Client::Answer Client::post(const QJsonObject &message, const QByteArray &session)
+{
+    // As Python's http.client: plain HTTP to the host and port, on the URL's path.
+    const QUrl given(m_url);
+    QUrl url;
+    url.setScheme(QStringLiteral("http"));
+    url.setHost(given.host());
+    url.setPort(given.port(80));
+    url.setPath(given.path().isEmpty() ? QStringLiteral("/") : given.path());
+    QList<Header> headers{ { "Content-Type", "application/json" },
+                           { "Accept", "application/json, text/event-stream" } };
+    if (!m_token.isEmpty())
+        headers.append({ "Authorization", "Bearer " + m_token.toUtf8() });
+    if (!session.isEmpty())
+        headers.append({ "Mcp-Session-Id", session });
+    const HttpReply reply =
+            m_http.send("POST", url, headers, QJsonDocument(message).toJson(QJsonDocument::Compact),
+                        kRequestTimeoutMs);
+    if (reply.status == 0) {
+        if (reply.error == QNetworkReply::ConnectionRefusedError)
+            fail(QStringLiteral("nothing is listening at %1").arg(m_url), 1);
+        if (reply.error == QNetworkReply::OperationCanceledError
+            || reply.error == QNetworkReply::TimeoutError) {
+            fail(QStringLiteral("timed out"), 1);
+        }
+        fail(reply.errorString, 1);
+    }
+    if (reply.status == 401) {
+        fail(QStringLiteral("the server refused the request: it needs the right bearer token "
+                            "(--token or SONDE_TOKEN)"),
+             1);
+    }
+    Answer answer{ reply.status, reply.sessionId, std::nullopt };
+    if (reply.body.isEmpty())
+        return answer;
+    QString error;
+    if (reply.contentType.contains("json"))
+        answer.body = parseJson(reply.body, &error);
+    if (!answer.body)
+        answer.body = QJsonValue(QString::fromUtf8(reply.body));
+    return answer;
+}
+
+QByteArray Client::newSession()
+{
+    const QJsonObject params{
+        { QStringLiteral("protocolVersion"), QStringLiteral("2025-06-18") },
+        { QStringLiteral("capabilities"), QJsonObject() },
+        { QStringLiteral("clientInfo"),
+          QJsonObject{ { QStringLiteral("name"), QStringLiteral("sonde") },
+                       { QStringLiteral("version"), QStringLiteral(SONDE_VERSION_STRING) } } }
+    };
+    const Answer init = post(rpc(0, QStringLiteral("initialize"), params));
+    if (init.status != 200 || init.session.isEmpty()) {
+        fail(QStringLiteral("initialize failed (HTTP %1): %2")
+                     .arg(init.status)
+                     .arg(init.body ? pyStr(*init.body) : QStringLiteral("None")),
+             1);
+    }
+    post({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+           { QStringLiteral("method"), QStringLiteral("notifications/initialized") } },
+         init.session);
+    if (m_expectedExecutable && !m_expectedExecutable->isEmpty())
+        checkExecutable(init.session);
+    QFile f(sessionFile());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text,
+               QFile::ReadOwner | QFile::WriteOwner)) {
+        f.write(init.session);
+    }
+    return init.session;
+}
+
+void Client::checkExecutable(const QByteArray &session)
+{
+    const QJsonObject params{ { QStringLiteral("name"), QStringLiteral("app_info") },
+                              { QStringLiteral("arguments"), QJsonObject() } };
+    const Answer answer = post(rpc(0, QStringLiteral("tools/call"), params), session);
+    const QString found = answer.body.value_or(QJsonValue())
+                                  .toObject()
+                                  .value(QStringLiteral("result"))
+                                  .toObject()
+                                  .value(QStringLiteral("structuredContent"))
+                                  .toObject()
+                                  .value(QStringLiteral("executable"))
+                                  .toString();
+    const QString expected = m_expectedExecutable.value_or(QString());
+    if (answer.status == 200 && !found.isEmpty() && found != expected) {
+        fail(QStringLiteral("%1 is %2, not this checkout's %3. Run `sonde endpoint` to find "
+                            "this checkout's copy.")
+                     .arg(m_url, found, expected),
+             1);
+    }
+}
+
+QJsonObject Client::request(const QString &method, const QJsonObject &params)
+{
+    QByteArray session;
+    if (QFile f(sessionFile()); f.open(QIODevice::ReadOnly))
+        session = f.readAll().trimmed();
+    if (session.isEmpty())
+        session = newSession();
+    const QJsonObject message = rpc(1, method, params);
+    Answer answer = post(message, session);
+    if (answer.status == 404) { // the server restarted, or the session expired
+        session = newSession();
+        answer = post(message, session);
+    }
+    const QString body = answer.body ? pyStr(*answer.body) : QStringLiteral("None");
+    if (answer.status != 200 || !answer.body || !answer.body->isObject())
+        fail(QStringLiteral("HTTP %1: %2").arg(answer.status).arg(body), 1);
+    const QJsonObject reply = answer.body->toObject();
+    if (reply.contains(QStringLiteral("error"))) {
+        fail(pyStr(reply.value(QStringLiteral("error"))
+                           .toObject()
+                           .value(QStringLiteral("message"))),
+             1);
+    }
+    return reply.value(QStringLiteral("result")).toObject();
+}
+
+void toolsCommand(const Options &options, const QString &command, const QStringList &rest)
+{
+    Client client = clientFrom(options);
+    if (command == QLatin1StringView("session")) {
+        if (rest != QStringList{ QStringLiteral("--reset") })
+            fail(QStringLiteral("usage: sonde session --reset"));
+        QFile::remove(client.sessionFile());
+        return;
+    }
+    if (command == QLatin1StringView("tools")) {
+        const QJsonObject result = client.request(QStringLiteral("tools/list"), { });
+        for (const auto &t : result.value(QStringLiteral("tools")).toArray()) {
+            const QJsonObject tool = t.toObject();
+            print(QStringLiteral("%1 %2").arg(
+                    tool.value(QStringLiteral("name")).toString().leftJustified(22),
+                    firstSentence(tool.value(QStringLiteral("description")).toString())));
+        }
+        print(QStringLiteral("\n`sonde describe <tool>` gives a tool's full description and "
+                             "arguments."));
+        return;
+    }
+    if (command == QLatin1StringView("describe")) {
+        describeTools(client, rest);
+        return;
+    }
+    if (rest.isEmpty())
+        fail(QStringLiteral("usage: sonde call TOOL ['JSON arguments']"));
+    QJsonValue arguments = QJsonObject();
+    if (rest.size() > 1) {
+        QString error;
+        const auto parsed = parseJson(rest.at(1).toUtf8(), &error);
+        if (!parsed)
+            fail(QStringLiteral("the arguments are not JSON: %1").arg(error));
+        arguments = *parsed;
+    }
+    const QJsonObject params{ { QStringLiteral("name"), rest.first() },
+                              { QStringLiteral("arguments"), arguments } };
+    printResult(client.request(QStringLiteral("tools/call"), params), options.image);
+}
+
+} // namespace Sonde::Cli

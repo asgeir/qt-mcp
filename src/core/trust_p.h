@@ -5,6 +5,9 @@
 ///        store (designs 0023 and 0030). In Core, not Quick, because the `sonde` command reads
 ///        and writes them too, and must agree with the application.
 
+#include <QtCore/QHash>
+#include <sonde/sonde_core_export.h>
+
 #include <QtCore/QList>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
@@ -20,18 +23,18 @@ enum class Library {
 };
 
 /// @brief "project" or "user".
-QString libraryName(Library library);
+SONDE_CORE_EXPORT QString libraryName(Library library);
 
 /// @brief Sonde's configuration directory: `$XDG_CONFIG_HOME/sonde` if that is set to an
 ///        absolute path (on every platform), otherwise `~/.config/sonde` (Linux and macOS
 ///        alike) or `%LOCALAPPDATA%/sonde` (Windows).
-QString configDirectory();
+SONDE_CORE_EXPORT QString configDirectory();
 
 /// @brief @p path made canonical if it exists, otherwise only absolute and clean.
-QString canonicalOrClean(const QString &path);
+SONDE_CORE_EXPORT QString canonicalOrClean(const QString &path);
 
 /// @brief Where the libraries and the trust file are.
-struct Locations
+struct SONDE_CORE_EXPORT Locations
 {
     QString project; ///< The project library's directory (may not exist yet), or empty.
     QString checkoutRoot; ///< The checkout's directory (canonical), or empty if none was found.
@@ -60,13 +63,13 @@ struct Start
 /// `SONDE_QML_LIBRARY` names the project library; otherwise it is the first `.sonde/qml/`
 /// above any of @p starts, in order, else `.sonde/qml/` in the first checkout (a directory
 /// with `.sonde` or `.git`) above them. `SONDE_TRUST_FILE` names the trust file.
-Locations locate(const QList<Start> &starts);
+SONDE_CORE_EXPORT Locations locate(const QList<Start> &starts);
 
 /// @brief The file of template or component @p name in @p directory.
-QString filePath(const QString &directory, const QString &name, bool component);
+SONDE_CORE_EXPORT QString filePath(const QString &directory, const QString &name, bool component);
 
 /// @brief The SHA-256 of @p data, in hex.
-QString sha256(const QByteArray &data);
+SONDE_CORE_EXPORT QString sha256(const QByteArray &data);
 
 /// @brief A file to trust: how it is named, where it is, and its content's hash.
 struct TrustedFile
@@ -95,7 +98,7 @@ struct Entry
 };
 
 /// @brief The trust store: which file contents the user trusts, and where.
-class TrustStore
+class SONDE_CORE_EXPORT TrustStore
 {
 public:
     /// @brief The store in @p file (read on every call: other processes write it too).
@@ -119,6 +122,11 @@ public:
     /// @brief Removes every grant recorded for a file at one of @p paths.
     /// @return How many were removed, or -1 with @p error set.
     int revoke(const QStringList &paths, QString *error) const;
+
+    /// @brief Changes the path of every grant recorded for a file that moved: a key of
+    ///        @p moved, to its value. Writes the store only if a grant changed.
+    /// @return How many grants changed, or -1 with @p error set.
+    int repath(const QHash<QString, QString> &moved, QString *error) const;
 
 private:
     QString m_file; ///< The store's file.

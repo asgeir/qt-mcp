@@ -58,6 +58,16 @@ sonde_add_test(sonde_core_tests
 )
 target_include_directories(sonde_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 
+# The sonde command's parts that need no processes (design 0030).
+if(TARGET sonde_cli)
+    sonde_add_test(sonde_cli_tests
+        core/main.cpp
+        cli/test_cli.cpp
+    )
+    target_link_libraries(sonde_cli_tests PRIVATE sonde_cli)
+    target_include_directories(sonde_cli_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+endif()
+
 if(TARGET SondeWidgets AND TARGET SondeQuick)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Qml)
     sonde_add_test(sonde_gui_tests

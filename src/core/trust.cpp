@@ -251,4 +251,24 @@ int TrustStore::revoke(const QStringList &paths, QString *error) const
     return removed;
 }
 
+int TrustStore::repath(const QHash<QString, QString> &moved, QString *error) const
+{
+    std::optional<QJsonArray> stored = readStore(m_file, error);
+    if (!stored)
+        return -1;
+    int changed = 0;
+    for (auto &&v : *stored) {
+        QJsonObject e = v.toObject();
+        const auto to = moved.constFind(e.value(QStringLiteral("path")).toString());
+        if (to == moved.constEnd())
+            continue;
+        e.insert(QStringLiteral("path"), *to);
+        v = e;
+        ++changed;
+    }
+    if (changed > 0 && !writeStore(m_file, *stored, error))
+        return -1;
+    return changed;
+}
+
 } // namespace Sonde::Trust

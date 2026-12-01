@@ -1,0 +1,130 @@
+/// @file project.cpp
+/// @brief A project's files under `.sonde/`, and its configuration (design 0028).
+
+#include "project.h"
+
+#include "common.h"
+
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+
+#include <algorithm>
+
+namespace Sonde::Cli {
+
+namespace {
+
+/// @brief The configuration file of a project set up before Sonde 0.5.
+constexpr QLatin1StringView kOldConfigName{ ".qtmcp-run.json" };
+
+/// @brief What `.sonde/.gitignore` holds.
+constexpr QLatin1StringView kGitignore{
+    "# Written by sonde (design 0028): this machine's files.\nlocal.json\nstate/\n"
+};
+
+/// @brief Whether @p value is a list of strings.
+bool isStringList(const QJsonValue &value)
+{
+    if (!value.isArray())
+        return false;
+    const QJsonArray array = value.toArray();
+    return std::all_of(array.begin(), array.end(),
+                       [](const QJsonValue &v) { return v.isString(); });
+}
+
+} // namespace
+
+void Project::makeState() const
+{
+    QDir().mkpath(state());
+    QFile ignore(root + QStringLiteral("/.sonde/.gitignore"));
+    if (!ignore.exists() && ignore.open(QIODevice::WriteOnly | QIODevice::Text))
+        ignore.write(QByteArray(kGitignore.data(), kGitignore.size()));
+}
+
+Project findProject(const QString &explicitConfig)
+{
+    if (!explicitConfig.isEmpty()) {
+        const QString path = QDir::cleanPath(QDir::current().absoluteFilePath(explicitConfig));
+        if (!QFileInfo(path).isFile())
+            fail(QStringLiteral("no configuration file %1").arg(explicitConfig));
+        const QFileInfo file(path);
+        if (QFileInfo(file.path()).fileName() != kProjectDir
+            || file.fileName() != QLatin1StringView("config.json")) {
+            fail(QStringLiteral("%1: expected a .sonde/config.json").arg(explicitConfig));
+        }
+        return { QFileInfo(file.path()).path() };
+    }
+    QDir here = QDir::current();
+    while (true) {
+        if (QFileInfo(here.filePath(QStringLiteral(".sonde/config.json"))).isFile())
+            return { here.absolutePath() };
+        if (QFileInfo(here.filePath(kOldConfigName)).isFile()) {
+            fail(QStringLiteral("%1 is a project set up before Sonde 0.5: run `sonde migrate` to "
+                                "move its files to .sonde/")
+                         .arg(nativePath(here.filePath(kOldConfigName))));
+        }
+        if (!here.cdUp()) {
+            fail(QStringLiteral(
+                    "no .sonde/config.json here or in a parent directory (see sonde --help)"));
+        }
+    }
+}
+
+QJsonObject readJsonObject(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        fail(QStringLiteral("cannot read %1: %2").arg(nativePath(path), f.errorString()));
+    QString error;
+    const auto value = parseJson(f.readAll(), &error);
+    if (!value)
+        fail(QStringLiteral("cannot read %1: %2").arg(nativePath(path), error));
+    if (!value->isObject())
+        fail(QStringLiteral("%1: expected a JSON object").arg(nativePath(path)));
+    return value->toObject();
+}
+
+QJsonObject mergeConfig(QJsonObject config, const QJsonObject &local)
+{
+    QJsonObject env = config.value(QStringLiteral("env")).toObject();
+    const QJsonObject localEnv = local.value(QStringLiteral("env")).toObject();
+    for (auto it = localEnv.begin(); it != localEnv.end(); ++it)
+        env.insert(it.key(), it.value());
+    for (auto it = local.begin(); it != local.end(); ++it)
+        config.insert(it.key(), it.value());
+    if (!env.isEmpty())
+        config.insert(QStringLiteral("env"), env);
+    return config;
+}
+
+QString configError(const QJsonObject &config, const QString &path)
+{
+    const QJsonValue run = config.value(QStringLiteral("run"));
+    if (!isStringList(run) || run.toArray().isEmpty())
+        return QStringLiteral("%1: \"run\" must be a non-empty list of strings").arg(path);
+    const QJsonValue build = config.value(QStringLiteral("build"));
+    if (!build.isNull() && !build.isUndefined() && !isStringList(build))
+        return QStringLiteral("%1: \"build\" must be a list of strings").arg(path);
+    if (!config.contains(QStringLiteral("local")) && !config.contains(QStringLiteral("http"))) {
+        return QStringLiteral("%1: set \"local\" (a socket name) and/or \"http\" (a port)")
+                .arg(path);
+    }
+    return { };
+}
+
+QJsonObject loadConfig(const Project &project)
+{
+    QJsonObject config = readJsonObject(project.config());
+    if (QFileInfo(project.local()).isFile())
+        config = mergeConfig(config, readJsonObject(project.local()));
+    const QString error = configError(config, nativePath(project.config()));
+    if (!error.isEmpty())
+        fail(error);
+    return config;
+}
+
+} // namespace Sonde::Cli

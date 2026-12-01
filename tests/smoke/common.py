@@ -1,9 +1,10 @@
 """What the smoke test's parts share: the build directory, ports and names, and the programs."""
 
 import os
+import subprocess
 import sys
 
-from mcptest import EXE
+from mcptest import EXE, ROOT, check
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else "build"
 SHOT = sys.argv[sys.argv.index("--screenshot") + 1] if "--screenshot" in sys.argv else None
@@ -39,3 +40,31 @@ def config_file(work):
     """The path of work's .sonde/config.json (design 0028), its directory created."""
     os.makedirs(os.path.join(work, ".sonde"), exist_ok=True)
     return os.path.join(work, ".sonde", "config.json")
+
+
+def both_sondes(work, env, *args, what=None, files=(), between=None, timeout=60):
+    """Runs the Python sonde (tools/sonde) and the C++ one (<build>/sonde, design 0030) with
+    args in work, and checks that they print the same, exit with the same status and leave
+    the same content in files (paths relative to work). between, if given, runs after the
+    Python one, to put back what it changed. Returns the Python one's (status, stdout + stderr).
+
+    work is given as realpath() spells it, as the application does: on Windows, a temporary
+    directory's path may have 8.3 short names in it, which os.getcwd() keeps."""
+    work = os.path.realpath(work)
+    def read(path):
+        try:
+            with open(os.path.join(work, path), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    results = []
+    for command in ([sys.executable, os.path.join(ROOT, "tools/sonde"), *args], [program("sonde"), *args]):
+        if results and between:
+            between()
+        p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=timeout)
+        results.append((p.returncode, p.stdout, p.stderr, [read(path) for path in files]))
+    python, cpp = results
+    check(python == cpp, f"the C++ sonde, {what or ' '.join(args)}: as the Python one"
+          + ("" if python == cpp else f": {python!r} vs {cpp!r}"))
+    return python[0], python[1] + python[2]

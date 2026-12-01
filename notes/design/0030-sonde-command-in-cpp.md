@@ -60,7 +60,8 @@ exists in C++ because a container may have no Python.
 
 - **One executable, `sonde`**, built by a new CMake option
   `SONDE_BUILD_CLI` (default ON, as `SONDE_BUILD_BRIDGE` is now), from
-  `tools/sonde/` (sources) with QtCore and QtNetwork, C++17. The target is
+  `tools/cli/` (sources) with QtCore and QtNetwork, C++17. (Not
+  `tools/sonde/`: the Python `tools/sonde` stays a release, as a stub.) The target is
   `sonde-cli`, with output name `sonde`, so it can't clash with an
   application's own `sonde` target in a project that adds Sonde with
   `add_subdirectory` or `FetchContent`.
@@ -166,7 +167,7 @@ after removes it.
 
 ### What changes with it
 
-- `CMakeLists.txt` (`SONDE_BUILD_CLI`), `tools/sonde/` (the sources),
+- `CMakeLists.txt` (`SONDE_BUILD_CLI`), `tools/cli/` (the sources),
   `cmake/SondeInstall.cmake` (installing `sonde`, and `sonde-bridge` per
   Decision 1)
 - `src/core/` gains the trust store and library locations from

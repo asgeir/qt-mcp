@@ -155,3 +155,30 @@ TEST(Trust, AStoreSondeDidNotWriteIsAnError)
     EXPECT_TRUE(error.contains(QStringLiteral("not a trust file"))) << error.toStdString();
     EXPECT_EQ(store.revoke({ QStringLiteral("x") }, &error), -1);
 }
+
+TEST(Trust, RepathMovesTheGrantsOfMovedFiles)
+{
+    const QTemporaryDir tmp;
+    const QString file = tmp.filePath(QStringLiteral("trust.json"));
+    const TrustStore store(file);
+    QString error;
+
+    // Nothing to move, and no store: none is written.
+    EXPECT_EQ(store.repath({ { QStringLiteral("/a.qml"), QStringLiteral("/b.qml") } }, &error), 0);
+    EXPECT_FALSE(QFile::exists(file));
+
+    const QString a = tmp.filePath(QStringLiteral("old/a.qml"));
+    const QString b = tmp.filePath(QStringLiteral("old/b.qml"));
+    ASSERT_TRUE(store.trust(
+            { { QStringLiteral("a"), a, sha256("a") }, { QStringLiteral("b"), b, sha256("b") } },
+            true, QString(), QStringLiteral("user"), &error))
+            << error.toStdString();
+    const QString moved = tmp.filePath(QStringLiteral("new/a.qml"));
+    EXPECT_EQ(store.repath({ { a, moved } }, &error), 1) << error.toStdString();
+    const auto entries = store.entries(&error);
+    ASSERT_TRUE(entries.has_value());
+    ASSERT_EQ(entries->size(), 2);
+    EXPECT_EQ(entries->at(0).path, moved);
+    EXPECT_EQ(entries->at(0).name, QStringLiteral("a"));
+    EXPECT_EQ(entries->at(1).path, b);
+}
