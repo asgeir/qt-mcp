@@ -258,6 +258,13 @@ Where it differs from the design above, and what it found:
   it is and that it should go when Qt fixes it. Sonde could avoid 4 by
   emitting log events only once the server has connected, but that changes
   the library while 0031 reworks it.
+- **On GitHub's x64 runners** (first runs from the branch, with temporary
+  push triggers, because GitHub only lets a workflow be started by hand once
+  it is on master): the image took 67 minutes (qtbase 28, the rest 39), and
+  the TSan run under 5. The PCRE2 report doesn't occur there, as expected.
+  The Qt Widgets race does, in another form: the worker thread reads into the
+  gesture manager while it is being constructed, so its suppression matches
+  `QGestureManager::instance` anywhere on the stack rather than on top.
 - **With those,** the unit tests (three times over) and the smoke test pass
   in both threading modes, with no reports. One smoke check fails locally
   only: "the disk's spelling of the path counts", because the checkout is

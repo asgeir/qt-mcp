@@ -4,8 +4,9 @@
 # Each entry is one race in Qt itself, with Qt's code on both sides, that Sonde reaches only by
 # using Qt as documented. They are real races, not false positives: they are suppressed so the
 # run can report Sonde's own, and should go when Qt fixes them. Each matches by the Qt function
-# the race is in, never by library, and none of those functions calls back into Sonde's code,
-# so a race of Sonde's can't match. Add one only for the same kind of case, with its comment.
+# the race is in, never by library, and those functions don't call into Sonde's code (but
+# see the second), so a race of Sonde's can't match. Add one only for the same kind of case,
+# with its comment.
 #
 # Found on 2026-12-01, against Qt 6.8.5.
 
@@ -20,8 +21,13 @@ race:QHttpThreadDelegate::~QHttpThreadDelegate
 # the server's worker thread, design 0015), reads QApplicationPrivate::gestureManager with
 # no lock (qapplication.cpp:2597), while the GUI thread creates it the first time a widget
 # grabs a gesture (any QAbstractScrollArea). Reached by any widgets application in
-# WorkerThread mode that creates its first scroll area after the server starts.
-race_top:QGestureManager::instance
+# WorkerThread mode that creates its first scroll area after the server starts. On arm64 the
+# report is the pointer itself; on x64 it is notify() reading into the gesture manager while
+# it is being constructed (gestureManager->thread(), qapplication.cpp:2620), so this matches
+# QGestureManager::instance anywhere on the stack, not only on top. Constructing it sends
+# ChildAdded to the application, so Sonde's DeliveryRecorder (an application event filter,
+# only while an input tool delivers an event) can run inside it; it ignores that event.
+race:QGestureManager::instance
 
 # Qt Core: connecting to a signal can grow the sender's signal vector; resizeSignalVector()
 # publishes the new vector with storeRelaxed, and a signal emitted on another thread reads it
