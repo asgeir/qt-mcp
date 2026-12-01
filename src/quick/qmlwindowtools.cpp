@@ -422,17 +422,18 @@ public:
             (f.component ? componentsJson : templatesJson).append(listJson(f));
         }
         const QString none = QStringLiteral("- none");
-        QString text = QStringLiteral("%1\nUser library: %2\nTrust file: %3\n\nTemplates (open one "
-                                      "with ui_open {\"template\": \"<name>\"}):\n%4\n\nComponents "
-                                      "(templates import them with `import \"components\"`):\n%5")
-                               .arg(projectLibraryLine(where), where.user, where.trustFile,
-                                    templates.isEmpty() ? none : templates.join(u'\n'),
-                                    components.isEmpty() ? none : components.join(u'\n'));
-        QJsonObject structured{ { QStringLiteral("projectLibrary"), where.project },
-                                { QStringLiteral("userLibrary"), where.user },
-                                { QStringLiteral("trustFile"), where.trustFile },
-                                { QStringLiteral("templates"), templatesJson },
-                                { QStringLiteral("components"), componentsJson } };
+        const QString text =
+                QStringLiteral("%1\nUser library: %2\nTrust file: %3\n\nTemplates (open one "
+                               "with ui_open {\"template\": \"<name>\"}):\n%4\n\nComponents "
+                               "(templates import them with `import \"components\"`):\n%5")
+                        .arg(projectLibraryLine(where), where.user, where.trustFile,
+                             templates.isEmpty() ? none : templates.join(u'\n'),
+                             components.isEmpty() ? none : components.join(u'\n'));
+        const QJsonObject structured{ { QStringLiteral("projectLibrary"), where.project },
+                                      { QStringLiteral("userLibrary"), where.user },
+                                      { QStringLiteral("trustFile"), where.trustFile },
+                                      { QStringLiteral("templates"), templatesJson },
+                                      { QStringLiteral("components"), componentsJson } };
         return ToolResult::text(text).setStructuredContent(structured);
     }
 

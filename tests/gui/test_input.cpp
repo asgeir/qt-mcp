@@ -244,6 +244,26 @@ TEST_F(GuiTest, InputIntoQuick)
     EXPECT_EQ(quick->property("clicks").toInt(), 1);
 }
 
+namespace {
+
+/// @brief Deletes the widget it filters, later, when a mouse move reaches it.
+class DeleteOnMouseMove : public QObject
+{
+public:
+    /// @brief Filters @p widget's events (and is deleted with it).
+    explicit DeleteOnMouseMove(QWidget *widget) : QObject(widget) { }
+
+    /// @brief Schedules the deletion on the first mouse move.
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::MouseMove || event->type() == QEvent::Enter)
+            watched->deleteLater();
+        return false;
+    }
+};
+
+} // namespace
+
 TEST_F(GuiTest, WindowClosedWhileSettling)
 {
     auto *popup = new QWidget;
@@ -252,7 +272,10 @@ TEST_F(GuiTest, WindowClosedWhileSettling)
     popup->resize(80, 80);
     popup->show();
     ASSERT_TRUE(QTest::qWaitForWindowExposed(popup));
-    QTimer::singleShot(20, popup, [popup] { delete popup; });
+    // Close it when the move arrives, so it goes while the tool waits for the application to
+    // settle. (A fixed delay raced the tool finding the window, on a slow machine.)
+    popup->setMouseTracking(true); // a plain move reaches it
+    popup->installEventFilter(new DeleteOnMouseMove(popup));
     const QString t = text(QStringLiteral("input_move"),
                            { { QStringLiteral("window"), QStringLiteral("Doomed") },
                              { QStringLiteral("x"), 5 },
