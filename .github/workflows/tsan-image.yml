@@ -11,7 +11,9 @@ name: TSan image
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    # TEMPORARY: claude/tsan-ci-6ecc56 until the first image is built; GitHub only lets a
+    # workflow be started by hand once it is on master. Remove before merging.
+    branches: [master, claude/tsan-ci-6ecc56]
     paths:
       - tests/tsan/Dockerfile
       - .github/workflows/tsan-image.yml
