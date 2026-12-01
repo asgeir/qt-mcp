@@ -201,8 +201,11 @@ Where it differs from the design above, and what it found:
   `initialize`, posts each message, and the driver may open or close its
   `text/event-stream` GET, end its session with `DELETE`, or drop it without
   ending it. At the end, sessions dropped that way are ended too, and no
-  session may be left. It found nothing new, with and without
-  AddressSanitizer.
+  session may be left. It found nothing new in Sonde, with and without
+  AddressSanitizer. Its first CI runs found a bug in that client: ending a session aborted
+  the requests in flight while walking the list that each abort's
+  `finished` handler edits, so a request could escape the abort and reach
+  the server after the `DELETE`, which rightly answered 404.
 - **The clients are the test's own,** not the GoogleTest helpers: an
   asynchronous client that counts every response per request id, so a second
   response, or one never asked for, is caught.

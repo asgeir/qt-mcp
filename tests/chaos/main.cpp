@@ -378,7 +378,9 @@ public:
     {
         Client::disconnectNow();
         m_dropped = true;
-        for (const QPointer<QNetworkReply> &r : std::as_const(m_inFlight)) {
+        // Taken out first: abort() emits finished at once, and finished() edits m_inFlight.
+        const QList<QPointer<QNetworkReply>> inFlight = std::exchange(m_inFlight, { });
+        for (const QPointer<QNetworkReply> &r : inFlight) {
             if (r)
                 r->abort();
         }
