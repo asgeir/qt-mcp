@@ -6,6 +6,11 @@
 ![Qt 6.8+](https://img.shields.io/badge/Qt-6.8%2B-41cd52)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599c)
 
+<p align="center">
+  <img src="notes/images/sonde.svg" width="720"
+       alt="A cartoon sailor on a small ship lowers a sounding line into the sea; far below, a grinning mass of glowing eyes and tentacles waits for the weight.">
+</p>
+
 **Sonde for Qt** is an embeddable [Model Context Protocol](https://modelcontextprotocol.io)
 server for Qt 6.8+ applications. Link it into your app, and an AI agent (or
 any MCP client) can work with the running program the way you would in a
