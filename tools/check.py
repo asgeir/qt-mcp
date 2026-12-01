@@ -52,6 +52,28 @@ CPP = (".cpp", ".h")
 CODE_PATHS = ("src/", "tests/", "tools/", "examples/", "cmake/", "CMakeLists.txt", ".clang-tidy", "Doxyfile")
 
 
+# What `git rev-parse --local-env-vars` lists: git sets some of them (GIT_DIR, GIT_INDEX_FILE)
+# for the hooks it runs. Inherited, they point every git command at this repository, wherever
+# it runs: the smoke test's `git init` in a temporary directory then reinitialised this one,
+# and set core.bare=true in its configuration, which every worktree of it shares.
+GIT_REPOSITORY_VARIABLES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
+    "GIT_SHALLOW_FILE", "GIT_COMMON_DIR")
+
+
+def program_env(**extra):
+    """The environment for the build and the tests: this one, without git's variables for this
+    repository, so that nothing they run (CMake fetching GoogleTest, the smoke test's own
+    repositories, sonde migrate's git mv) acts on it. git() keeps them: a commit of some
+    paths only has its own index."""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_REPOSITORY_VARIABLES
+           and not k.startswith("GIT_CONFIG_KEY_") and not k.startswith("GIT_CONFIG_VALUE_")}
+    env.update(extra)
+    return env
+
+
 def git(*args, input=None):
     """Output of a git command in the repository (bytes if input is bytes)."""
     text = not isinstance(input, bytes)
@@ -85,7 +107,7 @@ def done(start, ok=True, note=""):
 
 def run(command, tail=40):
     """Runs command in the repository; prints the end of its output if it fails. Returns success."""
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(command, cwd=ROOT, env=program_env(), capture_output=True, text=True)
     if result.returncode != 0:
         show_failure((result.stdout + result.stderr).splitlines()[-tail:])
     return result.returncode == 0
@@ -218,7 +240,7 @@ def unit_tests():
     start = step("unit tests (ctest)")
     jobs = str(os.cpu_count() or 4)
     command = ["ctest", "--test-dir", str(build_dir()), "--output-on-failure"]
-    result = subprocess.run([*command, "-j", jobs], cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run([*command, "-j", jobs], cwd=ROOT, env=program_env(), capture_output=True, text=True)
     if result.returncode == 0:
         return done(start)
     # A failure fails the step, even if the test passes when run again: a test that fails
@@ -226,7 +248,8 @@ def unit_tests():
     # (a fixed wait, a shared port or file, a callback on another thread) that is worth
     # finding. Running the failed tests again on their own only says which kind it is.
     failed = [line.strip() for line in result.stdout.splitlines() if line.strip().endswith("(Failed)")]
-    rerun = subprocess.run([*command, "--rerun-failed"], cwd=ROOT, capture_output=True, text=True)
+    rerun = subprocess.run([*command, "--rerun-failed"], cwd=ROOT, env=program_env(), capture_output=True,
+                           text=True)
     hint = ("They failed again when run on their own." if rerun.returncode != 0 else
             "They passed when run again on their own: look for a timing assumption, such as a "
             "fixed wait, a port or file shared with a test running at the same time, or a "
@@ -254,7 +277,7 @@ def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
     started still holds its output after it exits, that is reported instead of waited on.
     """
     live = os.environ.get("GITHUB_ACTIONS") == "true"
-    env = dict(env or os.environ, PYTHONUNBUFFERED="1")  # lines as they come, not at exit
+    env = dict(env or program_env(), PYTHONUNBUFFERED="1")  # lines as they come, not at exit
     process = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, errors="replace")
     lines = []
@@ -282,7 +305,7 @@ def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
 def smoke_test(threaded=False):
     """The end-to-end test; with threaded, with the server's transports on a worker thread."""
     start = step("smoke test" + (" (SONDE_THREADED=1)" if threaded else ""))
-    env = dict(os.environ, SONDE_THREADED="1") if threaded else None
+    env = program_env(SONDE_THREADED="1") if threaded else None
     ok, lines = run_watched([sys.executable, "tests/smoke_test.py", str(build_dir())], env=env)
     if not ok:
         show_failure(lines[-40:])
@@ -304,7 +327,7 @@ def cmake_target(name, label, crash_retries=0):
     start = step(label)
     for attempt in range(crash_retries + 1):
         result = subprocess.run(["cmake", "--build", str(build_dir()), "--target", name], cwd=ROOT,
-                                capture_output=True, text=True)
+                                env=program_env(), capture_output=True, text=True)
         output = result.stdout + result.stderr
         if result.returncode == 0:
             return done(start, True, f"(retried {attempt}x after crashes)" if attempt else "")
