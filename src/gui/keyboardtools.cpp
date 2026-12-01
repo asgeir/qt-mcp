@@ -116,17 +116,25 @@ void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &te
 /// @return The window, or nullptr with @p error set.
 QWindow *keyboardTarget(const QJsonObject &args, QString *error)
 {
-    if (!args.contains(QStringLiteral("object")))
-        return Gui::findWindow(args.value(QStringLiteral("window")).toString(), error);
-    QObject *o = find(args.value(QStringLiteral("object")).toString(), error);
-    if (!o)
-        return nullptr;
-    QWindow *w = nullptr;
-    QRectF rect;
-    if (!Gui::objectGeometry(o, &w, &rect) || !w) {
-        *error = QStringLiteral("%1 is not shown in a window").arg(describe(o));
+    if (!args.contains(QStringLiteral("object"))) {
+        const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+        if (!window)
+            *error = window.error().message;
+        return window.value_or(nullptr);
+    }
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    if (!found) {
+        *error = found.error().message;
         return nullptr;
     }
+    QObject *o = *found;
+    const auto where = Gui::objectGeometry(o);
+    if (!where || !where->window) {
+        *error = where ? QStringLiteral("%1 is not shown in a window").arg(describe(o))
+                       : where.error().message;
+        return nullptr;
+    }
+    QWindow *w = where->window;
     // QQuickItem::forceActiveFocus() or QWidget::setFocus(), found by name to avoid linking either module.
     const QMetaObject *mo = o->metaObject();
     if (mo->indexOfMethod("forceActiveFocus()") >= 0) {
@@ -310,9 +318,9 @@ void Input::installKeyboardTools(Server &server)
                     "object; the reply says which objects, or which shortcut, took them."),
             keyboardSchema(
                     QStringLiteral("keys"),
-                    Schema::property("string", QStringLiteral("Key sequence.")),
+                    Schema::property(JsonType::String, QStringLiteral("Key sequence.")),
                     { { QStringLiteral("repeat"),
-                        Schema::property("integer",
+                        Schema::property(JsonType::Integer,
                                          QStringLiteral("Times to press it (default 1).")) } }),
             keyPress);
     addTool(server, "input_text", "Type text",
@@ -320,7 +328,7 @@ void Input::installKeyboardTools(Server &server)
                     "Type text into the focused object as key events ('\\n' presses Return, '\\t' "
                     "Tab). Give object to focus a field first."),
             keyboardSchema(QStringLiteral("text"),
-                           Schema::property("string", QStringLiteral("Text to type."))),
+                           Schema::property(JsonType::String, QStringLiteral("Text to type."))),
             typeTextTool);
 }
 

@@ -163,12 +163,12 @@ public:
         int count = 0;
         const QObjectList kids = children(ctx.parent);
         for (QObject *child : kids) {
-            QWindow *w = nullptr;
-            QRectF r;
-            if (!Gui::objectGeometry(child, &w, &r) || w != m_window)
+            const auto where = Gui::objectGeometry(child);
+            if (!where || where->window != m_window)
                 continue;
+            const QRectF r = where->rect;
             ++count;
-            const OverflowFacts facts = Gui::overflowFacts(child);
+            const OverflowFacts facts = Gui::overflowFacts(child).value_or(OverflowFacts{ });
             Context inner{ child, r, facts, ctx.box, ctx.scrollView, ctx.clippers };
             if (facts.clips)
                 inner.clippers << Clipper{ child, r };
@@ -319,17 +319,17 @@ QStringList popupLines(QObject *root, double tolerance)
 /// @brief The layout_overflow tool.
 ToolResult layoutOverflow(const QJsonObject &args)
 {
-    QString error;
-    QObject *root = find(args.value(QStringLiteral("object")).toString(), &error);
-    if (!root)
-        return ToolResult::error(error);
-    QWindow *window = nullptr;
-    QRectF rootRect;
-    if (!Gui::objectGeometry(root, &window, &rootRect)) {
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    if (!found)
+        return ToolResult::error(found.error().message);
+    QObject *root = *found;
+    const auto where = Gui::objectGeometry(root);
+    if (!where) {
         return ToolResult::error(
                 QStringLiteral("%1 has no geometry: it is hidden, or not a widget, item or window")
                         .arg(describe(root)));
     }
+    const auto [window, rootRect] = *where;
     const int depth = qBound(1, args.value(QStringLiteral("depth")).toInt(kDefaultDepth), 256);
     const int maxItems =
             qBound(1, args.value(QStringLiteral("maxItems")).toInt(kDefaultMaxItems), 1000);
@@ -338,7 +338,9 @@ ToolResult layoutOverflow(const QJsonObject &args)
     const bool scrollable = args.value(QStringLiteral("scrollable")).toBool(false);
 
     OverflowWalk walk(window, rootRect, depth, tolerance);
-    OverflowWalk::Context ctx{ root, rootRect, Gui::overflowFacts(root), rootRect, nullptr, { } };
+    OverflowWalk::Context ctx{
+        root, rootRect, Gui::overflowFacts(root).value_or(OverflowFacts{ }), rootRect, nullptr, { }
+    };
     if (ctx.parentFacts.clips)
         ctx.clippers << Clipper{ root, rootRect };
     walk.visit(ctx, 0);
@@ -394,22 +396,22 @@ void installLayoutOverflow(Server &server)
             {
                     { QStringLiteral("object"),
                       Schema::property(
-                              "string",
+                              JsonType::String,
                               QStringLiteral("Object spec of the panel or window to check.")) },
                     { QStringLiteral("depth"),
-                      Schema::property("integer",
+                      Schema::property(JsonType::Integer,
                                        QStringLiteral("Levels to search (default %1).")
                                                .arg(kDefaultDepth)) },
                     { QStringLiteral("maxItems"),
-                      Schema::property("integer",
+                      Schema::property(JsonType::Integer,
                                        QStringLiteral("Most items listed (default %1).")
                                                .arg(kDefaultMaxItems)) },
                     { QStringLiteral("tolerance"),
                       Schema::property(
-                              "number",
+                              JsonType::Number,
                               QStringLiteral("Ignore up to this many pixels (default 0.5).")) },
                     { QStringLiteral("scrollable"),
-                      Schema::property("boolean",
+                      Schema::property(JsonType::Boolean,
                                        QStringLiteral("Include overflow that scrolling can reach "
                                                       "(default false).")) },
             },

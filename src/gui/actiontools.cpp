@@ -117,10 +117,8 @@ QWindow *windowOf(QObject *o)
     for (QObject *p = o; p; p = p->parent()) {
         if (auto *w = qobject_cast<QWindow *>(p))
             return w;
-        QWindow *w = nullptr;
-        QRectF rect;
-        if (Gui::objectGeometry(p, &w, &rect) && w)
-            return w;
+        if (const auto where = Gui::objectGeometry(p); where && where->window)
+            return where->window;
     }
     return nullptr;
 }
@@ -187,10 +185,10 @@ ToolResult listActions(const QJsonObject &args)
 {
     const QWindow *window = nullptr;
     if (args.contains(QStringLiteral("window"))) {
-        QString error;
-        window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), &error);
-        if (!window)
-            return ToolResult::error(error);
+        const auto found = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+        if (!found)
+            return ToolResult::error(found.error().message);
+        window = *found;
     }
     const QString text = args.value(QStringLiteral("text")).toString();
 
@@ -245,11 +243,11 @@ void installActionTools(Server &server)
     def.inputSchema = Schema::object({
             { QStringLiteral("text"),
               Schema::property(
-                      "string",
+                      JsonType::String,
                       QStringLiteral(
                               "Only actions whose text contains this (case-insensitive).")) },
             { QStringLiteral("window"),
-              Schema::property("string", QStringLiteral("Only this window's actions.")) },
+              Schema::property(JsonType::String, QStringLiteral("Only this window's actions.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, listActions);

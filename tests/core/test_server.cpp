@@ -112,11 +112,15 @@ TEST_F(ServerTest, InitializeNegotiatesVersionAndReportsCapabilities)
     EXPECT_TRUE(caps.contains(QStringLiteral("tools")));
     EXPECT_TRUE(caps.contains(QStringLiteral("resources")));
     EXPECT_TRUE(caps.contains(QStringLiteral("logging")));
-    ASSERT_EQ(started, 1);
+    // In WorkerThread mode the reply comes from the worker, and the signal is posted to
+    // this thread, so it may come a moment after the reply.
+    ASSERT_TRUE(waitUntil([&] { return started == 1; }));
     EXPECT_EQ(clientInfo.value(QStringLiteral("name")).toString(), QStringLiteral("gtest"));
 
-    // Re-initializing the same session does not start a new one.
+    // Re-initializing the same session does not start a new one. (A second signal would
+    // be posted the same way, so give it the time a first one takes.)
     c.initialize(QStringLiteral("1999-01-01"));
+    spin(100);
     EXPECT_EQ(started, 1);
 }
 

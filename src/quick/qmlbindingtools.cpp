@@ -143,12 +143,12 @@ ToolResult answer(const QObject *object, const QString &property,
 void qmlBinding(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
-    QString error;
-    QObject *object = find(args.value(QStringLiteral("object")).toString(), &error);
-    if (!object) {
-        call.fail(error);
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    if (!found) {
+        call.fail(found.error().message);
         return;
     }
+    QObject *object = *found;
     const QString property = args.value(QStringLiteral("property")).toString();
     if (!qmlContext(object)) {
         call.finish(answer(object, property, propertyStates(object, nullptr), nullptr,
@@ -185,10 +185,10 @@ void installQmlBindingTool(Server &server)
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string", QStringLiteral("Object spec.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("property"),
                       Schema::property(
-                              "string",
+                              JsonType::String,
                               QStringLiteral("One property (default: list the bound ones).")) },
             },
             { QStringLiteral("object") });

@@ -94,7 +94,6 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries and their headers, on top of `Sonde::Trust`; `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
 | `tools/bridge/` | The bridge between stdio and a local socket (`bridge.h`, `bridge.cpp`), and `sonde-bridge` (`main.cpp`), which runs it on its own: QtCore and QtNetwork only, for containers (designs 0010, 0030) |
 | `tools/cli/` | The `sonde` command (C++ with QtCore and QtNetwork, linking Sonde::Core for its private code; designs 0028, 0030), built at the top of the build directory as `sonde`. It builds, (re)starts and stops an application for an agent and waits until Sonde listens (`run.cpp`, with the platform code in `process*.cpp`); runs the bridge for this checkout, in its own process, or into a container (`bridgecommand.cpp`); calls tools by hand (`client.cpp`, `describe.cpp`); trusts templates (`trustcommand.cpp`); and runs `migrate`. See [agent-loop.md](agent-loop.md) |
-| `tools/sonde` | A Python stub that runs the built `sonde`, until the release after 0.8 |
 | `templates/` | Files for users to copy: `sonde-config.json` (for `.sonde/config.json`), VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. |
@@ -182,11 +181,11 @@ The MCP "Streamable HTTP" transport, on a hand-written HTTP/1.1 server
   proxies from closing it.
 - **DELETE** ends the session.
 - **Expiry.** Sessions that have no stream and no active calls, and have
-  been idle for `ServerLimits::sessionIdleTimeoutMs` (30 minutes by default),
+  been idle for `ServerLimits::sessionIdleTimeout` (30 minutes by default),
   are ended. The check runs every quarter of that time, at most once a minute.
 - **Connection limits.** Every 250 ms, `expireConnections()` closes idle
   keep-alive connections, and answers `408` to connections that started a
-  request but haven't finished it within `requestTimeoutMs`. This stops a
+  request but haven't finished it within `requestTimeout`. This stops a
   client from holding connections open by sending one byte at a time.
   A connection over `maxHttpConnections` gets a raw `503` written straight
   away. Its input is read and thrown away for a moment before the socket
@@ -336,7 +335,7 @@ to the session, a `QPointer` to the server, the cancel callbacks, and the
 
 `ServerPrivate::ensureIoThread()` starts it on the first `listen*()` call
 when the mode asks for it. It creates `ioContext`, a QObject moved to the
-worker, and points `ioLink` at it. Until then, and always in GuiThread
+worker, and points `ioLink` at it. Until then, and always in ServerThread
 mode, `ioLink` is the same link as `homeLink`, so every "run on the
 sessions' thread" runs inline, and the code paths are the same in both
 modes.
@@ -358,7 +357,7 @@ modes.
   the server's thread is blocked without waiting for it.
 - **The start timeout:** `handleToolsCall()` records `postedAtMs`, posts
   `startToolCall()` through `homeLink`, then `armStartTimeout()` starts a
-  timer on the worker. When it fires after `guiResponseTimeoutMs`,
+  timer on the worker. When it fires after `guiResponseTimeout`,
   `ToolCallPrivate::expire()` answers with an error, but only if the call
   hasn't started: it checks `started` and sets `finished` under the call's
   mutex, so the call either runs or expires, never both. `resources/read`
@@ -417,7 +416,7 @@ ServerPrivate::flushEvents()      on the sessions' thread
   is blocked**. In WorkerThread mode `event_read`, `event_wait` and the
   `events://` resources are thread-safe tools and resources
   (`addThreadSafeTool()`, `addThreadSafeResource()`), so an agent can read
-  and wait for them during the block. In GuiThread mode they are still
+  and wait for them during the block. In ServerThread mode they are still
   buffered at once, and answered when the thread is back.
 - **Waiters:** whoever removes a waiter from the buffer answers it: a
   matching event, the timeout or a cancel. `queryOrWait()` checks the buffer
@@ -566,6 +565,14 @@ are kept in a process-wide list and asked in registration order until one
 handles the request. That is how `Sonde::Gui` supports Widgets and Quick
 without depending on them.
 
+Every hook returns an `Expected` (design
+[0031](../design/0031-public-api-for-1-0.md)): a value, `notHandled()` for an
+object that isn't the integration's own, so the next one is asked, or a
+`failure()` for one that is but can't be answered for (a hidden widget, say),
+which ends the search with that message. `ask()` in `guiintegration.cpp` does
+the asking; the `Gui::` functions turn "nobody handled it" into a failure of
+their own, so `NotHandled` never leaves the GUI layer.
+
 `Gui::findWindow()` resolves a window spec. An empty spec tries the focus
 window, then the modal window, then the first visible normal window. Other
 specs try, in order: a window id, an exact title, an objectName, a partial
@@ -687,7 +694,8 @@ answer seven more questions. Each one has a "not handled" default:
 - **`model(view)`:** the item model a view shows.
   - Widgets: `QAbstractItemView::model()` and `QComboBox::model()`.
   - Quick: the view's `model` property, if it holds a C++ model.
-- **`cellGeometry(view, index, scroll)`:** where a cell is.
+- **`cellGeometry(view, index, scroll)`:** where a cell is; `scroll` is
+  `ScrollToCell::Yes` to scroll the view to it first.
   - Widgets: `scrollTo()` and `visualRect()`, mapped from the viewport to the
     window.
   - Quick: `positionViewAtIndex()` and `itemAtIndex()`, called by name. A
@@ -769,9 +777,16 @@ Keep these true when you change the code. Reviewers check them
      GUI helpers, and runs every tool handler, resource reader and cancel
      callback.
    - **The sessions' thread** owns the transports and sessions, and does the
-     dispatch. That's the same thread by default (GuiThread mode); with
-     `setThreading(WorkerThread)` or `SONDE_THREADED=1`, it's the
+     dispatch. That's the same thread by default (ServerThread mode); with
+     `Server(ServerThreading::WorkerThread)` or `SONDE_THREADED=1`, it's the
      "sonde-io" worker.
+   - **Checked:** every public `Server` function, and the `ObjectTree::` and
+     `Gui::` functions, start with `SONDE_CHECK_THREAD()` or
+     `SONDE_CHECK_GUI_THREAD()` (`threadcheck_p.h`). A call from the wrong
+     thread gets a `qCritical()` and, in debug builds, an assertion. Code
+     inside the server that may run on the sessions' thread calls
+     `ServerPrivate`'s functions instead (`sendLogMessage()`,
+     `notifyResourceUpdated()`).
    - **Crossing between them:** `homeLink` (to the server's thread) and
      `ioLink` (to the sessions' thread), and `runOnIo()` when the server's
      thread needs an answer.

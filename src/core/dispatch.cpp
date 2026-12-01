@@ -233,7 +233,7 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
         return;
     }
     // Other readers belong to the server's thread, like tool handlers: read there,
-    // answer here (both inline in GuiThread mode, so it is answered at once).
+    // answer here (both inline in ServerThread mode, so it is answered at once).
     // 0: waiting; 1: started on the server's thread; 2: timed out. Exactly one of
     // the reader and the timeout gets to answer.
     const auto state = std::make_shared<std::atomic<int>>(0);
@@ -244,9 +244,9 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
         const QJsonObject response = handleResourcesRead(id, params);
         io->run([reply, response] { reply(response); });
     });
-    if (ioThread && limits.guiResponseTimeoutMs > 0) {
+    if (ioThread && limits.guiResponseTimeout > std::chrono::milliseconds::zero()) {
         const QString uri = params.value(QStringLiteral("uri")).toString();
-        QTimer::singleShot(limits.guiResponseTimeoutMs, ioObject(), [this, id, uri, reply, state] {
+        QTimer::singleShot(limits.guiResponseTimeout, ioObject(), [this, id, uri, reply, state] {
             int waiting = 0;
             if (state->compare_exchange_strong(waiting, 2)) {
                 reply(JsonRpc::error(id, JsonRpc::InternalError,
@@ -431,7 +431,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
         return;
     }
     call->postedAtMs = nowMs();
-    // The handler runs on the server's thread: inline in GuiThread mode, posted from the worker.
+    // The handler runs on the server's thread: inline in ServerThread mode, posted from the worker.
     homeLink->run([this, call] { startToolCall(call); });
     armStartTimeout(call);
 }

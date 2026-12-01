@@ -58,6 +58,32 @@ QJsonObject ToolDefinition::toJson() const
     return o;
 }
 
+/// @brief ToolResult's implicitly shared contents.
+class ToolResultData : public QSharedData
+{
+public:
+    QJsonArray content; ///< Content blocks in order.
+    QJsonObject structured; ///< structuredContent, omitted when empty.
+    bool isError = false; ///< Whether isError is reported.
+};
+
+ToolResult::ToolResult() : d(new ToolResultData) { }
+ToolResult::ToolResult(const ToolResult &other) = default;
+ToolResult::ToolResult(ToolResult &&other) noexcept = default;
+ToolResult &ToolResult::operator=(const ToolResult &other) = default;
+ToolResult &ToolResult::operator=(ToolResult &&other) noexcept = default;
+ToolResult::~ToolResult() = default;
+
+bool ToolResult::isError() const
+{
+    return d->isError;
+}
+
+QJsonArray ToolResult::content() const
+{
+    return d->content;
+}
+
 ToolResult ToolResult::text(const QString &text)
 {
     return ToolResult().addText(text);
@@ -82,43 +108,43 @@ ToolResult ToolResult::structured(const QJsonObject &object)
 
 ToolResult &ToolResult::addText(const QString &text)
 {
-    m_content.append(QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
-                                  { QStringLiteral("text"), text } });
+    d->content.append(QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
+                                   { QStringLiteral("text"), text } });
     return *this;
 }
 
 ToolResult &ToolResult::addImage(const QByteArray &data, const QString &mimeType)
 {
-    m_content.append(QJsonObject{ { QStringLiteral("type"), QStringLiteral("image") },
-                                  { QStringLiteral("data"), QString::fromLatin1(data.toBase64()) },
-                                  { QStringLiteral("mimeType"), mimeType } });
+    d->content.append(QJsonObject{ { QStringLiteral("type"), QStringLiteral("image") },
+                                   { QStringLiteral("data"), QString::fromLatin1(data.toBase64()) },
+                                   { QStringLiteral("mimeType"), mimeType } });
     return *this;
 }
 
 ToolResult &ToolResult::addContent(const QJsonObject &contentBlock)
 {
-    m_content.append(contentBlock);
+    d->content.append(contentBlock);
     return *this;
 }
 
 ToolResult &ToolResult::setStructuredContent(const QJsonObject &object)
 {
-    m_structured = object;
+    d->structured = object;
     return *this;
 }
 
 ToolResult &ToolResult::setError(bool isError)
 {
-    m_isError = isError;
+    d->isError = isError;
     return *this;
 }
 
 QJsonObject ToolResult::toJson() const
 {
-    QJsonObject o{ { QStringLiteral("content"), m_content } };
-    if (!m_structured.isEmpty())
-        o.insert(QStringLiteral("structuredContent"), m_structured);
-    if (m_isError)
+    QJsonObject o{ { QStringLiteral("content"), d->content } };
+    if (!d->structured.isEmpty())
+        o.insert(QStringLiteral("structuredContent"), d->structured);
+    if (d->isError)
         o.insert(QStringLiteral("isError"), true);
     return o;
 }

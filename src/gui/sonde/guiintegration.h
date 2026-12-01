@@ -3,6 +3,8 @@
 /// @file guiintegration.h
 /// @brief Sonde::GuiIntegration and the Sonde::Gui window helpers.
 
+#include <sonde/expected.h>
+#include <sonde/global.h>
 #include <sonde/sonde_gui_export.h>
 
 #include <QtCore/QJsonObject>
@@ -23,6 +25,19 @@ class QWindow;
 QT_END_NAMESPACE
 
 namespace Sonde {
+
+/// @brief Where something is on screen: the window that shows it, and its rectangle there.
+struct ScreenRect
+{
+    QWindow *window = nullptr; ///< The window that shows it.
+    QRectF rect; ///< Its rectangle, in the window's (logical) coordinates.
+};
+
+/// @brief Whether cellGeometry() may scroll the view to show the cell.
+enum class ScrollToCell {
+    No, ///< Leave the view as it is; a cell scrolled out of sight isn't shown.
+    Yes, ///< Scroll the view first, if the cell is out of sight.
+};
 
 /// @brief What an integration knows about how one object may overflow, for layout_overflow.
 struct OverflowFacts
@@ -52,7 +67,10 @@ struct OpenPopup
 ///
 /// Every method has a "not handled" default, so an integration only
 /// implements what it knows about. Integrations are consulted in registration
-/// order until one handles a request.
+/// order until one handles a request: a hook returns notHandled() for an
+/// object that isn't its own, so the next integration is asked, and a
+/// failure() for one that is but can't be answered for (it is hidden, say),
+/// which ends the search with that error (design 0031).
 class SONDE_GUI_EXPORT GuiIntegration
 {
 public:
@@ -63,87 +81,84 @@ public:
     virtual QString name() const = 0;
 
     /// @brief Renders the window's contents.
-    /// @return The image, or std::nullopt to fall through to the next
-    ///         integration and finally QScreen::grabWindow().
-    virtual std::optional<QImage> grabWindow(QWindow *window)
+    /// @return The image, notHandled(), or a failure; the platform's grab
+    ///         (QScreen::grabWindow()) is tried if no integration renders it.
+    virtual Expected<QImage> grabWindow(QWindow *window)
     {
         Q_UNUSED(window);
-        return std::nullopt;
+        return notHandled();
     }
 
     /// @brief Where @p object is on screen.
-    /// @param object The object to locate.
-    /// @param window Receives the window that shows it.
-    /// @param rect Receives its rectangle in window (logical) coordinates.
-    /// @return Whether this integration handled the object and it is visible.
-    virtual bool objectGeometry(QObject *object, QWindow **window, QRectF *rect)
+    /// @return Its window and rectangle, notHandled(), or a failure that says why it
+    ///         isn't shown (hidden, say).
+    virtual Expected<ScreenRect> objectGeometry(QObject *object)
     {
         Q_UNUSED(object);
-        Q_UNUSED(window);
-        Q_UNUSED(rect);
-        return false;
+        return notHandled();
     }
 
-    /// @brief The object that represents a top-level window in the object
-    ///        tree (e.g. its QWidget), or nullptr to use the QWindow itself.
-    virtual QObject *objectForWindow(QWindow *window)
+    /// @brief The object that represents a top-level window in the object tree
+    ///        (e.g. its QWidget), or notHandled() to use the QWindow itself.
+    virtual Expected<QObject *> objectForWindow(QWindow *window)
     {
         Q_UNUSED(window);
-        return nullptr;
+        return notHandled();
     }
 
     /// @brief Visual children of @p object if they differ from QObject::children(),
-    ///        or std::nullopt if not handled.
-    virtual std::optional<QObjectList> children(QObject *object)
+    ///        or notHandled().
+    virtual Expected<QObjectList> children(QObject *object)
     {
         Q_UNUSED(object);
-        return std::nullopt;
+        return notHandled();
     }
 
-    /// @brief The deepest object at @p pos (window coordinates), or nullptr if not handled.
-    virtual QObject *objectAt(QWindow *window, const QPointF &pos)
+    /// @brief The deepest object at @p pos (window coordinates), or notHandled().
+    virtual Expected<QObject *> objectAt(QWindow *window, const QPointF &pos)
     {
         Q_UNUSED(window);
         Q_UNUSED(pos);
-        return nullptr;
+        return notHandled();
     }
-    /// @brief The item model @p object shows (it is a view, combo box, ...), or nullptr if not handled.
-    virtual QAbstractItemModel *model(QObject *object)
+
+    /// @brief The item model @p object shows (it is a view, combo box, ...), or notHandled().
+    virtual Expected<QAbstractItemModel *> model(QObject *object)
     {
         Q_UNUSED(object);
-        return nullptr;
+        return notHandled();
     }
+
     /// @brief Where cell @p index of view @p view is on screen.
     /// @param view The view showing the cell's model.
     /// @param index The cell.
     /// @param scroll Whether to scroll the view so the cell is visible first.
-    /// @param window Receives the window that shows it.
-    /// @param rect Receives the cell's rectangle in window (logical) coordinates.
-    /// @return Whether this integration handled the view and the cell is shown.
-    virtual bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll,
-                              QWindow **window, QRectF *rect)
+    /// @return Its window and rectangle, notHandled(), or a failure that says why
+    ///         the cell isn't shown.
+    virtual Expected<ScreenRect> cellGeometry(QObject *view, const QModelIndex &index,
+                                              ScrollToCell scroll)
     {
         Q_UNUSED(view);
         Q_UNUSED(index);
         Q_UNUSED(scroll);
-        Q_UNUSED(window);
-        Q_UNUSED(rect);
-        return false;
+        return notHandled();
     }
+
     /// @brief Layout facts about @p object for layout_explain (size hints, policies,
-    ///        margins, clipping, ...), or std::nullopt if not handled.
-    virtual std::optional<QJsonObject> layoutInfo(QObject *object)
+    ///        margins, clipping, ...), or notHandled().
+    virtual Expected<QJsonObject> layoutInfo(QObject *object)
     {
         Q_UNUSED(object);
-        return std::nullopt;
+        return notHandled();
     }
-    /// @brief What this integration knows about how @p object may overflow,
-    ///        or std::nullopt if not handled.
-    virtual std::optional<OverflowFacts> overflowFacts(QObject *object)
+
+    /// @brief What this integration knows about how @p object may overflow, or notHandled().
+    virtual Expected<OverflowFacts> overflowFacts(QObject *object)
     {
         Q_UNUSED(object);
-        return std::nullopt;
+        return notHandled();
     }
+
     /// @brief The open popups that belong to @p root or an object below it.
     ///        Every integration is asked, and the lists are joined.
     virtual QList<OpenPopup> openPopups(QObject *root)
@@ -179,35 +194,50 @@ SONDE_GUI_EXPORT void registerIntegration(std::unique_ptr<GuiIntegration> integr
 /// visible normal window. Otherwise the spec may be a window id ("@0x..."),
 /// an exact or partial title (case-insensitive), an objectName, or an object
 /// spec for anything inside a window.
-/// @param spec What to look for.
-/// @param errorMessage Receives why nothing matched, listing the visible windows (optional).
-/// @return The window, or nullptr.
-SONDE_GUI_EXPORT QWindow *findWindow(const QString &spec, QString *errorMessage = nullptr);
+/// @return The window, or a failure that lists the visible windows.
+SONDE_GUI_EXPORT Expected<QWindow *> findWindow(const QString &spec);
+
 /// @brief All visible top-level windows.
 SONDE_GUI_EXPORT QList<QWindow *> visibleWindows();
 
 /// @brief Where @p object is on screen (see GuiIntegration::objectGeometry()).
 ///        A QWindow is its own window with its full rectangle.
-SONDE_GUI_EXPORT bool objectGeometry(QObject *object, QWindow **window, QRectF *rect);
-/// @brief The object representing @p window in the object tree, or nullptr for the window itself.
+/// @return Its window and rectangle, or a failure that says why it isn't shown.
+SONDE_GUI_EXPORT Expected<ScreenRect> objectGeometry(QObject *object);
+
+/// @brief The object representing @p window in the object tree: what an integration
+///        reports (its QWidget, say), else the window itself.
 SONDE_GUI_EXPORT QObject *objectForWindow(QWindow *window);
-/// @brief The deepest object at @p pos in @p window, or nullptr.
+
+/// @brief The deepest object at @p pos in @p window, or nullptr if there is none.
 SONDE_GUI_EXPORT QObject *objectAt(QWindow *window, const QPointF &pos);
+
 /// @brief Renders @p window (device pixels).
-/// @return The image, or a null image with @p errorMessage set.
-SONDE_GUI_EXPORT QImage grabWindow(QWindow *window, QString *errorMessage = nullptr);
+/// @return The image, or a failure that says why it couldn't be grabbed.
+SONDE_GUI_EXPORT Expected<QImage> grabWindow(QWindow *window);
+
 /// @brief One-line summary: `@id Class "Title"`.
 SONDE_GUI_EXPORT QString describeWindow(QWindow *window);
-/// @brief The item model @p object is or shows: the object itself if it is a model,
-///        else what an integration reports, else its "model" property; nullptr if none.
+
+/// @brief The item model @p object is or shows, or nullptr if none.
+///
+/// Unlike GuiIntegration::model(), which only answers for views, it also accepts a
+/// model itself, and falls back to the object's "model" property.
 SONDE_GUI_EXPORT QAbstractItemModel *modelFor(QObject *object);
+
 /// @brief Where cell @p index of @p view is (see GuiIntegration::cellGeometry()).
-SONDE_GUI_EXPORT bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll,
-                                   QWindow **window, QRectF *rect);
-/// @brief Layout facts about @p object (see GuiIntegration::layoutInfo()), or std::nullopt.
-SONDE_GUI_EXPORT std::optional<QJsonObject> layoutInfo(QObject *object);
-/// @brief Overflow facts about @p object (see GuiIntegration::overflowFacts()); empty if none.
-SONDE_GUI_EXPORT OverflowFacts overflowFacts(QObject *object);
+/// @return Its window and rectangle, or a failure that says why it isn't shown.
+SONDE_GUI_EXPORT Expected<ScreenRect> cellGeometry(QObject *view, const QModelIndex &index,
+                                                   ScrollToCell scroll);
+
+/// @brief Layout facts about @p object (see GuiIntegration::layoutInfo()), or a
+///        failure if no integration knows its layout.
+SONDE_GUI_EXPORT Expected<QJsonObject> layoutInfo(QObject *object);
+
+/// @brief Overflow facts about @p object (see GuiIntegration::overflowFacts()), or a
+///        failure if no integration knows about it.
+SONDE_GUI_EXPORT Expected<OverflowFacts> overflowFacts(QObject *object);
+
 /// @brief The open popups below @p root, from every integration (see GuiIntegration::openPopups()).
 SONDE_GUI_EXPORT QList<OpenPopup> openPopups(QObject *root);
 /// @brief The views in @p window still scrolling, from every integration

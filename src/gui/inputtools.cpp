@@ -94,7 +94,7 @@ int nextTimestamp(int delta = 10)
 /// @brief Schema of the settleMs argument.
 QJsonObject settleProperty()
 {
-    return Schema::property("integer",
+    return Schema::property(JsonType::Integer,
                             QStringLiteral("Settle time in ms (default %1; 0 replies at once).")
                                     .arg(kDefaultSettleMs));
 }
@@ -114,16 +114,17 @@ QJsonObject pointerSchema(const QJsonObject &extra)
 {
     QJsonObject props{
         { QStringLiteral("window"),
-          Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
+          Schema::property(JsonType::String,
+                           QStringLiteral("Window (default: the focused one).")) },
         { QStringLiteral("object"),
           Schema::property(
-                  "string",
+                  JsonType::String,
                   QStringLiteral(
                           "Object spec to target: its center, or x/y from its top-left corner.")) },
         { QStringLiteral("x"),
-          Schema::property("number", QStringLiteral("X in window coordinates.")) },
+          Schema::property(JsonType::Number, QStringLiteral("X in window coordinates.")) },
         { QStringLiteral("y"),
-          Schema::property("number", QStringLiteral("Y in window coordinates.")) },
+          Schema::property(JsonType::Number, QStringLiteral("Y in window coordinates.")) },
         { QStringLiteral("modifiers"), modifiersProperty() },
         { QStringLiteral("settleMs"), settleProperty() },
     };
@@ -194,14 +195,20 @@ struct TargetKeys
 /// @return The window, or nullptr with @p error set.
 QWindow *objectWindow(const QString &spec, QRectF *rect, Target *target, QString *error)
 {
-    QObject *o = find(spec, error);
-    if (!o)
-        return nullptr;
-    QWindow *w = nullptr;
-    if (!Gui::objectGeometry(o, &w, rect) || !w) {
-        *error = QStringLiteral("%1 is not shown in a window").arg(describe(o));
+    const auto found = find(spec);
+    if (!found) {
+        *error = found.error().message;
         return nullptr;
     }
+    QObject *o = *found;
+    const auto where = Gui::objectGeometry(o);
+    if (!where || !where->window) {
+        *error = where ? QStringLiteral("%1 is not shown in a window").arg(describe(o))
+                       : where.error().message;
+        return nullptr;
+    }
+    QWindow *w = where->window;
+    *rect = where->rect;
     target->description = describe(o);
     target->object = o;
     return w;
@@ -254,9 +261,12 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
             *error = QStringLiteral("Give '%1' or '%2'/'%3'").arg(keys.object, keys.x, keys.y);
             return std::nullopt;
         }
-        t.window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), error);
-        if (!t.window)
+        const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+        if (!window) {
+            *error = window.error().message;
             return std::nullopt;
+        }
+        t.window = *window;
         t.pos = xy;
     }
     if (!checkTarget(t, error))
@@ -358,9 +368,8 @@ QString movingViewNote(const Target &t)
 {
     const QObjectList moving = Gui::movingViews(t.window);
     for (QObject *view : moving) {
-        QWindow *w = nullptr;
-        QRectF rect;
-        if (Gui::objectGeometry(view, &w, &rect) && w == t.window && rect.contains(t.pos)) {
+        const auto where = Gui::objectGeometry(view);
+        if (where && where->window == t.window && where->rect.contains(t.pos)) {
             return QStringLiteral("\nThe press landed on %1 while it was scrolling, which stops "
                                   "it instead of passing the press on: press again.")
                     .arg(describeBrief(view));
@@ -572,7 +581,7 @@ void installMouseTools(Server &server)
                                            QStringLiteral("Mouse button (default left).")) },
                     { QStringLiteral("count"),
                       Schema::property(
-                              "integer",
+                              JsonType::Integer,
                               QStringLiteral(
                                       "1 click, 2 double-click, 3 triple-click (default 1).")) },
             }),
@@ -590,18 +599,20 @@ void installMouseTools(Server &server)
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(
-                              "string",
+                              JsonType::String,
                               QStringLiteral("Object spec of the drop target (its center).")) },
                     { QStringLiteral("toX"),
-                      Schema::property("number", QStringLiteral("End X in window coordinates.")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("End X in window coordinates.")) },
                     { QStringLiteral("toY"),
-                      Schema::property("number", QStringLiteral("End Y in window coordinates.")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("End Y in window coordinates.")) },
                     { QStringLiteral("button"),
                       Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
                                              QStringLiteral("middle") },
                                            QStringLiteral("Mouse button (default left).")) },
                     { QStringLiteral("steps"),
-                      Schema::property("integer",
+                      Schema::property(JsonType::Integer,
                                        QStringLiteral("Intermediate moves (default 10).")) },
             }),
             mouseDrag);
@@ -611,11 +622,11 @@ void installMouseTools(Server &server)
                            "objects received it."),
             pointerSchema({
                     { QStringLiteral("deltaY"),
-                      Schema::property("number",
+                      Schema::property(JsonType::Number,
                                        QStringLiteral("Notches; positive scrolls down (default 0, "
                                                       "at most 1000).")) },
                     { QStringLiteral("deltaX"),
-                      Schema::property("number",
+                      Schema::property(JsonType::Number,
                                        QStringLiteral("Notches; positive scrolls right (default 0, "
                                                       "at most 1000).")) },
             }),
@@ -641,9 +652,11 @@ QJsonObject Input::keyboardSchema(const QString &main, const QJsonObject &mainPr
     QJsonObject props{
         { main, mainProperty },
         { QStringLiteral("window"),
-          Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
+          Schema::property(JsonType::String,
+                           QStringLiteral("Window (default: the focused one).")) },
         { QStringLiteral("object"),
-          Schema::property("string", QStringLiteral("Object spec to focus first (optional).")) },
+          Schema::property(JsonType::String,
+                           QStringLiteral("Object spec to focus first (optional).")) },
         { QStringLiteral("settleMs"), settleProperty() },
     };
     for (auto it = extra.begin(); it != extra.end(); ++it)

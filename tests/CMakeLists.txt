@@ -45,6 +45,7 @@ endfunction()
 sonde_add_test(sonde_core_tests
     core/main.cpp
     core/test_types.cpp
+    core/test_expected.cpp
     core/test_server.cpp
     core/test_toolcall.cpp
     core/test_http.cpp
@@ -91,6 +92,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_catalogue.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
+    target_include_directories(sonde_gui_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/quick)
     # The docs whose tool tables test_catalogue.cpp compares with tools/list.
     target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()

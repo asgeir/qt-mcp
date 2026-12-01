@@ -4,6 +4,7 @@
 
 #include "instance_p.h"
 #include "server_p.h"
+#include "threadcheck_p.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QUuid>
@@ -84,9 +85,10 @@ ToolResult ServerPrivate::appStatus() const
     const bool responding = unresponsive <= kRespondingMs;
     QString text;
     if (!worker) {
-        text = QStringLiteral("GuiThread mode: this answer comes from the main thread, so it is "
-                              "responding. (With SONDE_THREADED=1, or Server::setThreading(), "
-                              "app_status can also answer while the main thread is blocked.)");
+        text = QStringLiteral("ServerThread mode: this answer comes from the main thread, so it "
+                              "is responding. (With SONDE_THREADED=1, or a Server created with "
+                              "ServerThreading::WorkerThread, app_status can also answer while "
+                              "the main thread is blocked.)");
     } else if (responding) {
         text = QStringLiteral("WorkerThread mode: the main thread is responding.");
     } else {
@@ -94,7 +96,8 @@ ToolResult ServerPrivate::appStatus() const
                        "WorkerThread mode: the main thread has not responded for %1 s. It is "
                        "probably blocked; calls that need it wait, and fail after %2 s.")
                        .arg(static_cast<double>(unresponsive) / 1000.0, 0, 'f', 1)
-                       .arg(static_cast<double>(limits.guiResponseTimeoutMs) / 1000.0, 0, 'f', 1);
+                       .arg(static_cast<double>(limits.guiResponseTimeout.count()) / 1000.0, 0, 'f',
+                            1);
     }
     if (waiting > 0) {
         text += QStringLiteral(" %1 call(s) are waiting for it, the oldest for %2 s.")
@@ -112,13 +115,14 @@ ToolResult ServerPrivate::appStatus() const
         text += QStringLiteral("\nRecent stalls:\n") + formatEvents(stalls);
     return ToolResult::text(text).setStructuredContent(
             { { QStringLiteral("threading"),
-                worker ? QStringLiteral("WorkerThread") : QStringLiteral("GuiThread") },
+                worker ? QStringLiteral("WorkerThread") : QStringLiteral("ServerThread") },
               { QStringLiteral("mainThreadResponding"), responding },
               { QStringLiteral("mainThreadUnresponsiveMs"), unresponsive },
               { QStringLiteral("callsWaitingToStart"), waiting },
               { QStringLiteral("oldestWaitingMs"), oldest },
               { QStringLiteral("sessions"), static_cast<int>(sessions.size()) },
-              { QStringLiteral("guiResponseTimeoutMs"), limits.guiResponseTimeoutMs },
+              { QStringLiteral("guiResponseTimeoutMs"),
+                static_cast<qint64>(limits.guiResponseTimeout.count()) },
               { QStringLiteral("recentStalls"), recentStalls } });
 }
 
@@ -137,7 +141,7 @@ qint64 ServerPrivate::guiUnresponsiveMs() const
 
 QString ServerPrivate::notRespondingMessage(const QString &what) const
 {
-    const qint64 ms = qMax<qint64>(guiUnresponsiveMs(), limits.guiResponseTimeoutMs);
+    const qint64 ms = qMax<qint64>(guiUnresponsiveMs(), limits.guiResponseTimeout.count());
     return QStringLiteral(
                    "The application's main thread has not responded for %1 s, so %2 could not "
                    "run. It is probably blocked (a long computation, a synchronous call or a "
@@ -149,9 +153,9 @@ QString ServerPrivate::notRespondingMessage(const QString &what) const
 
 void ServerPrivate::armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const
 {
-    if (!ioThread || limits.guiResponseTimeoutMs <= 0)
+    if (!ioThread || limits.guiResponseTimeout <= std::chrono::milliseconds::zero())
         return;
-    QTimer::singleShot(limits.guiResponseTimeoutMs, ioObject(),
+    QTimer::singleShot(limits.guiResponseTimeout, ioObject(),
                        [this, weak = std::weak_ptr<ToolCallPrivate>(call)] {
                            if (const auto c = weak.lock()) {
                                c->expire(ToolResult::error(notRespondingMessage(
@@ -296,6 +300,11 @@ void ServerPrivate::scheduleListChanged(const QString &method)
 
 Server::Server(QObject *parent) : QObject(parent), d(std::make_unique<ServerPrivate>(this)) { }
 
+Server::Server(ServerThreading threading, QObject *parent) : Server(parent)
+{
+    d->threading = threading;
+}
+
 Server::~Server()
 {
     // No signals from a half-destroyed object: block them before tearing down
@@ -317,23 +326,15 @@ Server::~Server()
     d->eventBuffer->setFlush(nullptr, { }); // sources on other threads may still record
 }
 
-bool Server::setThreading(ServerThreading threading)
-{
-    if (d->ioThread || d->http || d->local) {
-        qWarning("Sonde: setThreading() must be called before the first listen*() call");
-        return false;
-    }
-    d->threading = threading;
-    return true;
-}
-
 ServerThreading Server::threading() const
 {
+    SONDE_CHECK_THREAD(this);
     return d->threading;
 }
 
 void Server::setServerInfo(const QString &name, const QString &version)
 {
+    SONDE_CHECK_THREAD(this);
     d->name = name;
     d->version = version;
     d->publishCatalog();
@@ -341,21 +342,25 @@ void Server::setServerInfo(const QString &name, const QString &version)
 
 QString Server::serverName() const
 {
+    SONDE_CHECK_THREAD(this);
     return d->name;
 }
 QString Server::serverVersion() const
 {
+    SONDE_CHECK_THREAD(this);
     return d->version;
 }
 
 void Server::setInstructions(const QString &instructions)
 {
+    SONDE_CHECK_THREAD(this);
     d->instructions = instructions;
     d->publishCatalog();
 }
 
 void Server::appendInstructions(const QString &paragraph)
 {
+    SONDE_CHECK_THREAD(this);
     if (d->instructions.contains(paragraph))
         return;
     if (!d->instructions.isEmpty())
@@ -366,11 +371,13 @@ void Server::appendInstructions(const QString &paragraph)
 
 QString Server::instructions() const
 {
+    SONDE_CHECK_THREAD(this);
     return d->instructions;
 }
 
 bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString &path)
 {
+    SONDE_CHECK_THREAD(this);
     d->ensureIoThread();
     bool ok = false;
     // The transport lives, and is created, on the sessions' thread.
@@ -391,12 +398,14 @@ bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString
 
 bool Server::isListeningHttp() const
 {
+    SONDE_CHECK_THREAD(this);
     bool listening = false;
     d->runOnIo([&] { listening = d->http != nullptr; });
     return listening;
 }
 quint16 Server::httpPort() const
 {
+    SONDE_CHECK_THREAD(this);
     quint16 port = 0;
     d->runOnIo([&] { port = d->http ? d->http->port() : 0; });
     return port;
@@ -404,6 +413,7 @@ quint16 Server::httpPort() const
 
 QUrl Server::httpUrl() const
 {
+    SONDE_CHECK_THREAD(this);
     QUrl url;
     d->runOnIo([&] { url = d->httpUrlOnIo(); });
     return url;
@@ -430,6 +440,7 @@ QUrl ServerPrivate::httpUrlOnIo() const
 
 void Server::setHttpAuthToken(const QString &token)
 {
+    SONDE_CHECK_THREAD(this);
     d->runOnIo([&] {
         d->httpToken = token;
         if (d->http)
@@ -439,6 +450,7 @@ void Server::setHttpAuthToken(const QString &token)
 
 bool Server::listenLocal(const QString &name)
 {
+    SONDE_CHECK_THREAD(this);
     d->ensureIoThread();
     bool ok = false;
     d->runOnIo([&] {
@@ -457,12 +469,14 @@ bool Server::listenLocal(const QString &name)
 
 bool Server::isListeningLocal() const
 {
+    SONDE_CHECK_THREAD(this);
     bool listening = false;
     d->runOnIo([&] { listening = d->local != nullptr; });
     return listening;
 }
 QString Server::localServerName() const
 {
+    SONDE_CHECK_THREAD(this);
     QString name;
     d->runOnIo([&] { name = d->local ? d->local->fullServerName() : QString(); });
     return name;
@@ -533,6 +547,7 @@ std::optional<HttpSetting> httpSetting(const QString &value)
 
 bool Server::listenFromEnvironment()
 {
+    SONDE_CHECK_THREAD(this);
     bool any = false;
     const QString http = qEnvironmentVariable("SONDE_HTTP").trimmed();
     if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http);
@@ -552,6 +567,7 @@ bool Server::listenFromEnvironment()
 
 void Server::close()
 {
+    SONDE_CHECK_THREAD(this);
     d->runOnIo([this] {
         d->http.reset();
         d->local.reset();
@@ -563,6 +579,7 @@ void Server::close()
 
 void Server::addTool(const ToolDefinition &definition, ToolHandler handler)
 {
+    SONDE_CHECK_THREAD(this);
     addAsyncTool(definition, [handler = std::move(handler)](const ToolCall &call) {
         call.finish(handler(call.arguments()));
     });
@@ -570,6 +587,7 @@ void Server::addTool(const ToolDefinition &definition, ToolHandler handler)
 
 void Server::addAsyncTool(const ToolDefinition &definition, AsyncToolHandler handler)
 {
+    SONDE_CHECK_THREAD(this);
     Q_ASSERT(!definition.name.isEmpty());
     d->tools.insert(definition.name, { definition, std::move(handler) });
     d->publishCatalog();
@@ -578,6 +596,7 @@ void Server::addAsyncTool(const ToolDefinition &definition, AsyncToolHandler han
 
 bool Server::removeTool(const QString &name)
 {
+    SONDE_CHECK_THREAD(this);
     if (!d->tools.remove(name))
         return false;
     d->publishCatalog();
@@ -587,15 +606,18 @@ bool Server::removeTool(const QString &name)
 
 bool Server::hasTool(const QString &name) const
 {
+    SONDE_CHECK_THREAD(this);
     return d->tools.contains(name);
 }
 QStringList Server::toolNames() const
 {
+    SONDE_CHECK_THREAD(this);
     return d->tools.keys();
 }
 
 void Server::addResource(const ResourceDefinition &definition, ResourceReader reader)
 {
+    SONDE_CHECK_THREAD(this);
     Q_ASSERT(!definition.uri.isEmpty());
     d->resources.insert(definition.uri, { definition, std::move(reader) });
     d->publishCatalog();
@@ -604,6 +626,7 @@ void Server::addResource(const ResourceDefinition &definition, ResourceReader re
 
 bool Server::removeResource(const QString &uri)
 {
+    SONDE_CHECK_THREAD(this);
     if (!d->resources.remove(uri))
         return false;
     d->publishCatalog();
@@ -613,8 +636,14 @@ bool Server::removeResource(const QString &uri)
 
 void Server::notifyResourceUpdated(const QString &uri)
 {
-    // Sessions belong to their own thread: posted there (inline in GuiThread mode).
-    d->ioLink->run([d = d.get(), uri] {
+    SONDE_CHECK_THREAD(this);
+    d->notifyResourceUpdated(uri);
+}
+
+void ServerPrivate::notifyResourceUpdated(const QString &uri)
+{
+    // Sessions belong to their own thread: posted there (inline in ServerThread mode).
+    ioLink->run([d = this, uri] {
         const auto all = d->sessions;
         for (const SessionPtr &s : all) {
             if (s->subscriptions.contains(uri)) {
@@ -627,12 +656,18 @@ void Server::notifyResourceUpdated(const QString &uri)
 
 void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonValue &data)
 {
+    SONDE_CHECK_THREAD(this);
+    d->sendLogMessage(level, logger, data);
+}
+
+void ServerPrivate::sendLogMessage(LogLevel level, const QString &logger, const QJsonValue &data)
+{
     QJsonObject params{ { QStringLiteral("level"), logLevelName(level) },
                         { QStringLiteral("data"), data } };
     if (!logger.isEmpty())
         params.insert(QStringLiteral("logger"), logger);
     // Every event comes through here; sessions belong to their own thread.
-    d->ioLink->run([d = d.get(), level, params] {
+    ioLink->run([d = this, level, params] {
         const auto all = d->sessions;
         for (const SessionPtr &s : all) {
             if (!s->protocolVersion.isEmpty() && level >= s->logLevel)
@@ -643,15 +678,18 @@ void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonVa
 
 int Server::sessionCount() const
 {
+    SONDE_CHECK_THREAD(this);
     return d->sessionCounter;
 }
 
 void Server::setLimits(const ServerLimits &limits)
 {
+    SONDE_CHECK_THREAD(this);
     d->runOnIo([&] { d->limits = limits; });
 }
 ServerLimits Server::limits() const
 {
+    SONDE_CHECK_THREAD(this);
     ServerLimits l;
     d->runOnIo([&] { l = d->limits; });
     return l;

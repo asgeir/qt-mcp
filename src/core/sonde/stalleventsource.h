@@ -5,12 +5,12 @@
 
 #include <sonde/eventsource.h>
 
-#include <QtCore/QElapsedTimer>
-#include <QtCore/QTimer>
-
+#include <chrono>
 #include <functional>
 
 namespace Sonde {
+
+class StallEventSourcePrivate;
 
 /// @brief Reports when the event loop of its thread was blocked, as events from source "stalls".
 ///
@@ -29,31 +29,24 @@ class SONDE_CORE_EXPORT StallEventSource : public EventSource
 {
     Q_OBJECT
 public:
-    /// @brief Starts watching the current thread; stalls longer than @p thresholdMs are reported.
-    explicit StallEventSource(int thresholdMs = 250, QObject *parent = nullptr);
+    /// @brief Starts watching the current thread; stalls longer than @p threshold are reported.
+    explicit StallEventSource(std::chrono::milliseconds threshold = std::chrono::milliseconds(250),
+                              QObject *parent = nullptr);
+    /// @brief Stops watching.
+    ~StallEventSource() override;
 
-    /// @brief The threshold in milliseconds.
-    int threshold() const { return m_threshold; }
+    /// @brief The shortest stall reported.
+    std::chrono::milliseconds threshold() const;
 
     /// @brief Sets a check for "the application is in the background". Stalls seen
     ///        while it returns true are reported at info level, with a note: the
     ///        system may delay a background application's timers on purpose (macOS
     ///        App Nap, timer coalescing), which looks like a block but isn't one.
     ///        installStandardTools() sets one from QGuiApplication::applicationState().
-    void setBackgroundCheck(std::function<bool()> inBackground)
-    {
-        m_inBackground = std::move(inBackground);
-    }
+    void setBackgroundCheck(std::function<bool()> inBackground);
 
 private:
-    /// @brief Checks how late the tick that just fired is.
-    void tick();
-
-    int m_threshold; ///< Smallest stall reported, in ms.
-    QTimer m_timer; ///< The 100 ms tick.
-    QElapsedTimer m_since; ///< Time since the previous tick.
-    std::function<bool()>
-            m_inBackground; ///< Optional: whether the application is in the background.
+    PrivatePtr<StallEventSourcePrivate> d; ///< Implementation.
 };
 
 } // namespace Sonde

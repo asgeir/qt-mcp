@@ -3,6 +3,7 @@
 /// @file widgetsintegration.h
 /// @brief Qt Widgets support for the GUI tools.
 
+#include <sonde/global.h>
 #include <sonde/sonde_widgets_export.h>
 
 namespace Sonde {

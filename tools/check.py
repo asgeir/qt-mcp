@@ -382,7 +382,7 @@ def pre_commit():
     cpp = [f for f in staged if f.endswith(CPP)]
     if cpp:
         ok = format_staged(cpp) and ok
-    python = [f for f in staged if f.endswith(".py") or f in ("tools/sonde",)]
+    python = [f for f in staged if f.endswith(".py")]
     if python:
         ok = python_compiles(python) and ok
     if any(f.endswith(".md") for f in staged):

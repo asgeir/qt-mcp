@@ -204,7 +204,7 @@ Sonde::ToolDefinition def;
 def.name = QStringLiteral("set_report_title");
 def.description = QStringLiteral("Sets the title of the open report (1 to 200 characters).");
 def.inputSchema = Sonde::Schema::object(
-    {{"title", Sonde::Schema::property("string", "The new title.")}}, {"title"});
+    {{"title", Sonde::Schema::property(Sonde::JsonType::String, "The new title.")}}, {"title"});
 def.annotations = {{"destructiveHint", false}, {"idempotentHint", true}};
 
 mcp.addTool(def, [&report](const QJsonObject &args) {
@@ -293,10 +293,10 @@ debugging. For a release build, set them deliberately:
 | `maxSessions` | 32 | Connected clients at once | 2 to 4: one user rarely runs more agents than that |
 | `maxHttpConnections` | 32 | Open TCP connections | A few more than `maxSessions` |
 | `maxRequestBytes` | 4 MiB | One HTTP body or local-socket line | Just above your largest legitimate request; 64 KiB is plenty for most APIs |
-| `requestTimeoutMs` | 30 s | Time to send a whole HTTP request | Keep, or lower to 10 s |
+| `requestTimeout` | 30 s | Time to send a whole HTTP request | Keep, or lower to 10 s |
 | `maxConcurrentToolCalls` | 16 | Tool calls in progress per session | 2 to 4 |
-| `sessionIdleTimeoutMs` | 30 min | Sessions with no activity | Keep, or lower |
-| `guiResponseTimeoutMs` | 5 s | WorkerThread mode only: time for the main thread to start a call before it fails | Keep |
+| `sessionIdleTimeout` | 30 min | Sessions with no activity | Keep, or lower |
+| `guiResponseTimeout` | 5 s | WorkerThread mode only: time for the main thread to start a call before it fails | Keep |
 
 ```cpp
 Sonde::ServerLimits automationLimits()

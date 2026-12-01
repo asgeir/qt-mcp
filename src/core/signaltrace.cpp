@@ -642,10 +642,10 @@ ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
     TraceOptions options;
     const QString spec = args.value(QStringLiteral("object")).toString();
     if (spec != QLatin1String("all")) {
-        QString error;
-        options.root = find(spec, &error);
-        if (!options.root)
-            return ToolResult::error(error);
+        const auto root = find(spec);
+        if (!root)
+            return ToolResult::error(root.error().message);
+        options.root = *root;
     }
     if (args.contains(QStringLiteral("depth")))
         options.maxDepth = std::max(0, args.value(QStringLiteral("depth")).toInt());
@@ -746,24 +746,24 @@ void installSignalTraceTools(Server &server, EventSource *events)
     trace.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string",
+                      Schema::property(JsonType::String,
                                        QStringLiteral("Object spec of the root, or 'all'.")) },
                     { QStringLiteral("depth"),
-                      Schema::property("integer",
+                      Schema::property(JsonType::Integer,
                                        QStringLiteral("How many levels below the root (default: "
                                                       "all; 0 is the root alone).")) },
                     { QStringLiteral("signals"),
-                      Schema::property("string",
+                      Schema::property(JsonType::String,
                                        QStringLiteral("Only signals whose name matches this "
                                                       "regular expression, e.g. "
                                                       "'clicked|.*Changed'.")) },
                     { QStringLiteral("exclude"),
-                      Schema::property("string",
+                      Schema::property(JsonType::String,
                                        QStringLiteral("Leave out signals whose name matches "
                                                       "this regular expression.")) },
                     { QStringLiteral("durationMs"),
                       Schema::property(
-                              "integer",
+                              JsonType::Integer,
                               QStringLiteral("Ends by itself after this (default %1, at most %2).")
                                       .arg(kDefaultDurationMs)
                                       .arg(kMaxDurationMs)) },
@@ -782,7 +782,7 @@ void installSignalTraceTools(Server &server, EventSource *events)
             "the summary again.");
     stop.inputSchema = Schema::object(
             { { QStringLiteral("trace"),
-                Schema::property("integer",
+                Schema::property(JsonType::Integer,
                                  QStringLiteral("Trace id from signal_trace_start.")) } },
             { QStringLiteral("trace") });
     server.addTool(stop,

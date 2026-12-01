@@ -3,6 +3,71 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## Unreleased, for 0.9.0
+
+The C++ API as 1.0 will have it (design
+[0031](notes/design/0031-public-api-for-1-0.md)). Code that uses Sonde beyond
+`Server`, the tool installers and `ToolResult` needs changes: the table says
+what each was and is. 1.0 follows straight after, without the one name 0.9
+keeps for old code (`ServerThreading::GuiThread`). From 1.0 on, the API stays
+source compatible within a major version ([Stability](notes/guide/using.md#stability)).
+
+### Upgrading from 0.8
+
+| What | 0.8 | 0.9 |
+|------|-----|-----|
+| Finding an object | `QObject *o = ObjectTree::find(spec, &error); if (!o) ...` | `const auto o = ObjectTree::find(spec); if (!o) ... o.error().message; *o` |
+| Converting JSON | `QVariant v; if (!ObjectTree::jsonToVariant(json, type, &v, &error)) ...` | `const auto v = ObjectTree::jsonToVariant(json, type); if (!v) ... v.error().message; *v` |
+| Finding a window | `QWindow *w = Gui::findWindow(spec, &error);` | `const auto w = Gui::findWindow(spec);` (an `Expected<QWindow *>`) |
+| Grabbing a window | `QImage i = Gui::grabWindow(w, &error); if (i.isNull()) ...` | `const auto i = Gui::grabWindow(w); if (!i) ... i.error().message` |
+| Where an object is | `QWindow *w; QRectF r; if (Gui::objectGeometry(o, &w, &r)) ...` | `if (const auto where = Gui::objectGeometry(o)) { const auto [w, r] = *where; ... }` |
+| Where a cell is | `Gui::cellGeometry(view, index, true, &w, &r)` | `Gui::cellGeometry(view, index, ScrollToCell::Yes)`, an `Expected<ScreenRect>` |
+| Layout and overflow facts | `Gui::layoutInfo()` returned `std::optional`; `Gui::overflowFacts()` an empty struct if none | Both return `Expected`, with why there are none |
+| The object for a window | `Gui::objectForWindow(w)` could be `nullptr`, meaning the window itself | Never `nullptr`: the window itself then |
+| Your own `GuiIntegration` | Hooks returned `bool`, `nullptr` or `std::nullopt` for "not handled", with out-parameters | Hooks return `Expected<T>`: `notHandled()` if the object isn't yours, `failure("why")` if it is but you can't answer, or the value. `cellGeometry` takes a `ScrollToCell` |
+| Schema types | `Schema::property("string", ...)` | `Schema::property(JsonType::String, ...)` |
+| Event source descriptions | `auto *s = new EventSource("net"); s->setDescription("...");` | `new EventSource("net", "...")` (the setter is gone) |
+| Choosing the threading | `Server mcp; mcp.setThreading(ServerThreading::WorkerThread);` | `Server mcp(ServerThreading::WorkerThread);` (the setter is gone) |
+| The default threading | `ServerThreading::GuiThread` | `ServerThreading::ServerThread` (`GuiThread` is deprecated, and goes in 1.0) |
+| Timeouts | `limits.requestTimeoutMs = 10000;`, `sessionIdleTimeoutMs`, `guiResponseTimeoutMs` | `limits.requestTimeout = 10s;`, `sessionIdleTimeout`, `guiResponseTimeout`, as `std::chrono::milliseconds` |
+| Stall threshold | `new StallEventSource(250)`; `threshold()` an `int` | `new StallEventSource(250ms)`; `threshold()` a `std::chrono::milliseconds` |
+| `app_status`'s `threading` field | `"GuiThread"` | `"ServerThread"` |
+
+### Added
+
+- **`<sonde/version.h>`:** `SONDE_VERSION_STR`, `SONDE_VERSION` and
+  `SONDE_VERSION_CHECK()` for `#if`, and `Sonde::version()` for the version
+  linked.
+- **Deprecation:** `SONDE_DEPRECATED()`, `SONDE_DEPRECATED_SINCE()` and
+  `SONDE_DISABLE_DEPRECATED_BEFORE`, as Qt's macros of the same names.
+- **`Sonde::Expected`, `Unexpected` and `Error`** (`<sonde/expected.h>`):
+  results that are a value or an error, with the part of C++23's
+  `std::expected` interface code is likely to use, so that code written for
+  them also compiles with `std::expected`.
+- **Stability:** what 1.x will keep the same, in
+  [using.md](notes/guide/using.md#stability).
+
+### Changed
+
+- **Misuse is reported loudly.** Calling a `Server` function off the
+  server's thread, or an `ObjectTree::` or `Gui::` function off the GUI
+  thread, prints a `qCritical()` that says what to do instead, and asserts
+  in debug builds. So does calling `installQuickIntegration()` before the
+  application object exists, or after a QML engine was created, which leaves
+  `qml_binding` with C++ properties only.
+- **Errors say more.** `Gui::objectGeometry()` and the integrations say why
+  an object has no geometry ("is hidden", "has no window yet"), and
+  `Gui::findWindow()` passes that on.
+- **Headers include less.** `Server`, the event sources and `ToolResult`
+  keep their members behind a private part, so `stalleventsource.h` no
+  longer includes `QTimer` and `QElapsedTimer`, and `server.h` names no
+  implementation classes.
+
+### Removed
+
+- **`tools/sonde`,** the Python stub that ran the built `sonde` in 0.8. Use
+  `<build>/sonde`.
+
 ## 0.8.0 (2026-12-01)
 
 ### Added

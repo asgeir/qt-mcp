@@ -75,22 +75,39 @@ QJsonObject initializeParams()
 
 } // namespace
 
-TEST(Threading, ModeIsChosenBeforeListening)
+TEST(Threading, ModeIsChosenWhenTheServerIsCreated)
 {
-    Server s;
-    ASSERT_TRUE(s.setThreading(ServerThreading::WorkerThread));
+    Server s(ServerThreading::WorkerThread);
     EXPECT_EQ(s.threading(), ServerThreading::WorkerThread);
     ASSERT_TRUE(s.listenLocal(uniqueName(QStringLiteral("mode"))));
-    EXPECT_FALSE(s.setThreading(ServerThreading::GuiThread)); // too late
     EXPECT_EQ(s.threading(), ServerThreading::WorkerThread);
     EXPECT_TRUE(s.isListeningLocal());
     EXPECT_FALSE(s.localServerName().isEmpty());
 }
 
+TEST(Threading, GuiThreadIsADeprecatedNameForServerThread)
+{
+    QT_WARNING_PUSH
+    QT_WARNING_DISABLE_DEPRECATED
+    EXPECT_EQ(ServerThreading::GuiThread, ServerThreading::ServerThread);
+    QT_WARNING_POP
+}
+
+TEST(Threading, AnExplicitModeOverridesTheEnvironment)
+{
+    qputenv("SONDE_THREADED", "1");
+    const Server fromEnvironment;
+    const Server explicitly(ServerThreading::ServerThread);
+    qunsetenv("SONDE_THREADED");
+    const Server unset;
+    EXPECT_EQ(fromEnvironment.threading(), ServerThreading::WorkerThread);
+    EXPECT_EQ(explicitly.threading(), ServerThreading::ServerThread);
+    EXPECT_EQ(unset.threading(), ServerThreading::ServerThread);
+}
+
 TEST(Threading, TheProtocolAnswersWhileTheMainThreadIsBlocked)
 {
-    Server s;
-    s.setThreading(ServerThreading::WorkerThread);
+    Server s(ServerThreading::WorkerThread);
     const QString name = uniqueName(QStringLiteral("blocked"));
     ASSERT_TRUE(s.listenLocal(name));
 
@@ -119,8 +136,7 @@ TEST(Threading, TheProtocolAnswersWhileTheMainThreadIsBlocked)
 
 TEST(Threading, HandlersReadersAndSignalsRunOnTheMainThread)
 {
-    Server s;
-    s.setThreading(ServerThreading::WorkerThread);
+    Server s(ServerThreading::WorkerThread);
     QThread *mainThread = QThread::currentThread();
     QThread *toolThread = nullptr;
     QThread *readerThread = nullptr;
@@ -159,8 +175,7 @@ TEST(Threading, HandlersReadersAndSignalsRunOnTheMainThread)
 
 TEST(Threading, ACallMadeDuringABlockRunsOnceTheMainThreadIsBack)
 {
-    Server s;
-    s.setThreading(ServerThreading::WorkerThread);
+    Server s(ServerThreading::WorkerThread);
     ToolDefinition def;
     def.name = QStringLiteral("echo");
     s.addTool(def, [](const QJsonObject &) {
@@ -196,8 +211,7 @@ TEST(Threading, DestroyingTheServerRunsTheCancelCallbacksOfCallsInFlight)
     QThread *cancelThread = nullptr;
     ToolCall held; // outlives the server: dropping the last handle would answer the call instead
     {
-        Server s;
-        s.setThreading(ServerThreading::WorkerThread);
+        Server s(ServerThreading::WorkerThread);
         ToolDefinition def;
         def.name = QStringLiteral("hold");
         s.addAsyncTool(def, [&](const ToolCall &call) {
@@ -229,9 +243,8 @@ struct TimeoutServer
     /// @brief Sets it up and listens on a unique name.
     explicit TimeoutServer(int timeoutMs = 300)
     {
-        s.setThreading(ServerThreading::WorkerThread);
         ServerLimits l;
-        l.guiResponseTimeoutMs = timeoutMs;
+        l.guiResponseTimeout = std::chrono::milliseconds(timeoutMs);
         s.setLimits(l);
         installStateTools(s); // app_status
         ToolDefinition def;
@@ -261,7 +274,7 @@ struct TimeoutServer
         listening = s.listenLocal(name);
     }
 
-    Server s; ///< The server.
+    Server s{ ServerThreading::WorkerThread }; ///< The server.
     QString name; ///< Its socket name.
     bool listening = false; ///< Whether listenLocal() worked.
     std::atomic<int> ran = 0; ///< Runs of "echo".
@@ -388,10 +401,9 @@ TEST(Threading, AppStatusReportsABlockWhileItLasts)
                         .toBool());
 }
 
-TEST(Threading, AppStatusInGuiThreadModeSaysSo)
+TEST(Threading, AppStatusInServerThreadModeSaysSo)
 {
-    Server s;
-    s.setThreading(ServerThreading::GuiThread);
+    Server s(ServerThreading::ServerThread);
     installStateTools(s);
     const QString name = uniqueName(QStringLiteral("guistatus"));
     ASSERT_TRUE(s.listenLocal(name));
@@ -399,7 +411,7 @@ TEST(Threading, AppStatusInGuiThreadModeSaysSo)
     c.initialize();
     const QJsonObject r = c.callTool(QStringLiteral("app_status"));
     const QJsonObject status = r.value(QStringLiteral("structuredContent")).toObject();
-    EXPECT_EQ(status.value(QStringLiteral("threading")).toString(), QStringLiteral("GuiThread"));
+    EXPECT_EQ(status.value(QStringLiteral("threading")).toString(), QStringLiteral("ServerThread"));
     EXPECT_TRUE(status.value(QStringLiteral("mainThreadResponding")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("SONDE_THREADED=1")))
             << resultText(r).toStdString();
@@ -415,18 +427,17 @@ struct EventServer
     /// @brief Sets it up and listens on a unique name.
     EventServer()
     {
-        s.setThreading(ServerThreading::WorkerThread);
         installStateTools(s); // app_status
         s.addEventSource(net);
         s.addEventSource(log);
-        s.addEventSource(new StallEventSource(150));
+        s.addEventSource(new StallEventSource(std::chrono::milliseconds(150)));
         name = uniqueName(QStringLiteral("events"));
         // Listen only after the sources above exist, so not in an initializer.
         // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer)
         listening = s.listenLocal(name);
     }
 
-    Server s; ///< The server.
+    Server s{ ServerThreading::WorkerThread }; ///< The server.
     EventSource *net = new EventSource(QStringLiteral("net")); ///< Emitted from other threads.
     LogEventSource *log = new LogEventSource; ///< The Qt log.
     QString name; ///< Its socket name.
@@ -531,7 +542,7 @@ TEST(Threading, AppStatusListsTheLastStalls)
 {
     Server s; // either mode
     installStateTools(s);
-    s.addEventSource(new StallEventSource(150));
+    s.addEventSource(new StallEventSource(std::chrono::milliseconds(150)));
     const QString name = uniqueName(QStringLiteral("stallstatus"));
     ASSERT_TRUE(s.listenLocal(name));
     spin(150);

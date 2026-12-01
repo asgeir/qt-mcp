@@ -3,6 +3,7 @@
 /// @file qmltemplatetrust.h
 /// @brief Asking the application's user to trust a QML template (design 0023).
 
+#include <sonde/global.h>
 #include <sonde/sonde_quick_export.h>
 
 #include <QtCore/QList>

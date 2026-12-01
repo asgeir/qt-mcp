@@ -1,0 +1,312 @@
+#pragma once
+
+/// @file expected.h
+/// @brief Sonde::Expected, Sonde::Unexpected and Sonde::Error: results that are a value or
+///        an error (design 0031).
+///
+/// C++17 has no std::expected, so Sonde has its own, with only the part of std::expected's
+/// interface that code is likely to use. Code written against it also compiles against
+/// std::expected, which a later major version of Sonde may make it an alias of:
+/// @code
+/// Sonde::Expected<QWindow *> window = Sonde::Gui::findWindow(u"Settings"_s);
+/// if (!window)
+///     return Sonde::ToolResult::error(window.error().message);
+/// (*window)->resize(800, 600);
+/// @endcode
+
+#include <sonde/global.h>
+
+#include <QtCore/QString>
+
+#include <optional>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
+namespace Sonde {
+
+/// @brief What kind of error an Error is.
+enum class ErrorKind {
+    /// It failed; Error::message says why.
+    Failed,
+    /// A GuiIntegration hook doesn't handle this object: ask the next integration. Only
+    /// hooks return it; the Sonde::Gui functions that ask them never do.
+    NotHandled,
+};
+
+/// @brief Why something failed.
+///
+/// A struct rather than a QString, so that it can get more fields, such as a code,
+/// without breaking code that uses it.
+struct Error
+{
+    QString message; ///< What went wrong, in a sentence for a person (or a model) to read.
+    ErrorKind kind = ErrorKind::Failed; ///< What kind of error it is.
+};
+
+/// @brief An error, to construct an Expected from, as std::unexpected.
+template <typename E>
+class Unexpected
+{
+public:
+    /// @brief Wraps @p error.
+    explicit Unexpected(E error) : m_error(std::move(error)) { }
+
+    /// @brief The error.
+    const E &error() const & noexcept { return m_error; }
+    /// @brief The error.
+    E &error() & noexcept { return m_error; }
+    /// @brief The error, moved out.
+    E &&error() && noexcept { return std::move(m_error); }
+
+private:
+    E m_error; ///< The error.
+};
+
+/// @brief Deduces the error type: `Unexpected(Error{ ... })`.
+template <typename E>
+Unexpected(E) -> Unexpected<E>;
+
+/// @brief A failure with @p message, to return as an Expected<T>.
+inline Unexpected<Error> failure(QString message)
+{
+    return Unexpected(Error{ std::move(message), ErrorKind::Failed });
+}
+
+/// @brief "Not handled, ask the next integration", for GuiIntegration hooks to return.
+inline Unexpected<Error> notHandled()
+{
+    return Unexpected(Error{ { }, ErrorKind::NotHandled });
+}
+
+namespace Detail {
+/// @brief Stops the program: value() or error() was asked of the wrong alternative.
+[[noreturn]] SONDE_CORE_EXPORT void badExpectedAccess(const char *what, const QString &message);
+} // namespace Detail
+
+/// @brief A value of type @p T, or an error of type @p E, as std::expected.
+///
+/// Converts to true if it holds a value. value() and operator* on an error, and error() on a
+/// value, are mistakes: value() stops the program with the error's message (std::expected
+/// throws), and the others assert.
+template <typename T, typename E = Error>
+class Expected
+{
+    static_assert(!std::is_reference_v<T> && !std::is_void_v<T>,
+                  "Expected<T&> doesn't exist; Expected<void> is specialised");
+
+public:
+    using value_type = T; ///< The value's type.
+    using error_type = E; ///< The error's type.
+
+    /// @brief A default-constructed value.
+    Expected() : m_v(std::in_place_index<0>) { }
+    /// @brief Holds @p value.
+    Expected(const T &value) : m_v(std::in_place_index<0>, value) { }
+    /// @brief Holds @p value.
+    Expected(T &&value) : m_v(std::in_place_index<0>, std::move(value)) { }
+    /// @brief Holds @p error's error.
+    template <typename G>
+    Expected(const Unexpected<G> &error) : m_v(std::in_place_index<1>, error.error())
+    {
+    }
+    /// @brief Holds @p error's error.
+    template <typename G>
+    Expected(Unexpected<G> &&error) : m_v(std::in_place_index<1>, std::move(error).error())
+    {
+    }
+
+    /// @brief Whether it holds a value.
+    bool has_value() const noexcept { return m_v.index() == 0; }
+    /// @brief Whether it holds a value.
+    explicit operator bool() const noexcept { return has_value(); }
+
+    /// @brief The value; stops the program if it holds an error.
+    const T &value() const &
+    {
+        check();
+        return std::get<0>(m_v);
+    }
+    /// @brief The value; stops the program if it holds an error.
+    T &value() &
+    {
+        check();
+        return std::get<0>(m_v);
+    }
+    /// @brief The value, moved out; stops the program if it holds an error.
+    T &&value() &&
+    {
+        check();
+        return std::get<0>(std::move(m_v));
+    }
+
+    /// @brief The error; it must hold one.
+    const E &error() const &
+    {
+        Q_ASSERT_X(!has_value(), "Sonde::Expected::error()", "it holds a value");
+        return *std::get_if<1>(&m_v);
+    }
+    /// @brief The error; it must hold one.
+    E &error() &
+    {
+        Q_ASSERT_X(!has_value(), "Sonde::Expected::error()", "it holds a value");
+        return *std::get_if<1>(&m_v);
+    }
+    /// @brief The error, moved out; it must hold one.
+    E &&error() &&
+    {
+        Q_ASSERT_X(!has_value(), "Sonde::Expected::error()", "it holds a value");
+        return std::move(*std::get_if<1>(&m_v));
+    }
+
+    /// @brief The value; it must hold one.
+    const T &operator*() const & { return *valuePointer(); }
+    /// @brief The value; it must hold one.
+    T &operator*() & { return *valuePointer(); }
+    /// @brief The value, moved out; it must hold one.
+    T &&operator*() && { return std::move(*valuePointer()); }
+    /// @brief The value's members; it must hold one.
+    const T *operator->() const { return valuePointer(); }
+    /// @brief The value's members; it must hold one.
+    T *operator->() { return valuePointer(); }
+
+    /// @brief The value, or @p fallback if it holds an error.
+    template <typename U>
+    T value_or(U &&fallback) const &
+    {
+        return has_value() ? std::get<0>(m_v) : static_cast<T>(std::forward<U>(fallback));
+    }
+    /// @brief The value moved out, or @p fallback if it holds an error.
+    template <typename U>
+    T value_or(U &&fallback) &&
+    {
+        return has_value() ? std::get<0>(std::move(m_v))
+                           : static_cast<T>(std::forward<U>(fallback));
+    }
+
+private:
+    /// @brief Stops the program if it holds an error.
+    void check() const
+    {
+        if (!has_value())
+            Detail::badExpectedAccess("Sonde::Expected::value()", messageOf(*std::get_if<1>(&m_v)));
+    }
+    /// @brief The value, asserting that there is one.
+    const T *valuePointer() const
+    {
+        Q_ASSERT_X(has_value(), "Sonde::Expected::operator*", "it holds an error");
+        return std::get_if<0>(&m_v);
+    }
+    /// @brief The value, asserting that there is one.
+    T *valuePointer()
+    {
+        Q_ASSERT_X(has_value(), "Sonde::Expected::operator*", "it holds an error");
+        return std::get_if<0>(&m_v);
+    }
+    /// @brief The message of an Error, for badExpectedAccess(); other error types have none.
+    template <typename G>
+    static QString messageOf(const G &error)
+    {
+        if constexpr (std::is_same_v<G, Error>) {
+            return error.message;
+        } else {
+            Q_UNUSED(error);
+            return { };
+        }
+    }
+
+    std::variant<T, E> m_v; ///< The value (index 0) or the error (index 1).
+};
+
+/// @brief Whether @p e holds a value equal to @p value, as std::expected's operator==.
+template <typename T, typename E, typename U>
+bool operator==(const Expected<T, E> &e, const U &value)
+{
+    return e.has_value() && *e == value;
+}
+/// @brief Whether @p e holds a value equal to @p value.
+template <typename T, typename E, typename U>
+bool operator==(const U &value, const Expected<T, E> &e)
+{
+    return e == value;
+}
+/// @brief Whether @p e doesn't hold a value equal to @p value.
+template <typename T, typename E, typename U>
+bool operator!=(const Expected<T, E> &e, const U &value)
+{
+    return !(e == value);
+}
+/// @brief Whether @p e doesn't hold a value equal to @p value.
+template <typename T, typename E, typename U>
+bool operator!=(const U &value, const Expected<T, E> &e)
+{
+    return !(e == value);
+}
+
+/// @brief Success, or an error of type @p E, as std::expected<void, E>.
+template <typename E>
+class Expected<void, E>
+{
+public:
+    using value_type = void; ///< There is no value.
+    using error_type = E; ///< The error's type.
+
+    /// @brief Success.
+    Expected() = default;
+    /// @brief Holds @p error's error.
+    template <typename G>
+    Expected(const Unexpected<G> &error) : m_error(error.error())
+    {
+    }
+    /// @brief Holds @p error's error.
+    template <typename G>
+    Expected(Unexpected<G> &&error) : m_error(std::move(error).error())
+    {
+    }
+
+    /// @brief Whether it succeeded.
+    bool has_value() const noexcept { return !m_error.has_value(); }
+    /// @brief Whether it succeeded.
+    explicit operator bool() const noexcept { return has_value(); }
+
+    /// @brief Nothing; stops the program if it holds an error.
+    void value() const
+    {
+        if (m_error) {
+            if constexpr (std::is_same_v<E, Error>) {
+                Detail::badExpectedAccess("Sonde::Expected<void>::value()", m_error->message);
+            } else {
+                Detail::badExpectedAccess("Sonde::Expected<void>::value()", { });
+            }
+        }
+    }
+    /// @brief Nothing; it must have succeeded.
+    void operator*() const noexcept
+    {
+        Q_ASSERT_X(has_value(), "Sonde::Expected<void>::operator*", "it holds an error");
+    }
+
+    /// @brief The error; it must hold one.
+    const E &error() const &
+    {
+        Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
+        return *m_error;
+    }
+    /// @brief The error; it must hold one.
+    E &error() &
+    {
+        Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
+        return *m_error;
+    }
+    /// @brief The error, moved out; it must hold one.
+    E &&error() &&
+    {
+        Q_ASSERT_X(!has_value(), "Sonde::Expected<void>::error()", "it succeeded");
+        return std::move(*m_error);
+    }
+
+private:
+    std::optional<E> m_error; ///< The error, if it failed.
+};
+
+} // namespace Sonde

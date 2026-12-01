@@ -3,6 +3,8 @@
 
 #include <sonde/objecttree.h>
 
+#include "threadcheck_p.h"
+
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -62,21 +64,25 @@ constexpr int kMaxSearchNodes = 200000;
 
 void addRootsProvider(const QString &key, RootsProvider provider)
 {
+    SONDE_CHECK_GUI_THREAD();
     upsert(registry().roots, key, std::move(provider));
 }
 
 void addChildrenProvider(const QString &key, ChildrenProvider provider)
 {
+    SONDE_CHECK_GUI_THREAD();
     upsert(registry().children, key, std::move(provider));
 }
 
 void addInspectProvider(const QString &key, InspectProvider provider)
 {
+    SONDE_CHECK_GUI_THREAD();
     upsert(registry().inspect, key, std::move(provider));
 }
 
 QStringList inspectLines(const QObject *object)
 {
+    SONDE_CHECK_GUI_THREAD();
     QStringList lines;
     for (const auto &[key, provider] : std::as_const(registry().inspect)) {
         Q_UNUSED(key);
@@ -87,6 +93,7 @@ QStringList inspectLines(const QObject *object)
 
 QObjectList roots()
 {
+    SONDE_CHECK_GUI_THREAD();
     QObjectList out;
     for (const auto &[key, provider] : std::as_const(registry().roots)) {
         Q_UNUSED(key);
@@ -102,6 +109,7 @@ QObjectList roots()
 
 QObjectList children(QObject *object)
 {
+    SONDE_CHECK_GUI_THREAD();
     for (const auto &[key, provider] : std::as_const(registry().children)) {
         Q_UNUSED(key);
         if (auto list = provider(object))
@@ -139,6 +147,7 @@ static bool walk(const QObjectList &start, Visit visit)
 
 bool contains(const QObject *object)
 {
+    SONDE_CHECK_GUI_THREAD();
     if (!object)
         return false;
     return walk(roots(), [object](QObject *o) { return o == object; });
@@ -276,8 +285,12 @@ std::optional<QMetaEnum> metaEnumFor(QMetaType type)
 
 } // namespace
 
-QObject *find(const QString &spec, QString *errorMessage)
+namespace {
+
+/// @brief find(), writing why nothing matched to @p errorMessage.
+QObject *findObject(const QString &spec, QString *errorMessage)
 {
+    SONDE_CHECK_GUI_THREAD();
     const QString trimmed = spec.trimmed();
     if (trimmed.isEmpty()) {
         if (errorMessage)
@@ -337,8 +350,19 @@ QObject *find(const QString &spec, QString *errorMessage)
     return current;
 }
 
+} // namespace
+
+Expected<QObject *> find(const QString &spec)
+{
+    QString error;
+    if (QObject *o = findObject(spec, &error))
+        return o;
+    return failure(error);
+}
+
 QString describeBrief(const QObject *o)
 {
+    SONDE_CHECK_GUI_THREAD();
     QString s = idFor(o) + QLatin1Char(' ') + QString::fromLatin1(o->metaObject()->className());
     if (!o->objectName().isEmpty())
         s += QLatin1Char('#') + o->objectName();
@@ -347,6 +371,7 @@ QString describeBrief(const QObject *o)
 
 QString describe(const QObject *o)
 {
+    SONDE_CHECK_GUI_THREAD();
     QString s = describeBrief(o);
 
     static constexpr std::array<const char *, 5> interesting{ "text", "title", "windowTitle",
@@ -532,6 +557,8 @@ QJsonValue variantToJson(const QVariant &v)
 
 namespace {
 
+bool convertJson(const QJsonValue &json, QMetaType type, QVariant *out, QString *error);
+
 /// @brief jsonToVariant() for a gadget: a default-constructed @p type with each key of @p json written to
 ///        the property of that name. Read-only properties are skipped, so what variantToJson() gives can
 ///        be passed back; a key that names no property is an error.
@@ -556,7 +583,7 @@ bool jsonToGadget(const QJsonObject &json, QMetaType type, QVariant *out, QStrin
         if (!p.isWritable())
             continue;
         QVariant value;
-        if (!jsonToVariant(it.value(), p.metaType(), &value, error))
+        if (!convertJson(it.value(), p.metaType(), &value, error))
             return false;
         p.writeOnGadget(gadget.data(), std::move(value));
     }
@@ -671,7 +698,7 @@ bool jsonToObjectPointer(const QJsonValue &json, QMetaType type, QVariant *out, 
         *out = QVariant(type, nullptr);
         return true;
     }
-    QObject *target = find(json.toString(), error);
+    QObject *target = findObject(json.toString(), error);
     if (!target)
         return false;
     QVariant v = QVariant::fromValue(target);
@@ -684,9 +711,8 @@ bool jsonToObjectPointer(const QJsonValue &json, QMetaType type, QVariant *out, 
     return true;
 }
 
-} // namespace
-
-bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
+/// @brief jsonToVariant(), writing the value to @p out and why it failed to @p error.
+bool convertJson(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
 {
     if (type.id() == QMetaType::QVariant) {
         *out = json.toVariant();
@@ -711,6 +737,17 @@ bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out, QStrin
     }
     *out = std::move(v);
     return true;
+}
+
+} // namespace
+
+Expected<QVariant> jsonToVariant(const QJsonValue &json, QMetaType type)
+{
+    QVariant value;
+    QString error;
+    if (convertJson(json, type, &value, &error))
+        return value;
+    return failure(error);
 }
 
 } // namespace Sonde::ObjectTree

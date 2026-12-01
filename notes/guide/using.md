@@ -91,8 +91,9 @@ Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to kno
 - **Find Qt first.** Sonde's package then finds the same Qt for its
   components, and checks it is at least the version Sonde was built with:
   Sonde built against Qt 6.12 can't be used with Qt 6.8.
-- **The version you ask for must match the minor version** (`0.8` finds
-  0.8.x, not 0.9). Until 1.0, a minor release may change the API.
+- **The version you ask for must match the minor version** (`0.9` finds
+  0.9.x, not 0.10): the binary interface may change between minor versions.
+  What stays the same is in [Stability](#stability).
 - **On Windows, install a Debug and a Release build into the same prefix.**
   MSVC can't link a debug library into a release application, so Debug
   libraries are named with a `d` (`SondeCored.lib`), as Qt's are, and CMake
@@ -239,16 +240,16 @@ and the IDE templates use it; see
 
 **Threads.** By default, Sonde runs on the thread that owns the `Server`. So
 when that thread is blocked (a long computation, a synchronous call, a
-deadlock), clients get no answer at all. Call
-`mcp.setThreading(Sonde::ServerThreading::WorkerThread)` before listening,
-or set `SONDE_THREADED=1`, and the transports and the protocol move to a
-worker thread called "sonde-io":
+deadlock), clients get no answer at all. Create the server with
+`Sonde::Server mcp(Sonde::ServerThreading::WorkerThread)`, or set
+`SONDE_THREADED=1`, and the transports and the protocol move to a worker
+thread called "sonde-io":
 - `ping`, `initialize` and `tools/list` keep answering while your thread is
   blocked.
 - Tool handlers, resource readers and cancel callbacks still run on the
   `Server`'s thread, so your tools need no changes.
 - A tool call made during a block waits. If your thread doesn't start it
-  within 5 s (`ServerLimits::guiResponseTimeoutMs`), the call fails with an
+  within 5 s (`ServerLimits::guiResponseTimeout`), the call fails with an
   error that says the main thread seems blocked, and the handler never runs.
   A call that started in time may take as long as it needs. Resource reads
   work the same way.
@@ -1103,7 +1104,7 @@ def.name = QStringLiteral("document_stats");
 def.title = QStringLiteral("Document statistics");
 def.description = QStringLiteral("Word and page count of the open document.");
 def.inputSchema = Sonde::Schema::object({   // #include <sonde/schema.h>
-    {"includeHidden", Sonde::Schema::property("boolean", "Count hidden text too (default false).")},
+    {"includeHidden", Sonde::Schema::property(Sonde::JsonType::Boolean, "Count hidden text too (default false).")},
 });
 def.annotations = QJsonObject{{"readOnlyHint", true}};
 
@@ -1211,8 +1212,8 @@ agent to be able to read or wait for, such as network requests, database
 queries or state changes:
 
 ```cpp
-auto *net = new Sonde::EventSource(QStringLiteral("network"));
-net->setDescription(QStringLiteral("HTTP requests made by the app"));
+auto *net = new Sonde::EventSource(QStringLiteral("network"),
+                                   QStringLiteral("HTTP requests made by the app"));
 mcp.addEventSource(net);   // the server takes ownership
 
 // Anywhere, from any thread:
@@ -1242,7 +1243,7 @@ optional.
 | `SONDE_HTTP` | `listenFromEnvironment()` | Listen for HTTP on a port, or `host:port`; `{instance}` picks a port for this build ([Step 3](#step-3-switch-it-on)) |
 | `SONDE_LOCAL` | `listenFromEnvironment()` | Listen on a local socket with this name; may contain `{instance}` ([Step 3](#step-3-switch-it-on)) |
 | `SONDE_TOKEN` | `listenFromEnvironment()` | Require `Authorization: Bearer <token>` on HTTP requests ([Security](#security)) |
-| `SONDE_THREADED` | every `Server` | `1`: start in WorkerThread mode, as `setThreading(WorkerThread)` does ([Step 3](#step-3-switch-it-on)) |
+| `SONDE_THREADED` | every `Server` created without a threading argument | `1`: start in WorkerThread mode, as `Server(ServerThreading::WorkerThread)` does ([Step 3](#step-3-switch-it-on)) |
 | `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](#native-dialogs)) |
 | `SONDE_QML_DEBUG` | `Sonde::Quick` | `0`, `off`, `false` or `no`: don't start the QML debug service `qml_binding` uses ([qml_binding](#is-it-still-bound-qml_binding)) |
 | `SONDE_QML_LIBRARY` | `Sonde::Quick` | The project's QML template library, instead of the `.sonde/qml/` found above the executable or working directory ([templates](#saved-windows-templates)) |
@@ -1270,6 +1271,46 @@ none: it takes the socket name as an argument.
 | `SONDE_CHAOS_SEED`, `SONDE_CHAOS_STEPS` | the chaos test | The seed, and how many steps a run takes ([the chaos test](developing.md#the-chaos-test)) |
 | `SONDE_CHAOS_CONTAINER`, `SONDE_CHAOS_OUT` | the chaos test | Set by its image: the marker that it runs in its container, and where failure logs go |
 
+## Stability
+
+From 1.0, Sonde keeps these promises within a major version (design
+[0031](../design/0031-public-api-for-1-0.md)). Until 1.0, a minor release may
+still change anything, and the changelog says how to move to it.
+
+- **Your C++ code keeps building.** Code that builds with 1.0 builds with
+  every 1.x, without new warnings unless it uses something deprecated. A
+  minor release may deprecate something, with `[[deprecated]]` and a note that
+  says what to use instead; it is removed only in the next major version.
+  Define `SONDE_DISABLE_DEPRECATED_BEFORE` (for example to
+  `SONDE_VERSION_CHECK(1, 2, 0)`) to remove what was deprecated up to that
+  version from the headers, and check that your code doesn't use it.
+- **Rebuild for a new minor version.** The binary interface stays the same
+  only within a minor version (1.2.0 to 1.2.5, not 1.2 to 1.3), so the
+  package only finds the minor version you ask for.
+- **Structs only grow at the end.** `ToolDefinition`, `ServerLimits`,
+  `Event` and the other plain structs may get new fields after the existing
+  ones, with defaults that keep the old behaviour, so code that fills them
+  in by position keeps working.
+- **`GuiIntegration` may get new hooks,** always with a "not handled"
+  default, so an integration written for 1.0 still builds.
+- **The tools:** no tool or argument is renamed or removed. New tools,
+  optional arguments and `structuredContent` fields may be added. Tool
+  descriptions and text output are written for models, and may change in any
+  release.
+- **The `sonde` command, the files in `.sonde/`, the environment variables
+  and the CMake package:** no command, option, file, key, variable or target
+  is renamed or removed, and a file written by 1.0 is read by every 1.x.
+  Text output and error messages may change; scripts should use exit
+  statuses, and `--json` where there is one.
+- **Not promised:** the wording of human-readable text (such as
+  `ObjectTree::describe()` and `Event::toLine()`), anything in a `_p.h`
+  header or a `*Private` class, and the wire protocol beyond what MCP
+  specifies.
+
+`<sonde/version.h>` has the version the headers are: `SONDE_VERSION_STR`,
+and `SONDE_VERSION`, to compare with `SONDE_VERSION_CHECK(major, minor,
+patch)` in an `#if`. `Sonde::version()` is the version linked.
+
 ## Security
 
 Sonde is a remote control for your process. `object_set` and
@@ -1295,10 +1336,13 @@ What Sonde does to protect you:
   | `maxSessions` | 32 |
   | `maxHttpConnections` | 32 |
   | `maxRequestBytes` | 4 MiB |
-  | `requestTimeoutMs` | 30 000 (30 s to send a whole HTTP request) |
+  | `requestTimeout` | 30 s, to send a whole HTTP request |
   | `maxConcurrentToolCalls` | 16 per session |
-  | `sessionIdleTimeoutMs` | 1 800 000 (30 min) |
-  | `guiResponseTimeoutMs` | 5 000 (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
+  | `sessionIdleTimeout` | 30 min |
+  | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
+
+  The times are `std::chrono::milliseconds`: `limits.requestTimeout = 10s;`
+  with `using namespace std::chrono_literals;`.
 
 What you should do:
 
@@ -1335,7 +1379,7 @@ The client must call `initialize` first and send the `Mcp-Session-Id` it gets
 back on every later request. Sessions end on `DELETE /mcp`, when the server
 closes, or after 30 minutes without activity (unless the client has a
 notification stream open; change the time with
-`ServerLimits::sessionIdleTimeoutMs`).
+`ServerLimits::sessionIdleTimeout`).
 
 **Requests fail with 503 "Too many sessions" or "Too many connections", or a
 tool says "Too many tool calls in progress".**
@@ -1348,7 +1392,7 @@ The server runs in WorkerThread mode and your GUI thread didn't start the
 call in time: it is busy or blocked. Call `app_status` to see how long it has
 been blocked, and read the `stalls` events once it recovers to see how long
 the block lasted. If the application does long work on its GUI thread on
-purpose, raise `ServerLimits::guiResponseTimeoutMs`, or set it to 0 to wait
+purpose, raise `ServerLimits::guiResponseTimeout`, or set it to 0 to wait
 forever.
 
 **Clicks or keys seem to do nothing.**

@@ -3,6 +3,7 @@
 /// @file quickintegration.h
 /// @brief Qt Quick support for the GUI tools.
 
+#include <sonde/global.h>
 #include <sonde/sonde_quick_export.h>
 
 namespace Sonde {

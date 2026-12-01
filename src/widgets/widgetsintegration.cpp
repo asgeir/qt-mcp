@@ -127,70 +127,88 @@ class WidgetsIntegration : public GuiIntegration
 public:
     QString name() const override { return QStringLiteral("widgets"); }
 
-    std::optional<QImage> grabWindow(QWindow *window) override
+    Expected<QImage> grabWindow(QWindow *window) override
     {
         QWidget *w = widgetForWindow(window);
         if (!w)
-            return std::nullopt;
+            return notHandled();
         return w->grab().toImage();
     }
 
-    bool objectGeometry(QObject *object, QWindow **window, QRectF *rect) override
+    Expected<ScreenRect> objectGeometry(QObject *object) override
     {
         const auto *w = qobject_cast<QWidget *>(object);
         if (!w)
-            return false;
+            return notHandled();
         const QWidget *top = w->window();
         QWindow *handle = top->windowHandle();
-        if (!handle || !w->isVisible())
-            return false;
-        *window = handle;
-        *rect = QRectF(QPointF(w->mapTo(top, QPoint(0, 0))), QSizeF(w->size()));
-        return true;
+        if (!w->isVisible())
+            return failure(QStringLiteral("%1 is hidden").arg(ObjectTree::describeBrief(w)));
+        if (!handle) {
+            return failure(
+                    QStringLiteral("%1 has no window yet").arg(ObjectTree::describeBrief(w)));
+        }
+        return ScreenRect{ handle,
+                           QRectF(QPointF(w->mapTo(top, QPoint(0, 0))), QSizeF(w->size())) };
     }
 
-    QObject *objectForWindow(QWindow *window) override { return widgetForWindow(window); }
+    Expected<QObject *> objectForWindow(QWindow *window) override
+    {
+        if (QWidget *w = widgetForWindow(window))
+            return w;
+        return notHandled();
+    }
 
-    QObject *objectAt(QWindow *window, const QPointF &pos) override
+    Expected<QObject *> objectAt(QWindow *window, const QPointF &pos) override
     {
         QWidget *top = widgetForWindow(window);
         if (!top)
-            return nullptr;
+            return notHandled();
         QWidget *child = top->childAt(pos.toPoint());
         return child ? child : top;
     }
 
-    QAbstractItemModel *model(QObject *object) override
+    Expected<QAbstractItemModel *> model(QObject *object) override
     {
         if (const auto *view = qobject_cast<QAbstractItemView *>(object))
             return view->model();
         if (const auto *combo = qobject_cast<QComboBox *>(object))
             return combo->model();
-        return nullptr;
+        return notHandled();
     }
 
-    bool cellGeometry(QObject *object, const QModelIndex &index, bool scroll, QWindow **window,
-                      QRectF *rect) override
+    Expected<ScreenRect> cellGeometry(QObject *object, const QModelIndex &index,
+                                      ScrollToCell scroll) override
     {
         auto *view = qobject_cast<QAbstractItemView *>(object);
-        if (!view || !index.isValid() || index.model() != view->model() || !view->isVisible())
-            return false;
-        if (scroll)
+        if (!view)
+            return notHandled();
+        if (!index.isValid() || index.model() != view->model()) {
+            return failure(QStringLiteral("The cell isn't in the model %1 shows")
+                                   .arg(ObjectTree::describeBrief(view)));
+        }
+        if (!view->isVisible())
+            return failure(QStringLiteral("%1 is hidden").arg(ObjectTree::describeBrief(view)));
+        if (scroll == ScrollToCell::Yes)
             view->scrollTo(index);
         const QRect cell = view->visualRect(index).intersected(view->viewport()->rect());
         const QWidget *top = view->window();
-        if (cell.isEmpty() || !top->windowHandle())
-            return false;
-        *window = top->windowHandle();
-        *rect = QRectF(QRect(view->viewport()->mapTo(top, cell.topLeft()), cell.size()));
-        return true;
+        if (cell.isEmpty() || !top->windowHandle()) {
+            return failure(QStringLiteral("%1 doesn't show the cell (collapsed, filtered out, or "
+                                          "scrolled away)")
+                                   .arg(ObjectTree::describeBrief(view)));
+        }
+        return ScreenRect{
+            top->windowHandle(),
+            QRectF(QRect(view->viewport()->mapTo(top, cell.topLeft()), cell.size())),
+        };
     }
 
-    std::optional<QJsonObject> layoutInfo(QObject *object) override
+    Expected<QJsonObject> layoutInfo(QObject *object) override
     {
         const auto *w = qobject_cast<QWidget *>(object);
         if (!w)
-            return std::nullopt;
+            return notHandled();
         const QSizePolicy p = w->sizePolicy();
         QJsonObject info{
             { QStringLiteral("geometry"), rectJson(w->geometry()) },
@@ -221,11 +239,11 @@ public:
             info.insert(QStringLiteral("layout"), layoutJson(own));
         return info;
     }
-    std::optional<OverflowFacts> overflowFacts(QObject *object) override
+    Expected<OverflowFacts> overflowFacts(QObject *object) override
     {
         const auto *w = qobject_cast<QWidget *>(object);
         if (!w)
-            return std::nullopt;
+            return notHandled();
         OverflowFacts facts;
         facts.clips = true; // a widget never draws outside its parent
         if (const auto *area = qobject_cast<QScrollArea *>(w->parentWidget());

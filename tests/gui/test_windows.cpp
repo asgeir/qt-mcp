@@ -213,7 +213,6 @@ TEST_F(GuiTest, ObjectAt)
 
 TEST_F(GuiTest, FindWindowVariants)
 {
-    QString error;
     QWindow *formWindow = form->windowHandle();
     EXPECT_EQ(Gui::findWindow(ObjectTree::idFor(formWindow)), formWindow);
     EXPECT_EQ(Gui::findWindow(QStringLiteral("form window")), formWindow);
@@ -222,12 +221,17 @@ TEST_F(GuiTest, FindWindowVariants)
     EXPECT_EQ(Gui::findWindow(QStringLiteral("Quick Win")), quick.get());
     EXPECT_EQ(Gui::findWindow(QStringLiteral("check")), formWindow);
     EXPECT_EQ(Gui::findWindow(QStringLiteral("box")), quick.get());
-    EXPECT_EQ(Gui::findWindow(QStringLiteral("hiddenLabel"), &error), nullptr);
-    EXPECT_TRUE(error.contains(QStringLiteral("not inside a visible window")));
-    EXPECT_EQ(Gui::findWindow(QStringLiteral("@0x1"), &error), nullptr);
-    EXPECT_TRUE(error.contains(QStringLiteral("Visible windows:")));
-    EXPECT_EQ(Gui::findWindow(QStringLiteral("zzz")), nullptr);
-    EXPECT_NE(Gui::findWindow(QString()), nullptr);
+    const auto hidden = Gui::findWindow(QStringLiteral("hiddenLabel"));
+    ASSERT_FALSE(hidden);
+    EXPECT_TRUE(hidden.error().message.contains(QStringLiteral("hidden")))
+            << hidden.error().message.toStdString();
+    const auto stale = Gui::findWindow(QStringLiteral("@0x1"));
+    ASSERT_FALSE(stale);
+    EXPECT_TRUE(stale.error().message.contains(QStringLiteral("Visible windows:")));
+    EXPECT_FALSE(Gui::findWindow(QStringLiteral("zzz")));
+    const auto any = Gui::findWindow(QString());
+    ASSERT_TRUE(any);
+    EXPECT_NE(*any, nullptr);
     EXPECT_EQ(Gui::describeWindow(formWindow),
               ObjectTree::idFor(formWindow) + QStringLiteral(" QWidget \"Form Window\""));
 }
@@ -244,14 +248,15 @@ TEST_F(GuiTest, PlainWindowUsesGenericPaths)
     plain.show();
     ASSERT_TRUE(QTest::qWaitForWindowExposed(&plain));
 
-    QWindow *w = nullptr;
-    QRectF rect;
-    EXPECT_TRUE(Gui::objectGeometry(&plain, &w, &rect));
-    EXPECT_EQ(w, &plain);
-    EXPECT_EQ(rect.size(), QSizeF(120, 80));
+    const auto where = Gui::objectGeometry(&plain);
+    ASSERT_TRUE(where);
+    EXPECT_EQ(where->window, &plain);
+    EXPECT_EQ(where->rect.size(), QSizeF(120, 80));
     QObject unrelated;
-    EXPECT_FALSE(Gui::objectGeometry(&unrelated, &w, &rect));
-    EXPECT_EQ(Gui::objectForWindow(&plain), nullptr);
+    const auto nowhere = Gui::objectGeometry(&unrelated);
+    ASSERT_FALSE(nowhere);
+    EXPECT_EQ(nowhere.error().kind, ErrorKind::Failed); // never NotHandled from Gui::
+    EXPECT_EQ(Gui::objectForWindow(&plain), &plain); // no integration: the window itself
     EXPECT_EQ(Gui::objectAt(&plain, QPointF(5, 5)), nullptr);
     EXPECT_EQ(Gui::findWindow(QStringLiteral("plainWindow")), &plain);
     EXPECT_TRUE(ObjectTree::roots().contains(&plain));
@@ -263,9 +268,8 @@ TEST_F(GuiTest, PlainWindowUsesGenericPaths)
     EXPECT_TRUE(t.startsWith(QStringLiteral("Nothing found")));
 
     // QScreen::grabWindow() fallback: either an image or a clear error.
-    QString error;
-    const QImage img = Gui::grabWindow(&plain, &error);
-    EXPECT_TRUE(!img.isNull() || error.contains(QStringLiteral("Could not grab")));
+    const auto grabbed = Gui::grabWindow(&plain);
+    EXPECT_TRUE(grabbed || grabbed.error().message.contains(QStringLiteral("Could not grab")));
     const QJsonObject r = call(QStringLiteral("window_screenshot"),
                                { { QStringLiteral("window"), QStringLiteral("Plain") } });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool() || !imageOf(r).isNull());
@@ -292,15 +296,15 @@ TEST(GuiStandalone, LogSourceAlreadyTaken)
 TEST(GuiStandalone, NoVisibleWindows)
 {
     installWidgetsIntegration();
-    QString error;
     const auto windows = QGuiApplication::topLevelWindows();
     bool anyVisible = false;
     for (const QWindow *w : windows)
         anyVisible |= w->isVisible();
     if (anyVisible)
         GTEST_SKIP() << "other windows are visible";
-    EXPECT_EQ(Gui::findWindow(QString(), &error), nullptr);
-    EXPECT_TRUE(error.contains(QStringLiteral("no visible windows")));
+    const auto none = Gui::findWindow(QString());
+    ASSERT_FALSE(none);
+    EXPECT_TRUE(none.error().message.contains(QStringLiteral("no visible windows")));
 }
 
 TEST(GuiStandalone, OnlyPopupWindowVisible)

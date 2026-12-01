@@ -83,13 +83,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     const QJsonDocument doc = QJsonDocument::fromJson("[" + json + "]");
     const QJsonValue value = doc.array().at(0);
-    QVariant converted;
-    QString error;
-    if (Sonde::ObjectTree::jsonToVariant(value, type, &converted, &error))
-        (void)Sonde::ObjectTree::variantToJson(converted);
+    if (const auto converted = Sonde::ObjectTree::jsonToVariant(value, type))
+        (void)Sonde::ObjectTree::variantToJson(*converted);
     (void)Sonde::ObjectTree::variantToJson(value.toVariant()); // arbitrarily nested lists and maps
 
-    QString spec;
-    (void)Sonde::ObjectTree::find(QString::fromUtf8(json), &spec);
+    (void)Sonde::ObjectTree::find(QString::fromUtf8(json));
     return 0;
 }

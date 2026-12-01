@@ -30,15 +30,17 @@ TEST_F(WidgetsTest, TopLevelWidgetRepresentsItsWindow)
 
 TEST_F(WidgetsTest, GeometryAndHitTest)
 {
-    QWindow *w = nullptr;
-    QRectF r;
-    ASSERT_TRUE(Gui::objectGeometry(button, &w, &r));
+    const auto where = Gui::objectGeometry(button);
+    ASSERT_TRUE(where) << where.error().message.toStdString();
+    const auto [w, r] = *where;
     EXPECT_EQ(w, form->windowHandle());
     EXPECT_EQ(r, QRectF(button->mapTo(form.get(), QPoint(0, 0)), QSizeF(button->size())));
-    EXPECT_FALSE(Gui::objectGeometry(hiddenLabel, &w, &r));
+    const auto hidden = Gui::objectGeometry(hiddenLabel);
+    ASSERT_FALSE(hidden);
+    EXPECT_TRUE(hidden.error().message.contains(QStringLiteral("hidden")));
 
     QWidget unshown;
-    EXPECT_FALSE(Gui::objectGeometry(&unshown, &w, &r));
+    EXPECT_FALSE(Gui::objectGeometry(&unshown));
 
     EXPECT_EQ(Gui::objectAt(form->windowHandle(), r.center()), button);
     EXPECT_EQ(Gui::objectAt(form->windowHandle(), QPointF(1, 1)), form.get()); // layout margin
@@ -46,9 +48,9 @@ TEST_F(WidgetsTest, GeometryAndHitTest)
 
 TEST_F(WidgetsTest, GrabRendersTheWidget)
 {
-    QString error;
-    const QImage img = Gui::grabWindow(form->windowHandle(), &error);
-    ASSERT_FALSE(img.isNull()) << error.toStdString();
+    const auto grabbed = Gui::grabWindow(form->windowHandle());
+    ASSERT_TRUE(grabbed) << grabbed.error().message.toStdString();
+    const QImage &img = *grabbed;
     EXPECT_EQ(img.size(), form->size() * form->devicePixelRatio());
 }
 

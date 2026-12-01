@@ -48,7 +48,9 @@ HttpTransport::HttpTransport(ServerPrivate *server) : d(server), m_server(new QT
     m_pingTimer.start();
 
     // Check a few times per timeout period, at most once a minute.
-    m_expiryTimer.setInterval(qBound(50, d->limits.sessionIdleTimeoutMs / 4, 60000));
+    m_expiryTimer.setInterval(qBound(std::chrono::milliseconds(50),
+                                     d->limits.sessionIdleTimeout / 4,
+                                     std::chrono::milliseconds(60000)));
     connect(&m_expiryTimer, &QTimer::timeout, this, &HttpTransport::expireSessions);
     m_expiryTimer.start();
 
@@ -471,14 +473,14 @@ void HttpTransport::expireSessions()
         if (s->transport != QLatin1StringView("http") || m_streams.value(s->id)
             || !s->activeCalls.isEmpty())
             continue;
-        if (s->lastActivity.hasExpired(d->limits.sessionIdleTimeoutMs))
+        if (s->lastActivity.hasExpired(d->limits.sessionIdleTimeout.count()))
             d->endSession(s->id);
     }
 }
 
 void HttpTransport::expireConnections()
 {
-    const int timeout = d->limits.requestTimeoutMs;
+    const qint64 timeout = d->limits.requestTimeout.count();
     const auto sockets = m_connections.keys();
     for (QTcpSocket *socket : sockets) {
         const auto conn = m_connections.value(socket);

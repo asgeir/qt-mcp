@@ -4,6 +4,7 @@
 // Event buffer, event tools and event resources.
 
 #include "server_p.h"
+#include "threadcheck_p.h"
 
 #include <sonde/schema.h>
 
@@ -231,7 +232,7 @@ void ServerPrivate::flushEvents()
     ioLink->run([this] {
         const EventBuffer::Pending pending = eventBuffer->takePending();
         for (const Event &e : pending.events) {
-            q->sendLogMessage(e.level, e.source, e.toJson());
+            sendLogMessage(e.level, e.source, e.toJson());
             dirtyEventResources.insert(resourceUriFor(e.source));
         }
         for (const EventBuffer::Match &m : pending.matches) {
@@ -251,7 +252,7 @@ void ServerPrivate::flushEvents()
                 eventResourcesScheduled = false;
                 const auto uris = std::exchange(dirtyEventResources, { });
                 for (const QString &uri : uris)
-                    q->notifyResourceUpdated(uri);
+                    notifyResourceUpdated(uri);
             });
         });
     });
@@ -270,13 +271,13 @@ QJsonObject filterProperties(const QStringList &sourceNames)
           Schema::enumProperty(logLevelNames(), QStringLiteral("Lowest level (default debug).")) },
         { QStringLiteral("contains"),
           Schema::property(
-                  "string",
+                  JsonType::String,
                   QStringLiteral("Substring of the message or category (case-insensitive).")) },
         { QStringLiteral("regex"),
-          Schema::property("string",
+          Schema::property(JsonType::String,
                            QStringLiteral("Regular expression on the message or category.")) },
         { QStringLiteral("limit"),
-          Schema::property("integer",
+          Schema::property(JsonType::Integer,
                            QStringLiteral("Maximum events to return (default %1, max %2).")
                                    .arg(kDefaultReadLimit)
                                    .arg(kMaxReadLimit)) },
@@ -407,7 +408,7 @@ void ServerPrivate::registerEventTools()
     readProps.insert(
             QStringLiteral("sinceSequence"),
             Schema::property(
-                    "integer",
+                    JsonType::Integer,
                     QStringLiteral(
                             "Only events after this sequence number, oldest first (pass a previous "
                             "lastSequence to tail); without it, the newest.")));
@@ -426,11 +427,11 @@ void ServerPrivate::registerEventTools()
 
     QJsonObject waitProps = filterProps;
     waitProps.insert(QStringLiteral("sinceSequence"),
-                     Schema::property("integer",
+                     Schema::property(JsonType::Integer,
                                       QStringLiteral("Only events after this sequence number "
                                                      "(default: only those after the call).")));
     waitProps.insert(QStringLiteral("timeoutMs"),
-                     Schema::property("integer",
+                     Schema::property(JsonType::Integer,
                                       QStringLiteral("Longest wait (default %1, at most %2).")
                                               .arg(kDefaultWaitMs)
                                               .arg(kMaxWaitMs)));
@@ -450,6 +451,7 @@ void ServerPrivate::registerEventTools()
 
 void Server::addEventSource(EventSource *source)
 {
+    SONDE_CHECK_THREAD(this);
     Q_ASSERT(source);
     if (d->sources.contains(source))
         return;
@@ -490,6 +492,7 @@ void Server::addEventSource(EventSource *source)
 
 QList<EventSource *> Server::eventSources() const
 {
+    SONDE_CHECK_THREAD(this);
     QList<EventSource *> list;
     for (const auto &s : d->sources) {
         if (s)
@@ -500,11 +503,13 @@ QList<EventSource *> Server::eventSources() const
 
 void Server::setEventBufferCapacity(int capacity)
 {
+    SONDE_CHECK_THREAD(this);
     d->eventBuffer->setCapacity(capacity);
 }
 
 int Server::eventBufferCapacity() const
 {
+    SONDE_CHECK_THREAD(this);
     return d->eventBuffer->capacity();
 }
 

@@ -357,7 +357,7 @@ public:
     std::shared_ptr<HomeLink> homeLink; ///< To the server's thread; cleared in ~Server.
 
     // --- threads (notes/design/0015-threaded-transport.md)
-    ServerThreading threading = ServerThreading::GuiThread; ///< Set before the first listen*().
+    ServerThreading threading = ServerThreading::ServerThread; ///< Chosen by the constructor.
     std::unique_ptr<QThread> ioThread; ///< The worker, in WorkerThread mode once started.
     QObject *ioContext = nullptr; ///< Lives on the worker: the target of ioLink, parent of timers.
     /// @brief To the thread that owns the transports and sessions: the worker in
@@ -379,13 +379,13 @@ public:
     /// @brief Milliseconds on a monotonic clock, comparable between threads.
     static qint64 nowMs();
     std::atomic<qint64> lastGuiTickMs = 0; ///< When the heartbeat last ran on the server's thread.
-    /// @brief How long the server's thread hasn't run its heartbeat (0 in GuiThread mode,
+    /// @brief How long the server's thread hasn't run its heartbeat (0 in ServerThread mode,
     ///        where anyone asking is on that thread). Safe from any thread.
     qint64 guiUnresponsiveMs() const;
     /// @brief The error for something the server's thread didn't start in time.
     QString notRespondingMessage(const QString &what) const;
     /// @brief In WorkerThread mode, finishes @p call with notRespondingMessage() if its
-    ///        handler hasn't started within limits.guiResponseTimeoutMs.
+    ///        handler hasn't started within limits.guiResponseTimeout.
     void armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const;
     /// @brief Registers a tool whose handler runs on the sessions' thread, so it answers
     ///        while the server's thread is blocked. It must not touch GUI objects.
@@ -488,6 +488,13 @@ public:
     /// @brief events:// URIs with unsent updates (sessions' thread).
     QSet<QString> dirtyEventResources;
     bool eventResourcesScheduled = false; ///< Whether their throttle timer runs (sessions' thread).
+
+    /// @brief Server::notifyResourceUpdated(), from any thread: the notifications are sent on
+    ///        the sessions' thread.
+    void notifyResourceUpdated(const QString &uri);
+    /// @brief Server::sendLogMessage(), from any thread: the notifications are sent on the
+    ///        sessions' thread.
+    void sendLogMessage(LogLevel level, const QString &logger, const QJsonValue &data);
 
     /// @brief The flush: sends what the buffer has pending, on the sessions' thread.
     void flushEvents();

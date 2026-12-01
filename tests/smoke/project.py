@@ -686,28 +686,6 @@ esac
                      what="bridge --docker, without docker", status=1, err="sonde: docker is not on PATH\n")
 
 
-def run_stub():
-    """tools/sonde, for one release: says it is replaced, and runs the built sonde (design 0030)."""
-    print("tools/sonde forwards")
-    # It looks in build/ and cmake-build-*/, so it finds another build's sonde, or none.
-    if os.path.normcase(os.path.abspath(BUILD)) != os.path.normcase(os.path.join(ROOT, "build")):
-        print(f"  skipped: it runs build/sonde, and this build is {BUILD}")
-        return
-    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "sonde"), "--version"],
-                       capture_output=True, text=True, timeout=60)
-    ran = re.fullmatch(r"sonde: tools/sonde is replaced by the compiled sonde, and goes away in the release "
-                       r"after 0\.8; running (.*)\n", p.stderr)
-    check(ran is not None, f"it says it is replaced, and what it runs: {p.stderr!r}")
-    if ran:
-        version = subprocess.run([ran.group(1), "--version"], capture_output=True, text=True, timeout=60)
-        check(p.returncode == 0 and p.stdout == version.stdout and p.stdout.startswith("sonde "),
-              f"and passes on its output and status: {p.returncode}, {p.stdout!r}")
-    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "sonde"), "no-such-command"],
-                       capture_output=True, text=True, timeout=60)
-    check(p.returncode == 3 and "sonde: no command 'no-such-command'" in p.stderr,
-          f"and its exit status: {p.returncode}, {p.stderr!r}")
-
-
 def run_example_configs():
     """The examples' .sonde/config.json name a program the build made, on every platform."""
     print("the examples' sonde configurations")

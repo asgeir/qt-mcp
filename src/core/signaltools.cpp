@@ -251,10 +251,10 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
         return ToolResult::error(
                 QStringLiteral("The '%1' event source was removed").arg(kSourceName));
     }
-    QString error;
-    QObject *o = find(args.value(QStringLiteral("object")).toString(), &error);
-    if (!o)
-        return ToolResult::error(error);
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    if (!found)
+        return ToolResult::error(found.error().message);
+    QObject *o = *found;
     if (o->thread() != watches->events->thread()) {
         return ToolResult::error(QStringLiteral("%1 lives in another thread; only objects in the "
                                                 "main thread can be watched")
@@ -357,8 +357,8 @@ void installSignalTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("signal_watch")))
         return; // already installed (installStandardTools may be called more than once)
-    auto *events = new EventSource(QString(kSourceName));
-    events->setDescription(QStringLiteral("emissions of signals watched with signal_watch"));
+    auto *events = new EventSource(
+            QString(kSourceName), QStringLiteral("emissions of signals watched with signal_watch"));
     server.addEventSource(events);
     const auto watches = std::make_shared<Watches>();
     watches->events = events;
@@ -377,9 +377,9 @@ void installSignalTools(Server &server)
     watch.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string", QStringLiteral("Object spec.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("signal"),
-                      Schema::property("string",
+                      Schema::property(JsonType::String,
                                        QStringLiteral("Signal name (every overload) or signature, "
                                                       "e.g. 'valueChanged(int)'.")) },
             },
@@ -394,9 +394,10 @@ void installSignalTools(Server &server)
     unwatch.description = QStringLiteral("End a watch started with signal_watch, or all of them.");
     unwatch.inputSchema = Schema::object({
             { QStringLiteral("watch"),
-              Schema::property("integer", QStringLiteral("Watch id from signal_watch.")) },
+              Schema::property(JsonType::Integer, QStringLiteral("Watch id from signal_watch.")) },
             { QStringLiteral("all"),
-              Schema::property("boolean", QStringLiteral("End every watch (default false).")) },
+              Schema::property(JsonType::Boolean,
+                               QStringLiteral("End every watch (default false).")) },
     });
     server.addTool(unwatch,
                    [watches](const QJsonObject &args) { return signalUnwatch(watches, args); });

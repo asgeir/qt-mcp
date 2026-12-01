@@ -134,8 +134,10 @@ void ToolCall::reportProgress(double progress, double total, const QString &mess
     // Sessions belong to the server's thread.
     d->link->run([server = d->server, weak = d->session, params] {
         const auto s = weak.lock();
-        if (server && s)
-            server->d->notify(*s, QStringLiteral("notifications/progress"), params);
+        if (server && s) {
+            ServerPrivate::get(server)->notify(*s, QStringLiteral("notifications/progress"),
+                                               params);
+        }
     });
 }
 

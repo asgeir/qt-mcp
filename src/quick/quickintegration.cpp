@@ -12,6 +12,7 @@
 #include "qmltemplates_p.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QJsonArray>
@@ -21,6 +22,7 @@
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
 
 namespace Sonde {
@@ -313,25 +315,33 @@ class QuickIntegration : public GuiIntegration
 public:
     QString name() const override { return QStringLiteral("quick"); }
 
-    std::optional<QImage> grabWindow(QWindow *window) override
+    Expected<QImage> grabWindow(QWindow *window) override
     {
         auto *qw = qobject_cast<QQuickWindow *>(window);
         if (!qw)
-            return std::nullopt;
-        return qw->grabWindow();
+            return notHandled();
+        QImage image = qw->grabWindow();
+        if (image.isNull())
+            return failure(QStringLiteral("the scene graph didn't render it"));
+        return image;
     }
 
-    bool objectGeometry(QObject *object, QWindow **window, QRectF *rect) override
+    Expected<ScreenRect> objectGeometry(QObject *object) override
     {
         const auto *item = qobject_cast<QQuickItem *>(object);
-        if (!item || !item->window() || !item->isVisible())
-            return false;
-        *window = item->window();
-        *rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-        return true;
+        if (!item)
+            return notHandled();
+        if (!item->window()) {
+            return failure(
+                    QStringLiteral("%1 is not in a window").arg(ObjectTree::describeBrief(item)));
+        }
+        if (!item->isVisible())
+            return failure(QStringLiteral("%1 is hidden").arg(ObjectTree::describeBrief(item)));
+        return ScreenRect{ item->window(),
+                           item->mapRectToScene(QRectF(0, 0, item->width(), item->height())) };
     }
 
-    std::optional<QObjectList> children(QObject *object) override
+    Expected<QObjectList> children(QObject *object) override
     {
         if (const auto *qw = qobject_cast<QQuickWindow *>(object)) {
             QObjectList list{ qw->contentItem() };
@@ -344,30 +354,34 @@ public:
                 list << k;
             return list;
         }
-        return std::nullopt;
+        return notHandled();
     }
 
-    QObject *objectAt(QWindow *window, const QPointF &pos) override
+    Expected<QObject *> objectAt(QWindow *window, const QPointF &pos) override
     {
         auto *qw = qobject_cast<QQuickWindow *>(window);
         if (!qw)
-            return nullptr;
+            return notHandled();
         QQuickItem *hit = deepestItemAt(qw->contentItem(), pos);
         return hit ? static_cast<QObject *>(hit) : qw;
     }
 
-    QAbstractItemModel *model(QObject *object) override
+    Expected<QAbstractItemModel *> model(QObject *object) override
     {
         if (!qobject_cast<QQuickItem *>(object))
-            return nullptr;
+            return notHandled();
         return qobject_cast<QAbstractItemModel *>(object->property("model").value<QObject *>());
     }
 
-    bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window,
-                      QRectF *rect) override
+    Expected<ScreenRect> cellGeometry(QObject *view, const QModelIndex &index,
+                                      ScrollToCell scroll) override
     {
-        if (!qobject_cast<QQuickItem *>(view) || model(view) != index.model())
-            return false;
+        if (!qobject_cast<QQuickItem *>(view))
+            return notHandled();
+        if (model(view).value_or(nullptr) != index.model()) {
+            return failure(QStringLiteral("The cell isn't in the model %1 shows")
+                                   .arg(ObjectTree::describeBrief(view)));
+        }
         // TableView takes a QModelIndex; ListView and GridView take a row.
         const bool table = view->inherits("QQuickTableView");
         const QVariant arg = table ? QVariant::fromValue(index) : QVariant(index.row());
@@ -375,21 +389,26 @@ public:
         // to find, and nothing to scroll. Finish that layout first (ListView, GridView and
         // TableView all have forceLayout()).
         QMetaObject::invokeMethod(view, "forceLayout");
-        if (scroll) {
+        if (scroll == ScrollToCell::Yes) {
             positionAt(view, arg, table);
             // TableView applies the new position at its next polish; lay out now so the
             // delegate exists (ListView, GridView and TableView all have forceLayout()).
             QMetaObject::invokeMethod(view, "forceLayout");
         }
         QQuickItem *item = itemFrom(view, "itemAtIndex", arg);
-        return item && objectGeometry(item, window, rect);
+        if (!item) {
+            return failure(QStringLiteral("%1 has no delegate for the cell (scrolled away, or "
+                                          "filtered out)")
+                                   .arg(ObjectTree::describeBrief(view)));
+        }
+        return objectGeometry(item);
     }
 
-    std::optional<QJsonObject> layoutInfo(QObject *object) override
+    Expected<QJsonObject> layoutInfo(QObject *object) override
     {
         const auto *item = qobject_cast<QQuickItem *>(object);
         if (!item)
-            return std::nullopt;
+            return notHandled();
         const QJsonObject clip = clipJson(item);
         const QJsonArray above = itemsAbove(item);
         QJsonObject info{
@@ -412,11 +431,11 @@ public:
         return info;
     }
 
-    std::optional<OverflowFacts> overflowFacts(QObject *object) override
+    Expected<OverflowFacts> overflowFacts(QObject *object) override
     {
         const auto *item = qobject_cast<QQuickItem *>(object);
         if (!item)
-            return std::nullopt;
+            return notHandled();
         OverflowFacts facts;
         facts.clips = item->clip();
         if (item->inherits("QQuickFlickable"))
@@ -472,8 +491,47 @@ void installQuickGuiIntegration()
     ObjectTree::addInspectProvider(QStringLiteral("quick"), qmlSourceLines);
 }
 
+bool qmlEngineExists()
+{
+    const QCoreApplication *app = QCoreApplication::instance();
+    if (app && app->findChild<QQmlEngine *>())
+        return true;
+    const auto windows = QGuiApplication::allWindows();
+    for (QWindow *w : windows) {
+        const auto *qw = qobject_cast<QQuickWindow *>(w);
+        if (!qw)
+            continue;
+        if (qmlEngine(qw))
+            return true;
+        const auto items = qw->contentItem()->childItems();
+        for (const QQuickItem *item : items) {
+            if (qmlEngine(item))
+                return true;
+        }
+    }
+    return false;
+}
+
 void installQuickIntegration()
 {
+    // Design 0031 (R9): a late first call can't turn QML debugging on for the engine that
+    // exists, and nothing else would say why qml_binding misses QML properties. Later calls
+    // are fine: debugging started with the first.
+    static bool called = false;
+    if (!std::exchange(called, true)) {
+        if (!QCoreApplication::instance()) {
+            qCritical("Sonde: installQuickIntegration() was called before the application "
+                      "object was created, so QML debugging can't be turned on, and qml_binding "
+                      "will see only C++ properties. Call it right after creating the "
+                      "QGuiApplication or QApplication.");
+        } else if (qmlEngineExists()) {
+            qCritical("Sonde: installQuickIntegration() was called after a QML engine was "
+                      "created, so QML debugging can't be turned on for that engine, and "
+                      "qml_binding will see only its C++ properties. Call it right after "
+                      "creating the application object, before the first QQmlEngine or "
+                      "QQmlApplicationEngine.");
+        }
+    }
     installQuickGuiIntegration();
     // Design 0022: QML debugging with only the engine debug service, so
     // qml_binding can see which QML properties are bound. Before any QML engine.

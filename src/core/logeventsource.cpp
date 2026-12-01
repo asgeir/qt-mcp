@@ -261,12 +261,21 @@ bool claimInstance(LogEventSource *source)
 
 } // namespace
 
-LogEventSource::LogEventSource(QObject *parent)
-    : EventSource(QStringLiteral("log"), parent), m_active(claimInstance(this))
+/// @brief LogEventSource's private part.
+class LogEventSourcePrivate
 {
-    setDescription(QStringLiteral(
-            "Qt log output (qDebug/qInfo/qWarning/qCritical, including categorized logging)"));
-    if (!m_active) {
+public:
+    bool active = false; ///< Whether this instance owns the message handler.
+};
+
+LogEventSource::LogEventSource(QObject *parent)
+    : EventSource(QStringLiteral("log"),
+                  QStringLiteral("Qt log output (qDebug/qInfo/qWarning/qCritical, including "
+                                 "categorized logging)"),
+                  parent),
+      d(new LogEventSourcePrivate{ claimInstance(this) })
+{
+    if (!d->active) {
         qWarning("Sonde: only one LogEventSource can be active at a time");
         return;
     }
@@ -283,9 +292,14 @@ LogEventSource::LogEventSource(QObject *parent)
     applyCaptureFilter(); // captured categories turn on now that something listens
 }
 
+bool LogEventSource::isActive() const
+{
+    return d->active;
+}
+
 LogEventSource::~LogEventSource()
 {
-    if (!m_active)
+    if (!d->active)
         return;
     {
         const QMutexLocker lock(&state().mutex);

@@ -4,6 +4,8 @@
 #include <sonde/guiintegration.h>
 #include <sonde/objecttree.h>
 
+#include "threadcheck_p.h"
+
 #include <QtCore/QAbstractItemModel>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPixmap>
@@ -28,6 +30,26 @@ std::vector<std::unique_ptr<GuiIntegration>> &integrations()
     return list;
 }
 
+/// @brief Whether @p result is an answer (a value or a failure), not "not handled".
+template <typename T>
+bool answered(const Expected<T> &result)
+{
+    return result.has_value() || result.error().kind != ErrorKind::NotHandled;
+}
+
+/// @brief Asks every integration, in order, with @p hook, and returns the first answer:
+///        a value or a failure. notHandled() if none handles it.
+template <typename Hook>
+auto ask(Hook hook) -> decltype(hook(std::declval<GuiIntegration &>()))
+{
+    for (const auto &i : integrations()) {
+        auto result = hook(*i);
+        if (answered(result))
+            return result;
+    }
+    return notHandled();
+}
+
 /// @brief Whether @p w is an ordinary window (not a popup, tooltip, ...).
 bool isNormalWindow(const QWindow *w)
 {
@@ -44,26 +66,24 @@ void ensureObjectTreeProviders()
     done = true;
     ObjectTree::addRootsProvider(QStringLiteral("gui"), [] {
         QObjectList roots;
-        for (QWindow *w : QGuiApplication::topLevelWindows()) {
-            QObject *o = objectForWindow(w);
-            roots << (o ? o : static_cast<QObject *>(w));
-        }
+        for (QWindow *w : QGuiApplication::topLevelWindows())
+            roots << objectForWindow(w);
         return roots;
     });
-    ObjectTree::addChildrenProvider(QStringLiteral("gui"),
-                                    [](QObject *o) -> std::optional<QObjectList> {
-                                        for (const auto &i : integrations()) {
-                                            if (auto c = i->children(o))
-                                                return c;
-                                        }
-                                        return std::nullopt;
-                                    });
+    ObjectTree::addChildrenProvider(
+            QStringLiteral("gui"), [](QObject *o) -> std::optional<QObjectList> {
+                auto c = ask([o](GuiIntegration &i) { return i.children(o); });
+                if (c)
+                    return *std::move(c);
+                return std::nullopt;
+            });
 }
 
 } // namespace
 
 void registerIntegration(std::unique_ptr<GuiIntegration> integration)
 {
+    SONDE_CHECK_GUI_THREAD();
     ensureObjectTreeProviders();
     auto &list = integrations();
     for (auto &existing : list) {
@@ -77,6 +97,7 @@ void registerIntegration(std::unique_ptr<GuiIntegration> integration)
 
 QList<QWindow *> visibleWindows()
 {
+    SONDE_CHECK_GUI_THREAD();
     ensureObjectTreeProviders();
     QList<QWindow *> list;
     for (QWindow *w : QGuiApplication::topLevelWindows()) {
@@ -88,65 +109,56 @@ QList<QWindow *> visibleWindows()
 
 QObject *objectForWindow(QWindow *window)
 {
-    for (const auto &i : integrations()) {
-        if (QObject *o = i->objectForWindow(window))
-            return o;
-    }
-    return nullptr;
+    SONDE_CHECK_GUI_THREAD();
+    const auto o = ask([window](GuiIntegration &i) { return i.objectForWindow(window); });
+    return o && *o ? *o : window;
 }
 
-bool objectGeometry(QObject *object, QWindow **window, QRectF *rect)
+Expected<ScreenRect> objectGeometry(QObject *object)
 {
-    for (const auto &i : integrations()) {
-        if (i->objectGeometry(object, window, rect))
-            return true;
-    }
-    if (auto *w = qobject_cast<QWindow *>(object)) {
-        *window = w;
-        *rect = QRectF(QPointF(0, 0), QSizeF(w->size()));
-        return true;
-    }
-    return false;
+    SONDE_CHECK_GUI_THREAD();
+    auto where = ask([object](GuiIntegration &i) { return i.objectGeometry(object); });
+    if (answered(where))
+        return where;
+    if (auto *w = qobject_cast<QWindow *>(object))
+        return ScreenRect{ w, QRectF(QPointF(0, 0), QSizeF(w->size())) };
+    return failure(QStringLiteral("No integration knows where %1 is on screen")
+                           .arg(ObjectTree::describeBrief(object)));
 }
 
 QObject *objectAt(QWindow *window, const QPointF &pos)
 {
-    for (const auto &i : integrations()) {
-        if (QObject *o = i->objectAt(window, pos))
-            return o;
-    }
-    return nullptr;
+    SONDE_CHECK_GUI_THREAD();
+    const auto o = ask([window, pos](GuiIntegration &i) { return i.objectAt(window, pos); });
+    return o ? *o : nullptr;
 }
 
-QImage grabWindow(QWindow *window, QString *errorMessage)
+Expected<QImage> grabWindow(QWindow *window)
 {
-    for (const auto &i : integrations()) {
-        if (auto img = i->grabWindow(window)) {
-            if (!img->isNull())
-                return *img;
-        }
-    }
-    // Generic fallback: ask the platform. This may need screen-recording
-    // permission (macOS) and does not work for occluded windows everywhere.
+    SONDE_CHECK_GUI_THREAD();
+    auto image = ask([window](GuiIntegration &i) { return i.grabWindow(window); });
+    if (image && !image->isNull())
+        return image;
+    // Generic fallback, also for an integration that couldn't render it: ask the platform.
+    // This may need screen-recording permission (macOS) and does not work for occluded
+    // windows everywhere.
     if (QScreen *screen = window->screen()) {
         const QPixmap pm = screen->grabWindow(window->winId());
         if (!pm.isNull())
             return pm.toImage();
     }
-    if (errorMessage) {
-        *errorMessage =
-                QStringLiteral("Could not grab %1 (no integration handles this window type and "
-                               "the platform grab failed)")
-                        .arg(describeWindow(window));
-    }
-    return { };
+    const QString why = !image && answered(image)
+            ? image.error().message
+            : QStringLiteral("no integration handles this window type");
+    return failure(QStringLiteral("Could not grab %1 (%2, and the platform grab failed)")
+                           .arg(describeWindow(window), why));
 }
 
 QString describeWindow(QWindow *w)
 {
-    const QObject *o = objectForWindow(w);
+    SONDE_CHECK_GUI_THREAD();
     QString s = ObjectTree::idFor(w) + QLatin1Char(' ')
-            + QString::fromLatin1((o ? o : w)->metaObject()->className());
+            + QString::fromLatin1(objectForWindow(w)->metaObject()->className());
     if (!w->title().isEmpty())
         s += QStringLiteral(" \"%1\"").arg(w->title());
     return s;
@@ -194,8 +206,7 @@ QWindow *windowByName(const QString &s, const QList<QWindow *> &visible)
         }))
         return w;
     if (QWindow *w = firstWindow(visible, [&s](QWindow *c) {
-            const QObject *o = objectForWindow(c);
-            return c->objectName() == s || (o && o->objectName() == s);
+            return c->objectName() == s || objectForWindow(c)->objectName() == s;
         }))
         return w;
     return firstWindow(visible, [&s](const QWindow *w) {
@@ -203,94 +214,96 @@ QWindow *windowByName(const QString &s, const QList<QWindow *> &visible)
     });
 }
 
-/// @brief The window that shows the object named by object spec @p s, or nullptr with @p error set.
-QWindow *windowOfObject(const QString &s, QString *error)
+/// @brief The window that shows the object named by object spec @p s.
+Expected<QWindow *> windowOfObject(const QString &s)
 {
-    QObject *o = ObjectTree::find(s, error);
+    const auto o = ObjectTree::find(s);
     if (!o)
-        return nullptr;
-    QWindow *window = nullptr;
-    QRectF rect;
-    if (objectGeometry(o, &window, &rect) && window)
-        return window;
-    *error = QStringLiteral("%1 is not inside a visible window").arg(ObjectTree::describe(o));
-    return nullptr;
+        return Unexpected(o.error());
+    const auto where = objectGeometry(*o);
+    if (where && where->window)
+        return where->window;
+    QString why = QStringLiteral("%1 is not inside a visible window").arg(ObjectTree::describe(*o));
+    if (!where)
+        why += QStringLiteral(": ") + where.error().message;
+    return failure(why);
 }
 
 } // namespace
 
-QWindow *findWindow(const QString &spec, QString *errorMessage)
+Expected<QWindow *> findWindow(const QString &spec)
 {
+    SONDE_CHECK_GUI_THREAD();
     ensureObjectTreeProviders();
     const QString s = spec.trimmed();
     const QList<QWindow *> visible = visibleWindows();
 
     if (s.isEmpty()) {
-        QWindow *w = defaultWindow(visible);
-        if (!w && errorMessage)
-            *errorMessage = QStringLiteral("The application has no visible windows");
-        return w;
+        if (QWindow *w = defaultWindow(visible))
+            return w;
+        return failure(QStringLiteral("The application has no visible windows"));
     }
     if (QWindow *w = windowByName(s, visible))
         return w;
-    QString error;
-    if (QWindow *w = windowOfObject(s, &error))
-        return w;
-    if (errorMessage) {
-        QStringList names;
-        for (QWindow *w : visible)
-            names << describeWindow(w);
-        *errorMessage = QStringLiteral("No window matches '%1' (%2). Visible windows: %3")
-                                .arg(s, error,
-                                     names.isEmpty() ? QStringLiteral("none")
-                                                     : names.join(QStringLiteral("; ")));
-    }
-    return nullptr;
+    auto inside = windowOfObject(s);
+    if (inside)
+        return inside;
+    QStringList names;
+    for (QWindow *w : visible)
+        names << describeWindow(w);
+    return failure(QStringLiteral("No window matches '%1' (%2). Visible windows: %3")
+                           .arg(s, inside.error().message,
+                                names.isEmpty() ? QStringLiteral("none")
+                                                : names.join(QStringLiteral("; "))));
 }
 
 QAbstractItemModel *modelFor(QObject *object)
 {
+    SONDE_CHECK_GUI_THREAD();
     if (!object)
         return nullptr;
     if (auto *m = qobject_cast<QAbstractItemModel *>(object))
         return m;
-    for (const auto &i : integrations()) {
-        if (QAbstractItemModel *m = i->model(object))
-            return m;
-    }
+    if (const auto m = ask([object](GuiIntegration &i) { return i.model(object); }); m && *m)
+        return *m;
     return qobject_cast<QAbstractItemModel *>(object->property("model").value<QObject *>());
 }
 
-bool cellGeometry(QObject *view, const QModelIndex &index, bool scroll, QWindow **window,
-                  QRectF *rect)
+Expected<ScreenRect> cellGeometry(QObject *view, const QModelIndex &index, ScrollToCell scroll)
 {
-    for (const auto &i : integrations()) {
-        if (i->cellGeometry(view, index, scroll, window, rect))
-            return true;
-    }
-    return false;
+    SONDE_CHECK_GUI_THREAD();
+    auto where = ask([view, &index, scroll](GuiIntegration &i) {
+        return i.cellGeometry(view, index, scroll);
+    });
+    if (answered(where))
+        return where;
+    return failure(QStringLiteral("No integration knows where the cells of %1 are")
+                           .arg(ObjectTree::describeBrief(view)));
 }
 
-std::optional<QJsonObject> layoutInfo(QObject *object)
+Expected<QJsonObject> layoutInfo(QObject *object)
 {
-    for (const auto &i : integrations()) {
-        if (auto info = i->layoutInfo(object))
-            return info;
-    }
-    return std::nullopt;
+    SONDE_CHECK_GUI_THREAD();
+    auto info = ask([object](GuiIntegration &i) { return i.layoutInfo(object); });
+    if (answered(info))
+        return info;
+    return failure(QStringLiteral("No integration knows the layout of %1")
+                           .arg(ObjectTree::describeBrief(object)));
 }
 
-OverflowFacts overflowFacts(QObject *object)
+Expected<OverflowFacts> overflowFacts(QObject *object)
 {
-    for (const auto &i : integrations()) {
-        if (auto facts = i->overflowFacts(object))
-            return *facts;
-    }
-    return { };
+    SONDE_CHECK_GUI_THREAD();
+    auto facts = ask([object](GuiIntegration &i) { return i.overflowFacts(object); });
+    if (answered(facts))
+        return facts;
+    return failure(QStringLiteral("No integration knows how %1 may overflow")
+                           .arg(ObjectTree::describeBrief(object)));
 }
 
 QList<OpenPopup> openPopups(QObject *root)
 {
+    SONDE_CHECK_GUI_THREAD();
     QList<OpenPopup> all;
     for (const auto &i : integrations())
         all << i->openPopups(root);
@@ -299,6 +312,7 @@ QList<OpenPopup> openPopups(QObject *root)
 
 QObjectList movingViews(QWindow *window)
 {
+    SONDE_CHECK_GUI_THREAD();
     QObjectList all;
     for (const auto &i : integrations())
         all << i->movingViews(window);
@@ -307,6 +321,7 @@ QObjectList movingViews(QWindow *window)
 
 QJsonObject appInfo()
 {
+    SONDE_CHECK_GUI_THREAD();
     QJsonObject all;
     for (const auto &i : integrations()) {
         const QJsonObject fields = i->appInfo();

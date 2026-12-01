@@ -92,10 +92,10 @@ QJsonValue resultJson(const QVariant &v)
 /// @brief The qml_eval tool.
 ToolResult qmlEval(const QJsonObject &args)
 {
-    QString error;
-    QObject *o = find(args.value(QStringLiteral("object")).toString(), &error);
-    if (!o)
-        return ToolResult::error(error);
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    if (!found)
+        return ToolResult::error(found.error().message);
+    QObject *o = *found;
     QQmlContext *context = qmlContext(o);
     QQmlEngine *engine = qmlEngine(o);
     if (!context || !engine) {
@@ -159,12 +159,13 @@ void installQmlEvalTool(Server &server)
             {
                     { QStringLiteral("object"),
                       Schema::property(
-                              "string",
+                              JsonType::String,
                               QStringLiteral("Object spec of an object declared in QML.")) },
                     { QStringLiteral("expression"),
-                      Schema::property("string", QStringLiteral("JavaScript expression.")) },
+                      Schema::property(JsonType::String,
+                                       QStringLiteral("JavaScript expression.")) },
                     { QStringLiteral("timeoutMs"),
-                      Schema::property("integer",
+                      Schema::property(JsonType::Integer,
                                        QStringLiteral("Longest run (default %1, at most %2).")
                                                .arg(kDefaultTimeoutMs)
                                                .arg(kMaxTimeoutMs)) },

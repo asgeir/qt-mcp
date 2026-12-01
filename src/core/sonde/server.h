@@ -3,12 +3,14 @@
 /// @file server.h
 /// @brief Sonde::Server, the embeddable MCP server.
 
+#include <sonde/privateptr.h>
 #include <sonde/types.h>
 
 #include <QtCore/QObject>
 #include <QtCore/QUrl>
 #include <QtNetwork/QHostAddress>
 
+#include <chrono>
 #include <memory>
 
 namespace Sonde {
@@ -16,14 +18,18 @@ namespace Sonde {
 class EventSource;
 class ServerPrivate;
 
-/// @brief Which threads the server uses (see Server::setThreading()).
+/// @brief Which threads the server uses (see Server's constructors).
 enum class ServerThreading {
-    /// Everything on the server's thread: the default, and how Sonde has always worked.
-    GuiThread,
+    /// Everything on the server's thread (normally the GUI thread): the default.
+    ServerThread,
     /// The transports, sessions and JSON-RPC dispatch on a worker thread called
     /// "sonde-io"; tool handlers and resource readers still on the server's
     /// thread. The protocol keeps answering while the server's thread is busy.
     WorkerThread,
+#if SONDE_DEPRECATED_SINCE(0, 9)
+    /// The old name of ServerThread: the server's thread need not be the GUI thread.
+    GuiThread SONDE_DEPRECATED("Use ServerThreading::ServerThread") = ServerThread,
+#endif
 };
 
 /// @brief Limits that protect the server against clients that misbehave or
@@ -41,17 +47,17 @@ struct SONDE_CORE_EXPORT ServerLimits
     qsizetype maxRequestBytes = qsizetype{ 4 } * 1024 * 1024;
     /// @brief An HTTP request must arrive completely within this time, and an idle
     ///        keep-alive connection is closed after it (408 for a partial request).
-    int requestTimeoutMs = 30000;
+    std::chrono::milliseconds requestTimeout{ 30000 };
     /// @brief Most tool calls in flight per session; further calls get a tool error.
     int maxConcurrentToolCalls = 16;
     /// @brief An HTTP session with no notification stream and nothing in flight
     ///        ends after this much inactivity.
-    int sessionIdleTimeoutMs = 30 * 60 * 1000;
+    std::chrono::milliseconds sessionIdleTimeout{ 30 * 60 * 1000 };
     /// @brief WorkerThread mode only: a tool call or resource read that the
     ///        server's thread hasn't started within this time fails, with an
     ///        explanation that the thread seems blocked. 0 waits forever. Raise it
     ///        for applications that do long work on their GUI thread on purpose.
-    int guiResponseTimeoutMs = 5000;
+    std::chrono::milliseconds guiResponseTimeout{ 5000 };
 };
 
 /// @brief An embeddable Model Context Protocol server.
@@ -75,8 +81,16 @@ class SONDE_CORE_EXPORT Server : public QObject
 {
     Q_OBJECT
 public:
-    /// @brief Creates a server that is not listening yet.
+    /// @brief Creates a server that is not listening yet, with the threading the
+    ///        environment asks for: WorkerThread if SONDE_THREADED is 1, else ServerThread.
     explicit Server(QObject *parent = nullptr);
+    /// @brief Creates a server that is not listening yet, using @p threading whatever
+    ///        SONDE_THREADED says.
+    ///
+    /// In WorkerThread mode tool handlers, resource readers and cancel callbacks still
+    /// run on the server's thread, so tools need no changes; see
+    /// notes/design/0015-threaded-transport.md.
+    explicit Server(ServerThreading threading, QObject *parent = nullptr);
     /// @brief Closes all listeners and ends all sessions (without emitting signals).
     ~Server() override;
 
@@ -199,15 +213,7 @@ public:
     /// @brief Number of connected sessions (initialized or not).
     int sessionCount() const;
 
-    /// @brief Chooses the threads the server uses. Call it before the first
-    ///        listen*() call; afterwards it changes nothing and returns false.
-    ///
-    /// The default is GuiThread, or WorkerThread if the environment variable
-    /// SONDE_THREADED is set to 1. In WorkerThread mode tool handlers, resource
-    /// readers and cancel callbacks still run on the server's thread, so tools
-    /// need no changes; see notes/design/0015-threaded-transport.md.
-    bool setThreading(ServerThreading threading);
-    /// @brief The threads the server uses.
+    /// @brief The threads the server uses (chosen when it was created).
     ServerThreading threading() const;
 
     /// @brief Sets the resource limits. Applies to new connections, sessions and calls.
@@ -223,11 +229,7 @@ Q_SIGNALS:
 
 private:
     friend class ServerPrivate;
-    friend class HttpTransport;
-    friend class LocalTransport;
-    friend class ToolCallPrivate;
-    friend class ToolCall;
-    std::unique_ptr<ServerPrivate> d; ///< Implementation.
+    PrivatePtr<ServerPrivate> d; ///< Implementation.
 };
 
 } // namespace Sonde

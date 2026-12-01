@@ -32,8 +32,7 @@ protected:
     {
         name = uniqueName(QStringLiteral("events"));
         ASSERT_TRUE(server.listenLocal(name));
-        source = new EventSource(QStringLiteral("net"));
-        source->setDescription(QStringLiteral("network traffic"));
+        source = new EventSource(QStringLiteral("net"), QStringLiteral("network traffic"));
         server.addEventSource(source);
         client = std::make_unique<LocalClient>(name);
         client->initialize();
@@ -314,7 +313,7 @@ TEST_F(EventsTest, DestroyedSourceIsRemoved)
 TEST(EventSourceDescription, ResourceDescriptionWithoutDescription)
 {
     Server s;
-    auto *src = new EventSource(QStringLiteral("plain"), &s);
+    auto *src = new EventSource(QStringLiteral("plain"), { }, &s);
     s.addEventSource(src);
     EXPECT_EQ(src->parent(), &s);
     EXPECT_TRUE(s.hasTool(QStringLiteral("event_read")));

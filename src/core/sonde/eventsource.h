@@ -3,11 +3,14 @@
 /// @file eventsource.h
 /// @brief Sonde::EventSource, the base class of event streams.
 
+#include <sonde/privateptr.h>
 #include <sonde/types.h>
 
 #include <QtCore/QObject>
 
 namespace Sonde {
+
+class EventSourcePrivate;
 
 /// @brief Base class for anything that produces a stream of events for MCP clients.
 ///
@@ -19,7 +22,7 @@ namespace Sonde {
 ///
 /// Use it directly or subclass it:
 /// @code
-/// auto *net = new Sonde::EventSource("network");
+/// auto *net = new Sonde::EventSource("network", "requests to the API server");
 /// server.addEventSource(net);
 /// net->emitEvent(Sonde::LogLevel::Warning, "Request timed out", "api");
 /// @endcode
@@ -27,18 +30,19 @@ class SONDE_CORE_EXPORT EventSource : public QObject
 {
     Q_OBJECT
 public:
-    /// @brief Creates a source called @p name (used in filters and resource URIs).
-    explicit EventSource(QString name, QObject *parent = nullptr);
+    /// @brief Creates a source called @p name (used in filters and resource URIs), described
+    ///        by @p description in the events tools' descriptions.
+    ///
+    /// Both are fixed: the server builds the tools' descriptions from them when the
+    /// source is added.
+    explicit EventSource(QString name, QString description = { }, QObject *parent = nullptr);
     /// @brief Destroys the source; the server forgets it.
     ~EventSource() override;
 
     /// @brief The source's name.
-    QString name() const { return m_name; }
-
+    QString name() const;
     /// @brief Human-readable description shown in tool descriptions.
-    QString description() const { return m_description; }
-    /// @brief Sets the description. Set it before adding the source to a server.
-    void setDescription(const QString &description) { m_description = description; }
+    QString description() const;
 
     /// @brief Emits an event. Thread-safe: eventOccurred() is emitted on the
     ///        calling thread, and a Server records the event there, so it is
@@ -55,8 +59,7 @@ Q_SIGNALS:
     void eventOccurred(const Sonde::Event &event);
 
 private:
-    QString m_name; ///< Source name.
-    QString m_description; ///< Description for tools.
+    PrivatePtr<EventSourcePrivate> d; ///< Implementation.
 };
 
 } // namespace Sonde

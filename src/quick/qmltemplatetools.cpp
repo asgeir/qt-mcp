@@ -281,11 +281,13 @@ ToolResult deleteTemplate(const TemplateEngine &engine, const QJsonObject &args)
 void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &engine)
 {
     const auto nameProperty = Schema::property(
-            "string", QStringLiteral("Template name, or with component a component's type name."));
+            JsonType::String,
+            QStringLiteral("Template name, or with component a component's type name."));
     const auto componentProperty = Schema::property(
-            "boolean",
+            JsonType::Boolean,
             QStringLiteral("A component (in components/), not a template (default false)."));
-    const auto libraryProperty = Schema::property("string", QStringLiteral("'project' or 'user'."));
+    const auto libraryProperty =
+            Schema::property(JsonType::String, QStringLiteral("'project' or 'user'."));
 
     ToolDefinition list;
     list.name = QStringLiteral("ui_template_list");
@@ -313,11 +315,11 @@ void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &en
     save.inputSchema = Schema::object(
             { { QStringLiteral("name"), nameProperty },
               { QStringLiteral("qml"),
-                Schema::property("string", QStringLiteral("The QML (at most 256 KiB).")) },
+                Schema::property(JsonType::String, QStringLiteral("The QML (at most 256 KiB).")) },
               { QStringLiteral("library"), libraryProperty },
               { QStringLiteral("component"), componentProperty },
               { QStringLiteral("replace"),
-                Schema::property("boolean",
+                Schema::property(JsonType::Boolean,
                                  QStringLiteral("Overwrite an existing file (default false).")) } },
             { QStringLiteral("name"), QStringLiteral("qml") });
     server.addTool(save, [engine](const QJsonObject &args) { return saveTemplate(engine, args); });

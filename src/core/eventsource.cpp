@@ -7,7 +7,16 @@
 
 namespace Sonde {
 
-EventSource::EventSource(QString name, QObject *parent) : QObject(parent), m_name(std::move(name))
+/// @brief EventSource's private part.
+class EventSourcePrivate
+{
+public:
+    QString name; ///< Source name; fixed, so emitEvent() may read it from any thread.
+    QString description; ///< Description for tools; fixed.
+};
+
+EventSource::EventSource(QString name, QString description, QObject *parent)
+    : QObject(parent), d(new EventSourcePrivate{ std::move(name), std::move(description) })
 {
     static const int id = qRegisterMetaType<Sonde::Event>();
     Q_UNUSED(id);
@@ -15,12 +24,22 @@ EventSource::EventSource(QString name, QObject *parent) : QObject(parent), m_nam
 
 EventSource::~EventSource() = default;
 
+QString EventSource::name() const
+{
+    return d->name;
+}
+
+QString EventSource::description() const
+{
+    return d->description;
+}
+
 void EventSource::emitEvent(LogLevel level, const QString &message, const QString &category,
                             const QJsonObject &data)
 {
     Event e;
     e.timestamp = QDateTime::currentDateTime();
-    e.source = m_name;
+    e.source = d->name;
     e.level = level;
     e.category = category;
     e.message = message;

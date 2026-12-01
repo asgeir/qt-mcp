@@ -3,7 +3,7 @@
 /// @file instance.h
 /// @brief Sonde::instanceKey(): a name for this build of the application (design 0018).
 
-#include <sonde/sonde_core_export.h>
+#include <sonde/global.h>
 
 #include <QtCore/QString>
 

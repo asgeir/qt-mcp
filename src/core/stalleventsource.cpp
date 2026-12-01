@@ -3,41 +3,67 @@
 
 #include <sonde/stalleventsource.h>
 
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QTimer>
+
 namespace Sonde {
 
 namespace {
 
 /// @brief Interval of the tick.
-constexpr int kTickMs = 100;
+constexpr std::chrono::milliseconds kTick{ 100 };
 
 } // namespace
 
-StallEventSource::StallEventSource(int thresholdMs, QObject *parent)
-    : EventSource(QStringLiteral("stalls"), parent), m_threshold(qMax(1, thresholdMs))
+/// @brief StallEventSource's private part.
+class StallEventSourcePrivate
 {
-    setDescription(QStringLiteral("times the main thread was blocked for more than %1 ms")
-                           .arg(m_threshold));
-    m_timer.setTimerType(Qt::PreciseTimer);
-    connect(&m_timer, &QTimer::timeout, this, &StallEventSource::tick);
-    m_timer.start(kTickMs);
-    m_since.start();
+public:
+    std::chrono::milliseconds threshold{ 1 }; ///< Smallest stall reported.
+    QTimer timer; ///< The 100 ms tick.
+    QElapsedTimer since; ///< Time since the previous tick.
+    std::function<bool()> inBackground; ///< Optional: whether the application is in the background.
+};
+
+StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject *parent)
+    : EventSource(QStringLiteral("stalls"),
+                  QStringLiteral("times the main thread was blocked for more than %1 ms")
+                          .arg(qMax(std::chrono::milliseconds(1), threshold).count()),
+                  parent),
+      d(new StallEventSourcePrivate)
+{
+    d->threshold = qMax(std::chrono::milliseconds(1), threshold);
+    d->timer.setTimerType(Qt::PreciseTimer);
+    connect(&d->timer, &QTimer::timeout, this, [this] {
+        const auto late = std::chrono::milliseconds(d->since.restart()) - kTick;
+        if (late <= d->threshold)
+            return;
+        const bool background = d->inBackground && d->inBackground();
+        QString message =
+                QStringLiteral("The main thread was blocked for about %1 ms").arg(late.count());
+        if (background) {
+            message += QStringLiteral(
+                    " while the application was in the background, where the system may delay "
+                    "its timers (App Nap, timer coalescing); this may not be a real block");
+        }
+        emitEvent(background ? LogLevel::Info : LogLevel::Warning, message, QString(),
+                  { { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
+                    { QStringLiteral("background"), background } });
+    });
+    d->timer.start(kTick);
+    d->since.start();
 }
 
-void StallEventSource::tick()
+StallEventSource::~StallEventSource() = default;
+
+std::chrono::milliseconds StallEventSource::threshold() const
 {
-    const qint64 late = m_since.restart() - kTickMs;
-    if (late <= m_threshold)
-        return;
-    const bool background = m_inBackground && m_inBackground();
-    QString message = QStringLiteral("The main thread was blocked for about %1 ms").arg(late);
-    if (background) {
-        message += QStringLiteral(
-                " while the application was in the background, where the system may delay its "
-                "timers (App Nap, timer coalescing); this may not be a real block");
-    }
-    emitEvent(background ? LogLevel::Info : LogLevel::Warning, message, QString(),
-              { { QStringLiteral("blockedMs"), late },
-                { QStringLiteral("background"), background } });
+    return d->threshold;
+}
+
+void StallEventSource::setBackgroundCheck(std::function<bool()> inBackground)
+{
+    d->inBackground = std::move(inBackground);
 }
 
 } // namespace Sonde

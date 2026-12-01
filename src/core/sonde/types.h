@@ -4,13 +4,14 @@
 /// @brief Value types shared by the Sonde API: tool definitions and results,
 ///        asynchronous tool-call handles, resources, log levels and events.
 
-#include <sonde/sonde_core_export.h>
+#include <sonde/global.h>
 
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonValue>
+#include <QtCore/QSharedDataPointer>
 #include <QtCore/QString>
 
 #include <functional>
@@ -64,6 +65,8 @@ struct SONDE_CORE_EXPORT ToolDefinition
     QJsonObject toJson() const;
 };
 
+class ToolResultData;
+
 /// @brief The result of a tools/call: content blocks, optional structured
 ///        content, and an error flag.
 ///
@@ -75,7 +78,17 @@ class SONDE_CORE_EXPORT ToolResult
 {
 public:
     /// @brief An empty, successful result.
-    ToolResult() = default;
+    ToolResult();
+    /// @brief Shares @p other's contents (copied when either changes).
+    ToolResult(const ToolResult &other);
+    /// @brief Takes @p other's contents.
+    ToolResult(ToolResult &&other) noexcept;
+    /// @brief Shares @p other's contents (copied when either changes).
+    ToolResult &operator=(const ToolResult &other);
+    /// @brief Takes @p other's contents.
+    ToolResult &operator=(ToolResult &&other) noexcept;
+    /// @brief Destroys the result.
+    ~ToolResult();
 
     /// @brief A result with a single text block.
     static ToolResult text(const QString &text);
@@ -101,16 +114,14 @@ public:
     ToolResult &setError(bool isError = true);
 
     /// @brief Whether the result is marked as an error.
-    bool isError() const { return m_isError; }
+    bool isError() const;
     /// @brief The content blocks.
-    QJsonArray content() const { return m_content; }
+    QJsonArray content() const;
     /// @brief The result as a tools/call result object.
     QJsonObject toJson() const;
 
 private:
-    QJsonArray m_content; ///< Content blocks in order.
-    QJsonObject m_structured; ///< structuredContent, omitted when empty.
-    bool m_isError = false; ///< Whether isError is reported.
+    QSharedDataPointer<ToolResultData> d; ///< Implicitly shared contents.
 };
 
 class ToolCallPrivate;

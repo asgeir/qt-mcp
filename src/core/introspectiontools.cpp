@@ -37,7 +37,12 @@ bool isHidden(const QObject *o)
 /// @brief Resolves the "object" argument, or explains why it can't.
 QObject *argumentObject(const QJsonObject &args, QString *error)
 {
-    return find(args.value(QStringLiteral("object")).toString(), error);
+    const auto o = find(args.value(QStringLiteral("object")).toString());
+    if (!o) {
+        *error = o.error().message;
+        return nullptr;
+    }
+    return *o;
 }
 
 // --- object_tree ---------------------------------------------------------
@@ -174,11 +179,10 @@ ToolResult objectTree(const QJsonObject &args)
 {
     QObjectList start;
     if (args.contains(QStringLiteral("root"))) {
-        QString error;
-        QObject *root = find(args.value(QStringLiteral("root")).toString(), &error);
+        const auto root = find(args.value(QStringLiteral("root")).toString());
         if (!root)
-            return ToolResult::error(error);
-        start << root;
+            return ToolResult::error(root.error().message);
+        start << *root;
     } else {
         start = roots();
     }
@@ -200,21 +204,22 @@ void installObjectTree(Server &server)
             "menus, dialogs) are skipped unless visibleOnly is false, and listed at the end.");
     def.inputSchema = Schema::object({
             { QStringLiteral("root"),
-              Schema::property("string", QStringLiteral("Object spec to start from (optional).")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Object spec to start from (optional).")) },
             { QStringLiteral("depth"),
               Schema::property(
-                      "integer",
+                      JsonType::Integer,
                       QStringLiteral(
                               "Most levels (default 8; with className, only matches count).")) },
             { QStringLiteral("maxNodes"),
-              Schema::property("integer", QStringLiteral("Most lines (default 500).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("Most lines (default 500).")) },
             { QStringLiteral("visibleOnly"),
-              Schema::property("boolean",
+              Schema::property(JsonType::Boolean,
                                QStringLiteral("Skip hidden objects and what is below them (default "
                                               "true, but false with "
                                               "className).")) },
             { QStringLiteral("className"),
-              Schema::property("string",
+              Schema::property(JsonType::String,
                                QStringLiteral("Only objects of this class or a subclass, e.g. "
                                               "'QAction', or of a type written "
                                               "in QML, e.g. 'ControlPanel'.")) },
@@ -337,10 +342,10 @@ void installObjectInspect(Server &server)
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string", QStringLiteral("Object spec.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("methods"),
                       Schema::property(
-                              "boolean",
+                              JsonType::Boolean,
                               QStringLiteral(
                                       "Include signals, slots and invokables (default true).")) },
             },
@@ -369,10 +374,10 @@ ToolResult objectSetProperty(const QJsonObject &args)
             return ToolResult::error(
                     QStringLiteral("Property '%1' is read-only").arg(QString::fromLatin1(name)));
         }
-        QVariant v;
-        if (!jsonToVariant(value, p.metaType(), &v, &error))
-            return ToolResult::error(error);
-        if (!p.write(o, v)) {
+        const auto v = jsonToVariant(value, p.metaType());
+        if (!v)
+            return ToolResult::error(v.error().message);
+        if (!p.write(o, *v)) {
             return ToolResult::error(
                     QStringLiteral("Writing property '%1' failed").arg(QString::fromLatin1(name)));
         }
@@ -395,9 +400,9 @@ void installObjectSetProperty(Server &server)
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string", QStringLiteral("Object spec.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("property"),
-                      Schema::property("string", QStringLiteral("Property name.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Property name.")) },
                     { QStringLiteral("value"),
                       Schema::anyProperty(QStringLiteral("New value (any JSON type).")) },
             },
@@ -417,10 +422,12 @@ std::optional<ToolResult> tryInvoke(QObject *o, const QMetaMethod &m, const QJso
     QList<QVariant> values;
     QList<QByteArray> typeNames;
     for (int a = 0; a < m.parameterCount(); ++a) {
-        QVariant v;
-        if (!jsonToVariant(callArgs.at(a), m.parameterMetaType(a), &v, conversionError))
+        auto v = jsonToVariant(callArgs.at(a), m.parameterMetaType(a));
+        if (!v) {
+            *conversionError = v.error().message;
             return std::nullopt;
-        values << v;
+        }
+        values << *std::move(v);
         typeNames << m.parameterTypeName(a);
     }
 
@@ -500,9 +507,9 @@ void installObjectInvoke(Server &server)
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string", QStringLiteral("Object spec.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("method"),
-                      Schema::property("string",
+                      Schema::property(JsonType::String,
                                        QStringLiteral("Method name (without signature).")) },
                     { QStringLiteral("args"),
                       Schema::arrayProperty({ }, QStringLiteral("Arguments (default none).")) },

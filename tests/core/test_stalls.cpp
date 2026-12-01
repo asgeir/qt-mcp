@@ -12,12 +12,13 @@
 
 using namespace Sonde;
 using namespace SondeTest;
+using namespace std::chrono_literals;
 
 TEST(StallEventSource, ReportsABlockedThreadOnceItIsBack)
 {
-    StallEventSource source(150);
+    StallEventSource source(150ms);
     EXPECT_EQ(source.name(), QStringLiteral("stalls"));
-    EXPECT_EQ(source.threshold(), 150);
+    EXPECT_EQ(source.threshold(), 150ms);
     QList<Event> events;
     QObject::connect(&source, &EventSource::eventOccurred, &source,
                      [&events](const Event &e) { events << e; });
@@ -38,7 +39,7 @@ TEST(StallEventSource, ReportsABlockedThreadOnceItIsBack)
 
 TEST(StallEventSource, StallsInTheBackgroundAreMarked)
 {
-    StallEventSource source(150);
+    StallEventSource source(150ms);
     source.setBackgroundCheck([] { return true; });
     QList<Event> events;
     QObject::connect(&source, &EventSource::eventOccurred, &source,

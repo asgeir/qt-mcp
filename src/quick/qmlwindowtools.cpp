@@ -406,32 +406,32 @@ private:
     }
 
     /// @brief Makes @p objects context properties of @p w; optional ones not found are null
-    ///        and listed in @p missing. @return False, with @p error set, if a required one
-    ///        isn't found.
-    static bool addObjects(const QList<WindowObject> &objects, OpenWindow *w, QStringList *missing,
-                           QString *error)
+    ///        and listed in @p missing. @return A failure if a required one isn't found.
+    static Expected<void> addObjects(const QList<WindowObject> &objects, OpenWindow *w,
+                                     QStringList *missing)
     {
         for (const WindowObject &o : objects) {
-            QString findError;
-            QObject *found = find(o.slot.spec, &findError);
+            const auto found = find(o.slot.spec);
+            if (!found && !o.slot.optional) {
+                QString error =
+                        QStringLiteral("objects.%1: %2").arg(o.slot.name, found.error().message);
+                if (o.fromTemplate) {
+                    error += QStringLiteral(". That is the template's default, which may be "
+                                            "out of date: pass objects.%1 to name the object")
+                                     .arg(o.slot.name);
+                }
+                return failure(error);
+            }
             if (found) {
-                w->context->setContextProperty(o.slot.name, found);
-                w->objects << QStringLiteral("%1 = %2").arg(o.slot.name, describe(found));
-            } else if (o.slot.optional) {
+                w->context->setContextProperty(o.slot.name, *found);
+                w->objects << QStringLiteral("%1 = %2").arg(o.slot.name, describe(*found));
+            } else {
                 w->context->setContextProperty(o.slot.name,
                                                QVariant::fromValue<QObject *>(nullptr));
                 *missing << QStringLiteral("%1 (%2)").arg(o.slot.name, o.slot.spec);
-            } else {
-                *error = QStringLiteral("objects.%1: %2").arg(o.slot.name, findError);
-                if (o.fromTemplate) {
-                    *error += QStringLiteral(". That is the template's default, which may be "
-                                             "out of date: pass objects.%1 to name the object")
-                                      .arg(o.slot.name);
-                }
-                return false;
             }
         }
-        return true;
+        return { };
     }
 
     /// @brief Creates and shows a window from @p source. If a library file it loads isn't
@@ -451,9 +451,9 @@ private:
         OpenWindow w;
         w.context = new QQmlContext(engine()->rootContext(), this);
         QStringList missing;
-        if (!addObjects(objects, &w, &missing, &error)) {
+        if (const auto added = addObjects(objects, &w, &missing); !added) {
             delete w.context;
-            return ToolResult::error(error);
+            return ToolResult::error(added.error().message);
         }
         m_bridge->follow(m_server->eventSources());
         m_followTimer.start();
@@ -487,9 +487,12 @@ private:
     qsizetype indexOf(const QString &spec, QString *error) const
     {
         // A window id, title or objectName, as the other tools' "window" argument.
-        const QObject *o = Gui::findWindow(spec, error);
-        if (!o)
+        const auto found = Gui::findWindow(spec);
+        if (!found) {
+            *error = found.error().message;
             return -1;
+        }
+        const QObject *o = *found;
         for (qsizetype i = 0; i < m_windows.size(); ++i) {
             if (m_windows.at(i).window == o)
                 return i;
@@ -703,30 +706,33 @@ void addOpenTool(Server &server, QmlWindows *windows)
                     .arg(kMaxWindows);
     open.inputSchema = Schema::object({
             { QStringLiteral("qml"),
-              Schema::property("string", QStringLiteral("QML document. Give this or template.")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("QML document. Give this or template.")) },
             { QStringLiteral("template"),
-              Schema::property("string",
+              Schema::property(JsonType::String,
                                QStringLiteral("Name of a saved template. Give this or qml.")) },
             { QStringLiteral("objects"),
-              Schema::property("object",
+              Schema::property(JsonType::Object,
                                QStringLiteral("Application objects to pass in: {\"name\": \"object "
                                               "spec\"}, names in lower "
                                               "case. A template's header gives defaults.")) },
             { QStringLiteral("title"),
               Schema::property(
-                      "string",
+                      JsonType::String,
                       QStringLiteral(
                               "Window title (default: the QML's, else the template's name).")) },
             { QStringLiteral("width"),
-              Schema::property("integer", QStringLiteral("Width (default: the QML's, or 400).")) },
+              Schema::property(JsonType::Integer,
+                               QStringLiteral("Width (default: the QML's, or 400).")) },
             { QStringLiteral("height"),
-              Schema::property("integer", QStringLiteral("Height (default: the QML's, or 300).")) },
+              Schema::property(JsonType::Integer,
+                               QStringLiteral("Height (default: the QML's, or 300).")) },
             { QStringLiteral("replace"),
-              Schema::property("string",
+              Schema::property(JsonType::String,
                                QStringLiteral("Id or title of a window opened earlier to replace "
                                               "(kept if the new QML has errors).")) },
             { QStringLiteral("acceptFocus"),
-              Schema::property("boolean",
+              Schema::property(JsonType::Boolean,
                                QStringLiteral("Let it take keyboard focus, for interactive "
                                               "controls (default false).")) },
     });
@@ -762,9 +768,10 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
     close.description = QStringLiteral("Close a window opened with ui_open, or all of them.");
     close.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property("string", QStringLiteral("Id or title of a window from ui_open.")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Id or title of a window from ui_open.")) },
             { QStringLiteral("all"),
-              Schema::property("boolean",
+              Schema::property(JsonType::Boolean,
                                QStringLiteral("Close every such window (default false).")) },
     });
     server.addTool(close, [windows](const QJsonObject &args) { return windows->close(args); });

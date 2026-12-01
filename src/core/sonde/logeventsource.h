@@ -7,6 +7,8 @@
 
 namespace Sonde {
 
+class LogEventSourcePrivate;
+
 /// @brief Captures Qt log output (qDebug, qInfo, qWarning, qCritical,
 ///        qCDebug, ...) as events named "log".
 ///
@@ -31,7 +33,7 @@ public:
     ~LogEventSource() override;
 
     /// @brief Whether this instance installed the message handler.
-    bool isActive() const { return m_active; }
+    bool isActive() const;
 
     /// @brief Turns on @p category, at @p lowest and above, for Sonde's log capture only.
     ///
@@ -50,7 +52,7 @@ public:
     static void captureCategory(const QByteArray &category, QtMsgType lowest = QtDebugMsg);
 
 private:
-    bool m_active = false; ///< Whether this instance owns the message handler.
+    PrivatePtr<LogEventSourcePrivate> d; ///< Implementation.
 };
 
 } // namespace Sonde

@@ -167,14 +167,15 @@ TEST(Schema, BuildsArgumentSchemas)
     // The example from schema.h's documentation, compiled as written.
     const QJsonObject s = Sonde::Schema::object(
             {
-                    { "name", Sonde::Schema::property("string", "Who to greet.") },
-                    { "times", Sonde::Schema::property("integer", "How often (default 1).") },
+                    { "name", Sonde::Schema::property(JsonType::String, "Who to greet.") },
+                    { "times",
+                      Sonde::Schema::property(JsonType::Integer, "How often (default 1).") },
                     { "style",
                       Sonde::Schema::enumProperty({ "plain", "loud" },
                                                   "Greeting style (default plain).") },
                     { "tags",
-                      Sonde::Schema::arrayProperty(Sonde::Schema::property("string", "A tag."),
-                                                   "Tags.") },
+                      Sonde::Schema::arrayProperty(
+                              Sonde::Schema::property(JsonType::String, "A tag."), "Tags.") },
                     { "extra", Sonde::Schema::anyProperty("Anything.") },
             },
             { "name" });

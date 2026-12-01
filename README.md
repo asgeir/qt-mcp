@@ -212,7 +212,7 @@ mcp.addAsyncTool(renderDef, [&](const Sonde::ToolCall &call) {
 });
 
 // Your own event stream (emitEvent is thread-safe)
-auto *net = new Sonde::EventSource("network");
+auto *net = new Sonde::EventSource("network", "requests to the API server");
 mcp.addEventSource(net);
 net->emitEvent(Sonde::LogLevel::Warning, "Request timed out", "api", {{"url", url}});
 

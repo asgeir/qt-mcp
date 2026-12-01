@@ -128,7 +128,7 @@ protected:
                                    .toObject()
                                    .value(QStringLiteral("window"))
                                    .toString();
-        return qobject_cast<QQuickWindow *>(ObjectTree::find(id));
+        return qobject_cast<QQuickWindow *>(ObjectTree::find(id).value_or(nullptr));
     }
 
     /// @brief The trust file's entries.

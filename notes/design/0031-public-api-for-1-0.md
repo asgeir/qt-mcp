@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted (implemented on the branch `api-0.9`, not yet merged) |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
+| **Implemented in** | "Rework the public API for 1.0, as design 0031 decided" (2026-12-01), on the branch `api-0.9` |
 | **Related** | [0002](0002-core-server.md) (the server), [0003](0003-object-tree.md) (the object tree), [0004](0004-gui-integrations-and-input.md) (GUI integrations), [0025](0025-installing-as-a-package.md) (the package and its versions), [0027](0027-tool-names-and-token-cost.md) (tool names), [0028](0028-one-command-and-one-directory.md) and [0030](0030-sonde-command-in-cpp.md) (the command and the project directory) |
 
 ## Summary
@@ -386,6 +387,50 @@ context already exclude another reading; see "Principles".
 **A long trial between 0.9 and 1.0.** It would find mistakes before they
 are frozen, but 1.0 would then carry 0.9's deprecated names, or break
 again. This time the review is thorough enough to go straight on.
+
+## Implementation notes
+
+Built on the branch `api-0.9`, in the order of "The plan", one step at a time:
+the groundwork, the d-pointers, the results, the strong types and constructor
+arguments, the loud failures, then the documentation.
+
+- **Some `Gui::` functions stay plain.** `objectForWindow()` always has an
+  answer: what an integration reports, else the window itself, so it returns a
+  `QObject *` that is never null. `objectAt()` and `modelFor()` return a
+  pointer, `nullptr` meaning "nothing there", which has nothing to explain.
+  Their hooks return `Expected`, as R3 says. `ObjectTree`'s providers keep
+  returning `std::optional`: "absent" there means "ask the next one", with
+  nothing to explain either.
+- **Two helpers make results short to write:** `Sonde::failure(message)` and
+  `Sonde::notHandled()`, which return an `Unexpected<Error>`.
+- **`Expected` compares with a value,** as `std::expected` does: equal if it
+  holds an equal value, so an error is never equal to `nullptr`. The tests
+  rely on it (`EXPECT_EQ(find(spec), object)`).
+- **`Expected::value()` on an error stops the program** with the error's
+  message (`qFatal()`), where `std::expected` throws: Sonde doesn't rely on
+  exceptions, and ignoring an error there is a bug in the caller.
+- **`JsonType` is in `namespace Sonde`,** not `Sonde::Schema`, so a call reads
+  `Schema::property(JsonType::String, ...)`. `jsonTypeName()` gives the JSON
+  name.
+- **`SONDE_VERSION_CHECK()` multiplies instead of shifting:** a shift of a
+  signed value trips clang-tidy's `bugprone-signed-bitwise` in the code that
+  uses the macro, and the preprocessor can't cast to unsigned.
+- **R9 found two crossings inside the server.** The event flush, on the
+  sessions' thread, called the public `sendLogMessage()` and
+  `notifyResourceUpdated()`. Both were safe, since they only post to the
+  sessions' thread, but the new checks stopped them. The work moved to
+  `ServerPrivate`, which the flush calls; the public functions check the
+  thread and call it.
+- **`installQuickIntegration()` checks only its first call,** since later
+  calls are allowed and debugging started with the first. It finds an engine
+  that is a child of the application object, or behind a Qt Quick window's
+  items; one with no parent and no window yet can't be found.
+- **R6 and R8 for the event sources were done with R14,** since their
+  constructors were rewritten for the d-pointers anyway.
+- **A flaky test found on the way:** `ServerTest.InitializeNegotiatesVersionAndReportsCapabilities`
+  checked `sessionStarted` straight after the reply. In WorkerThread mode the
+  reply comes from the worker and the signal is posted to the main thread, so
+  it failed when the machine was busy. It waits for the signal now.
 
 ## Decisions
 

@@ -163,7 +163,9 @@ These are the most common source of crashes in asynchronous Qt code.
       registry calls `publishCatalog()`.
 - [ ] A change to a `GuiIntegration` hook (`model`, `cellGeometry`,
       `layoutInfo`, ...) covers both Qt Widgets and Qt Quick, or says why
-      not, and is tested with both.
+      not, and is tested with both. A hook returns `notHandled()` only for
+      objects that aren't its own, and a `failure()` that says why for its
+      own that it can't answer for.
 - [ ] New tools that **change** application state, or touch the file system or
       network, say so in their description and annotations
       (`readOnlyHint: true` only for tools that really change nothing;

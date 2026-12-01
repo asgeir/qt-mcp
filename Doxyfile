@@ -15,7 +15,9 @@ OUTPUT_DIRECTORY       = $(SONDE_DOCS_OUT)
 # The guides in notes/ are Markdown for GitHub, editors and agents, and are not
 # processed (Doxygen cannot resolve their GitHub-style anchors).
 INPUT                  = notes/api-reference.md src tools examples tests
-FILE_PATTERNS          = *.h *.cpp *.md
+FILE_PATTERNS          = *.h *.h.in *.cpp *.md
+# sonde/version.h.in, which CMake turns into sonde/version.h.
+EXTENSION_MAPPING      = in=C++
 # The same goes for the examples' README files and the instructions for agents in them.
 EXCLUDE_PATTERNS       = */smoke_test.py */examples/*.md
 # GoogleTest case bodies (TEST/TEST_F) are named by their test names and are

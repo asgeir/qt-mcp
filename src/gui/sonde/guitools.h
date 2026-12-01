@@ -3,6 +3,7 @@
 /// @file guitools.h
 /// @brief Installers for the GUI tool sets (windows, screenshots, input).
 
+#include <sonde/global.h>
 #include <sonde/sonde_gui_export.h>
 #include <sonde/server.h>
 

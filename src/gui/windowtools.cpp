@@ -189,7 +189,7 @@ void installListWindows(Server &server)
             "Top-level windows: id, class, title, type, geometry, visibility and focus.");
     def.inputSchema = Schema::object({
             { QStringLiteral("includeHidden"),
-              Schema::property("boolean",
+              Schema::property(JsonType::Boolean,
                                QStringLiteral("Include hidden windows (default false).")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
@@ -212,18 +212,28 @@ std::optional<Capture> captureFor(const QJsonObject &args, QString *error)
 {
     Capture c;
     if (args.contains(QStringLiteral("object"))) {
-        QObject *o = find(args.value(QStringLiteral("object")).toString(), error);
-        if (!o)
-            return std::nullopt;
-        if (!Gui::objectGeometry(o, &c.window, &c.crop) || !c.window) {
-            *error = QStringLiteral("%1 is not shown in a window").arg(describe(o));
+        const auto found = find(args.value(QStringLiteral("object")).toString());
+        if (!found) {
+            *error = found.error().message;
             return std::nullopt;
         }
+        QObject *o = *found;
+        const auto where = Gui::objectGeometry(o);
+        if (!where || !where->window) {
+            *error = where ? QStringLiteral("%1 is not shown in a window").arg(describe(o))
+                           : where.error().message;
+            return std::nullopt;
+        }
+        c.window = where->window;
+        c.crop = where->rect;
         c.what = describe(o);
     } else {
-        c.window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), error);
-        if (!c.window)
+        const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+        if (!window) {
+            *error = window.error().message;
             return std::nullopt;
+        }
+        c.window = *window;
         c.crop = QRectF(QPointF(0, 0), QSizeF(c.window->size()));
         c.what = Gui::describeWindow(c.window);
     }
@@ -242,9 +252,12 @@ std::optional<Capture> captureFor(const QJsonObject &args, QString *error)
 /// @return The image, or a null image.
 QImage grabScaled(const Capture &c, int maxSize, double *scale, QString *error)
 {
-    QImage image = Gui::grabWindow(c.window, error);
-    if (image.isNull())
+    const auto grabbed = Gui::grabWindow(c.window);
+    if (!grabbed) {
+        *error = grabbed.error().message;
         return { };
+    }
+    QImage image = *grabbed;
 
     const double dpr =
             c.window->width() > 0 ? static_cast<double>(image.width()) / c.window->width() : 1.0;
@@ -351,19 +364,22 @@ void installScreenshot(Server &server)
             "aren't in it; the reply names their windows.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Window (default: the focused one).")) },
             { QStringLiteral("object"),
-              Schema::property("string", QStringLiteral("Object spec to crop to (optional).")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Object spec to crop to (optional).")) },
             { QStringLiteral("maxSize"),
               Schema::property(
-                      "integer",
+                      JsonType::Integer,
                       QStringLiteral(
                               "Longest edge; a larger capture is scaled down (default 1568).")) },
             { QStringLiteral("format"),
               Schema::enumProperty({ QStringLiteral("png"), QStringLiteral("jpeg") },
                                    QStringLiteral("Image format (default png).")) },
             { QStringLiteral("quality"),
-              Schema::property("integer", QStringLiteral("JPEG quality 1-100 (default 85).")) },
+              Schema::property(JsonType::Integer,
+                               QStringLiteral("JPEG quality 1-100 (default 85).")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, screenshot);
@@ -497,12 +513,12 @@ private:
 void windowResize(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
-    QString error;
-    QWindow *window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), &error);
-    if (!window) {
-        call.fail(error);
+    const auto found = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+    if (!found) {
+        call.fail(found.error().message);
         return;
     }
+    QWindow *window = *found;
     if (!args.contains(QStringLiteral("width")) && !args.contains(QStringLiteral("height"))) {
         call.fail(QStringLiteral("Give width, height or both."));
         return;
@@ -536,13 +552,15 @@ void installWindowResize(Server &server)
             "window_screenshot, or state_snapshot before and state_diff after).");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property("string", QStringLiteral("Window (default: the focused one).")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Window (default: the focused one).")) },
             { QStringLiteral("width"),
-              Schema::property("integer", QStringLiteral("New width (default: as now).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("New width (default: as now).")) },
             { QStringLiteral("height"),
-              Schema::property("integer", QStringLiteral("New height (default: as now).")) },
+              Schema::property(JsonType::Integer,
+                               QStringLiteral("New height (default: as now).")) },
             { QStringLiteral("settleMs"),
-              Schema::property("integer",
+              Schema::property(JsonType::Integer,
                                QStringLiteral("Time in ms to let layouts settle (default %1).")
                                        .arg(kDefaultResizeSettleMs)) },
     });
@@ -554,10 +572,10 @@ void installWindowResize(Server &server)
 /// @brief The object_at tool.
 ToolResult objectAt(const QJsonObject &args)
 {
-    QString error;
-    QWindow *window = Gui::findWindow(args.value(QStringLiteral("window")).toString(), &error);
-    if (!window)
-        return ToolResult::error(error);
+    const auto found = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+    if (!found)
+        return ToolResult::error(found.error().message);
+    QWindow *window = *found;
     const QPointF pos(args.value(QStringLiteral("x")).toDouble(),
                       args.value(QStringLiteral("y")).toDouble());
     QObject *o = Gui::objectAt(window, pos);
@@ -570,9 +588,8 @@ ToolResult objectAt(const QJsonObject &args)
     QStringList lines{ describe(o) };
     for (const QObject *p = o->parent(); p && lines.size() < 30; p = p->parent())
         lines << QStringLiteral("  in ") + describe(p);
-    QWindow *w = nullptr;
-    QRectF r;
-    if (Gui::objectGeometry(o, &w, &r)) {
+    if (const auto where = Gui::objectGeometry(o)) {
+        const QRectF r = where->rect;
         lines.insert(1,
                      QStringLiteral("  geometry in window: %1,%2 %3x%4")
                              .arg(r.x())
@@ -594,12 +611,14 @@ void installObjectAt(Server &server)
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("window"),
-                      Schema::property("string",
+                      Schema::property(JsonType::String,
                                        QStringLiteral("Window (default: the focused one).")) },
                     { QStringLiteral("x"),
-                      Schema::property("number", QStringLiteral("X in window coordinates.")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("X in window coordinates.")) },
                     { QStringLiteral("y"),
-                      Schema::property("number", QStringLiteral("Y in window coordinates.")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("Y in window coordinates.")) },
             },
             { QStringLiteral("x"), QStringLiteral("y") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
@@ -611,10 +630,10 @@ void installObjectAt(Server &server)
 /// @brief The layout_explain tool: the integration's layout facts, notes first.
 ToolResult objectLayout(const QJsonObject &args)
 {
-    QString error;
-    QObject *o = find(args.value(QStringLiteral("object")).toString(), &error);
-    if (!o)
-        return ToolResult::error(error);
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    if (!found)
+        return ToolResult::error(found.error().message);
+    QObject *o = *found;
     const auto info = Gui::layoutInfo(o);
     if (!info) {
         return ToolResult::error(
@@ -654,7 +673,7 @@ void installObjectLayout(Server &server)
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
-                      Schema::property("string", QStringLiteral("Object spec.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
@@ -701,7 +720,7 @@ void installStandardTools(Server &server)
     if (std::none_of(sources.cbegin(), sources.cend(), [](const EventSource *s) {
             return qobject_cast<const StallEventSource *>(s) != nullptr;
         })) {
-        auto *stalls = new StallEventSource(250, &server);
+        auto *stalls = new StallEventSource(std::chrono::milliseconds(250), &server);
         stalls->setBackgroundCheck(
                 [] { return QGuiApplication::applicationState() != Qt::ApplicationActive; });
         server.addEventSource(stalls);

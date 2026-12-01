@@ -42,6 +42,20 @@ protected:
     QObject *other = nullptr; ///< Plain QObject "other" under root.
 };
 
+/// @brief jsonToVariant() in the shape of the tests below: the value to @p out, why it failed
+///        to @p error (if given).
+bool convert(const QJsonValue &json, QMetaType type, QVariant *out, QString *error)
+{
+    const auto result = jsonToVariant(json, type);
+    if (result) {
+        *out = *result;
+        return true;
+    }
+    if (error)
+        *error = result.error().message;
+    return false;
+}
+
 } // namespace
 
 TEST_F(ObjectTreeTest, RootsIncludeApplication)
@@ -70,18 +84,17 @@ TEST_F(ObjectTreeTest, ProvidersAddAndReplace)
     });
     EXPECT_EQ(children(panel), QObjectList{ ok });
     EXPECT_EQ(children(root), root->children());
-    EXPECT_EQ(find(QStringLiteral("cancel")), nullptr);
+    EXPECT_FALSE(find(QStringLiteral("cancel")));
 
     addRootsProvider(QStringLiteral("test"), [] { return QObjectList(); });
     addChildrenProvider(QStringLiteral("test"),
                         [](QObject *) -> std::optional<QObjectList> { return std::nullopt; });
-    EXPECT_EQ(find(QStringLiteral("extraRoot")), nullptr);
+    EXPECT_FALSE(find(QStringLiteral("extraRoot")));
     EXPECT_EQ(find(QStringLiteral("cancel")), cancel);
 }
 
 TEST_F(ObjectTreeTest, FindBySpec)
 {
-    QString error;
     EXPECT_EQ(find(QStringLiteral("ok")), ok);
     EXPECT_EQ(find(QStringLiteral("#cancel")), cancel);
     EXPECT_EQ(find(QStringLiteral("SondeTest::TestObject#panel")), panel);
@@ -93,20 +106,23 @@ TEST_F(ObjectTreeTest, FindBySpec)
     EXPECT_EQ(find(QStringLiteral(" #other ")), other);
     EXPECT_EQ(find(idFor(cancel)), cancel);
 
-    EXPECT_EQ(find(QStringLiteral("root/[text=Nope]"), &error), nullptr);
-    EXPECT_TRUE(error.contains(QStringLiteral("below"))) << error.toStdString();
-    EXPECT_EQ(find(QStringLiteral("root/[nosuchprop=1]"), &error), nullptr);
-    EXPECT_EQ(find(QStringLiteral("QTimer#ok"), &error), nullptr);
-    EXPECT_EQ(find(QStringLiteral("#nope"), &error), nullptr);
-    EXPECT_FALSE(error.contains(QStringLiteral("below")));
-    EXPECT_EQ(find(QStringLiteral(""), &error), nullptr);
-    EXPECT_TRUE(error.contains(QStringLiteral("Empty")));
-    EXPECT_EQ(find(QStringLiteral("bad[seg"), &error), nullptr);
-    EXPECT_TRUE(error.contains(QStringLiteral("Cannot parse")));
-    EXPECT_EQ(find(QStringLiteral("@0x1"), &error), nullptr);
-    EXPECT_TRUE(error.contains(QStringLiteral("No live object")));
-    EXPECT_EQ(find(QStringLiteral("@zz"), &error), nullptr);
-    EXPECT_EQ(find(QStringLiteral("nope")), nullptr); // null error pointer is fine
+    /// The message find() fails with for @p spec (empty if it found something).
+    const auto whyNot = [](const QString &spec) {
+        const auto found = find(spec);
+        return found ? QString() : found.error().message;
+    };
+    EXPECT_FALSE(find(QStringLiteral("root/[text=Nope]")));
+    EXPECT_TRUE(whyNot(QStringLiteral("root/[text=Nope]")).contains(QStringLiteral("below")));
+    EXPECT_FALSE(find(QStringLiteral("root/[nosuchprop=1]")));
+    EXPECT_FALSE(find(QStringLiteral("QTimer#ok")));
+    EXPECT_FALSE(find(QStringLiteral("#nope")));
+    EXPECT_FALSE(whyNot(QStringLiteral("#nope")).contains(QStringLiteral("below")));
+    EXPECT_FALSE(whyNot(QStringLiteral("#nope")).isEmpty());
+    EXPECT_TRUE(whyNot(QStringLiteral("")).contains(QStringLiteral("Empty")));
+    EXPECT_TRUE(whyNot(QStringLiteral("bad[seg")).contains(QStringLiteral("Cannot parse")));
+    EXPECT_TRUE(whyNot(QStringLiteral("@0x1")).contains(QStringLiteral("No live object")));
+    EXPECT_FALSE(find(QStringLiteral("@zz")));
+    EXPECT_NE(find(QStringLiteral("nope")), nullptr); // an error equals no pointer, not even null
 }
 
 TEST_F(ObjectTreeTest, Describe)
@@ -221,11 +237,23 @@ TEST(VariantToJson, GadgetsAndContainers)
     EXPECT_EQ(chain.toString(), QStringLiteral("<SondeTest::Chain>"));
 }
 
+TEST(JsonToVariant, ReturnsTheValueOrWhyNot)
+{
+    const auto point =
+            jsonToVariant(QJsonObject{ { QStringLiteral("x"), 1 }, { QStringLiteral("y"), 2 } },
+                          QMetaType::fromType<QPoint>());
+    ASSERT_TRUE(point);
+    EXPECT_EQ(point->toPoint(), QPoint(1, 2));
+    const auto bad = jsonToVariant(QJsonObject(), QMetaType::fromType<int>());
+    ASSERT_FALSE(bad);
+    EXPECT_TRUE(bad.error().message.contains(QStringLiteral("Cannot convert")));
+}
+
 TEST(JsonToVariant, Gadgets)
 {
     QVariant v;
     QString error;
-    ASSERT_TRUE(jsonToVariant(
+    ASSERT_TRUE(convert(
             QJsonObject{ { QStringLiteral("latitude"), 1.5 }, { QStringLiteral("longitude"), 2 } },
             QMetaType::fromType<Coordinate>(), &v, &error));
     EXPECT_EQ(v.value<Coordinate>().latitude, 1.5);
@@ -233,19 +261,19 @@ TEST(JsonToVariant, Gadgets)
 
     // What variantToJson() gives can be passed back: the read-only isValid is skipped.
     const QJsonValue out = variantToJson(QVariant::fromValue(Box{ { 7, 8 }, 9 }));
-    ASSERT_TRUE(jsonToVariant(out, QMetaType::fromType<Box>(), &v, &error)) << error.toStdString();
+    ASSERT_TRUE(convert(out, QMetaType::fromType<Box>(), &v, &error)) << error.toStdString();
     EXPECT_EQ(v.value<Box>().corner.longitude, 8);
     EXPECT_EQ(v.value<Box>().size, 9);
 
-    EXPECT_FALSE(jsonToVariant(QJsonObject{ { QStringLiteral("lat"), 1 } },
-                               QMetaType::fromType<Coordinate>(), &v, &error));
+    EXPECT_FALSE(convert(QJsonObject{ { QStringLiteral("lat"), 1 } },
+                         QMetaType::fromType<Coordinate>(), &v, &error));
     EXPECT_TRUE(error.contains(QStringLiteral("no property 'lat'"))) << error.toStdString();
     EXPECT_TRUE(error.contains(QStringLiteral("latitude, longitude, isValid")))
             << error.toStdString();
-    EXPECT_FALSE(jsonToVariant(QJsonObject{ { QStringLiteral("lat"), 1 } },
-                               QMetaType::fromType<Coordinate>(), &v, nullptr));
-    EXPECT_FALSE(jsonToVariant(QJsonObject{ { QStringLiteral("latitude"), QJsonObject() } },
-                               QMetaType::fromType<Coordinate>(), &v, &error));
+    EXPECT_FALSE(convert(QJsonObject{ { QStringLiteral("lat"), 1 } },
+                         QMetaType::fromType<Coordinate>(), &v, nullptr));
+    EXPECT_FALSE(convert(QJsonObject{ { QStringLiteral("latitude"), QJsonObject() } },
+                         QMetaType::fromType<Coordinate>(), &v, &error));
     EXPECT_TRUE(error.contains(QStringLiteral("Cannot convert"))) << error.toStdString();
 }
 
@@ -257,69 +285,68 @@ TEST(JsonToVariant, Conversions)
                            { QStringLiteral("y"), 2 },
                            { QStringLiteral("width"), 3 },
                            { QStringLiteral("height"), 4 } };
-    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QPoint>(), &v, &error));
+    ASSERT_TRUE(convert(geo, QMetaType::fromType<QPoint>(), &v, &error));
     EXPECT_EQ(v.toPoint(), QPoint(1, 2));
-    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QPointF>(), &v, &error));
+    ASSERT_TRUE(convert(geo, QMetaType::fromType<QPointF>(), &v, &error));
     EXPECT_EQ(v.toPointF(), QPointF(1, 2));
-    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QSize>(), &v, &error));
+    ASSERT_TRUE(convert(geo, QMetaType::fromType<QSize>(), &v, &error));
     EXPECT_EQ(v.toSize(), QSize(3, 4));
-    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QSizeF>(), &v, &error));
+    ASSERT_TRUE(convert(geo, QMetaType::fromType<QSizeF>(), &v, &error));
     EXPECT_EQ(v.toSizeF(), QSizeF(3, 4));
-    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QRect>(), &v, &error));
+    ASSERT_TRUE(convert(geo, QMetaType::fromType<QRect>(), &v, &error));
     EXPECT_EQ(v.toRect(), QRect(1, 2, 3, 4));
-    ASSERT_TRUE(jsonToVariant(geo, QMetaType::fromType<QRectF>(), &v, &error));
+    ASSERT_TRUE(convert(geo, QMetaType::fromType<QRectF>(), &v, &error));
     EXPECT_EQ(v.toRectF(), QRectF(1, 2, 3, 4));
-    ASSERT_TRUE(jsonToVariant(QJsonArray{ 1 }, QMetaType::fromType<QVariant>(), &v, &error));
+    ASSERT_TRUE(convert(QJsonArray{ 1 }, QMetaType::fromType<QVariant>(), &v, &error));
     EXPECT_EQ(v.toList().size(), 1);
 
-    ASSERT_TRUE(jsonToVariant(QStringLiteral("hi"), QMetaType::fromType<QString>(), &v, &error));
+    ASSERT_TRUE(convert(QStringLiteral("hi"), QMetaType::fromType<QString>(), &v, &error));
     EXPECT_EQ(v.toString(), QStringLiteral("hi"));
-    ASSERT_TRUE(jsonToVariant(3, QMetaType::fromType<int>(), &v, &error));
+    ASSERT_TRUE(convert(3, QMetaType::fromType<int>(), &v, &error));
     EXPECT_EQ(v.metaType(), QMetaType::fromType<int>());
-    ASSERT_TRUE(jsonToVariant(QStringLiteral("12"), QMetaType::fromType<int>(), &v, &error));
+    ASSERT_TRUE(convert(QStringLiteral("12"), QMetaType::fromType<int>(), &v, &error));
     EXPECT_EQ(v.toInt(), 12);
-    EXPECT_FALSE(jsonToVariant(QJsonObject(), QMetaType::fromType<int>(), &v, &error));
+    EXPECT_FALSE(convert(QJsonObject(), QMetaType::fromType<int>(), &v, &error));
     EXPECT_TRUE(error.contains(QStringLiteral("Cannot convert")));
-    EXPECT_FALSE(jsonToVariant(QJsonObject(), QMetaType::fromType<int>(), &v, nullptr));
+    EXPECT_FALSE(convert(QJsonObject(), QMetaType::fromType<int>(), &v, nullptr));
 }
 
 TEST(JsonToVariant, EnumsFlagsAndObjects)
 {
     QVariant v;
     QString error;
-    ASSERT_TRUE(jsonToVariant(QStringLiteral("Broken"), QMetaType::fromType<TestObject::Mode>(), &v,
-                              &error));
+    ASSERT_TRUE(
+            convert(QStringLiteral("Broken"), QMetaType::fromType<TestObject::Mode>(), &v, &error));
     EXPECT_EQ(v.value<TestObject::Mode>(), TestObject::Broken);
-    ASSERT_TRUE(jsonToVariant(QStringLiteral("Fast|Safe"),
-                              QMetaType::fromType<TestObject::Options>(), &v, &error));
+    ASSERT_TRUE(convert(QStringLiteral("Fast|Safe"), QMetaType::fromType<TestObject::Options>(), &v,
+                        &error));
     EXPECT_EQ(v.value<TestObject::Options>(),
               TestObject::Options(TestObject::Fast | TestObject::Safe));
-    EXPECT_FALSE(jsonToVariant(QStringLiteral("Weird"), QMetaType::fromType<TestObject::Mode>(), &v,
-                               &error));
+    EXPECT_FALSE(
+            convert(QStringLiteral("Weird"), QMetaType::fromType<TestObject::Mode>(), &v, &error));
     EXPECT_TRUE(error.contains(QStringLiteral("not a valid")));
-    EXPECT_FALSE(jsonToVariant(QStringLiteral("Weird"), QMetaType::fromType<TestObject::Mode>(), &v,
-                               nullptr));
-    ASSERT_TRUE(jsonToVariant(1, QMetaType::fromType<TestObject::Mode>(), &v, &error));
+    EXPECT_FALSE(
+            convert(QStringLiteral("Weird"), QMetaType::fromType<TestObject::Mode>(), &v, nullptr));
+    ASSERT_TRUE(convert(1, QMetaType::fromType<TestObject::Mode>(), &v, &error));
 
     auto *target = new TestObject(QCoreApplication::instance(), QStringLiteral("jsonTarget"));
-    ASSERT_TRUE(jsonToVariant(QStringLiteral("jsonTarget"), QMetaType::fromType<QObject *>(), &v,
-                              &error));
+    ASSERT_TRUE(
+            convert(QStringLiteral("jsonTarget"), QMetaType::fromType<QObject *>(), &v, &error));
     EXPECT_EQ(v.value<QObject *>(), target);
-    ASSERT_TRUE(jsonToVariant(QStringLiteral("jsonTarget"), QMetaType::fromType<TestObject *>(), &v,
-                              &error));
+    ASSERT_TRUE(
+            convert(QStringLiteral("jsonTarget"), QMetaType::fromType<TestObject *>(), &v, &error));
     EXPECT_EQ(v.value<TestObject *>(), target);
-    ASSERT_TRUE(jsonToVariant(QJsonValue::Null, QMetaType::fromType<QObject *>(), &v, &error));
+    ASSERT_TRUE(convert(QJsonValue::Null, QMetaType::fromType<QObject *>(), &v, &error));
     EXPECT_EQ(v.value<QObject *>(), nullptr);
-    EXPECT_FALSE(
-            jsonToVariant(QStringLiteral("nobody"), QMetaType::fromType<QObject *>(), &v, &error));
+    EXPECT_FALSE(convert(QStringLiteral("nobody"), QMetaType::fromType<QObject *>(), &v, &error));
 
     auto *plain = new QObject(QCoreApplication::instance());
     plain->setObjectName(QStringLiteral("plainTarget"));
-    EXPECT_FALSE(jsonToVariant(QStringLiteral("plainTarget"), QMetaType::fromType<TestObject *>(),
-                               &v, &error));
+    EXPECT_FALSE(convert(QStringLiteral("plainTarget"), QMetaType::fromType<TestObject *>(), &v,
+                         &error));
     EXPECT_TRUE(error.contains(QStringLiteral("is not a")));
-    EXPECT_FALSE(jsonToVariant(QStringLiteral("plainTarget"), QMetaType::fromType<TestObject *>(),
-                               &v, nullptr));
+    EXPECT_FALSE(convert(QStringLiteral("plainTarget"), QMetaType::fromType<TestObject *>(), &v,
+                         nullptr));
     delete plain;
     delete target;
 }
@@ -332,16 +359,16 @@ TEST(JsonToVariant, OutOfRangeIntegersAreRejected)
                             { QStringLiteral("y"), 0 },
                             { QStringLiteral("width"), 1 },
                             { QStringLiteral("height"), -1e20 } };
-    EXPECT_FALSE(jsonToVariant(huge, QMetaType::fromType<QPoint>(), &v, &error));
+    EXPECT_FALSE(convert(huge, QMetaType::fromType<QPoint>(), &v, &error));
     EXPECT_TRUE(error.contains(QStringLiteral("'x' is out of range")));
-    EXPECT_FALSE(jsonToVariant(huge, QMetaType::fromType<QSize>(), &v, &error));
+    EXPECT_FALSE(convert(huge, QMetaType::fromType<QSize>(), &v, &error));
     EXPECT_TRUE(error.contains(QStringLiteral("'height'")));
-    EXPECT_FALSE(jsonToVariant(huge, QMetaType::fromType<QRect>(), &v, nullptr));
+    EXPECT_FALSE(convert(huge, QMetaType::fromType<QRect>(), &v, nullptr));
     // Floating-point geometry has no such limit.
-    EXPECT_TRUE(jsonToVariant(huge, QMetaType::fromType<QPointF>(), &v, &error));
+    EXPECT_TRUE(convert(huge, QMetaType::fromType<QPointF>(), &v, &error));
     // The limits themselves are fine.
     const QJsonObject edge{ { QStringLiteral("x"), 2147483647.0 },
                             { QStringLiteral("y"), -2147483648.0 } };
-    ASSERT_TRUE(jsonToVariant(edge, QMetaType::fromType<QPoint>(), &v, &error));
+    ASSERT_TRUE(convert(edge, QMetaType::fromType<QPoint>(), &v, &error));
     EXPECT_EQ(v.toPoint(), QPoint(2147483647, -2147483647 - 1));
 }

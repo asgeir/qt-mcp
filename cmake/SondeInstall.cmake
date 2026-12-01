@@ -57,6 +57,8 @@ function(sonde_install)
         install(FILES "${PROJECT_BINARY_DIR}/src/${dir}/sonde/sonde_${dir}_export.h"
             DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/sonde")
     endforeach()
+    install(FILES "${PROJECT_BINARY_DIR}/src/core/sonde/version.h"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/sonde")
 
     install(TARGETS ${libraries} EXPORT SondeTargets
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"

@@ -74,7 +74,7 @@ gets a socket and port of its own: see [Several checkouts](#several-checkouts).
 > [0030](../design/0030-sonde-command-in-cpp.md)). Change
 > `python3 third_party/sonde/tools/sonde` to `build/sonde` (with your build
 > directory) in your IDE configurations, `.mcp.json` and agent instructions.
-> `tools/sonde` still runs the built program for one release, and says so.
+> `tools/sonde` ran the built program in 0.8, and is gone since 0.9.
 
 ### 1. Make debug builds listen when asked
 

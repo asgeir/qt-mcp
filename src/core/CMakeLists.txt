@@ -26,7 +26,17 @@ inline constexpr std::array<const char *, 2048> kBip39English{
 } // namespace Sonde
 ]=] @ONLY)
 
+# sonde/version.h: the version macros (design 0031).
+configure_file(sonde/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/sonde/version.h @ONLY)
+
 qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
+    sonde/global.h
+    sonde/expected.h
+    sonde/privateptr.h
+    ${CMAKE_CURRENT_BINARY_DIR}/sonde/version.h
+    global.cpp
+    threadcheck_p.h
+    threadcheck.cpp
     sonde/server.h
     sonde/types.h
     sonde/eventsource.h

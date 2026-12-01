@@ -129,9 +129,12 @@ QJsonValue cellJson(const QVariant &v, int role)
 ///        object it was found through. @return The model, or nullptr with @p error set.
 QAbstractItemModel *resolveModel(const QString &spec, QObject **view, QString *error)
 {
-    QObject *o = find(spec, error);
-    if (!o)
+    const auto found = find(spec);
+    if (!found) {
+        *error = found.error().message;
         return nullptr;
+    }
+    QObject *o = *found;
     QAbstractItemModel *model = Gui::modelFor(o);
     if (!model) {
         *error = QStringLiteral("%1 is not an item model and shows none (for a Qt Quick view, the "
@@ -360,10 +363,11 @@ ToolResult modelLocate(const QJsonObject &args)
         return ToolResult::error(
                 QStringLiteral("%1 is a model; give the view that shows it").arg(describe(view)));
     }
-    QWindow *window = nullptr;
-    QRectF rect;
-    if (!Gui::cellGeometry(view, index, args.value(QStringLiteral("scroll")).toBool(true), &window,
-                           &rect)) {
+    const auto where =
+            Gui::cellGeometry(view, index,
+                              args.value(QStringLiteral("scroll")).toBool(true) ? ScrollToCell::Yes
+                                                                                : ScrollToCell::No);
+    if (!where) {
         return ToolResult::error(
                 QStringLiteral(
                         "Cell (%1, %2) is not shown by %3 (collapsed, filtered out, scrolled away "
@@ -372,6 +376,7 @@ ToolResult modelLocate(const QJsonObject &args)
                         .arg(column)
                         .arg(describe(view)));
     }
+    const auto [window, rect] = *where;
     const QPointF c = rect.center();
     const QString windowId = idFor(window);
     return ToolResult::text(
@@ -401,12 +406,12 @@ QJsonObject commonProperties()
 {
     return {
         { QStringLiteral("object"),
-          Schema::property("string",
+          Schema::property(JsonType::String,
                            QStringLiteral("Object spec of a view (item view, combo box, Qt Quick "
                                           "ListView, GridView or "
                                           "TableView) or of a model.")) },
         { QStringLiteral("parent"),
-          Schema::arrayProperty(Schema::property("integer", QString()),
+          Schema::arrayProperty(Schema::property(JsonType::Integer, QString()),
                                 QStringLiteral("For trees: the row path to the parent, e.g. [2, 0] "
                                                "(default: the top level).")) },
     };
@@ -433,22 +438,22 @@ void installModelTools(Server &server)
             "item.");
     QJsonObject readProps = commonProperties();
     readProps.insert(QStringLiteral("row"),
-                     Schema::property("integer", QStringLiteral("First row (default 0).")));
+                     Schema::property(JsonType::Integer, QStringLiteral("First row (default 0).")));
     readProps.insert(QStringLiteral("rows"),
-                     Schema::property("integer",
+                     Schema::property(JsonType::Integer,
                                       QStringLiteral("Rows to read (default %1, at most %2).")
                                               .arg(kDefaultRows)
                                               .arg(kMaxRows)));
     readProps.insert(
             QStringLiteral("roles"),
             Schema::arrayProperty(
-                    Schema::property("string", QString()),
+                    Schema::property(JsonType::String, QString()),
                     QStringLiteral(
                             "Roles to read: display, edit, toolTip, checkState, decoration, ... or "
                             "the "
                             "model's own role names (default: display and the model's own).")));
     readProps.insert(QStringLiteral("find"),
-                     Schema::property("string",
+                     Schema::property(JsonType::String,
                                       QStringLiteral("Only rows with this in some column's display "
                                                      "text (case-insensitive).")));
     read.inputSchema = Schema::object(readProps, { QStringLiteral("object") });
@@ -463,12 +468,13 @@ void installModelTools(Server &server)
             "input_drag. Scrolls it into view first unless scroll is false. Works for widget "
             "item views and for Qt Quick ListView, GridView and TableView.");
     QJsonObject locateProps = commonProperties();
-    locateProps.insert(QStringLiteral("row"), Schema::property("integer", QStringLiteral("Row.")));
+    locateProps.insert(QStringLiteral("row"),
+                       Schema::property(JsonType::Integer, QStringLiteral("Row.")));
     locateProps.insert(QStringLiteral("column"),
-                       Schema::property("integer", QStringLiteral("Column (default 0).")));
+                       Schema::property(JsonType::Integer, QStringLiteral("Column (default 0).")));
     locateProps.insert(
             QStringLiteral("scroll"),
-            Schema::property("boolean",
+            Schema::property(JsonType::Boolean,
                              QStringLiteral("Scroll it into view first (default true).")));
     locate.inputSchema =
             Schema::object(locateProps, { QStringLiteral("object"), QStringLiteral("row") });

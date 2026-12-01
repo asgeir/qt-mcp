@@ -37,9 +37,9 @@ protected:
         l.maxSessions = 2;
         l.maxHttpConnections = 3;
         l.maxRequestBytes = 1024;
-        l.requestTimeoutMs = 300;
+        l.requestTimeout = std::chrono::milliseconds(300);
         l.maxConcurrentToolCalls = 2;
-        l.sessionIdleTimeoutMs = 200;
+        l.sessionIdleTimeout = std::chrono::milliseconds(200);
         return l;
     }
 
@@ -170,7 +170,7 @@ TEST_F(LimitsTest, IdleHttpSessionsExpire)
 TEST_F(LimitsTest, LongCallKeepsItsKeepAliveConnection)
 {
     // The idle timer counts from the response, not the request (finishPost's queued
-    // onReadyRead restarts it), so a call longer than requestTimeoutMs keeps its connection.
+    // onReadyRead restarts it), so a call longer than requestTimeout keeps its connection.
     const auto socket = openConnection(port);
     QByteArray got;
     QObject::connect(socket.get(), &QTcpSocket::readyRead, [&] { got += socket->readAll(); });
@@ -193,7 +193,7 @@ TEST_F(LimitsTest, LongCallKeepsItsKeepAliveConnection)
     got.clear();
     post(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hold"}})", session);
     ASSERT_TRUE(waitUntil([&] { return held.size() == 1; }));
-    spin(500); // longer than requestTimeoutMs (300)
+    spin(500); // longer than requestTimeout (300 ms)
     held.first().finish(ToolResult::text(QStringLiteral("done")));
     ASSERT_TRUE(waitUntil([&] { return got.contains("done"); }));
     spin(150); // shorter than the idle timeout, counted from the response

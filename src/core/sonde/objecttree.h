@@ -4,6 +4,7 @@
 /// @brief Sonde::ObjectTree: the application's object tree, object specs and
 ///        QVariant/JSON conversion.
 
+#include <sonde/expected.h>
 #include <sonde/types.h>
 
 #include <QtCore/QObject>
@@ -61,10 +62,8 @@ SONDE_CORE_EXPORT QString idFor(const QObject *object);
 ///
 /// Ids are only accepted for objects currently reachable from the roots, so a
 /// stale id never dereferences a dangling pointer.
-/// @param spec The object spec.
-/// @param errorMessage Receives a description of why nothing matched (optional).
-/// @return The object, or nullptr.
-SONDE_CORE_EXPORT QObject *find(const QString &spec, QString *errorMessage = nullptr);
+/// @return The object, or a failure that says why nothing matched.
+SONDE_CORE_EXPORT Expected<QObject *> find(const QString &spec);
 /// @brief Whether @p object is reachable from the roots (and therefore safe to use).
 SONDE_CORE_EXPORT bool contains(const QObject *object);
 
@@ -99,10 +98,7 @@ SONDE_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);
 /// names no property fails.
 /// @param json The value to convert.
 /// @param type The target meta type.
-/// @param out Receives the converted value.
-/// @param error Receives a description if conversion fails (optional).
-/// @return Whether the conversion succeeded.
-SONDE_CORE_EXPORT bool jsonToVariant(const QJsonValue &json, QMetaType type, QVariant *out,
-                                     QString *error);
+/// @return The converted value, or a failure that says why it couldn't be converted.
+SONDE_CORE_EXPORT Expected<QVariant> jsonToVariant(const QJsonValue &json, QMetaType type);
 
 } // namespace Sonde::ObjectTree

@@ -7,15 +7,51 @@
 /// shapes shorter to write and consistent:
 /// @code
 /// def.inputSchema = Schema::object({
-///     {"name",  Schema::property("string", "Who to greet.")},
-///     {"times", Schema::property("integer", "How often (default 1).")},
+///     {"name",  Schema::property(JsonType::String, "Who to greet.")},
+///     {"times", Schema::property(JsonType::Integer, "How often (default 1).")},
 ///     {"style", Schema::enumProperty({"plain", "loud"}, "Greeting style (default plain).")},
 /// }, {"name"});
 /// @endcode
 
+#include <sonde/global.h>
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QStringList>
+
+namespace Sonde {
+
+/// @brief The JSON Schema types a property may have.
+enum class JsonType {
+    String, ///< "string"
+    Integer, ///< "integer"
+    Number, ///< "number"
+    Boolean, ///< "boolean"
+    Array, ///< "array"
+    Object, ///< "object"
+};
+
+/// @brief The JSON Schema name of @p type, such as "string".
+inline QString jsonTypeName(JsonType type)
+{
+    switch (type) {
+    case JsonType::String:
+        return QStringLiteral("string");
+    case JsonType::Integer:
+        return QStringLiteral("integer");
+    case JsonType::Number:
+        return QStringLiteral("number");
+    case JsonType::Boolean:
+        return QStringLiteral("boolean");
+    case JsonType::Array:
+        return QStringLiteral("array");
+    case JsonType::Object:
+        return QStringLiteral("object");
+    }
+    Q_UNREACHABLE_RETURN(QString());
+}
+
+} // namespace Sonde
 
 /// @brief Builders for tool argument schemas (JSON Schema subsets that the
 ///        server's argument check understands: type, enum, required).
@@ -30,11 +66,11 @@ inline QJsonObject described(QJsonObject schema, const QString &description)
     return schema;
 }
 
-/// @brief A property of a JSON @p type ("string", "integer", "number", "boolean", "array" or "object").
-///        An empty @p description is left out, as in the builders below.
-inline QJsonObject property(const char *type, const QString &description)
+/// @brief A property of a JSON @p type. An empty @p description is left out, as in the
+///        builders below.
+inline QJsonObject property(JsonType type, const QString &description)
 {
-    return described({ { QStringLiteral("type"), QString::fromLatin1(type) } }, description);
+    return described({ { QStringLiteral("type"), jsonTypeName(type) } }, description);
 }
 
 /// @brief A property of any JSON type.

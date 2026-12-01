@@ -2,6 +2,8 @@
 
 #include "guifixture.h"
 
+#include "quickintegration_p.h"
+
 #include <sonde/guiintegration.h>
 #include <sonde/objecttree.h>
 
@@ -12,6 +14,13 @@
 
 using namespace Sonde;
 using namespace SondeTest;
+
+TEST_F(GuiTest, AnEngineThatExistsIsFound)
+{
+    // What installQuickIntegration() checks to say that it was called too late (design
+    // 0031): the fixture's Qt Quick window shows items from a QML engine.
+    EXPECT_TRUE(qmlEngineExists());
+}
 
 TEST_F(GuiTest, QuickVisualTree)
 {
@@ -36,15 +45,20 @@ TEST_F(GuiTest, QuickVisualTree)
 TEST_F(GuiTest, QuickGeometryAndHitTest)
 {
     auto *box = quick->findChild<QQuickItem *>(QStringLiteral("box"));
-    QWindow *w = nullptr;
-    QRectF r;
-    ASSERT_TRUE(Gui::objectGeometry(box, &w, &r));
+    const auto where = Gui::objectGeometry(box);
+    ASSERT_TRUE(where) << where.error().message.toStdString();
+    const auto [w, r] = *where;
     EXPECT_EQ(w, quick.get());
     EXPECT_EQ(r, QRectF(10, 10, 100, 50));
-    EXPECT_FALSE(Gui::objectGeometry(quick->findChild<QQuickItem *>(QStringLiteral("invisible")),
-                                     &w, &r));
+    const auto hidden =
+            Gui::objectGeometry(quick->findChild<QQuickItem *>(QStringLiteral("invisible")));
+    ASSERT_FALSE(hidden);
+    EXPECT_TRUE(hidden.error().message.contains(QStringLiteral("hidden")));
+    EXPECT_EQ(hidden.error().kind, ErrorKind::Failed);
     QQuickItem orphan;
-    EXPECT_FALSE(Gui::objectGeometry(&orphan, &w, &r));
+    const auto nowhere = Gui::objectGeometry(&orphan);
+    ASSERT_FALSE(nowhere);
+    EXPECT_TRUE(nowhere.error().message.contains(QStringLiteral("not in a window")));
 
     EXPECT_EQ(Gui::objectAt(quick.get(), QPointF(20, 20)),
               quick->findChild<QObject *>(QStringLiteral("boxArea")));
@@ -131,9 +145,9 @@ TEST_F(GuiTest, QmlTypesMatchByTheirQmlName)
 
 TEST_F(GuiTest, QuickScreenshot)
 {
-    QString error;
-    const QImage img = Gui::grabWindow(quick.get(), &error);
-    ASSERT_FALSE(img.isNull()) << error.toStdString();
+    const auto grabbed = Gui::grabWindow(quick.get());
+    ASSERT_TRUE(grabbed) << grabbed.error().message.toStdString();
+    const QImage &img = *grabbed;
     const qreal dpr = quick->devicePixelRatio();
     EXPECT_EQ(img.pixelColor(int(20 * dpr), int(20 * dpr)), QColor(Qt::red));
 

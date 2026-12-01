@@ -130,8 +130,7 @@ std::optional<Condition> parseCondition(const QJsonObject &args, QString *error)
 ///        and @p error is set if the condition can never hold (an object without the property).
 bool check(const Condition &c, QString *state, QJsonValue *value, QString *error)
 {
-    QString notFound;
-    const QObject *o = find(c.spec, &notFound);
+    const QObject *o = find(c.spec).value_or(nullptr);
     if (c.kind == Condition::Kind::Exists) {
         *state = o ? describe(o) : QStringLiteral("not found yet");
         return o != nullptr;
@@ -299,10 +298,12 @@ std::optional<QObjectList> snapshotStart(const QString &root, QString *error)
 {
     if (root.isEmpty())
         return roots();
-    QObject *o = find(root, error);
-    if (!o)
+    const auto o = find(root);
+    if (!o) {
+        *error = o.error().message;
         return std::nullopt;
-    return QObjectList{ o };
+    }
+    return QObjectList{ *o };
 }
 
 /// @brief The state_snapshot tool.
@@ -473,9 +474,10 @@ void installWaitUntil(Server &server)
             "what it saw last.");
     def.inputSchema = Schema::object({
             { QStringLiteral("object"),
-              Schema::property("string", QStringLiteral("Object spec whose property to watch.")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Object spec whose property to watch.")) },
             { QStringLiteral("property"),
-              Schema::property("string",
+              Schema::property(JsonType::String,
                                QStringLiteral("Property name, e.g. 'enabled' or 'text'.")) },
             { QStringLiteral("equals"),
               Schema::anyProperty(QStringLiteral("Until the property equals this JSON value.")) },
@@ -485,11 +487,13 @@ void installWaitUntil(Server &server)
               Schema::anyProperty(
                       QStringLiteral("Until the property (text or list) contains this.")) },
             { QStringLiteral("exists"),
-              Schema::property("string", QStringLiteral("Until an object matches this spec.")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Until an object matches this spec.")) },
             { QStringLiteral("gone"),
-              Schema::property("string", QStringLiteral("Until no object matches this spec.")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Until no object matches this spec.")) },
             { QStringLiteral("timeoutMs"),
-              Schema::property("integer",
+              Schema::property(JsonType::Integer,
                                QStringLiteral("Longest wait (default %1, at most %2).")
                                        .arg(kDefaultTimeoutMs)
                                        .arg(kMaxTimeoutMs)) },
@@ -515,10 +519,10 @@ void installSnapshots(Server &server)
     snap.inputSchema = Schema::object({
             { QStringLiteral("root"),
               Schema::property(
-                      "string",
+                      JsonType::String,
                       QStringLiteral("Object spec to start from (default: the whole tree).")) },
             { QStringLiteral("maxObjects"),
-              Schema::property("integer",
+              Schema::property(JsonType::Integer,
                                QStringLiteral("Most objects to record (default %1, at most %2).")
                                        .arg(kDefaultSnapshotObjects)
                                        .arg(kMaxSnapshotObjects)) },
@@ -538,18 +542,19 @@ void installSnapshots(Server &server)
     diff.inputSchema = Schema::object(
             {
                     { QStringLiteral("from"),
-                      Schema::property("string", QStringLiteral("Snapshot name, e.g. 's1'.")) },
+                      Schema::property(JsonType::String,
+                                       QStringLiteral("Snapshot name, e.g. 's1'.")) },
                     { QStringLiteral("to"),
                       Schema::property(
-                              "string",
+                              JsonType::String,
                               QStringLiteral("Later snapshot to compare with (default: now).")) },
                     { QStringLiteral("ignore"),
                       Schema::arrayProperty(
-                              Schema::property("string", QString()),
+                              Schema::property(JsonType::String, QString()),
                               QStringLiteral("Property names to leave out, e.g. ['geometry'].")) },
                     { QStringLiteral("maxChanges"),
                       Schema::property(
-                              "integer",
+                              JsonType::Integer,
                               QStringLiteral("Most changes to list (default %1, at most %2).")
                                       .arg(kDefaultChanges)
                                       .arg(kMaxChanges)) },
