@@ -1,6 +1,7 @@
 /// @file qmltemplates.cpp
 /// @brief The QML template libraries, their headers, and the trust store (design 0023).
 
+#include "instance_p.h"
 #include "qmltemplates_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -107,7 +108,7 @@ QString configDirectory()
 /// @brief @p path made canonical if it exists, otherwise only absolute and clean.
 QString canonicalOrClean(const QString &path)
 {
-    const QString canonical = QFileInfo(path).canonicalFilePath();
+    const QString canonical = Instance::canonicalPath(path);
     return canonical.isEmpty() ? QDir::cleanPath(QDir(path).absolutePath()) : canonical;
 }
 
@@ -426,7 +427,7 @@ bool LibraryGuard::check(const QString &path)
     const QFileInfo info(path);
     if (!info.isFile())
         return true;
-    const QString canonical = info.canonicalFilePath();
+    const QString canonical = Instance::canonicalPath(info.filePath());
     QString library;
     if (isInside(canonical, where.project)) {
         library = where.project;

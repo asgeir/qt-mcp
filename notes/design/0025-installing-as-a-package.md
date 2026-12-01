@@ -213,6 +213,23 @@ design above:
   Linux also checks a shared build, and Windows a Release build installed
   into the same prefix as the Debug one. It also checks that an unknown
   component and an older minor version are refused.
+- **The first CI run of the package test found two bugs** that only an install
+  shows:
+  - **The installed `qtmcp-bridge` couldn't find Qt** on macOS. CMake drops
+    the build RPATH when installing, and Qt from the Qt installer is outside
+    the system paths. (Homebrew's Qt uses absolute paths, which hid this.)
+    The bridge and the shared libraries now keep an RPATH to Qt's library
+    directory (`INSTALL_RPATH_USE_LINK_PATH`).
+  - **`qtmcp-run` and the application computed different instance keys on
+    Windows** for a path with an 8.3 short name in it (`C:\Users\RUNNER~1`).
+    Python's `realpath` expands short names; `QFileInfo::canonicalFilePath()`
+    doesn't. The library now resolves such paths as Python does, with
+    `GetFinalPathNameByHandleW`, in one place (`Instance::canonicalPath()`),
+    used for the instance key, `app_info`'s `executable` and the paths trust
+    grants store.
+
+  Fixed in "Keep Qt's RPATH in an install, and resolve short Windows paths
+  as qtmcp-run does" (2026-12-01).
 
 ## Decisions
 

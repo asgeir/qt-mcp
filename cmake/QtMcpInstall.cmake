@@ -30,7 +30,10 @@ function(qtmcp_set_library_properties)
             VERSION ${PROJECT_VERSION}
             # Until 1.0 a minor release may change the ABI.
             SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
-            INSTALL_RPATH "${rpath}")
+            INSTALL_RPATH "${rpath}"
+            # And Qt's library directory, as it was linked: CMake drops the build RPATH
+            # when installing, and a Qt outside the system paths would not be found.
+            INSTALL_RPATH_USE_LINK_PATH ON)
         if(WIN32)
             # Debug and Release use different C++ runtimes on Windows, so a package
             # installs both, side by side, as Qt does.
@@ -60,6 +63,8 @@ function(qtmcp_install)
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     if(TARGET qtmcp-bridge)
+        # Keep the RPATH to Qt's library directory (see above).
+        set_target_properties(qtmcp-bridge PROPERTIES INSTALL_RPATH_USE_LINK_PATH ON)
         install(TARGETS qtmcp-bridge EXPORT QtMcpTargets RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
 

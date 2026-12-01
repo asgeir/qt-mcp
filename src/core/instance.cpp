@@ -8,13 +8,78 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QRegularExpression>
 #include <QtNetwork/QTcpServer>
 
+#ifdef Q_OS_WIN
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+
+#  include <vector>
+#endif
+
 namespace QtMcp {
 
 namespace Instance {
+
+#ifdef Q_OS_WIN
+namespace {
+
+/// @brief The path Windows reports for the file at @p path, as Python's os.path.realpath
+///        gives it: without the `\\?\` prefix, and with '/' separators. Empty on failure.
+QString finalPathName(const QString &path)
+{
+    const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+    HANDLE file =
+            CreateFileW(native.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return { };
+    std::vector<wchar_t> buffer(MAX_PATH);
+    DWORD length = GetFinalPathNameByHandleW(file, buffer.data(), static_cast<DWORD>(buffer.size()),
+                                             FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (length >= buffer.size()) {
+        buffer.resize(length + 1);
+        length = GetFinalPathNameByHandleW(file, buffer.data(), static_cast<DWORD>(buffer.size()),
+                                           FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    }
+    CloseHandle(file);
+    if (length == 0 || length >= buffer.size())
+        return { };
+    QString result = QString::fromWCharArray(buffer.data(), static_cast<qsizetype>(length));
+    if (result.startsWith(QLatin1StringView("\\\\?\\UNC\\")))
+        result = QLatin1StringView("\\\\") + result.mid(8);
+    else if (result.startsWith(QLatin1StringView("\\\\?\\")))
+        result = result.mid(4);
+    return QDir::fromNativeSeparators(result);
+}
+
+} // namespace
+#endif
+
+QString canonicalPath(const QString &path)
+{
+    const QString canonical = QFileInfo(path).canonicalFilePath();
+#ifdef Q_OS_WIN
+    if (!canonical.isEmpty()) {
+        if (const QString final = finalPathName(canonical); !final.isEmpty())
+            return final;
+    }
+#endif
+    return canonical;
+}
+
+QString executablePath()
+{
+    return canonicalPath(QCoreApplication::applicationFilePath());
+}
 
 quint64 keyBits(const QString &path)
 {
@@ -58,7 +123,7 @@ std::optional<PortRange> portRange(const QString &value, QString *error)
             return std::nullopt;
         }
     }
-    const QString path = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
+    const QString path = executablePath();
     const quint64 first = low + keyBits(path) % (quint64{ high } - low + 1);
     return PortRange{ static_cast<quint16>(low), static_cast<quint16>(high),
                       static_cast<quint16>(first) };
@@ -99,7 +164,7 @@ QString instanceKeyFor(const QString &path)
 
 QString instanceKey()
 {
-    return instanceKeyFor(QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath());
+    return instanceKeyFor(Instance::executablePath());
 }
 
 } // namespace QtMcp

@@ -1,6 +1,7 @@
 /// @file qmlwindowtools.cpp
 /// @brief The ui_open_qml / ui_close tools, and the QML template library tools (design 0023).
 
+#include "instance_p.h"
 #include "qmltemplates_p.h"
 #include "quickintegration_p.h"
 
@@ -153,7 +154,7 @@ LibraryFile readLibraryFile(const Locations &where, const QString &name, Library
     if (!component) {
         f.header = parseHeader(QString::fromUtf8(f.data), &f.headerError);
     }
-    const QString canonical = QFileInfo(f.path).canonicalFilePath();
+    const QString canonical = Instance::canonicalPath(f.path);
     f.untrusted = TrustStore(where.trustFile)
                           .untrustedReason(canonical, sha256(f.data), where.scopeKey());
     return f;
@@ -292,7 +293,7 @@ QString untrustedReply(const QString &templateName, const QList<TrustFile> &file
                            .arg(templateName);
     QStringList project;
     QStringList user;
-    const QString userDir = QFileInfo(where.user).canonicalFilePath();
+    const QString userDir = Instance::canonicalPath(where.user);
     for (const TrustFile &f : files) {
         text += QStringLiteral("- %1: %2\n").arg(f.path, f.reason);
         (!userDir.isEmpty() && f.path.startsWith(userDir + u'/') ? user : project) << f.name;
@@ -469,7 +470,7 @@ public:
 
         TrustFile saved;
         saved.name = component ? QStringLiteral("components/%1.qml").arg(name) : name;
-        saved.path = QFileInfo(path).canonicalFilePath();
+        saved.path = Instance::canonicalPath(path);
         saved.sha256 = sha256(data);
         const bool trusted =
                 TrustStore(where.trustFile)

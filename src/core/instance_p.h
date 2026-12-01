@@ -3,6 +3,8 @@
 /// @file instance_p.h
 /// @brief Private: the `{instance}` placeholder in QTMCP_LOCAL and QTMCP_HTTP (design 0018).
 
+#include <qtmcp/qtmcp_core_export.h>
+
 #include <QtCore/QString>
 #include <QtNetwork/QHostAddress>
 
@@ -23,6 +25,16 @@ struct PortRange
     quint16 high = kDefaultPortHigh; ///< Last port of the range.
     quint16 first = kDefaultPortLow; ///< The key's choice, tried first.
 };
+
+/// @brief @p path as qtmcp-run computes it too: absolute, with links resolved, or empty if
+///        it doesn't exist. QFileInfo::canonicalFilePath(), and on Windows then the path
+///        Windows reports for the file (GetFinalPathNameByHandleW, as Python's realpath
+///        uses), which also expands 8.3 short names such as `RUNNER~1`. Used for the
+///        instance key, app_info's executable and the paths trust grants store.
+QTMCP_CORE_EXPORT QString canonicalPath(const QString &path);
+
+/// @brief canonicalPath() of the application's executable.
+QTMCP_CORE_EXPORT QString executablePath();
 
 /// @brief The 33-bit number behind the instance key of @p path.
 quint64 keyBits(const QString &path);

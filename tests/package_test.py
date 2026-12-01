@@ -81,9 +81,11 @@ def line_reader(stream):
 
 
 def app_info_through_bridge(bridge, name):
-    """app_info's structured result, asked through qtmcp-bridge on local socket name."""
+    """(app_info's structured result or None, what the bridge wrote to stderr), asked through
+    qtmcp-bridge on local socket name."""
     proc = subprocess.Popen([bridge, "--wait", "--wait-timeout", "20", name], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    info = None
     try:
         for message in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                          "params": {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -98,15 +100,25 @@ def app_info_through_bridge(bridge, name):
         while time.time() < deadline:
             line = next_line(deadline - time.time())
             if not line:
-                return None
+                break
             reply = json.loads(line)
             if reply.get("id") == 2:
-                return reply.get("result", {}).get("structuredContent")
-        return None
+                info = reply.get("result", {}).get("structuredContent")
+                break
+    except BrokenPipeError:
+        pass  # the bridge exited: its stderr says why
     finally:
-        proc.stdin.close()
+        try:
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
         proc.terminate()
-        proc.wait(10)
+        try:
+            _, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            _, err = proc.communicate()
+    return info, (err or "").strip()
 
 
 def refused(prefix, qt_dir, find_args):
@@ -167,9 +179,12 @@ def main():
         env.pop("QTMCP_HTTP", None)
         app = subprocess.Popen([consumer], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            info = app_info_through_bridge(os.path.join(bindir, "qtmcp-bridge" + EXE), name) or {}
+            info, bridge_err = app_info_through_bridge(os.path.join(bindir, "qtmcp-bridge" + EXE), name)
+            info = info or {}
             check(info.get("applicationName") == "package-consumer",
-                  f"the installed qtmcp-bridge reaches the application: {json.dumps(info)[:200]}")
+                  "the installed qtmcp-bridge reaches the application"
+                  + ("" if info else f": no answer; the bridge said: {bridge_err[-1500:] or '(nothing)'}"
+                     + ("" if app.poll() is None else f"; the application exited with {app.returncode}")))
             key = info.get("instance", "")
 
             project = os.path.join(work, "project")
@@ -178,7 +193,8 @@ def main():
                 json.dump({"run": [consumer], "local": "x-{instance}"}, f)
             status, out = run([sys.executable, os.path.join(bindir, "qtmcp-run"), "endpoint"], cwd=project)
             check(status == 0 and bool(key) and f"x-{key}" in out,
-                  f"the installed qtmcp-run computes the application's instance key ({key}): {out.strip()}")
+                  f"the installed qtmcp-run computes the application's instance key ({key}, for "
+                  f"{info.get('executable')}): {out.strip()}")
         finally:
             app.terminate()
             app.wait(10)

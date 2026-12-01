@@ -2,6 +2,7 @@
 /// @brief The app_info, list_windows, window_resize, screenshot, object_at and object_layout
 ///        tools, and installStandardTools().
 
+#include "instance_p.h"
 #include "overflowtools_p.h"
 
 #include <qtmcp/guiintegration.h>
@@ -129,8 +130,7 @@ ToolResult appInfo(const Server &server)
         { QStringLiteral("applicationState"), enumKey(QGuiApplication::applicationState()) },
         { QStringLiteral("arguments"), QJsonArray::fromStringList(QCoreApplication::arguments()) },
         // Which build this is, for telling the copies of several checkouts apart (design 0018).
-        { QStringLiteral("executable"),
-          QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath() },
+        { QStringLiteral("executable"), Instance::executablePath() },
         { QStringLiteral("workingDirectory"), QDir::currentPath() },
         { QStringLiteral("instance"), instanceKey() },
         { QStringLiteral("endpoints"), endpointsJson(server) },
