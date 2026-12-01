@@ -40,8 +40,8 @@ and the screenshots and patches in `triage-store/attachments/`. Without
 ## Check it without a model
 
 ```bash
-python3 examples/ticket-triage/check.py build/examples/ticket-triage/app/chores \
-    build/examples/ticket-triage/app/chores-tests
+python3 examples/ticket-triage/check.py --sonde build/sonde \
+    build/examples/ticket-triage/app/chores build/examples/ticket-triage/app/chores-tests
 ```
 
 ctest runs the same as `TicketTriage.Example`.

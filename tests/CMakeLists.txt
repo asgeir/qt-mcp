@@ -93,10 +93,10 @@ endif()
 
 # The ticket-triage example (examples/ticket-triage): its ticket server, Chores' own
 # tests, and that each bug planted in Chores still reproduces. No model or API key.
-if(TARGET chores)
+if(TARGET chores AND TARGET sonde-cli)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME TicketTriage.Example
         COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/examples/ticket-triage/check.py
-                $<TARGET_FILE:chores> $<TARGET_FILE:chores-tests>)
+                --sonde $<TARGET_FILE:sonde-cli> $<TARGET_FILE:chores> $<TARGET_FILE:chores-tests>)
     set_tests_properties(TicketTriage.Example PROPERTIES TIMEOUT 120)
 endif()

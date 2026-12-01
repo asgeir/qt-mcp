@@ -180,7 +180,7 @@ prints:
 
 ```bash
 docker exec <container> sonde --config /home/app/chores-worktrees/CH-1/.sonde/config.json endpoint
-claude mcp add chores-ch1 -- tools/sonde bridge --docker label=sonde.app=chores chores-mcp-<instance>
+claude mcp add chores-ch1 -- sonde bridge --docker label=sonde.app=chores chores-mcp-<instance>
 ```
 
 Look, don't touch: your input and the agent's go through the same queue.

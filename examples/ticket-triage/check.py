@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Checks the parts of the ticket-triage example that need no model or API key.
 
-    python3 examples/ticket-triage/check.py CHORES [CHORES_TESTS]
+    python3 examples/ticket-triage/check.py [--sonde SONDE] CHORES [CHORES_TESTS]
 
-CHORES is the built Chores application, CHORES_TESTS its test program. ctest
-runs this as TicketTriage.Example (tests/CMakeLists.txt). It checks:
+CHORES is the built Chores application, CHORES_TESTS its test program, and
+SONDE the compiled sonde (by default, the one on PATH). ctest runs this as
+TicketTriage.Example (tests/CMakeLists.txt). It checks:
 
 1. the stand-in ticket server: listing, claiming (once), triage, comments and
    attachments, and that it refuses files from outside --files-from;
@@ -20,16 +21,18 @@ its README says.
 Standard library only.
 """
 
+import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SONDE = os.path.join(HERE, "..", "..", "tools", "sonde")
+SONDE = "sonde"  # main() sets the path
 TICKET_SERVER = os.path.join(HERE, "tickets", "server.py")
 
 failures = 0
@@ -134,7 +137,7 @@ class Chores:
         self.restart()
 
     def sonde(self, *args):
-        result = subprocess.run([sys.executable, SONDE, *args], cwd=self.root, capture_output=True, text=True)
+        result = subprocess.run([SONDE, *args], cwd=self.root, capture_output=True, text=True)
         if result.returncode != 0:
             raise RuntimeError(f"sonde {' '.join(args)} failed:\n{result.stdout}{result.stderr}")
         return result.stdout
@@ -241,14 +244,21 @@ def check_bugs(work, executable):
 
 
 def main():
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    executable = os.path.abspath(sys.argv[1])
+    global SONDE
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--sonde", default=shutil.which("sonde"), help="the compiled sonde")
+    parser.add_argument("chores")
+    parser.add_argument("chores_tests", nargs="?")
+    options = parser.parse_args()
+    if not options.sonde:
+        parser.error("no sonde on PATH: give the compiled one with --sonde")
+    SONDE = os.path.abspath(options.sonde)
+    executable = os.path.abspath(options.chores)
     with tempfile.TemporaryDirectory(prefix="ticket-triage-") as work:
         check_ticket_server(work)
-        if len(sys.argv) > 2:
+        if options.chores_tests:
             print("Chores' tests")
-            result = subprocess.run([sys.argv[2]], capture_output=True, text=True)
+            result = subprocess.run([options.chores_tests], capture_output=True, text=True)
             check(result.returncode == 0, "they pass" if result.returncode == 0 else
                   f"they fail:\n{result.stdout}{result.stderr}")
         check_bugs(work, executable)
