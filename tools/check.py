@@ -325,6 +325,21 @@ def test():
 # Doxygen 1.18 on macOS sometimes crashes at random with no output, so the docs
 # target is retried when it fails without a warning or an error.
 
+def findings(output, context=12, most=400):
+    """What to show of a failed lint target: every diagnostic ("file:line:col: error: ...")
+    with the lines after it, up to the next one, since the tools' progress lines would
+    push them out of a plain tail; or the last 40 lines if there is none (a crash)."""
+    lines = output.splitlines()
+    starts = [i for i, line in enumerate(lines) if re.search(r":\d+(:\d+)?: (error|warning):", line)]
+    if not starts:
+        return lines[-40:]
+    shown = []
+    for n, i in enumerate(starts):
+        end = min(i + context, starts[n + 1] if n + 1 < len(starts) else len(lines))
+        shown.extend(lines[i:end])
+    return shown[:most] + (["(more findings cut)"] if len(shown) > most else [])
+
+
 def cmake_target(name, label, crash_retries=0):
     """Builds target name. With crash_retries, a failure that printed no warning or error
     (a crash, not a finding) is retried that many times."""
@@ -342,7 +357,7 @@ def cmake_target(name, label, crash_retries=0):
         if re.search(r"(warning|error):", output):
             break  # a real finding: don't retry
         # Otherwise it crashed without a word: try again, if retries are left.
-    show_failure(output.splitlines()[-40:])
+    show_failure(findings(output))
     return done(start, False)
 
 
