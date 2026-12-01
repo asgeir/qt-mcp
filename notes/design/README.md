@@ -39,7 +39,7 @@ supersedes it.
 | [0024](0024-continuous-integration.md) | Continuous integration | Implemented | 2026-12-01 |
 | [0025](0025-installing-as-a-package.md) | Installing Sonde as a package | Implemented | 2026-12-01 |
 | [0026](0026-renaming-to-sonde.md) | Renaming QtMcp to Sonde | Implemented | 2026-12-01 |
-| [0027](0027-tool-names-and-token-cost.md) | Tool names, and what the tool list costs | Accepted | |
+| [0027](0027-tool-names-and-token-cost.md) | Tool names, and what the tool list costs | Implemented | 2026-12-01 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

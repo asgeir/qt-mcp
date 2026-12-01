@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
+| **Implemented in** | "Rename 19 tools to <group>_<verb>, keeping the old names until 0.6" (2026-12-01), "Explain shared ideas once, and keep the tool list within a budget" (2026-12-01) |
 | **Related** | [0026](0026-renaming-to-sonde.md) (the 0.5 renames), every design that added a tool |
 
 ## Summary
