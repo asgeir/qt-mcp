@@ -21,19 +21,23 @@ target_include_directories(sonde_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
 target_link_libraries(sonde_test_support PUBLIC Sonde::Core Qt6::Test GTest::gtest)
 
+# Seconds each test may take. Raised for slow builds, such as the ThreadSanitizer run
+# (design 0032); a test that needs more than this anywhere else has a bug.
+set(SONDE_TEST_TIMEOUT 60 CACHE STRING "Seconds each unit test may take")
+
 # Adds a GoogleTest executable that runs with the offscreen QPA platform.
 function(sonde_add_test name)
     qt_add_executable(${name} ${ARGN})
     set_target_properties(${name} PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
     target_link_libraries(${name} PRIVATE sonde_test_support)
     gtest_discover_tests(${name}
-        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT ${SONDE_TEST_TIMEOUT}
         DISCOVERY_TIMEOUT 60)
     # Every test again with the transports on a worker thread (design 0015):
     # SONDE_THREADED makes each Server start in WorkerThread mode.
     gtest_discover_tests(${name}
         TEST_SUFFIX ".worker"
-        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SONDE_THREADED=1" TIMEOUT 60
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SONDE_THREADED=1" TIMEOUT ${SONDE_TEST_TIMEOUT}
         DISCOVERY_TIMEOUT 60)
     set_property(GLOBAL APPEND PROPERTY SONDE_TEST_BINARIES $<TARGET_FILE:${name}>)
 endfunction()

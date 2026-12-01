@@ -7,6 +7,8 @@ Commands:
     format        format every tracked C++ file in place (Qt style, .clang-format)
     format-check  fail if any tracked C++ file isn't formatted
     test          build, then the unit tests and the end-to-end smoke test
+    unit          the unit tests alone (after a build)
+    smoke         the smoke test alone (after a build)
     smoke-threaded  the smoke test with SONDE_THREADED=1 (after test)
     lint          clang-tidy, Doxygen and the documentation link check
     pre-commit    what the pre-commit hook runs (see below)
@@ -29,6 +31,7 @@ Environment:
                       printed as an error annotation, readable without signing in
     SONDE_REQUIRE_TOOLS  if set, lint fails when clang-tidy or Doxygen wasn't found
                       when configuring, instead of skipping that check (as CI does)
+    SONDE_SMOKE_TIMEOUT  seconds the smoke test may take (default 300), for slow builds
     CLANG_FORMAT      the clang-format to use (default: the one on PATH, as
                       pinned by mise.toml, or Homebrew's LLVM)
 
@@ -258,7 +261,8 @@ def unit_tests():
     return done(start, False)
 
 
-SMOKE_TIMEOUT = 300  # seconds; it takes about 15
+# Seconds; it takes about 15. SONDE_SMOKE_TIMEOUT raises it for slow builds (design 0032).
+SMOKE_TIMEOUT = int(os.environ.get("SONDE_SMOKE_TIMEOUT", "300"))
 
 
 def kill_tree(process):
@@ -407,6 +411,7 @@ def install_hooks():
 
 def main():
     commands = {"format": format_all, "format-check": format_check, "test": test, "lint": lint,
+                "unit": unit_tests, "smoke": smoke_test,
                 "smoke-threaded": lambda: smoke_test(threaded=True),
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:

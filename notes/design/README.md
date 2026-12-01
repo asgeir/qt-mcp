@@ -43,6 +43,7 @@ supersedes it.
 | [0028](0028-one-command-and-one-directory.md) | One command, and one project directory | Implemented | 2026-12-01 |
 | [0029](0029-randomised-tests.md) | Randomised tests, in disposable containers | Implemented | 2026-12-01 |
 | [0030](0030-sonde-command-in-cpp.md) | The `sonde` command in C++ | Implemented | 2026-12-01 |
+| [0032](0032-threadsanitizer-in-ci.md) | ThreadSanitizer in CI, against a Qt built with it | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

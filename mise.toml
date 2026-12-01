@@ -60,6 +60,10 @@ run = "python tests/package_test.py build"
 description = "Run the chaos test in its disposable container (needs Docker)"
 run = "python tests/chaos/run.py"
 
+[tasks.tsan]
+description = "Build with ThreadSanitizer and run the tests, against a Qt built with it (needs Docker)"
+run = "python tests/tsan/run.py"
+
 [tasks.docker-test]
 description = "Build and test in a Qt 6.8 container, and test the container workflows (needs Docker)"
 run = "python tests/docker_test.py"

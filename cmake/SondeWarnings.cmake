@@ -49,6 +49,10 @@ set(_sonde_program_warnings -Wno-missing-declarations)
 check_cxx_compiler_flag(-Wvariadic-macro-arguments-omitted _sonde_has_wvmao)
 if(_sonde_has_wvmao)
     list(APPEND _sonde_program_warnings -Wno-variadic-macro-arguments-omitted)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # Before Clang 20 (Debian's 19, in the ThreadSanitizer image) the same warning is
+    # part of -Wc++20-extensions, which has no narrower switch.
+    list(APPEND _sonde_program_warnings -Wno-c++20-extensions)
 endif()
 check_cxx_compiler_flag(-Wgnu-zero-variadic-macro-arguments _sonde_has_wgzvma)
 if(_sonde_has_wgzvma)

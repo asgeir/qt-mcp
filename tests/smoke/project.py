@@ -686,6 +686,10 @@ esac
 def run_stub():
     """tools/sonde, for one release: says it is replaced, and runs the built sonde (design 0030)."""
     print("tools/sonde forwards")
+    # It looks in build/ and cmake-build-*/, so it finds another build's sonde, or none.
+    if os.path.normcase(os.path.abspath(BUILD)) != os.path.normcase(os.path.join(ROOT, "build")):
+        print(f"  skipped: it runs build/sonde, and this build is {BUILD}")
+        return
     p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "sonde"), "--version"],
                        capture_output=True, text=True, timeout=60)
     ran = re.fullmatch(r"sonde: tools/sonde is replaced by the compiled sonde, and goes away in the release "

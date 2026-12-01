@@ -1,0 +1,133 @@
+# Builds the image of Qt built with ThreadSanitizer (tests/tsan/Dockerfile, design 0032), and
+# publishes it as ghcr.io/<owner>/sonde-tsan-qt. Takes hours, so it runs only by hand and when
+# the image changes on master. From master it is tagged with the Qt version (what the weekly
+# TSan workflow uses); from another branch, with the branch's name after it.
+#
+# Two jobs, each within a hosted runner's 6 hours: qtbase, then the rest from a registry
+# cache of the first. A rerun of a failed second job starts from that cache.
+
+name: TSan image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - tests/tsan/Dockerfile
+      - .github/workflows/tsan-image.yml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  QT_VERSION: "6.8.5"
+
+jobs:
+  qtbase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      image: ${{ steps.names.outputs.image }}
+      tag: ${{ steps.names.outputs.tag }}
+      cache: ${{ steps.names.outputs.cache }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Name the image
+        id: names
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sonde-tsan-qt"
+          if [ "$GITHUB_REF" = refs/heads/master ]; then
+            suffix=""
+          else
+            suffix="-$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9_.\n-' - | cut -c1-80)"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tag=$image:$QT_VERSION$suffix" >> "$GITHUB_OUTPUT"
+          echo "cache=$image:buildcache$suffix" >> "$GITHUB_OUTPUT"
+
+      # A standard runner guarantees 14 GB; Qt's build trees need more at their peak.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell
+          sudo docker image prune --all --force
+          df -h /
+
+      # Qt's own tools are instrumented and run during the build; TSan can't start with the
+      # runner's 32 bits of address randomisation (see tests/tsan/run.py).
+      - name: Allow ThreadSanitizer to start
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build qtbase
+        uses: docker/build-push-action@v6
+        with:
+          context: tests/tsan
+          file: tests/tsan/Dockerfile
+          target: qtbase
+          build-args: QT_VERSION=${{ env.QT_VERSION }}
+          push: false
+          cache-from: |
+            type=registry,ref=${{ steps.names.outputs.cache }}
+            type=registry,ref=${{ steps.names.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ steps.names.outputs.cache }},mode=max
+
+      - name: Disk space left
+        if: always()
+        run: df -h /
+
+  image:
+    needs: qtbase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Allow ThreadSanitizer to start
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build qtshadertools and qtdeclarative, and publish ${{ needs.qtbase.outputs.tag }}
+        uses: docker/build-push-action@v6
+        with:
+          context: tests/tsan
+          file: tests/tsan/Dockerfile
+          build-args: QT_VERSION=${{ env.QT_VERSION }}
+          push: true
+          tags: ${{ needs.qtbase.outputs.tag }}
+          cache-from: |
+            type=registry,ref=${{ needs.qtbase.outputs.cache }}
+            type=registry,ref=${{ needs.qtbase.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ needs.qtbase.outputs.cache }},mode=max
+
+      - name: Disk space left
+        if: always()
+        run: df -h /

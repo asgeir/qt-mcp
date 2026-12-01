@@ -136,8 +136,11 @@ hooks.
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([below](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 
-- **Two more workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
-  runs longer chaos tests under AddressSanitizer every night, and
+- **More workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
+  runs longer chaos tests under AddressSanitizer every night;
+  [tsan.yml](../../.github/workflows/tsan.yml) runs the unit tests and the
+  smoke test under ThreadSanitizer every week, against a Qt built with it
+  ([below](#threadsanitizer-weekly)); and
   [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
   website, <https://asgeir.github.io/sonde/>, when a release is published: the
   README, the guides, the walkthroughs and the changelog (laid out for Jekyll
@@ -165,8 +168,9 @@ hooks.
   - a callback that runs on another thread, or later, than the test assumed.
 - **The smoke test has a time limit** of 5 minutes, after which it is ended
   with everything it started. In CI its output goes to the log as it runs.
-- **Not in CI:** coverage, the sanitizers and the fuzzers. Run them yourself
-  when they apply, as below.
+- **Not in CI:** coverage, UndefinedBehaviorSanitizer and AddressSanitizer
+  on the unit tests (the chaos test runs under both nightly), and the
+  fuzzers. Run them yourself when they apply, as below.
 - **Changing a tool version:** update `mise.toml` and the `env` block at the
   top of `ci.yml` together.
 
@@ -484,6 +488,47 @@ behaviour often "works" on one machine: an out-of-range `double` to
 `quint64` cast happens to saturate on Apple silicon, for example. That is why a
 passing test is not proof that none is there.
 
+### ThreadSanitizer, weekly
+
+Against a normal Qt, TSan only sees the hand-overs that go through
+`HomeLink`. The [TSan workflow](../../.github/workflows/tsan.yml) runs every
+Sunday, and by hand from the Actions tab, against Qt 6.8's qtbase and
+qtdeclarative built with ThreadSanitizer too, so it sees Qt's own locking and
+event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
+
+- **The image,** `ghcr.io/asgeir/sonde-tsan-qt:6.8.5`, comes from
+  [tests/tsan/Dockerfile](../../tests/tsan/Dockerfile). Building it takes
+  hours, so [tsan-image.yml](../../.github/workflows/tsan-image.yml) does it
+  only by hand and when the Dockerfile changes on master. Run by hand from a
+  branch, it publishes `6.8.5-<branch>`, which the TSan workflow can be
+  pointed at, so a change to the image is tried before it replaces the one in
+  use.
+- **The run** builds `build-tsan/` with `-fsanitize=thread`, then runs the
+  unit tests (each in both threading modes) and the smoke test, also with
+  `SONDE_THREADED=1`. Every process, the applications the smoke test starts
+  included, writes its reports to `build-tsan-out/tsan.<pid>`. Any report
+  fails the run; each is an error annotation on the summary page, naming its
+  first frame in Sonde, and the files are in the run's `tsan-reports`
+  artifact.
+- **Locally,** with Docker: `python3 tests/tsan/run.py`. On a Linux host,
+  first `sudo sysctl vm.mmap_rnd_bits=28`: TSan can't start with more address
+  randomisation, and Docker stops it working around that itself.
+- **Slower tests.** Under TSan the tests run several times slower, so the run
+  raises the per-test limit (`-DSONDE_TEST_TIMEOUT`, 60 s by default) and the
+  smoke test's (`SONDE_SMOKE_TIMEOUT`, 300 s). A test that fails only under
+  TSan's slowness still has a timing assumption to fix.
+- **Suppressions,** in [tests/tsan/tsan.supp](../../tests/tsan/tsan.supp),
+  are only for races in Qt itself that Sonde reaches by using Qt as
+  documented: three so far, in Qt Network, Qt Widgets and Qt Core. Each
+  names the Qt function the race is in, never a library, and says what the
+  race is. Qt is instrumented, so "it's inside Qt" is not enough: check that
+  Qt's code is on both sides and that Sonde used Qt as documented. A false
+  positive is avoided rather than suppressed where Qt allows it (the image
+  turns off PCRE2's JIT with `QT_ENABLE_REGEXP_JIT=0`).
+- **Run from a Mac,** one smoke check fails: "the disk's spelling of the
+  path counts", because the checkout is mounted from a case-insensitive
+  disk. It is skipped on Linux.
+
 ## Fuzzing
 
 A *fuzzer* calls the code with millions of generated inputs. It keeps the
@@ -584,7 +629,9 @@ memory, CPUs and processes. Only `build-chaos-out/` is mounted.
 - **CI runs it on every push** (the `chaos` job), and nightly with
   AddressSanitizer (the Chaos workflow, which can also be run by hand with
   another variant).
-- **ThreadSanitizer is by hand only.** Debian's Qt isn't built with it, so it
+- **ThreadSanitizer is by hand only** for the chaos test (the
+  [weekly TSan run](#threadsanitizer-weekly) covers the designed tests).
+  Debian's Qt isn't built with it, so it
   reports races inside Qt's own threads; `tests/chaos/tsan.supp` silences the
   ones seen so far, narrowly. Treat a report whose frames are all Qt's as
   noise, and one with Sonde frames on top as real.

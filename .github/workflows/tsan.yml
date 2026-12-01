@@ -1,0 +1,53 @@
+# ThreadSanitizer, weekly (design 0032): Sonde built with TSan, in an image of Qt built with
+# it too (tsan-image.yml), so a report is a race and not Qt's locking unseen. Runs the unit
+# tests (each in both threading modes) and the smoke test, also with SONDE_THREADED=1.
+# Fails on any failed test or any report; the reports are kept as an artifact.
+
+name: TSan
+
+on:
+  schedule:
+    - cron: "41 2 * * 0"   # Sundays
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (6.8.5, or 6.8.5-<branch> for a branch's image)"
+        default: "6.8.5"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  tsan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+
+      # The runner's kernel randomises addresses with 32 bits, which TSan can't map its
+      # shadow memory around, and Docker's seccomp profile stops it turning that off itself.
+      - name: Allow ThreadSanitizer to start
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build with ThreadSanitizer, unit tests and smoke tests
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || '6.8.5' }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sonde-tsan-qt:$TAG"
+          python3 tests/tsan/run.py --image "$image"
+
+      - name: Keep the reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsan-reports
+          path: build-tsan-out/
+          if-no-files-found: ignore

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Inside the TSan Qt image (design 0032), with a Sonde checkout at /sonde and the report
+# directory at /out: builds Sonde with ThreadSanitizer in build-tsan/, then runs the unit
+# tests and the smoke test in both threading modes. tests/tsan/run.py starts this.
+set -u
+cd /sonde
+export HOME=/tmp/home SONDE_BUILD_DIR=build-tsan SONDE_SMOKE_TIMEOUT=1800
+mkdir -p "$HOME"
+
+flags="-fsanitize=thread -O1 -fno-omit-frame-pointer"
+# Qt's moc and qmlcachegen are instrumented too, and run during the build: their reports
+# are Qt's, not Sonde's.
+TSAN_OPTIONS=report_bugs=0 cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+    -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+    -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread \
+    -DSONDE_TEST_TIMEOUT=600 || exit 1
+TSAN_OPTIONS=report_bugs=0 cmake --build build-tsan || exit 1
+
+# From here every process writes its reports to a file of its own, /out/tsan.<pid>,
+# including the applications the smoke test starts, whose output nobody reads. tsan.supp
+# holds the races in Qt itself that it reports (see there).
+export TSAN_OPTIONS="log_path=/out/tsan:halt_on_error=0:second_deadlock_stack=1:history_size=4:suppressions=/sonde/tests/tsan/tsan.supp"
+status=0
+# Each runs even when an earlier one failed, so one run lists every race it finds.
+for command in unit smoke smoke-threaded; do
+    python3 tools/check.py $command || status=1
+done
+exit $status
