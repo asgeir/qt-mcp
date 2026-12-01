@@ -19,6 +19,7 @@
 #include <QtCore/QXmlStreamReader>
 #include <QtNetwork/QHostAddress>
 #include <QtNetwork/QLocalSocket>
+#include <QtNetwork/QNetworkProxy>
 #include <QtNetwork/QTcpSocket>
 
 #ifdef Q_OS_DARWIN
@@ -208,8 +209,11 @@ std::optional<QString> applicationPath(const QJsonObject &config, const QString 
 bool httpReady(quint16 port)
 {
     QTcpSocket socket;
+    socket.setProxy(QNetworkProxy::NoProxy);
     socket.connectToHost(QHostAddress(QHostAddress::LocalHost), port);
-    return socket.waitForConnected(kConnectTimeoutMs);
+    // On macOS, waitForConnected() can say a refused connection connected, with no peer: the
+    // refusal comes after. A real connection has the peer's port.
+    return socket.waitForConnected(kConnectTimeoutMs) && socket.peerPort() == port;
 }
 
 std::optional<QJsonObject> appInfoOverHttp(quint16 port)

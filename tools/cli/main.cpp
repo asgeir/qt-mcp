@@ -9,6 +9,7 @@
 #include "help.h"
 #include "migrate.h"
 #include "project.h"
+#include "run.h"
 #include "trustcommand.h"
 
 #include <QtCore/QCoreApplication>
@@ -65,14 +66,41 @@ int runExternal(const QString &command, const QStringList &rest)
     return process.exitStatus() == QProcess::NormalExit ? process.exitCode() : 1;
 }
 
-/// @brief Whether @p command is one of the commands that start, stop or watch the
-///        application, or the bridge, which aren't ported yet.
-bool isUnported(const QString &command)
+/// @brief Whether @p command runs or watches the application, or says its endpoints.
+bool isApplicationCommand(const QString &command)
 {
     static const QStringList commands{ QStringLiteral("start"), QStringLiteral("restart"),
                                        QStringLiteral("stop"),  QStringLiteral("status"),
-                                       QStringLiteral("log"),   QStringLiteral("bridge") };
+                                       QStringLiteral("log"),   QStringLiteral("endpoint") };
     return commands.contains(command);
+}
+
+/// @brief `sonde start`, `restart`, `stop`, `status`, `log` or `endpoint`, with the
+///        arguments after it in @p rest, on the project of @p options.
+void applicationCommand(const Options &options, const QString &command, const QStringList &rest)
+{
+    ArgumentSpec spec{ QStringLiteral("sonde ") + command, { }, { }, { } };
+    const bool starts =
+            command == QLatin1StringView("start") || command == QLatin1StringView("restart");
+    if (starts)
+        spec.flags.append({ QStringLiteral("--no-build"), QString() });
+    if (command == QLatin1StringView("log"))
+        spec.values.append({ QStringLiteral("-n"), QStringLiteral("N"), QString(), true });
+    const Arguments arguments = parseArguments(spec, rest);
+    const Project project = findProject(options.config);
+    const QJsonObject config = loadConfig(project);
+    if (starts) {
+        start(config, project, !arguments.flags.contains(QStringLiteral("--no-build")));
+    } else if (command == QLatin1StringView("stop")) {
+        stop(project);
+    } else if (command == QLatin1StringView("status")) {
+        status(config, project);
+    } else if (command == QLatin1StringView("endpoint")) {
+        showEndpoint(config, project);
+    } else {
+        const QString lines = arguments.values.value(QStringLiteral("-n"), QStringLiteral("50"));
+        showLog(project, lines.trimmed().toInt());
+    }
 }
 
 /// @brief Runs the command in @p args (the arguments after the program's name).
@@ -96,18 +124,16 @@ int run(QStringList args)
     if (toolCommands.contains(command)) {
         toolsCommand(options, command, rest);
     } else if (command.contains(u'_')) {
-        toolsCommand(options, QStringLiteral("call"),
-                     args); // sonde TOOL: tool names have an underscore
+        // sonde TOOL: tool names have an underscore
+        toolsCommand(options, QStringLiteral("call"), args);
     } else if (command == QLatin1StringView("trust")) {
         trustCommand(parseTrustArguments(rest));
     } else if (command == QLatin1StringView("migrate")) {
         migrate(options.config);
-    } else if (command == QLatin1StringView("endpoint")) {
-        parseArguments({ QStringLiteral("sonde endpoint"), { }, { } }, rest);
-        const Project project = findProject(options.config);
-        showEndpoint(loadConfig(project), project);
-    } else if (isUnported(command)) {
-        fail(QStringLiteral("`%1` is not ported to C++ yet; use tools/sonde").arg(command));
+    } else if (isApplicationCommand(command)) {
+        applicationCommand(options, command, rest);
+    } else if (command == QLatin1StringView("bridge")) {
+        fail(QStringLiteral("`bridge` is not ported to C++ yet; use tools/sonde"));
     } else {
         return runExternal(command, rest);
     }

@@ -115,7 +115,8 @@ TrustRequest parseTrustArguments(const QStringList &args)
           { QStringLiteral("--all"), QStringLiteral("every file in the library") },
           { QStringLiteral("--list"), QStringLiteral("show what is trusted") },
           { QStringLiteral("--revoke"), QStringLiteral("stop trusting the named files") } },
-        QStringLiteral("names")
+        QStringLiteral("names"),
+        { }
     };
     const Arguments parsed = parseArguments(spec, args);
     TrustRequest request;

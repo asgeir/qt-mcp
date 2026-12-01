@@ -6,11 +6,14 @@
 #include "describe.h"
 #include "endpoints.h"
 #include "instance_p.h"
+#include "processes.h"
 #include "project.h"
+#include "run.h"
 #include "trustcommand.h"
 
 #include <sonde/instance.h>
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -150,7 +153,8 @@ TEST(Cli, ArgumentHelpIsArgparses)
 {
     const ArgumentSpec spec{ QStringLiteral("sonde trust"),
                              { { QStringLiteral("--user"), QStringLiteral("the user library") } },
-                             QStringLiteral("names") };
+                             QStringLiteral("names"),
+                             { } };
     EXPECT_EQ(helpText(spec),
               QStringLiteral("usage: sonde trust [-h] [--user] [names ...]\n\n"
                              "positional arguments:\n  names\n\noptions:\n"
@@ -294,4 +298,68 @@ TEST(Cli, BundleBinaryReadsInfoPlist)
 )");
     EXPECT_EQ(bundleBinary(bundle), bundle + QStringLiteral("/Contents/MacOS/fakedemo"));
     EXPECT_EQ(bundleBinary(tmp.path()), tmp.path());
+}
+
+TEST(Cli, TailIsPythonsReadlinesSlice)
+{
+    const QTemporaryDir tmp;
+    const QString path = tmp.filePath(QStringLiteral("app.log"));
+    EXPECT_EQ(tail(path, 5), QString()); // no file
+    writeFile(path, "one\r\ntwo\nthree\nfour");
+    EXPECT_EQ(tail(path, 2), QStringLiteral("three\nfour"));
+    EXPECT_EQ(tail(path, 10), QStringLiteral("one\ntwo\nthree\nfour"));
+    EXPECT_EQ(tail(path, 0), QStringLiteral("one\ntwo\nthree\nfour")); // [-0:] is everything
+    EXPECT_EQ(tail(path, -3), QStringLiteral("four"));
+}
+
+TEST(Cli, ValueOptionsAsArgparseReadThem)
+{
+    const ArgumentSpec spec{ QStringLiteral("sonde log"),
+                             { },
+                             { },
+                             { { QStringLiteral("-n"), QStringLiteral("N"), QString(), true } } };
+    EXPECT_EQ(parseArguments(spec, { QStringLiteral("-n"), QStringLiteral("7") })
+                      .values.value(QStringLiteral("-n")),
+              QStringLiteral("7"));
+    EXPECT_EQ(parseArguments(spec, { QStringLiteral("-n12") }).values.value(QStringLiteral("-n")),
+              QStringLiteral("12"));
+    EXPECT_EQ(parseArguments(spec, { QStringLiteral("-n"), QStringLiteral("-3") })
+                      .values.value(QStringLiteral("-n")),
+              QStringLiteral("-3"));
+    EXPECT_FALSE(parseArguments(spec, { }).values.contains(QStringLiteral("-n")));
+    EXPECT_EQ(helpText(spec),
+              QStringLiteral("usage: sonde log [-h] [-n N]\n\noptions:\n"
+                             "  -h, --help  show this help message and exit\n"
+                             "  -n N\n"));
+    for (const QStringList &bad : { QStringList{ QStringLiteral("-n"), QStringLiteral("x") },
+                                    QStringList{ QStringLiteral("-n") } }) {
+        try {
+            parseArguments(spec, bad);
+            ADD_FAILURE() << "no exit";
+        } catch (const Exit &exit) {
+            EXPECT_EQ(exit.status, 2);
+        }
+    }
+}
+
+TEST(Cli, RunCommandRunsABundlesBinary)
+{
+    const QTemporaryDir tmp;
+    const QString root = Sonde::Instance::canonicalPath(tmp.path());
+    QDir().mkpath(root + QStringLiteral("/Fake.app/Contents/MacOS"));
+    EXPECT_EQ(runCommand(object(R"({"run": ["Fake.app", "--x"]})"), root),
+              QStringList({ root + QStringLiteral("/Fake.app/Contents/MacOS/Fake"),
+                            QStringLiteral("--x") }));
+    EXPECT_EQ(runCommand(object(R"({"run": ["build/app"]})"), root),
+              QStringList({ QStringLiteral("build/app") }));
+}
+
+TEST(Cli, ThisProcessIsAliveAndHasAStartTime)
+{
+    const qint64 self = QCoreApplication::applicationPid();
+    EXPECT_TRUE(processAlive(self));
+    const QString started = processStartTime(self);
+    EXPECT_FALSE(started.isEmpty());
+    EXPECT_EQ(processStartTime(self), started); // the same every time
+    EXPECT_FALSE(processAlive(0));
 }

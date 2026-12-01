@@ -1,0 +1,38 @@
+#pragma once
+
+/// @file run.h
+/// @brief Running the application: `sonde start` (and `restart`), `stop`, `status` and
+///        `log` (design 0028).
+
+#include "project.h"
+
+#include <QtCore/QJsonObject>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+
+namespace Sonde::Cli {
+
+/// @brief The last @p lines lines of the file at @p path, as the Python `sonde`'s tail()
+///        gave them: Python's `readlines()[-lines:]`, so 0 gives every line. Empty if the
+///        file can't be read.
+QString tail(const QString &path, int lines);
+
+/// @brief The command that starts the application: "run", with a bundle replaced by its
+///        binary and, on Windows, .exe added where "run" leaves it out.
+QStringList runCommand(const QJsonObject &config, const QString &root);
+
+/// @brief `sonde start`: builds (if @p build), stops any copy started earlier, starts the
+///        application and waits until Sonde listens. Exits with 1 if it doesn't, 2 if the
+///        build fails.
+void start(const QJsonObject &config, const Project &project, bool build);
+
+/// @brief `sonde stop`: stops the copy `sonde` started, saying so unless @p quiet.
+void stop(const Project &project, bool quiet = false);
+
+/// @brief `sonde status`: whether the copy `sonde` started is running, its pid and endpoints.
+void status(const QJsonObject &config, const Project &project);
+
+/// @brief `sonde log`: the last @p lines lines of the application's output.
+void showLog(const Project &project, int lines);
+
+} // namespace Sonde::Cli

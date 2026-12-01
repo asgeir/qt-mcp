@@ -1,0 +1,452 @@
+/// @file run.cpp
+/// @brief Running the application: `sonde start`, `stop`, `status` and `log` (design 0028).
+
+#include "run.h"
+
+#include "common.h"
+#include "endpoints.h"
+#include "processes.h"
+
+#include <QtCore/QDeadlineTimer>
+#include <QtCore/QDir>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QProcess>
+#include <QtCore/QStandardPaths>
+#include <QtCore/QThread>
+#include <QtNetwork/QLocalSocket>
+
+#include <array>
+#include <optional>
+
+namespace Sonde::Cli {
+
+namespace {
+
+/// @brief How long to wait for the application to stop before killing it: 50 checks, 0.1 s
+///        apart.
+constexpr int kStopChecks = 50;
+/// @brief How long to wait between checks, in milliseconds.
+constexpr int kCheckIntervalMs = 100;
+/// @brief How long to wait for a connection to the local socket, in milliseconds.
+constexpr int kLocalConnectTimeoutMs = 1000;
+
+/// @brief `.sonde/state/pid`: the pid `sonde` started, and when that process started.
+QString pidFile(const Project &project)
+{
+    return project.state() + QStringLiteral("/pid");
+}
+
+/// @brief `.sonde/state/app.log`: the application's output.
+QString appLog(const Project &project)
+{
+    return project.state() + QStringLiteral("/app.log");
+}
+
+/// @brief `.sonde/state/build.log`: the build's output.
+QString buildLog(const Project &project)
+{
+    return project.state() + QStringLiteral("/build.log");
+}
+
+/// @brief @p path relative to the working directory, as Python's os.path.relpath() gives it.
+QString relativePath(const QString &path)
+{
+    return nativePath(QDir::current().relativeFilePath(path));
+}
+
+/// @brief The program @p name names, for a process started in @p root with @p env: as
+///        Python's subprocess finds it, a path relative to @p root, or else from the PATH
+///        in @p env.
+QString programFor(const QString &name, const QString &root, const QProcessEnvironment &env)
+{
+#ifdef Q_OS_WIN
+    const bool hasDirectory = name.contains(u'/') || name.contains(u'\\');
+#else
+    const bool hasDirectory = name.contains(u'/');
+#endif
+    if (hasDirectory)
+        return QDir(root).filePath(name);
+    const QString found = QStandardPaths::findExecutable(
+            name,
+            env.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts));
+    return found.isEmpty() ? name : found;
+}
+
+/// @brief A finished process's exit status as Python reports it: its exit code, or minus
+///        the signal that ended it (POSIX).
+qint64 exitStatusOf(const QProcess &process)
+{
+#ifdef Q_OS_WIN
+    return static_cast<quint32>(process.exitCode());
+#else
+    return process.exitStatus() == QProcess::NormalExit ? process.exitCode()
+                                                        : -qint64{ process.exitCode() };
+#endif
+}
+
+/// @brief Records @p pid, with when it started, as the one `sonde` started.
+void writePid(const Project &project, qint64 pid)
+{
+    QFile f(pidFile(project));
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        const QJsonObject record{ { QStringLiteral("pid"), pid },
+                                  { QStringLiteral("started"), processStartTime(pid) } };
+        f.write(pyJson(record).toUtf8());
+    }
+}
+
+/// @brief The pid `sonde` started, if that process is still the one running under it.
+std::optional<qint64> readPid(const Project &project)
+{
+    QFile f(pidFile(project));
+    if (!f.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
+    const QJsonValue value = record.value(QStringLiteral("pid"));
+    bool ok = value.isDouble();
+    qint64 pid = value.toInteger();
+    if (value.isString())
+        pid = value.toString().trimmed().toLongLong(&ok);
+    if (!ok || !processAlive(pid))
+        return std::nullopt;
+    const QString started = record.value(QStringLiteral("started")).toString();
+    if (!started.isEmpty() && processStartTime(pid) != started)
+        return std::nullopt; // the pid now belongs to another process
+    return pid;
+}
+
+/// @brief Whether something accepts connections on local socket @p name.
+bool localSocketReady(const QString &name)
+{
+    QLocalSocket socket;
+    socket.connectToServer(name);
+    const bool connected = socket.waitForConnected(kLocalConnectTimeoutMs);
+    socket.abort();
+    return connected;
+}
+
+/// @brief The endpoints of @p ends that answer although the copy `sonde` started is stopped:
+///        another process holds them.
+QStringList alreadyAnswering(const Endpoints &ends)
+{
+    QStringList taken;
+    if (!ends.local().isEmpty() && localSocketReady(ends.local()))
+        taken.append(QStringLiteral("local socket ") + ends.local());
+    // A port from {instance} that is taken isn't a reason to stop: the application takes the
+    // next one.
+    if (ends.port() && !ends.portRange() && httpReady(ends.port()))
+        taken.append(QStringLiteral("port %1").arg(ends.port()));
+    return taken;
+}
+
+/// @brief Which application holds the endpoints of @p ends, if it is a Sonde application
+///        that answers; otherwise an empty string.
+QString whoHolds(const Endpoints &ends)
+{
+    std::optional<QJsonObject> info;
+    if (!ends.local().isEmpty())
+        info = appInfoOverSocket(ends.local());
+    if ((!info || info->isEmpty()) && ends.port())
+        info = appInfoOverHttp(ends.port());
+    if (!info || info->isEmpty())
+        return { };
+    QString holder = info->value(QStringLiteral("executable")).toString();
+    if (holder.isEmpty())
+        holder = QStringLiteral("an unknown executable");
+    const QString pid = pyStr(info->value(QStringLiteral("pid")));
+    if (ends.executable() && holder == *ends.executable()) {
+        return QStringLiteral("this checkout's build, already running (pid %1), perhaps started "
+                              "from your IDE. Stop it first.")
+                .arg(pid);
+    }
+    return QStringLiteral("%1 (pid %2), another build, perhaps another checkout's. Give this "
+                          "checkout another \"local\" name or \"http\" port, or use {instance} "
+                          "(see sonde --help).")
+            .arg(holder, pid);
+}
+
+/// @brief Sonde's warnings about listeners that failed to start, from the application's
+///        output.
+QStringList listenErrors(const Project &project)
+{
+    static const std::array<QLatin1StringView, 3> markers{
+        QLatin1StringView("Sonde: cannot listen"), QLatin1StringView("Sonde: local server name"),
+        QLatin1StringView("Sonde: invalid")
+    };
+    QStringList errors;
+    for (const QString &line : tail(appLog(project), 200).split(u'\n')) {
+        for (const QLatin1StringView marker : markers) {
+            if (line.startsWith(marker)) {
+                // As Python's rstrip(): white space off the end.
+                QString trimmed = line;
+                while (!trimmed.isEmpty() && trimmed.back().isSpace())
+                    trimmed.chop(1);
+                errors.append(trimmed);
+                break;
+            }
+        }
+    }
+    return errors;
+}
+
+/// @brief Runs the build in "build", if there is one; exits with 2 if it fails.
+void build(const QJsonObject &config, const Project &project)
+{
+    const QJsonArray command = config.value(QStringLiteral("build")).toArray();
+    if (command.isEmpty())
+        return;
+    QStringList args;
+    for (const auto &a : command)
+        args.append(a.toString());
+    const QElapsedTimer started = [] {
+        QElapsedTimer t;
+        t.start();
+        return t;
+    }();
+    const QString log = buildLog(project);
+    QProcess process;
+    process.setWorkingDirectory(project.root);
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardOutputFile(log);
+    process.setProcessChannelMode(QProcess::MergedChannels);
+    process.setProgram(
+            programFor(args.first(), project.root, QProcessEnvironment::systemEnvironment()));
+    process.setArguments(args.mid(1));
+    {
+        const StdHandlesNotInherited notInherited;
+        process.start();
+        if (!process.waitForStarted(-1)) {
+            print(QStringLiteral("build failed (cannot start %1: %2)")
+                          .arg(args.first(), process.errorString()));
+            exitWith(2);
+        }
+    }
+    process.waitForFinished(-1);
+    const qint64 status = exitStatusOf(process);
+    if (status != 0) {
+        print(QStringLiteral("build failed (exit %1); last lines of %2:")
+                      .arg(status)
+                      .arg(relativePath(log)));
+        write(tail(log, 60));
+        exitWith(2);
+    }
+    print(QStringLiteral("built in %1 s")
+                  .arg(QString::number(static_cast<double>(started.elapsed()) / 1000.0, 'f', 1)));
+}
+
+/// @brief The environment the application gets: `sonde`'s, with "env" and the endpoints of
+///        @p config.
+QProcessEnvironment applicationEnvironment(const QJsonObject &config)
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    const QJsonObject vars = config.value(QStringLiteral("env")).toObject();
+    for (auto it = vars.begin(); it != vars.end(); ++it)
+        env.insert(it.key(), pyStr(it.value()));
+    if (config.contains(QStringLiteral("local")))
+        env.insert(QStringLiteral("SONDE_LOCAL"), pyStr(config.value(QStringLiteral("local"))));
+    if (config.contains(QStringLiteral("http")))
+        env.insert(QStringLiteral("SONDE_HTTP"), pyStr(config.value(QStringLiteral("http"))));
+    return env;
+}
+
+/// @brief Starts the application with its output in @p log; exits with 1 if it can't.
+QProcess *startApplication(const QJsonObject &config, const Project &project, const QString &log)
+{
+    const QStringList command = runCommand(config, project.root);
+    const QProcessEnvironment env = applicationEnvironment(config);
+    {
+        QFile emptied(log); // even if the application doesn't start
+        static_cast<void>(emptied.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    }
+    // Never deleted: QProcess's destructor would kill the application, which must keep running
+    // after sonde exits.
+    static auto *const application = new QProcess;
+    application->setProgram(programFor(command.first(), project.root, env));
+    application->setArguments(command.mid(1));
+    application->setWorkingDirectory(project.root);
+    application->setProcessEnvironment(env);
+    application->setStandardInputFile(QProcess::nullDevice());
+    application->setStandardOutputFile(log);
+    application->setProcessChannelMode(QProcess::MergedChannels);
+    startInOwnGroup(*application);
+    const StdHandlesNotInherited notInherited;
+    application->start();
+    if (!application->waitForStarted(-1)) {
+        fail(QStringLiteral("cannot start %1: %2")
+                     .arg(config.value(QStringLiteral("run")).toArray().first().toString(),
+                          application->errorString()),
+             1);
+    }
+    return application;
+}
+
+/// @brief "readyTimeout": how long to wait for the application to listen, in seconds.
+double readyTimeout(const QJsonObject &config)
+{
+    const QJsonValue value = config.value(QStringLiteral("readyTimeout"));
+    if (value.isUndefined())
+        return 30;
+    bool ok = value.isDouble();
+    double seconds = value.toDouble();
+    if (value.isString())
+        seconds = value.toString().trimmed().toDouble(&ok);
+    if (!ok)
+        fail(QStringLiteral("\"readyTimeout\": %1 is not a number").arg(pyRepr(value)));
+    return seconds;
+}
+
+} // namespace
+
+QString tail(const QString &path, int lines)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return { };
+    QString text = QString::fromUtf8(f.readAll());
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace(u'\r', u'\n');
+    QStringList all;
+    qsizetype at = 0;
+    while (at < text.size()) {
+        const qsizetype end = text.indexOf(u'\n', at);
+        const qsizetype next = end < 0 ? text.size() : end + 1;
+        all.append(text.mid(at, next - at));
+        at = next;
+    }
+    // Python's all[-lines:].
+    const qsizetype size = all.size();
+    qsizetype from = 0;
+    if (lines > 0) {
+        from = qMax<qsizetype>(0, size - lines);
+    } else if (lines < 0) {
+        from = qMin<qsizetype>(size, -qsizetype{ lines });
+    }
+    return all.mid(from).join(QString());
+}
+
+QStringList runCommand(const QJsonObject &config, const QString &root)
+{
+    QStringList command;
+    for (const auto &a : config.value(QStringLiteral("run")).toArray())
+        command.append(a.toString());
+    const QString found = resolveProgram(command.first(), root);
+    if (found.endsWith(QLatin1StringView(".app")) && QFileInfo(found).isDir()) {
+        command.first() = bundleBinary(found);
+    } else if (found.endsWith(QLatin1StringView(".exe"))
+               && !command.first().endsWith(QLatin1StringView(".exe"))) {
+        command.first() = found; // Windows, with .exe left out of "run"
+    }
+    return command;
+}
+
+void start(const QJsonObject &config, const Project &project, bool build)
+{
+    project.makeState();
+    if (build)
+        Cli::build(config, project);
+    stop(project, true);
+    Endpoints ends(config, project.root); // after the build, which may have made the executable
+    if (const QStringList taken = alreadyAnswering(ends); !taken.isEmpty()) {
+        const QString holder = whoHolds(ends);
+        print(QStringLiteral("something else is already listening on %1: %2")
+                      .arg(taken.join(QStringLiteral(" and ")),
+                           holder.isEmpty() ? QStringLiteral("perhaps a copy started from your "
+                                                             "IDE. Stop it first, or use another "
+                                                             "name or port.")
+                                            : holder));
+        exitWith(1);
+    }
+
+    const double timeout = readyTimeout(config);
+    const QString log = appLog(project);
+    QProcess *process = startApplication(config, project, log);
+    const qint64 pid = process->processId();
+    writePid(project, pid);
+    print(QStringLiteral("started pid %1").arg(pid));
+
+    const QDeadlineTimer deadline(static_cast<qint64>(timeout * 1000));
+    while (!deadline.hasExpired()) {
+        if (process->waitForFinished(0) || process->state() == QProcess::NotRunning) {
+            print(QStringLiteral("the application exited with status %1; last lines of %2:")
+                          .arg(exitStatusOf(*process))
+                          .arg(relativePath(log)));
+            write(tail(log, 30));
+            exitWith(1);
+        }
+        if (const QStringList errors = listenErrors(project); !errors.isEmpty()) {
+            print(QStringLiteral("the application is running, but Sonde could not listen:\n")
+                  + errors.join(u'\n'));
+            exitWith(1);
+        }
+        const bool ready = (ends.local().isEmpty() || localSocketReady(ends.local()))
+                && (!ends.port() || ends.learnPort(pid));
+        if (ready) {
+            ends.write(project.endpointFile());
+            print(QStringLiteral("ready: ") + ends.describe().join(QStringLiteral(", ")));
+            return;
+        }
+        process->waitForFinished(kCheckIntervalMs);
+    }
+    QString hint;
+    if (!ends.instance().isEmpty()) {
+        hint = QStringLiteral(" If it computed another instance key than %1, \"executable\" may "
+                              "not be the application's path; app_info shows the one it uses.")
+                       .arg(ends.instance());
+    }
+    const QJsonValue given = config.value(QStringLiteral("readyTimeout"));
+    print(QStringLiteral(
+                  "not listening on %1 after %2 s (does it call listenFromEnvironment()?).%3 "
+                  "Last lines of %4:")
+                  .arg(ends.describe().join(QStringLiteral(", ")),
+                       given.isUndefined() ? QStringLiteral("30") : pyStr(given), hint,
+                       relativePath(log)));
+    write(tail(log, 30));
+    exitWith(1);
+}
+
+void stop(const Project &project, bool quiet)
+{
+    const std::optional<qint64> pid = readPid(project);
+    QFile::remove(pidFile(project));
+    if (!pid) {
+        if (!quiet)
+            print(QStringLiteral("not running"));
+        return;
+    }
+    signalGroup(*pid, false);
+    for (int i = 0; i < kStopChecks; ++i) {
+        if (!processAlive(*pid)) {
+            if (!quiet)
+                print(QStringLiteral("stopped pid %1").arg(*pid));
+            return;
+        }
+        QThread::msleep(kCheckIntervalMs);
+    }
+    signalGroup(*pid, true);
+    print(QStringLiteral("stopped pid %1 (killed after 5 s)").arg(*pid));
+}
+
+void status(const QJsonObject &config, const Project &project)
+{
+    if (const std::optional<qint64> pid = readPid(project)) {
+        Endpoints ends(config, project.root);
+        ends.learnPort(pid);
+        print(QStringLiteral("running, pid %1: %2")
+                      .arg(*pid)
+                      .arg(ends.describe().join(QStringLiteral(", "))));
+    } else {
+        print(QStringLiteral("not running (as far as sonde knows; a copy started elsewhere, e.g. "
+                             "by your IDE, isn't tracked)"));
+    }
+}
+
+void showLog(const Project &project, int lines)
+{
+    write(tail(appLog(project), lines));
+}
+
+} // namespace Sonde::Cli

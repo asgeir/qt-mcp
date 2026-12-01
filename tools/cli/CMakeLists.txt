@@ -19,8 +19,14 @@ add_library(sonde_cli STATIC
     http.cpp
     migrate.h
     migrate.cpp
+    processes.h
+    processinfo.cpp
+    processstart.cpp
+    processstop.cpp
     project.h
     project.cpp
+    run.h
+    run.cpp
     trustcommand.h
     trustcommand.cpp
 )

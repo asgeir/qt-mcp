@@ -13,10 +13,16 @@ from mcptest import EXE, ROOT, check, line_reader, local_listening, same_path, w
 from smoke.common import BRIDGE, BUILD, DEMO, LOCAL, PORT, both_sondes, config_file, program, tool_args
 
 
-def run_launcher():
-    """tools/sonde: start, survive a restart (with sonde), refuse a taken name, stop."""
-    print("sonde")
-    launcher = [sys.executable, os.path.join(ROOT, "tools/sonde")]
+def sonde_command(cpp):
+    """How to run sonde: the C++ one (<build>/sonde, design 0030), or the Python tools/sonde."""
+    return [program("sonde")] if cpp else [sys.executable, os.path.join(ROOT, "tools/sonde")]
+
+
+def run_launcher(cpp=False):
+    """sonde: start, survive a restart (with sonde), refuse a taken name, stop. With cpp, the
+    C++ sonde, and the Python one reads what it wrote."""
+    print("sonde (C++)" if cpp else "sonde")
+    launcher = sonde_command(cpp)
     port = PORT + 1
     local = LOCAL + "-run"
     with tempfile.TemporaryDirectory() as work:
@@ -29,7 +35,7 @@ def run_launcher():
         env.pop("SONDE_LOCAL", None)
 
         def run(*args, tool=None):
-            command = [sys.executable, os.path.join(ROOT, "tools/sonde"), *tool_args(args)] if tool else [*launcher, *args]
+            command = [*launcher, *tool_args(args)] if tool else [*launcher, *args]
             p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
             return p.returncode, p.stdout + p.stderr
 
@@ -46,13 +52,20 @@ def run_launcher():
                   and "layout_explain" in out, f"sonde describe gives the arguments: {out[:200]}")
             status, out = run("describe", "no_such_tool", tool=True)
             check(status != 0 and "no such tool" in out, "sonde describe names an unknown tool")
-            compare_tool_commands(work, env)
+            if not cpp:
+                compare_tool_commands(work, env)
             status, out = run("restart")
             check(status == 0 and "ready:" in out, "restart")
             status, out = run("app_info", tool=True)
             check(status == 0 and "sonde-widgets-demo" in out, "sonde carries on after the restart")
             status, out = run("status")
             check(status == 0 and "running, pid" in out, "status")
+            if cpp:
+                # Each reads the other's pid file: the pid, and when that process started.
+                both_sondes(work, env, "status", what="status, of what the C++ one started")
+                status, out = run("log", "-n", "200")
+                check(status == 0 and "MCP (local)" in out, f"log shows the application's output: {out[-200:]}")
+                both_sondes(work, env, "log", "-n", "x")
 
             # Another copy holding the name (as one started from an IDE would).
             run("stop")
@@ -233,10 +246,11 @@ def run_old_names():
     compare_migrate()
 
 
-def run_instances():
-    """Design 0018: an endpoint for each checkout, from {instance} in one configuration."""
-    print("sonde with {instance}")
-    launcher = [sys.executable, os.path.join(ROOT, "tools/sonde")]
+def run_instances(cpp=False):
+    """Design 0018: an endpoint for each checkout, from {instance} in one configuration. With
+    cpp, started and stopped by the C++ sonde."""
+    print("sonde with {instance}" + (" (C++)" if cpp else ""))
+    launcher = sonde_command(cpp)
     demo = program(DEMO)
     with tempfile.TemporaryDirectory() as work:
         # On Windows without .exe, as a configuration shared across platforms has it: the
@@ -295,7 +309,7 @@ def run_instances():
             holder.close()
 
             # sonde bridge reaches the same copy, through the local socket.
-            bridge = subprocess.Popen([*launcher, "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
+            bridge = subprocess.Popen([*sonde_command(False), "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             try:
                 for message in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -440,6 +454,55 @@ def run_instance_details(launcher, demo):
             check(status == 0 and "ready:" in out, f"a bundle starts as its binary, with the same key: {out.strip()}")
         finally:
             run(work, "stop")
+
+
+def compare_start_failures():
+    """Design 0030: what the C++ sonde says when the build fails, the application exits, or it
+    doesn't listen, against the Python one; the pids differ, and the build's time may."""
+    print("sonde start failures, C++ and Python")
+    import re
+
+    def normalise(text):
+        return re.sub(r"built in [\d.]+ s", "built in T s", re.sub(r"pid \d+", "pid N", text))
+
+    python = [sys.executable, "-c"]
+    with tempfile.TemporaryDirectory() as work:
+        env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
+        local = f"sonde-failures-{os.getpid()}"
+        cases = (
+            ("a build that fails", {"build": [*python, "print('compiling'); raise SystemExit(3)"]}),
+            ("an application that exits", {"build": [*python, "print('compiled')"],
+                                            "run": [*python, "print('bye'); raise SystemExit(4)"]}),
+            ("an application that doesn't listen", {"run": [*python, "import time; print('up'); time.sleep(60)"],
+                                                    "readyTimeout": 1}),
+            ("Sonde's warning that it can't listen",
+             {"run": [*python, "import time; print('Sonde: cannot listen on x', flush=True); time.sleep(60)"]}),
+            ("an endpoint that is taken", None),
+        )
+        holder = None
+        try:
+            for what, change in cases:
+                config = {"run": [*python, "pass"], "local": local}
+                if change is None:  # something else listens on the local name
+                    holder = subprocess.Popen([program(DEMO), "--local", local], env=dict(env, QT_QPA_PLATFORM="offscreen"),
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    deadline = time.time() + 15
+                    while time.time() < deadline and not local_listening(local):
+                        time.sleep(0.1)
+                else:
+                    config.update(change)
+                with open(config_file(work), "w") as f:
+                    json.dump(config, f)
+                both_sondes(work, env, "start", what=f"start, {what}", normalise=normalise)
+                # The C++ one starts it again in between: the Python one stopped what it started.
+                both_sondes(work, env, "stop", what=f"stop, after {what}", normalise=normalise,
+                            between=lambda: subprocess.run([program("sonde"), "start"], cwd=work, env=env,
+                                                           capture_output=True, timeout=60))
+        finally:
+            subprocess.run([program("sonde"), "stop"], cwd=work, env=env, capture_output=True, timeout=60)
+            if holder:
+                holder.terminate()
+                holder.wait(5)
 
 
 def run_example_configs():
