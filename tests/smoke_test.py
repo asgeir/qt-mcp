@@ -601,29 +601,22 @@ def run_templates():
 
 
 def run_old_names():
-    """Design 0028: until 0.6, the old scripts run sonde, and a project's old files are read."""
-    print("old names (until 0.6)")
+    """Design 0028: a project set up before 0.5 is refused, with `sonde migrate` named, which moves it."""
+    print("projects set up before 0.5")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     demo = program("examples/widgets/sonde-widgets-demo")
     with tempfile.TemporaryDirectory() as work:
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump({"run": [demo], "local": "x-{instance}"}, f)
-        p = subprocess.run([sys.executable, os.path.join(root, "tools/qtmcp-run"), "endpoint"], cwd=work,
-                           capture_output=True, text=True, timeout=60)
-        out = p.stdout + p.stderr
-        check(p.returncode == 0 and "local: x-" in out, f"qtmcp-run endpoint still works: {out.strip()[-200:]}")
-        check("qtmcp-run is now `sonde`" in out and "sonde migrate" in out,
-              "it says to use sonde, and to migrate the old files")
-        p = subprocess.run([sys.executable, os.path.join(root, "tools/mcpcall.py"), "--url",
-                            "http://127.0.0.1:9/mcp", "list"], capture_output=True, text=True, timeout=60)
-        out = p.stdout + p.stderr
-        check(p.returncode != 0 and "nothing is listening" in out and "sonde tools" in out,
-              f"mcpcall.py list runs sonde tools: {out.strip()}")
-        p = subprocess.run([sys.executable, os.path.join(root, "tools/sonde"), "migrate"], cwd=work,
-                           capture_output=True, text=True, timeout=60)
+        sonde = [sys.executable, os.path.join(root, "tools/sonde")]
+        p = subprocess.run([*sonde, "endpoint"], cwd=work, capture_output=True, text=True, timeout=60)
+        check(p.returncode != 0 and "sonde migrate" in p.stderr, f"the old layout is refused: {p.stderr.strip()}")
+        p = subprocess.run([*sonde, "migrate"], cwd=work, capture_output=True, text=True, timeout=60)
         check(p.returncode == 0 and os.path.isfile(os.path.join(work, ".sonde", "config.json"))
               and not os.path.exists(os.path.join(work, ".qtmcp-run.json")),
               f"sonde migrate moves the configuration: {p.stdout.strip()}")
+        p = subprocess.run([*sonde, "endpoint"], cwd=work, capture_output=True, text=True, timeout=60)
+        check(p.returncode == 0 and "local: x-" in p.stdout, f"and then it works: {p.stdout.strip()}")
 
 
 def run_instances():

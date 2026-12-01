@@ -89,9 +89,8 @@ The project library is .sonde/qml/ in this checkout, or SONDE_QML_LIBRARY;
 ~/.config/sonde/trust.json, or SONDE_TRUST_FILE, from this shell's environment:
 not the configuration's "env", which may name paths inside a container.
 
-Until Sonde 0.6, a project's files are also found under their names before 0.5
-(.qtmcp-run.json, .qtmcp-run.local.json, .qtmcp-run/, .qtmcp/qml/): `sonde
-migrate` moves them.
+A project set up before 0.5 (.qtmcp-run.json, .qtmcp-run.local.json,
+.qtmcp-run/, .qtmcp/qml/): `sonde migrate` moves its files to .sonde/.
 
 Exit status: 0 on success, 1 if the application failed to start or become
 ready, 2 if the build failed, 3 for a configuration error.
@@ -111,27 +110,13 @@ import sys
 import tempfile
 import time
 
-_OLD_NAMES_WARNED = set()
-
-
 def env(name, default=None):
-    """Environment variable name (SONDE_...), or its old name (QTMCP_...) with a warning, read
-    until Sonde 0.6 (design 0026)."""
-    if name in os.environ:
-        return os.environ[name]
-    old = "QTMCP_" + name[len("SONDE_"):]
-    if name.startswith("SONDE_") and old in os.environ:
-        if old not in _OLD_NAMES_WARNED:
-            _OLD_NAMES_WARNED.add(old)
-            print(f"note: {old} is the old name of {name}, read until Sonde 0.6: set {name} instead",
-                  file=sys.stderr)
-        return os.environ[old]
-    return default
+    return os.environ.get(name, default)
 
 
 VERSION = "@SONDE_VERSION@"  # replaced when installed; a checkout reads CMakeLists.txt
 PROJECT_DIR = ".sonde"
-# The names before Sonde 0.5, still read until 0.6 (design 0028).
+# The names before Sonde 0.5, for `sonde migrate` (design 0028).
 OLD_CONFIG_NAME = ".qtmcp-run.json"
 OLD_LOCAL_CONFIG_NAME = ".qtmcp-run.local.json"
 OLD_STATE_DIR = ".qtmcp-run"
@@ -153,63 +138,38 @@ def fail(message, status=3):
 
 
 class Project:
-    """Where a project keeps its files: .sonde/, or the names before 0.5 (design 0028)."""
+    """Where a project keeps its files: .sonde/ at its root (design 0028)."""
 
-    def __init__(self, root, old=False):
+    def __init__(self, root):
         self.root = root
-        self.old = old
-        if old:
-            self.config = os.path.join(root, OLD_CONFIG_NAME)
-            self.local = os.path.join(root, OLD_LOCAL_CONFIG_NAME)
-            self.state = os.path.join(root, OLD_STATE_DIR)
-        else:
-            self.config = os.path.join(root, PROJECT_DIR, "config.json")
-            self.local = os.path.join(root, PROJECT_DIR, "local.json")
-            self.state = os.path.join(root, PROJECT_DIR, "state")
+        self.config = os.path.join(root, PROJECT_DIR, "config.json")
+        self.local = os.path.join(root, PROJECT_DIR, "local.json")
+        self.state = os.path.join(root, PROJECT_DIR, "state")
 
     def make_state(self):
         """Creates the state directory, and .sonde/.gitignore beside it."""
         os.makedirs(self.state, exist_ok=True)
-        if not self.old:
-            ignore = os.path.join(self.root, PROJECT_DIR, ".gitignore")
-            if not os.path.exists(ignore):
-                with open(ignore, "w", encoding="utf-8") as f:
-                    f.write(GITIGNORE)
-
-
-def project_at(directory):
-    """The project whose root is directory, or None."""
-    if os.path.isfile(os.path.join(directory, PROJECT_DIR, "config.json")):
-        return Project(directory)
-    if os.path.isfile(os.path.join(directory, OLD_CONFIG_NAME)):
-        return Project(directory, old=True)
-    return None
-
-
-def note_old(project):
-    if project.old:
-        print(f"note: {project.config} is the name before Sonde 0.5, read until 0.6: run `sonde migrate` "
-              f"to move this project's files to {PROJECT_DIR}/", file=sys.stderr)
+        ignore = os.path.join(self.root, PROJECT_DIR, ".gitignore")
+        if not os.path.exists(ignore):
+            with open(ignore, "w", encoding="utf-8") as f:
+                f.write(GITIGNORE)
 
 
 def find_project(explicit):
     if explicit:
-        if not os.path.isfile(explicit):
-            fail(f"no configuration file {explicit}")
         path = os.path.abspath(explicit)
-        directory = os.path.dirname(path)
-        if os.path.basename(directory) == PROJECT_DIR:
-            return Project(os.path.dirname(directory))
-        project = Project(directory, old=True)
-        project.config = path
-        note_old(project)
-        return project
+        if not os.path.isfile(path):
+            fail(f"no configuration file {explicit}")
+        if os.path.basename(os.path.dirname(path)) != PROJECT_DIR or os.path.basename(path) != "config.json":
+            fail(f"{explicit}: expected a {PROJECT_DIR}/config.json")
+        return Project(os.path.dirname(os.path.dirname(path)))
     here = os.getcwd()
     while True:
-        project = project_at(here)
-        if project:
-            note_old(project)
-            return project
+        if os.path.isfile(os.path.join(here, PROJECT_DIR, "config.json")):
+            return Project(here)
+        if os.path.isfile(os.path.join(here, OLD_CONFIG_NAME)):
+            fail(f"{os.path.join(here, OLD_CONFIG_NAME)} is a project set up before Sonde 0.5: run "
+                 "`sonde migrate` to move its files to .sonde/")
         parent = os.path.dirname(here)
         if parent == here:
             fail(f"no {PROJECT_DIR}/config.json here or in a parent directory (see sonde --help)")
@@ -850,33 +810,21 @@ def config_dir():
         base = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
     else:
         base = os.path.join(os.path.expanduser("~"), ".config")
-    current, old = os.path.join(base, "sonde"), os.path.join(base, "qtmcp")
-    if not os.path.exists(current) and os.path.isdir(old):
-        # Until Sonde 0.6, as the application does (design 0026). Never moved: it holds the
-        # user's trust decisions.
-        print(f"note: using the old configuration directory {old}, until Sonde 0.6: rename it to "
-              f"{current} to keep its templates and trust decisions", file=sys.stderr)
-        return old
-    return current
+    return os.path.join(base, "sonde")
 
 
 def project_library():
     """The project library, as the application finds it (qmltemplates.cpp): SONDE_QML_LIBRARY,
-    or .sonde/qml in this checkout (.qtmcp/qml until 0.6, design 0028), or None."""
+    or .sonde/qml in this checkout, or None."""
     explicit = env("SONDE_QML_LIBRARY")
     if explicit:
         return os.path.abspath(explicit)
     # An existing library first, then the checkout's root, where a new one goes.
-    for marks, library in (([os.path.join(PROJECT_DIR, "qml")], os.path.join(PROJECT_DIR, "qml")),
-                           ([os.path.join(".qtmcp", "qml")], os.path.join(".qtmcp", "qml")),
-                           ([PROJECT_DIR, ".git", ".qtmcp", OLD_CONFIG_NAME], os.path.join(PROJECT_DIR, "qml"))):
+    for marks in ([os.path.join(PROJECT_DIR, "qml")], [PROJECT_DIR, ".git"]):
         here = os.getcwd()
         while True:
             if any(os.path.exists(os.path.join(here, m)) for m in marks):
-                if library.startswith(".qtmcp"):
-                    print(f"note: {os.path.join(here, library)} is the name before Sonde 0.5, read until "
-                          f"0.6: run `sonde migrate` to move it to {PROJECT_DIR}/qml", file=sys.stderr)
-                return os.path.join(here, library)
+                return os.path.join(here, PROJECT_DIR, "qml")
             parent = os.path.dirname(here)
             if parent == here:
                 break
@@ -1153,14 +1101,13 @@ def endpoint_record():
     with this checkout's endpoints, so with several checkouts each reaches its own copy."""
     here = os.getcwd()
     while True:
-        for state in (os.path.join(PROJECT_DIR, "state"), OLD_STATE_DIR):
-            try:
-                with open(os.path.join(here, state, "endpoint.json"), encoding="utf-8") as f:
-                    record = json.load(f)
-                if record.get("url"):
-                    return record["url"], record.get("executable")
-            except (OSError, ValueError, AttributeError):
-                pass
+        try:
+            with open(os.path.join(here, PROJECT_DIR, "state", "endpoint.json"), encoding="utf-8") as f:
+                record = json.load(f)
+            if record.get("url"):
+                return record["url"], record.get("executable")
+        except (OSError, ValueError, AttributeError):
+            pass
         parent = os.path.dirname(here)
         if parent == here:
             return None, None
