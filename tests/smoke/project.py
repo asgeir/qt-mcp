@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from mcptest import EXE, ROOT, check, line_reader, local_listening, same_path, wait_for_port
-from smoke.common import BRIDGE, DEMO, LOCAL, PORT, config_file, program, tool_args
+from smoke.common import BRIDGE, BUILD, DEMO, LOCAL, PORT, config_file, program, tool_args
 
 
 def run_launcher():
@@ -141,7 +141,10 @@ def run_instances():
     launcher = [sys.executable, os.path.join(ROOT, "tools/sonde")]
     demo = program(DEMO)
     with tempfile.TemporaryDirectory() as work:
-        config = {"run": [demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
+        # On Windows without .exe, as a configuration shared across platforms has it: the
+        # instance key is computed from the path, so sonde must find the same file the
+        # application reports.
+        config = {"run": [demo[:-len(EXE)] if EXE else demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
                   "local": f"sonde-smoke-{os.getpid()}-{{instance}}", "http": "{instance:21000-21999}",
                   "bridge": program(BRIDGE)}
         with open(config_file(work), "w") as f:
@@ -316,3 +319,24 @@ def run_instance_details(launcher, demo):
             check(status == 0 and "ready:" in out, f"a bundle starts as its binary, with the same key: {out.strip()}")
         finally:
             run(work, "stop")
+
+
+def run_example_configs():
+    """The examples' .sonde/config.json name a program the build made, on every platform."""
+    print("the examples' sonde configurations")
+    if os.path.normcase(os.path.abspath(BUILD)) != os.path.normcase(os.path.join(ROOT, "build")):
+        print(f"  skipped: they name ../../build, and this build is {BUILD}")
+        return
+    examples = os.path.join(ROOT, "examples")
+    for name in sorted(os.listdir(examples)):
+        path = os.path.join(examples, name, ".sonde", "config.json")
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            run = json.load(f)["run"][0]
+        program_path = os.path.normpath(os.path.join(examples, name, run))
+        if not os.path.isdir(os.path.dirname(program_path)):
+            print(f"  skipped: {name} isn't built here")
+            continue
+        found = os.path.isfile(program_path) or (EXE and os.path.isfile(program_path + EXE))
+        check(found, f"{name}: \"run\" names {run}, which the build made")

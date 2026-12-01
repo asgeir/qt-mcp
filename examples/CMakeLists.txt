@@ -1,3 +1,11 @@
+# Each example builds into its own directory, build/examples/<name>/, on every platform, as the
+# docs and the examples' .sonde/config.json expect. qt_standard_project_setup() puts every Windows
+# executable at the top of the build directory instead, beside the DLLs; that is kept only when
+# Sonde itself is built shared, so the examples find its DLLs.
+if(WIN32 AND NOT BUILD_SHARED_LIBS)
+    unset(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+endif()
+
 if(TARGET SondeWidgets)
     add_subdirectory(widgets)
     add_subdirectory(acme-orders)

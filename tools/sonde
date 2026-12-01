@@ -62,6 +62,9 @@ The configuration is JSON. Paths and commands are relative to the project's root
 Server::listenFromEnvironment(). At least one of them is needed. sonde waits
 until each one accepts connections. "build" and "env" are optional.
 
+On Windows the program in "run" may leave out .exe, so one configuration serves
+every platform.
+
 Several checkouts (development builds only; see release.md): "{instance}" in
 "local" becomes this build's instance key, three words such as amber-falcon-tide,
 and "http": "{instance}" (or "{instance:9000-9099}") a port chosen by it, so
@@ -281,9 +284,16 @@ def bundle_binary(path):
 
 
 def resolve(name, root):
-    """The program name refers to, from the configuration's directory or PATH, or None."""
+    """The program name refers to, from the configuration's directory or PATH, or None.
+
+    On Windows a path may leave out .exe, as CreateProcess allows, so that one "run" serves
+    every platform; the result has it, since that is what the application's own path has."""
     if os.path.dirname(name) or os.path.exists(os.path.join(root, name)):
-        return os.path.join(root, name)
+        path = os.path.join(root, name)
+        if os.name == "nt" and not os.path.splitext(path)[1] and not os.path.exists(path) \
+                and os.path.isfile(path + ".exe"):
+            path += ".exe"
+        return path
     return shutil.which(name)
 
 
@@ -307,6 +317,8 @@ def run_command(config, root):
     found = resolve(command[0], root)
     if found and found.endswith(".app") and os.path.isdir(found):
         command[0] = bundle_binary(found)
+    elif found and found.endswith(".exe") and not command[0].endswith(".exe"):
+        command[0] = found  # Windows, with .exe left out of "run"
     return command
 
 

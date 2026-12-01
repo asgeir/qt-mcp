@@ -99,7 +99,7 @@ Copy [templates/sonde-config.json](../../templates/sonde-config.json) to
 | Key | Meaning |
 |-----|---------|
 | `build` | Command that builds the application. Optional. Use the build directory your IDE uses: CLion's default is `cmake-build-debug`, VS Code's CMake Tools uses `build`. |
-| `run` | The program and its arguments. Paths are relative to the file. |
+| `run` | The program and its arguments. Paths are relative to the project's root, the directory that holds `.sonde/`. On Windows the program may leave out `.exe`, so one configuration serves every platform. |
 | `env` | Extra environment variables, e.g. `QT_LOGGING_RULES`, or `QT_QPA_PLATFORM: offscreen` to keep windows off your screen. |
 | `local` | Local socket name; sets `SONDE_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
 | `http` | Port; sets `SONDE_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
