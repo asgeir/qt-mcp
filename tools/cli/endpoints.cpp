@@ -390,7 +390,8 @@ void Endpoints::write(const QString &path) const
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
         fail(QStringLiteral("cannot write %1: %2").arg(nativePath(path), f.errorString()), 1);
-    f.write((u"{\n" + fields.join(QStringLiteral(",\n")) + u"\n}\n").toUtf8());
+    f.write((QStringLiteral("{\n") + fields.join(QStringLiteral(",\n")) + QStringLiteral("\n}\n"))
+                    .toUtf8());
 }
 
 void showEndpoint(const QJsonObject &config, const Project &project)
