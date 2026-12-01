@@ -21,7 +21,8 @@ namespace SignalCapture {
 ///
 /// Called on the emitting thread, while the arguments are valid. QObject
 /// pointers are kept as QPointer<QObject>: by the time they are described, on
-/// the main thread, the object may be gone.
+/// the main thread, the object may be gone. destroyed(QObject*)'s argument, the
+/// object whose destructor is running, is kept as its id only.
 QVariantList arguments(const QMetaMethod &signal, void *const *argv);
 
 /// @brief Converts what arguments() captured to JSON; @p texts receives each one as text.

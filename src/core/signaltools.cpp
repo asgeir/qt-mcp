@@ -25,6 +25,8 @@ namespace SignalCapture {
 
 QVariantList arguments(const QMetaMethod &signal, void *const *argv)
 {
+    // destroyed(QObject*) passes the object whose destructor is running.
+    const bool dying = signal.methodSignature() == QByteArrayView("destroyed(QObject*)");
     QVariantList args;
     for (int i = 0; i < signal.parameterCount(); ++i) {
         const QMetaType type = signal.parameterMetaType(i);
@@ -33,8 +35,15 @@ QVariantList arguments(const QMetaMethod &signal, void *const *argv)
         if (!type.isValid()) {
             args << QStringLiteral("<%1>").arg(QString::fromLatin1(signal.parameterTypeName(i)));
         } else if (type.flags() & QMetaType::PointerToQObject) {
-            // Kept as a guarded pointer: by the time it is described, the object may be gone.
-            args << QVariant::fromValue(QPointer<QObject>(*static_cast<QObject *const *>(arg)));
+            QObject *object = *static_cast<QObject *const *>(arg);
+            if (dying) {
+                // A QPointer to an object being destroyed touches data its destructor has
+                // already freed (found by the chaos test, design 0029): only its id.
+                args << QVariant(object ? idFor(object) : QString());
+            } else {
+                // Kept as a guarded pointer: by the time it is described, the object may be gone.
+                args << QVariant::fromValue(QPointer<QObject>(object));
+            }
         } else {
             args << QVariant(type, arg);
         }

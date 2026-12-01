@@ -179,6 +179,20 @@ TEST_F(SignalTest, WatchEndsWithTheObject)
     EXPECT_TRUE(fails(QStringLiteral("signal_unwatch"), { { QStringLiteral("watch"), id } }));
 }
 
+TEST_F(SignalTest, WatchingDestroyedNamesTheObjectByItsId)
+{
+    // Found by the chaos test (design 0029): the argument of destroyed(QObject*) is the object
+    // being destroyed, and taking a QPointer to it was a use-after-free (AddressSanitizer).
+    auto *temp = new TestObject(object, QStringLiteral("doomed"));
+    const QString id = ObjectTree::idFor(temp);
+    const QJsonObject w = watch(QStringLiteral("doomed"), QStringLiteral("destroyed(QObject*)"));
+    ASSERT_FALSE(w.isEmpty());
+    delete temp;
+    const QString t = eventsSince(w);
+    EXPECT_TRUE(t.contains(QStringLiteral("destroyed(\"%1\")").arg(id)) || t.contains(id))
+            << t.toStdString();
+}
+
 TEST_F(SignalTest, WatchLimit)
 {
     for (int i = 0; i < 64; ++i)
