@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented (the driver doesn't use HTTP yet; ThreadSanitizer is by hand only) |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
+| **Implemented in** | "Add the chaos test, which runs only in a disposable container" (2026-12-01), "Run the chaos test in CI and nightly, and document it" (2026-12-01) |
 | **Related** | [0006](0006-containers.md) (containers), [0007](0007-limits-hardening-fuzzing.md) (fuzzing), [0015](0015-threaded-transport.md) (the worker thread), [0024](0024-continuous-integration.md) (CI) |
 
 ## Summary
