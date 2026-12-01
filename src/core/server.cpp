@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <future>
 
 namespace Sonde {
 
@@ -499,24 +500,27 @@ void ServerPrivate::runOnIo(const std::function<void()> &fn) const
         return;
     }
     // Waiting is safe because the worker never waits for this thread (design 0015, rule 3).
-    // The hand-over mutex is taken on both sides, in both directions (before the
-    // call and after it), so ThreadSanitizer sees what Qt's blocking queued
-    // connection orders: our writes before fn, fn's writes before we read them.
-    auto &handOver = HomeLink::handOverMutex();
+    // Posted while holding the hand-over mutex, which the posted function takes before it
+    // touches anything: so the copy of the closure Qt makes while posting is ordered before
+    // the worker reads it, which ThreadSanitizer can't see through Qt's own queue (a blocking
+    // queued call copies it after any lock we could hold; found by the chaos test, design
+    // 0029). The promise orders fn's writes before we read them.
+    std::promise<void> done;
+    std::future<void> finished = done.get_future();
     {
-        const std::scoped_lock lock(handOver);
+        const std::scoped_lock lock(HomeLink::handOverMutex());
+        QMetaObject::invokeMethod(
+                ioContext,
+                [&fn, &done] {
+                    {
+                        const std::scoped_lock waitForSender(HomeLink::handOverMutex());
+                    }
+                    fn();
+                    done.set_value();
+                },
+                Qt::QueuedConnection);
     }
-    QMetaObject::invokeMethod(
-            ioContext,
-            [&fn, &handOver] {
-                {
-                    const std::scoped_lock lock(handOver);
-                }
-                fn();
-                const std::scoped_lock lock(handOver);
-            },
-            Qt::BlockingQueuedConnection);
-    const std::scoped_lock lock(handOver);
+    finished.wait();
 }
 
 void ServerPrivate::stopIoThread()
