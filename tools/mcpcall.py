@@ -58,7 +58,25 @@ def write_private(path, text):
         f.write(text)
 
 
-TOKEN = os.environ.get("SONDE_TOKEN", "")
+_OLD_NAMES_WARNED = set()
+
+
+def env(name, default=None):
+    """Environment variable name (SONDE_...), or its old name (QTMCP_...) with a warning, read
+    until Sonde 0.6 (design 0026)."""
+    if name in os.environ:
+        return os.environ[name]
+    old = "QTMCP_" + name[len("SONDE_"):]
+    if name.startswith("SONDE_") and old in os.environ:
+        if old not in _OLD_NAMES_WARNED:
+            _OLD_NAMES_WARNED.add(old)
+            print(f"note: {old} is the old name of {name}, read until Sonde 0.6: set {name} instead",
+                  file=sys.stderr)
+        return os.environ[old]
+    return default
+
+
+TOKEN = env("SONDE_TOKEN", "")
 EXPECTED_EXECUTABLE = None  # with a URL from endpoint.json: the build it belongs to
 
 
@@ -181,7 +199,7 @@ def endpoint_url():
 
 def main():
     args = sys.argv[1:]
-    url = os.environ.get("SONDE_URL")
+    url = env("SONDE_URL")
     if not url:
         global EXPECTED_EXECUTABLE
         url, EXPECTED_EXECUTABLE = endpoint_url()

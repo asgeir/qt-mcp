@@ -1,6 +1,7 @@
 /// @file qmltemplates.cpp
 /// @brief The QML template libraries, their headers, and the trust store (design 0023).
 
+#include "environment_p.h"
 #include "instance_p.h"
 #include "qmltemplates_p.h"
 
@@ -277,11 +278,11 @@ Locations locate()
     Locations where;
     const QString config = configDirectory();
     where.user = config + QStringLiteral("/qml");
-    const QString trustFile = qEnvironmentVariable("SONDE_TRUST_FILE");
+    const QString trustFile = Environment::string("SONDE_TRUST_FILE");
     where.trustFile = trustFile.isEmpty() ? config + QStringLiteral("/trust.json")
                                           : QDir::cleanPath(QDir(trustFile).absolutePath());
 
-    const QString explicitLibrary = qEnvironmentVariable("SONDE_QML_LIBRARY");
+    const QString explicitLibrary = Environment::string("SONDE_QML_LIBRARY");
     if (!explicitLibrary.isEmpty()) {
         where.project = canonicalOrClean(explicitLibrary);
         where.checkoutRoot = where.project;

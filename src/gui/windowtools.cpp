@@ -2,6 +2,7 @@
 /// @brief The app_info, list_windows, window_resize, screenshot, object_at and object_layout
 ///        tools, and installStandardTools().
 
+#include "environment_p.h"
 #include "instance_p.h"
 #include "overflowtools_p.h"
 
@@ -143,6 +144,9 @@ ToolResult appInfo(const Server &server)
     const QJsonObject extra = Gui::appInfo();
     for (auto it = extra.begin(); it != extra.end(); ++it)
         info.insert(it.key(), it.value());
+    // Old QTMCP_ environment variables still in use (design 0026), so an agent sees them.
+    if (const QStringList old = Environment::oldNamesInUse(); !old.isEmpty())
+        info.insert(QStringLiteral("notes"), QJsonArray::fromStringList(old));
     return ToolResult::structured(info);
 }
 
@@ -707,7 +711,7 @@ void installWindowTools(Server &server)
 void installStandardTools(Server &server)
 {
     // Native file and colour dialogs are outside Qt, where no tool can reach them.
-    if (qEnvironmentVariableIntValue("SONDE_NON_NATIVE_DIALOGS") != 0) {
+    if (Environment::intValue("SONDE_NON_NATIVE_DIALOGS") != 0) {
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         qInfo("Sonde: SONDE_NON_NATIVE_DIALOGS is set; using Qt's own dialogs instead of the "
               "platform's");

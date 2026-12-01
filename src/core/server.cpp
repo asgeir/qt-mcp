@@ -1,6 +1,7 @@
 /// @file server.cpp
 /// @brief Server, ServerPrivate dispatch, JSON-RPC helpers and ToolCall.
 
+#include "environment_p.h"
 #include "instance_p.h"
 #include "server_p.h"
 
@@ -346,7 +347,7 @@ void ToolCall::onCancelled(std::function<void()> callback) const
 ServerPrivate::ServerPrivate(Server *server)
     : q(server), homeLink(std::make_shared<HomeLink>(server)), ioLink(homeLink)
 {
-    if (qEnvironmentVariableIntValue("SONDE_THREADED") != 0)
+    if (Environment::intValue("SONDE_THREADED") != 0)
         threading = ServerThreading::WorkerThread;
     name = QCoreApplication::applicationName();
     if (name.isEmpty())
@@ -1173,16 +1174,16 @@ std::optional<HttpSetting> httpSetting(const QString &value)
 bool Server::listenFromEnvironment()
 {
     bool any = false;
-    const QString http = qEnvironmentVariable("SONDE_HTTP").trimmed();
+    const QString http = Environment::string("SONDE_HTTP").trimmed();
     if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http);
         setting && listenHttp(setting->host, setting->port)) {
-        if (const QString token = qEnvironmentVariable("SONDE_TOKEN"); !token.isEmpty())
+        if (const QString token = Environment::string("SONDE_TOKEN"); !token.isEmpty())
             setHttpAuthToken(token);
         any = true;
     }
 
     // {instance} gives each checkout an endpoint of its own (design 0018).
-    const QString local = Instance::expandLocal(qEnvironmentVariable("SONDE_LOCAL").trimmed());
+    const QString local = Instance::expandLocal(Environment::string("SONDE_LOCAL").trimmed());
     if (!local.isEmpty() && listenLocal(local))
         any = true;
 

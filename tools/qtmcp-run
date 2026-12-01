@@ -84,6 +84,24 @@ import sys
 import tempfile
 import time
 
+_OLD_NAMES_WARNED = set()
+
+
+def env(name, default=None):
+    """Environment variable name (SONDE_...), or its old name (QTMCP_...) with a warning, read
+    until Sonde 0.6 (design 0026)."""
+    if name in os.environ:
+        return os.environ[name]
+    old = "QTMCP_" + name[len("SONDE_"):]
+    if name.startswith("SONDE_") and old in os.environ:
+        if old not in _OLD_NAMES_WARNED:
+            _OLD_NAMES_WARNED.add(old)
+            print(f"note: {old} is the old name of {name}, read until Sonde 0.6: set {name} instead",
+                  file=sys.stderr)
+        return os.environ[old]
+    return default
+
+
 CONFIG_NAME = ".qtmcp-run.json"
 LOCAL_CONFIG_NAME = ".qtmcp-run.local.json"
 STATE_DIR = ".qtmcp-run"
@@ -756,7 +774,7 @@ def config_dir():
 
 def project_library():
     """The project library: SONDE_QML_LIBRARY, or .qtmcp/qml in this checkout, or None."""
-    explicit = os.environ.get("SONDE_QML_LIBRARY")
+    explicit = env("SONDE_QML_LIBRARY")
     if explicit:
         return os.path.abspath(explicit)
     for marks in ([os.path.join(".qtmcp", "qml")], [".qtmcp", CONFIG_NAME, ".git"]):
@@ -772,7 +790,7 @@ def project_library():
 
 
 def trust_file():
-    return os.path.abspath(os.environ.get("SONDE_TRUST_FILE") or os.path.join(config_dir(), "trust.json"))
+    return os.path.abspath(env("SONDE_TRUST_FILE") or os.path.join(config_dir(), "trust.json"))
 
 
 def read_trust(path):

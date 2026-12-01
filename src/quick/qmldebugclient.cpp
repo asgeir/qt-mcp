@@ -22,6 +22,7 @@
 /// The protocol and the engine service's messages were the same in Qt 6.8.0
 /// and 6.12.0 (see design 0022).
 
+#include "environment_p.h"
 #include "qmldebugclient_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -185,7 +186,8 @@ public:
         if (m_started)
             return;
         m_started = true;
-        const QByteArray setting = qgetenv("SONDE_QML_DEBUG").trimmed().toLower();
+        const QByteArray setting =
+                Environment::string("SONDE_QML_DEBUG").toUtf8().trimmed().toLower();
         if (setting == "0" || setting == "off" || setting == "false" || setting == "no") {
             m_status = QStringLiteral("off: SONDE_QML_DEBUG is %1")
                                .arg(QString::fromLocal8Bit(setting));

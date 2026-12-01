@@ -39,6 +39,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     server_p.h
     signalcapture_p.h
     instance_p.h
+    environment_p.h
     ${CMAKE_CURRENT_BINARY_DIR}/sonde_wordlist_p.h
     httpparser_p.h
     httpparser.cpp
@@ -56,6 +57,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     statetools.cpp
     stalleventsource.cpp
     instance.cpp
+    environment.cpp
 )
 add_library(Sonde::Core ALIAS SondeCore)
 

@@ -4,6 +4,7 @@
 #include <sonde/instance.h>
 #include <sonde/server.h>
 
+#include "environment_p.h"
 #include "instance_p.h"
 #include "testsupport.h"
 
@@ -700,6 +701,31 @@ TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
     const EnvGuard fixed("SONDE_HTTP", QByteArray::number(range->first));
     Server t;
     EXPECT_FALSE(t.listenFromEnvironment());
+}
+
+TEST(ServerEnvironment, OldNamesAreReadUntilTheNewOnesAreSet)
+{
+    // Design 0026: QTMCP_ variables still work through 0.5, with a note saying what to set.
+    const QString n = uniqueName(QStringLiteral("old"));
+    const EnvGuard h("SONDE_HTTP", QByteArray());
+    const EnvGuard oh("QTMCP_HTTP", QByteArray());
+    const EnvGuard l("SONDE_LOCAL", QByteArray());
+    {
+        const EnvGuard ol("QTMCP_LOCAL", n.toUtf8());
+        Server s;
+        ASSERT_TRUE(s.listenFromEnvironment());
+        EXPECT_TRUE(s.isListeningLocal());
+        EXPECT_TRUE(s.localServerName().endsWith(n)) << s.localServerName().toStdString();
+        EXPECT_TRUE(Environment::oldNamesInUse().join(u'\n').contains(
+                QStringLiteral("QTMCP_LOCAL is the old name of SONDE_LOCAL")));
+    }
+    // The new name wins when both are set.
+    const QString newer = uniqueName(QStringLiteral("new"));
+    const EnvGuard ol("QTMCP_LOCAL", n.toUtf8());
+    const EnvGuard nl("SONDE_LOCAL", newer.toUtf8());
+    EXPECT_EQ(Environment::string("SONDE_LOCAL"), newer);
+    // A name without the SONDE_ prefix has no old name.
+    EXPECT_TRUE(Environment::string("NOT_SONDE_AT_ALL").isEmpty());
 }
 
 TEST(ServerEnvironment, LocalSocket)
