@@ -43,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -213,15 +214,58 @@ def unit_tests():
     return done(start, False)
 
 
+SMOKE_TIMEOUT = 300  # seconds; it takes about 15
+
+
+def kill_tree(process):
+    """Ends process and everything it started."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+    else:
+        process.kill()
+
+
+def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
+    """Runs command with a time limit; returns (success, its output lines).
+
+    On GitHub Actions each line is printed as it comes, so a log shows how far a hung run
+    got. A run that outlives timeout is ended with everything it started. If a process it
+    started still holds its output after it exits, that is reported instead of waited on.
+    """
+    live = os.environ.get("GITHUB_ACTIONS") == "true"
+    env = dict(env or os.environ, PYTHONUNBUFFERED="1")  # lines as they come, not at exit
+    process = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, errors="replace")
+    lines = []
+
+    def read():
+        for line in process.stdout:
+            lines.append(line.rstrip("\n"))
+            if live:
+                print("    " + lines[-1], flush=True)
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        status = process.wait(timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(process)
+        process.wait()
+        reader.join(5)
+        return False, lines + [f"timed out after {timeout} s, and was ended"]
+    reader.join(10)
+    if reader.is_alive():
+        return False, lines + ["exited, but a process it started still holds its output open"]
+    return status == 0, lines
+
+
 def smoke_test(threaded=False):
     """The end-to-end test; with threaded, with the server's transports on a worker thread."""
     start = step("smoke test" + (" (QTMCP_THREADED=1)" if threaded else ""))
     env = dict(os.environ, QTMCP_THREADED="1") if threaded else None
-    command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
-    if result.returncode != 0:
-        show_failure((result.stdout + result.stderr).splitlines()[-40:])
-    return done(start, result.returncode == 0)
+    ok, lines = run_watched([sys.executable, "tests/smoke_test.py", str(build_dir())], env=env)
+    if not ok:
+        show_failure(lines[-40:])
+    return done(start, ok)
 
 
 def test():
