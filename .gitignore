@@ -2,4 +2,3 @@
 *.user
 .DS_Store
 __pycache__/
-.qtmcp-run/
