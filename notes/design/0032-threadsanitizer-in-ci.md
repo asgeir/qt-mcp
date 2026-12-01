@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (being implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
-| **Implemented in** | "Run ThreadSanitizer weekly, against a Qt built with it" (2026-12-01) |
+| **Implemented in** | "Run ThreadSanitizer weekly, against a Qt built with it" (2026-12-01), "Match the Qt Widgets race's suppression anywhere on the stack, as x64 needs" (2026-12-01) |
 | **Updates** | [0024](0024-continuous-integration.md) (sanitizers stay out of CI), [0029](0029-randomised-tests.md) (ThreadSanitizer is by hand only) |
 | **Related** | [0015](0015-threaded-transport.md) (the worker thread), [0006](0006-containers.md) (containers) |
 
@@ -264,7 +264,12 @@ Where it differs from the design above, and what it found:
   the TSan run under 5. The PCRE2 report doesn't occur there, as expected.
   The Qt Widgets race does, in another form: the worker thread reads into the
   gesture manager while it is being constructed, so its suppression matches
-  `QGestureManager::instance` anywhere on the stack rather than on top.
+  `QGestureManager::instance` anywhere on the stack rather than on top. With
+  that, the run passed: about a minute of unit tests and 23 seconds for each
+  smoke test, with no reports. The temporary triggers were then removed, in
+  "Remove the TSan workflows' temporary branch triggers" (2026-12-01), and
+  the branch's image (`6.8.5-claude-tsan-ci-6ecc56`) stays in GHCR until
+  master's is built.
 - **With those,** the unit tests (three times over) and the smoke test pass
   in both threading modes, with no reports. One smoke check fails locally
   only: "the disk's spelling of the path counts", because the checkout is
