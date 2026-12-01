@@ -496,8 +496,11 @@ def run_instance_details(launcher, demo):
         os.remove(os.path.join(work, ".sonde", "local.json"))
 
         # A path written with other capitals gives the same key on a case-insensitive disk.
+        # Only macOS and Windows say how the disk spells a path; on Linux, realpath() keeps the
+        # capitals it is given, so a case-insensitive disk there (a Mac's, mounted into a
+        # container) gives another key, as it does for the application itself.
         upper = demo.replace("/examples/", "/EXAMPLES/")
-        if os.path.exists(upper):
+        if sys.platform in ("darwin", "win32") and os.path.exists(upper):
             write(work, ".sonde/config.json", {"run": [upper], "local": "x-{instance}"})
             expect_sonde(work, env, "endpoint", what="endpoint: the disk's spelling of the path counts",
                          out=f"instance: {key}\nlocal: x-{key}\n")

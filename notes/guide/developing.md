@@ -525,9 +525,6 @@ event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
   Qt's code is on both sides and that Sonde used Qt as documented. A false
   positive is avoided rather than suppressed where Qt allows it (the image
   turns off PCRE2's JIT with `QT_ENABLE_REGEXP_JIT=0`).
-- **Run from a Mac,** one smoke check fails: "the disk's spelling of the
-  path counts", because the checkout is mounted from a case-insensitive
-  disk. It is skipped on Linux.
 
 ## Fuzzing
 

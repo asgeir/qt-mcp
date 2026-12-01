@@ -275,7 +275,9 @@ Where it differs from the design above, and what it found:
   only: "the disk's spelling of the path counts", because the checkout is
   mounted from the Mac's case-insensitive disk into a Linux container, where
   the path exists in capitals but isn't canonicalised to the disk's
-  spelling. On a Linux runner that check is skipped.
+  spelling. Only macOS and Windows report a path as the disk spells it, so
+  the check now runs only there, in "Run the disk's-spelling smoke check only
+  where the system reports the disk's spelling" (2026-12-01).
 
 ## Open questions
 
