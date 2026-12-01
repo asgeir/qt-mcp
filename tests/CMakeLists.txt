@@ -54,6 +54,7 @@ sonde_add_test(sonde_core_tests
     core/test_state.cpp
     core/test_stalls.cpp
     core/test_threading.cpp
+    core/test_trust.cpp
 )
 target_include_directories(sonde_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 

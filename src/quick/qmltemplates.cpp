@@ -3,6 +3,7 @@
 
 #include "instance_p.h"
 #include "qmltemplates_p.h"
+#include "trust_p.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
@@ -83,46 +84,6 @@ namespace {
 constexpr QStringView kMarker = u"// sonde-template";
 /// @brief Longest template or component name.
 constexpr qsizetype kMaxNameLength = 64;
-/// @brief The "where" of a grant that applies in every checkout.
-constexpr QStringView kEverywhere = u"everywhere";
-
-/// @brief Sonde's configuration directory: `$XDG_CONFIG_HOME/sonde` if that is set to an
-///        absolute path (on every platform), otherwise `~/.config/sonde` (Linux and macOS
-///        alike) or `%LOCALAPPDATA%/sonde` (Windows).
-QString configDirectory()
-{
-    const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
-    QString base;
-    if (QDir::isAbsolutePath(xdg)) {
-        base = xdg;
-    } else {
-#ifdef Q_OS_WIN
-        base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-#else
-        base = QDir::homePath() + QStringLiteral("/.config");
-#endif
-    }
-    return QDir::cleanPath(base + QStringLiteral("/sonde"));
-}
-
-/// @brief @p path made canonical if it exists, otherwise only absolute and clean.
-QString canonicalOrClean(const QString &path)
-{
-    const QString canonical = Instance::canonicalPath(path);
-    return canonical.isEmpty() ? QDir::cleanPath(QDir(path).absolutePath()) : canonical;
-}
-
-/// @brief The first directory from @p start upwards for which @p matches holds, or empty.
-QString searchUp(const QString &start, const std::function<bool(const QDir &)> &matches)
-{
-    QDir dir(start);
-    while (true) {
-        if (matches(dir))
-            return dir.absolutePath();
-        if (!dir.cdUp())
-            return { };
-    }
-}
 
 /// @brief Parses an `object:` header value, "name[?] = spec", into @p slot.
 bool parseObjectSlot(const QString &value, ObjectSlot *slot, QString *error)
@@ -178,27 +139,6 @@ bool addHeaderLine(const QString &key, const QString &value, Header *header, QSt
     return true;
 }
 
-/// @brief The entries of the trust store in @p file (none if it doesn't exist); nothing,
-///        with @p error set, if it can't be read.
-std::optional<QJsonArray> readStore(const QString &file, QString *error)
-{
-    QFile f(file);
-    if (!f.exists())
-        return QJsonArray();
-    if (!f.open(QIODevice::ReadOnly)) {
-        *error = QStringLiteral("cannot read %1: %2").arg(file, f.errorString());
-        return std::nullopt;
-    }
-    QJsonParseError parseError{ };
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        *error = QStringLiteral("%1 is not a trust file Sonde wrote: %2")
-                         .arg(file, parseError.errorString());
-        return std::nullopt;
-    }
-    return doc.object().value(QStringLiteral("files")).toArray();
-}
-
 /// @brief Whether @p path is @p directory or inside it (both canonical).
 bool isInside(const QString &path, const QString &directory)
 {
@@ -206,11 +146,6 @@ bool isInside(const QString &path, const QString &directory)
 }
 
 } // namespace
-
-QString libraryName(Library library)
-{
-    return library == Library::Project ? QStringLiteral("project") : QStringLiteral("user");
-}
 
 std::optional<Header> parseHeader(const QString &qml, QString *error)
 {
@@ -269,129 +204,21 @@ bool isObjectName(const QString &name)
     return name != QLatin1StringView("sonde") && pattern.match(name).hasMatch();
 }
 
-QString Locations::scopeKey() const
-{
-    return checkoutRoot.isEmpty() ? canonicalOrClean(QCoreApplication::applicationFilePath())
-                                  : checkoutRoot;
-}
+// --- TrustStore -------------------------------------------------------------
 
 Locations locate()
 {
-    Locations where;
-    const QString config = configDirectory();
-    where.user = config + QStringLiteral("/qml");
-    const QString trustFile = qEnvironmentVariable("SONDE_TRUST_FILE");
-    where.trustFile = trustFile.isEmpty() ? config + QStringLiteral("/trust.json")
-                                          : QDir::cleanPath(QDir(trustFile).absolutePath());
-
-    const QString explicitLibrary = qEnvironmentVariable("SONDE_QML_LIBRARY");
-    if (!explicitLibrary.isEmpty()) {
-        where.project = canonicalOrClean(explicitLibrary);
-        where.checkoutRoot = where.project;
-        where.projectFoundBy = QStringLiteral("SONDE_QML_LIBRARY");
-        return where;
-    }
-
-    const QList<std::pair<QString, QString>> starts{
-        { QCoreApplication::applicationDirPath(), QStringLiteral("above the executable") },
-        { QDir::currentPath(), QStringLiteral("above the working directory") },
-    };
-    // An existing library first, then the checkout's root, where a new library goes.
-    const auto hasLibrary = [](const QDir &d) {
-        return QFileInfo(d.filePath(QStringLiteral(".sonde/qml"))).isDir();
-    };
-    const auto isCheckout = [](const QDir &d) {
-        return d.exists(QStringLiteral(".sonde")) || d.exists(QStringLiteral(".git"));
-    };
-    for (const auto &matches : { std::function<bool(const QDir &)>(hasLibrary),
-                                 std::function<bool(const QDir &)>(isCheckout) }) {
-        for (const auto &[start, how] : starts) {
-            const QString root = searchUp(start, matches);
-            if (root.isEmpty())
-                continue;
-            where.checkoutRoot = canonicalOrClean(root);
-            where.project = where.checkoutRoot + QStringLiteral("/.sonde/qml");
-            where.projectFoundBy = how;
-            return where;
-        }
-    }
-    return where;
+    return Trust::locate(
+            { { QCoreApplication::applicationDirPath(), QStringLiteral("above the executable") },
+              { QDir::currentPath(), QStringLiteral("above the working directory") } });
 }
 
-QString filePath(const QString &directory, const QString &name, bool component)
+QList<Trust::TrustedFile> trusted(const QList<TrustFile> &files)
 {
-    return component ? QStringLiteral("%1/components/%2.qml").arg(directory, name)
-                     : QStringLiteral("%1/%2.qml").arg(directory, name);
-}
-
-QString sha256(const QByteArray &data)
-{
-    return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
-}
-
-// --- TrustStore -------------------------------------------------------------
-
-QString TrustStore::untrustedReason(const QString &path, const QString &hash,
-                                    const QString &scopeKey) const
-{
-    QString error;
-    const std::optional<QJsonArray> entries = readStore(m_file, &error);
-    if (!entries)
-        return QStringLiteral("new (%1)").arg(error);
-    bool elsewhere = false;
-    bool changed = false;
-    for (const auto &v : *entries) {
-        const QJsonObject e = v.toObject();
-        const QString where = e.value(QStringLiteral("where")).toString();
-        if (e.value(QStringLiteral("sha256")).toString() == hash) {
-            if (where == kEverywhere || where == scopeKey)
-                return { };
-            elsewhere = true;
-        } else if (e.value(QStringLiteral("path")).toString() == path) {
-            changed = true;
-        }
-    }
-    if (elsewhere)
-        return QStringLiteral("saved in another checkout");
-    return changed ? QStringLiteral("changed since you trusted it") : QStringLiteral("new");
-}
-
-bool TrustStore::trust(const QList<TrustFile> &files, bool everywhere, const QString &scopeKey,
-                       const QString &how, QString *error) const
-{
-    std::optional<QJsonArray> entries = readStore(m_file, error);
-    if (!entries)
-        return false;
-    const QString where = everywhere ? kEverywhere.toString() : scopeKey;
-    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    for (const TrustFile &f : files) {
-        const bool known = std::any_of(entries->begin(), entries->end(), [&](const QJsonValue &v) {
-            const QJsonObject e = v.toObject();
-            return e.value(QStringLiteral("sha256")).toString() == f.sha256
-                    && e.value(QStringLiteral("where")).toString() == where;
-        });
-        if (known)
-            continue;
-        entries->append(QJsonObject{ { QStringLiteral("sha256"), f.sha256 },
-                                     { QStringLiteral("where"), where },
-                                     { QStringLiteral("how"), how },
-                                     { QStringLiteral("date"), now },
-                                     { QStringLiteral("path"), f.path },
-                                     { QStringLiteral("name"), f.name } });
-    }
-    if (!QDir().mkpath(QFileInfo(m_file).absolutePath())) {
-        *error = QStringLiteral("cannot create the directory of %1").arg(m_file);
-        return false;
-    }
-    QSaveFile out(m_file);
-    const QJsonObject store{ { QStringLiteral("version"), 1 },
-                             { QStringLiteral("files"), *entries } };
-    if (!out.open(QIODevice::WriteOnly)
-        || out.write(QJsonDocument(store).toJson(QJsonDocument::Indented)) < 0 || !out.commit()) {
-        *error = QStringLiteral("cannot write %1: %2").arg(m_file, out.errorString());
-        return false;
-    }
-    return true;
+    QList<Trust::TrustedFile> out;
+    for (const TrustFile &f : files)
+        out.append({ f.name, f.path, f.sha256 });
+    return out;
 }
 
 // --- LibraryGuard -----------------------------------------------------------

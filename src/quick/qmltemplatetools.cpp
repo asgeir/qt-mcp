@@ -237,9 +237,9 @@ ToolResult saveTemplate(const TemplateEngine &engine, const QJsonObject &args)
     saved.name = component ? QStringLiteral("components/%1.qml").arg(name) : name;
     saved.path = Instance::canonicalPath(path);
     saved.sha256 = sha256(data);
-    const bool trusted =
-            TrustStore(where.trustFile)
-                    .trust({ saved }, false, where.scopeKey(), QStringLiteral("saved"), &error);
+    const bool trusted = TrustStore(where.trustFile)
+                                 .trust(QmlTemplates::trusted({ saved }), false, where.scopeKey(),
+                                        QStringLiteral("saved"), &error);
     engine.clearCache();
     QString text =
             QStringLiteral("Saved %1 to %2. It is trusted in this checkout only.").arg(name, path);

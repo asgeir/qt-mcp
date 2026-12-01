@@ -58,6 +58,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     statetools.cpp
     stalleventsource.cpp
     instance.cpp
+    trust_p.h
+    trust.cpp
 )
 add_library(Sonde::Core ALIAS SondeCore)
 

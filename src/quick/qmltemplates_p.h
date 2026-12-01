@@ -3,6 +3,8 @@
 /// @file qmltemplates_p.h
 /// @brief The QML template libraries, their headers, and the trust store (design 0023).
 
+#include "trust_p.h"
+
 #include <sonde/qmltemplatetrust.h>
 #include <sonde/server.h>
 
@@ -38,17 +40,25 @@ public:
 
 namespace QmlTemplates {
 
+// Where the libraries and the trust file are, and the trust store: in Core (trust_p.h),
+// because the sonde command shares them.
+using Trust::canonicalOrClean;
+using Trust::filePath;
+using Trust::Library;
+using Trust::libraryName;
+using Trust::Locations;
+using Trust::sha256;
+using Trust::TrustStore;
+
+/// @brief Finds the libraries and the trust file now, searching for the project library above
+///        the executable, then above the working directory.
+Locations locate();
+
+/// @brief @p files as the trust store records them.
+QList<Trust::TrustedFile> trusted(const QList<TrustFile> &files);
+
 /// @brief Most bytes in one template or component.
 constexpr qsizetype kMaxFileBytes = qsizetype{ 256 } * 1024;
-
-/// @brief The two libraries.
-enum class Library {
-    Project, ///< `.sonde/qml/` in the checkout.
-    User, ///< `sonde/qml/` in the user's configuration directory.
-};
-
-/// @brief "project" or "user".
-QString libraryName(Library library);
 
 /// @brief An object a template expects, from its header.
 struct ObjectSlot
@@ -76,55 +86,6 @@ bool isTemplateName(const QString &name);
 bool isComponentName(const QString &name);
 /// @brief Whether @p name can be the name of an object a template is given.
 bool isObjectName(const QString &name);
-
-/// @brief Where the libraries and the trust file are, for this process.
-struct Locations
-{
-    QString project; ///< The project library's directory (may not exist yet), or empty.
-    QString checkoutRoot; ///< The checkout's directory (canonical), or empty if none was found.
-    QString projectFoundBy; ///< How the project library was found, for the reply.
-    QString user; ///< The user library's directory (may not exist yet).
-    QString trustFile; ///< The trust store's file (may not exist yet).
-
-    /// @brief The directory of @p library (empty for a project library that wasn't found).
-    QString directory(Library library) const
-    {
-        return library == Library::Project ? project : user;
-    }
-    /// @brief Where a grant for "this checkout" applies: the checkout, or else the executable.
-    QString scopeKey() const;
-};
-
-/// @brief Finds the libraries and the trust file now (the environment may change).
-Locations locate();
-
-/// @brief The file of template or component @p name in @p directory.
-QString filePath(const QString &directory, const QString &name, bool component);
-
-/// @brief The SHA-256 of @p data, in hex.
-QString sha256(const QByteArray &data);
-
-/// @brief The trust store: which file contents the user trusts, and where.
-class TrustStore
-{
-public:
-    /// @brief The store in @p file (read on every call: other processes write it too).
-    explicit TrustStore(QString file) : m_file(std::move(file)) { }
-
-    /// @brief Why a file at @p path with content @p hash isn't trusted for @p scopeKey,
-    ///        or an empty string if it is.
-    QString untrustedReason(const QString &path, const QString &hash,
-                            const QString &scopeKey) const;
-
-    /// @brief Records @p files as trusted, @p everywhere or for @p scopeKey only.
-    /// @param how "user", "app" or "saved".
-    /// @return Whether the store was written; otherwise @p error says why.
-    bool trust(const QList<TrustFile> &files, bool everywhere, const QString &scopeKey,
-               const QString &how, QString *error) const;
-
-private:
-    QString m_file; ///< The store's file.
-};
 
 /// @brief Checks every file the QML engine loads from a library against the trust store.
 ///

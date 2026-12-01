@@ -355,8 +355,8 @@ private:
                     }
                     QString error;
                     if (!TrustStore(where.trustFile)
-                                 .trust(files, scope == TrustScope::Everywhere, where.scopeKey(),
-                                        QStringLiteral("app"), &error)) {
+                                 .trust(trusted(files), scope == TrustScope::Everywhere,
+                                        where.scopeKey(), QStringLiteral("app"), &error)) {
                         call.fail(error);
                         return;
                     }
