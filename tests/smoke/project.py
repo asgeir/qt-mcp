@@ -278,7 +278,11 @@ def check_migrate():
         with open(os.path.join(config, "sonde", "trust.json"), "w") as f:
             json.dump({"version": 1, "files": grants}, f)
 
-        expect_sonde(work, env, "migrate", what="migrate, a project set up before 0.5", out=re.compile(
+        def slashes(text):
+            """text with '/' for '\\': Windows spells the paths with '\\', as os.path does there."""
+            return text.replace("\\", "/")
+
+        expect_sonde(work, env, "migrate", what="migrate, a project set up before 0.5", normalise=slashes, out=re.compile(
             ("git mv" if git else "moved") + r" \.qtmcp-run\.json -> \.sonde/config\.json\n"
             r"moved \.qtmcp-run\.local\.json -> \.sonde/local\.json\n"
             r"moved \.qtmcp/qml -> \.sonde/qml\n"
@@ -303,11 +307,12 @@ def check_migrate():
             paths = sorted(e["path"] for e in json.load(f)["files"])
         check(paths == sorted([canonical(os.path.join(work, ".sonde", "qml", "hello.qml")), elsewhere]),
               f"and points the project's trust grant at the moved file, and leaves the other: {paths}")
-        expect_sonde(work, env, "migrate", what="migrate, with nothing left to migrate",
+        expect_sonde(work, env, "migrate", what="migrate, with nothing left to migrate", normalise=slashes,
                      out=re.compile(r"nothing to migrate in .*project\n"))
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             f.write("{}")
         expect_sonde(work, env, "migrate", what="migrate, with the old and new files both there", status=3,
+                     normalise=slashes,
                      err="sonde: both the old and the new files exist (.sonde/config.json): move them by hand\n")
         expect_sonde(work, env, "endpoint", what="endpoint, with the old configuration there too",
                      out="local: x\nurl: http://127.0.0.1:1234/mcp\n")
@@ -561,6 +566,8 @@ def check_start_failures():
     print("sonde start failures")
 
     def normalise(text):
+        # Windows spells the paths with '\\', as os.path does there.
+        text = text.replace("\\", "/")
         return re.sub(r"built in [\d.]+ s", "built in T s", re.sub(r"pid \d+", "pid N", text))
 
     python = [sys.executable, "-c"]
