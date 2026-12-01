@@ -3,6 +3,43 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## 0.7.0 (2026-12-01)
+
+### Added
+
+- **A documentation website**, <https://asgeir.github.io/sonde/>: the README,
+  the guides, the walkthroughs and this changelog, with the API reference
+  under [api/](https://asgeir.github.io/sonde/api/). It is published with each
+  release, for that release.
+- **One list of every environment variable** Sonde reads, in the application,
+  in the tools, and for developing Sonde:
+  [Environment variables](notes/guide/using.md#environment-variables).
+- **`sonde` on Windows accepts a `run` program without `.exe`**, so one
+  `.sonde/config.json` serves every platform.
+
+### Changed
+
+- **On Windows, the examples now build into `build/examples/<name>/`**, as on
+  other platforms and as the docs and their `.sonde/config.json` say, instead
+  of the top of the build directory. (When Sonde itself is built as shared
+  libraries on Windows, they stay at the top, beside its DLLs.)
+
+### Fixed
+
+- `agent-loop.md` said `run` paths are relative to the configuration file;
+  they are relative to the project's root, the directory that holds `.sonde/`.
+
+### For contributors
+
+- The chaos test drives HTTP sessions and their event streams too, and
+  1,000-step runs pass.
+- CI checks that the tool tables in the README and `using.md` match the
+  tools the server registers.
+- The Python tests share `tests/mcptest.py`; the smoke test is split into
+  `tests/smoke/`. `server.cpp`, `inputtools.cpp` and `qmlwindowtools.cpp` are
+  split into smaller files.
+- Windows CI sets up MSVC with `vcvars64.bat`, not an action.
+
 ## 0.6.1 (2026-12-01)
 
 ### Fixed
