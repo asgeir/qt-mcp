@@ -38,6 +38,7 @@ supersedes it.
 | [0023](0023-qml-template-library.md) | A library of QML windows, and trusting it | Implemented | 2026-11-30 |
 | [0024](0024-continuous-integration.md) | Continuous integration | Implemented | 2026-12-01 |
 | [0025](0025-installing-as-a-package.md) | Installing QtMcp as a package | Implemented | 2026-12-01 |
+| [0026](0026-renaming-to-sonde.md) | Renaming QtMcp to Sonde | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
