@@ -16,7 +16,7 @@ namespace Sonde {
 /// @brief Where a grant of trust applies.
 enum class TrustScope {
     /// The file's content is trusted in every checkout and project, as
-    /// `qtmcp-run trust` records it.
+    /// `sonde trust` records it.
     Everywhere,
     /// Only in this application's checkout (the directory that holds `.sonde/`).
     ThisCheckout,
@@ -81,7 +81,7 @@ private:
 /// template whose files aren't trusted, and something is connected to
 /// trustRequested(), the call waits (up to two minutes) for the request to be
 /// answered. With nothing connected, the call fails at once and tells the
-/// client to have the user run `qtmcp-run trust`.
+/// client to have the user run `sonde trust`.
 ///
 /// How to ask is the application's choice: a dialog, a banner. Show the files'
 /// sources, or their paths, so the user can read what they trust. The agent

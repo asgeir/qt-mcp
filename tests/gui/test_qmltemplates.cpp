@@ -281,7 +281,7 @@ TEST_F(QmlTemplateTest, ComponentsAreSharedAndChecked)
     const QString text = resultText(refused);
     EXPECT_TRUE(text.contains(QStringLiteral("Badge.qml: changed since you trusted it")))
             << text.toStdString();
-    EXPECT_TRUE(text.contains(QStringLiteral("qtmcp-run trust components/Badge.qml")))
+    EXPECT_TRUE(text.contains(QStringLiteral("sonde trust components/Badge.qml")))
             << text.toStdString();
 }
 
@@ -292,7 +292,7 @@ TEST_F(QmlTemplateTest, FilesWrittenDirectlyAreNotTrusted)
     ASSERT_TRUE(isError(r));
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("direct.qml: new")))
             << resultText(r).toStdString();
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("qtmcp-run trust direct")));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("sonde trust direct")));
     EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list")))
                         .contains(QStringLiteral("- direct (project, not trusted here: new)")));
 
@@ -317,7 +317,7 @@ TEST_F(QmlTemplateTest, SavedTemplatesAreTrustedOnlyInTheirCheckout)
     ASSERT_TRUE(isError(r));
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("saved in another checkout")))
             << resultText(r).toStdString();
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("qtmcp-run trust --user anywhere")));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("sonde trust --user anywhere")));
 }
 
 TEST_F(QmlTemplateTest, ProjectTemplatesHideUserOnes)

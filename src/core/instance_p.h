@@ -26,7 +26,7 @@ struct PortRange
     quint16 first = kDefaultPortLow; ///< The key's choice, tried first.
 };
 
-/// @brief @p path as qtmcp-run computes it too: absolute, with links resolved, or empty if
+/// @brief @p path as sonde computes it too: absolute, with links resolved, or empty if
 ///        it doesn't exist. QFileInfo::canonicalFilePath(), and on Windows then the path
 ///        Windows reports for the file (GetFinalPathNameByHandleW, as Python's realpath
 ///        uses), which also expands 8.3 short names such as `RUNNER~1`. Used for the

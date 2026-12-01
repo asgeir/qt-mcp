@@ -306,9 +306,9 @@ QString untrustedReply(const QString &templateName, const QList<TrustFile> &file
     text += QStringLiteral("Trusting them is the user's decision: ask them to read the files, "
                            "then to run");
     if (!project.isEmpty())
-        text += QStringLiteral("\n  qtmcp-run trust ") + project.join(u' ');
+        text += QStringLiteral("\n  sonde trust ") + project.join(u' ');
     if (!user.isEmpty())
-        text += QStringLiteral("\n  qtmcp-run trust --user ") + user.join(u' ');
+        text += QStringLiteral("\n  sonde trust --user ") + user.join(u' ');
     return text
             + QStringLiteral("\nThen open it again. Files it imports that aren't trusted either "
                              "are named then.");

@@ -13,7 +13,7 @@ namespace Sonde {
 ///
 /// The key is the instanceKeyFor() of the application's executable, so each
 /// checkout, which builds its own executable, gets its own key, and a copy
-/// started from an IDE gets the same key as one started by `qtmcp-run`.
+/// started from an IDE gets the same key as one started by `sonde`.
 /// Server::listenFromEnvironment() puts it in place of `{instance}` in
 /// `SONDE_LOCAL` and `SONDE_HTTP`. For development builds only: a release
 /// build shouldn't read Sonde settings from the environment at all.
@@ -23,7 +23,7 @@ SONDE_CORE_EXPORT QString instanceKey();
 ///
 /// The first 33 bits of the SHA-1 of @p path, in UTF-8, most significant
 /// first, as three 11-bit indexes into the BIP39 English word list, joined
-/// by hyphens. `tools/qtmcp-run` computes the same. @p path is used as
+/// by hyphens. `tools/sonde` computes the same. @p path is used as
 /// given: instanceKey() passes the canonical path.
 SONDE_CORE_EXPORT QString instanceKeyFor(const QString &path);
 

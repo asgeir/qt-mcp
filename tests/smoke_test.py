@@ -82,6 +82,17 @@ def same_path(a, b):
 failures = 0
 
 
+def tool_args(args):
+    """sonde's arguments for what mcpcall.py was given: list became `sonde tools`."""
+    return ["tools", *args[1:]] if args and args[0] == "list" else list(args)
+
+
+def config_file(work):
+    """The path of work's .sonde/config.json (design 0028), its directory created."""
+    os.makedirs(os.path.join(work, ".sonde"), exist_ok=True)
+    return os.path.join(work, ".sonde", "config.json")
+
+
 def check(cond, what):
     global failures
     print(("  ok   " if cond else "  FAIL ") + what)
@@ -188,6 +199,7 @@ def main():
     run_launcher()
     run_instances()
     run_templates()
+    run_old_names()
     print(f"\n{'PASSED' if failures == 0 else f'{failures} FAILURE(S)'}")
     return 1 if failures else 0
 
@@ -481,24 +493,24 @@ def run_reconnect(env):
 
 
 def run_launcher():
-    """tools/qtmcp-run: start, survive a restart (with mcpcall.py), refuse a taken name, stop."""
-    print("qtmcp-run")
+    """tools/sonde: start, survive a restart (with sonde), refuse a taken name, stop."""
+    print("sonde")
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    launcher = [sys.executable, os.path.join(root, "tools/qtmcp-run")]
+    launcher = [sys.executable, os.path.join(root, "tools/sonde")]
     port = PORT + 1
     local = LOCAL + "-run"
     with tempfile.TemporaryDirectory() as work:
         config = {"run": [program("examples/widgets/sonde-widgets-demo")],
                   "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": local, "http": port}
-        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
+        with open(config_file(work), "w") as f:
             json.dump(config, f)
         env = dict(os.environ, SONDE_URL=f"http://127.0.0.1:{port}/mcp")
         env.pop("SONDE_HTTP", None)
         env.pop("SONDE_LOCAL", None)
 
         def run(*args, tool=None):
-            command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
+            command = [sys.executable, os.path.join(root, "tools/sonde"), *tool_args(args)] if tool else [*launcher, *args]
             p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
             return p.returncode, p.stdout + p.stderr
 
@@ -506,19 +518,19 @@ def run_launcher():
             status, out = run("start")
             check(status == 0 and "ready:" in out, f"start waits until ready: {out.strip().splitlines()[-1:]}")
             status, out = run("app_info", tool=True)
-            check(status == 0 and "sonde-widgets-demo" in out, "mcpcall.py talks to it")
+            check(status == 0 and "sonde-widgets-demo" in out, "sonde talks to it")
             status, out = run("list", tool=True)
             check(status == 0 and "window_resize" in out and "Resize a top-level window" in out,
-                  "mcpcall.py list gives each tool's first sentence")
+                  "sonde list gives each tool's first sentence")
             status, out = run("describe", "window_resize", tool=True)
             check(status == 0 and "Arguments:" in out and "settleMs (integer)" in out
-                  and "layout_explain" in out, f"mcpcall.py describe gives the arguments: {out[:200]}")
+                  and "layout_explain" in out, f"sonde describe gives the arguments: {out[:200]}")
             status, out = run("describe", "no_such_tool", tool=True)
-            check(status != 0 and "no such tool" in out, "mcpcall.py describe names an unknown tool")
+            check(status != 0 and "no such tool" in out, "sonde describe names an unknown tool")
             status, out = run("restart")
             check(status == 0 and "ready:" in out, "restart")
             status, out = run("app_info", tool=True)
-            check(status == 0 and "sonde-widgets-demo" in out, "mcpcall.py carries on after the restart")
+            check(status == 0 and "sonde-widgets-demo" in out, "sonde carries on after the restart")
             status, out = run("status")
             check(status == 0 and "running, pid" in out, "status")
 
@@ -542,20 +554,20 @@ def run_launcher():
 
 
 def run_templates():
-    """QML templates (design 0023): refused until `qtmcp-run trust`, then opened by name."""
+    """QML templates (design 0023): refused until `sonde trust`, then opened by name."""
     print("QML templates and trust")
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     port = PORT + 3
     with tempfile.TemporaryDirectory() as work:
-        library = os.path.join(work, ".qtmcp", "qml")
+        library = os.path.join(work, ".sonde", "qml")
         os.makedirs(library)
         with open(os.path.join(library, "hello.qml"), "w") as f:
             f.write("// sonde-template\n// description: Says hello.\nimport QtQuick\n"
                     "Window { width: 120; height: 40; Text { objectName: 'greeting'; text: 'hello' } }\n")
         config = {"run": [program("examples/widgets/sonde-widgets-demo")],
                   "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": LOCAL + "-templates", "http": port}
-        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
+        with open(config_file(work), "w") as f:
             json.dump(config, f)
         env = dict(os.environ, SONDE_URL=f"http://127.0.0.1:{port}/mcp",
                    XDG_CONFIG_HOME=os.path.join(work, "config"))
@@ -563,8 +575,8 @@ def run_templates():
             env.pop(name, None)
 
         def run(*args, tool=None):
-            command = ([sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool
-                       else [sys.executable, os.path.join(root, "tools/qtmcp-run"), *args])
+            command = ([sys.executable, os.path.join(root, "tools/sonde"), *tool_args(args)] if tool
+                       else [sys.executable, os.path.join(root, "tools/sonde"), *args])
             p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
             return p.returncode, p.stdout + p.stderr
 
@@ -575,9 +587,9 @@ def run_templates():
             check("hello (project, not trusted here: new): Says hello." in out,
                   f"ui_template_list finds the project library above the working directory: {out[:300]}")
             status, out = run("ui_open", '{"template": "hello"}', tool=True)
-            check(status != 0 and "qtmcp-run trust hello" in out, f"an untrusted template is refused: {out[:300]}")
+            check(status != 0 and "sonde trust hello" in out, f"an untrusted template is refused: {out[:300]}")
             status, out = run("trust", "hello")
-            check(status == 0 and "trusted" in out, f"qtmcp-run trust: {out.strip()}")
+            check(status == 0 and "trusted" in out, f"sonde trust: {out.strip()}")
             status, out = run("ui_open", '{"template": "hello"}', tool=True)
             check(status == 0 and "Opened" in out, f"it opens once trusted: {out[:300]}")
             # A Qt Widgets application: ui_open brings the Qt Quick item geometry along.
@@ -588,24 +600,50 @@ def run_templates():
             run("stop")
 
 
+def run_old_names():
+    """Design 0028: until 0.6, the old scripts run sonde, and a project's old files are read."""
+    print("old names (until 0.6)")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    demo = program("examples/widgets/sonde-widgets-demo")
+    with tempfile.TemporaryDirectory() as work:
+        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
+            json.dump({"run": [demo], "local": "x-{instance}"}, f)
+        p = subprocess.run([sys.executable, os.path.join(root, "tools/qtmcp-run"), "endpoint"], cwd=work,
+                           capture_output=True, text=True, timeout=60)
+        out = p.stdout + p.stderr
+        check(p.returncode == 0 and "local: x-" in out, f"qtmcp-run endpoint still works: {out.strip()[-200:]}")
+        check("qtmcp-run is now `sonde`" in out and "sonde migrate" in out,
+              "it says to use sonde, and to migrate the old files")
+        p = subprocess.run([sys.executable, os.path.join(root, "tools/mcpcall.py"), "--url",
+                            "http://127.0.0.1:9/mcp", "list"], capture_output=True, text=True, timeout=60)
+        out = p.stdout + p.stderr
+        check(p.returncode != 0 and "nothing is listening" in out and "sonde tools" in out,
+              f"mcpcall.py list runs sonde tools: {out.strip()}")
+        p = subprocess.run([sys.executable, os.path.join(root, "tools/sonde"), "migrate"], cwd=work,
+                           capture_output=True, text=True, timeout=60)
+        check(p.returncode == 0 and os.path.isfile(os.path.join(work, ".sonde", "config.json"))
+              and not os.path.exists(os.path.join(work, ".qtmcp-run.json")),
+              f"sonde migrate moves the configuration: {p.stdout.strip()}")
+
+
 def run_instances():
     """Design 0018: an endpoint for each checkout, from {instance} in one configuration."""
-    print("qtmcp-run with {instance}")
+    print("sonde with {instance}")
     import shutil
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    launcher = [sys.executable, os.path.join(root, "tools/qtmcp-run")]
+    launcher = [sys.executable, os.path.join(root, "tools/sonde")]
     demo = program("examples/widgets/sonde-widgets-demo")
     with tempfile.TemporaryDirectory() as work:
         config = {"run": [demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
                   "local": f"sonde-smoke-{os.getpid()}-{{instance}}", "http": "{instance:21000-21999}",
                   "bridge": program("tools/bridge/sonde-bridge")}
-        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
+        with open(config_file(work), "w") as f:
             json.dump(config, f)
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
 
         def run(*args, tool=False, **kwargs):
-            command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
+            command = [sys.executable, os.path.join(root, "tools/sonde"), *tool_args(args)] if tool else [*launcher, *args]
             p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60, **kwargs)
             return p.returncode, p.stdout + p.stderr
 
@@ -616,7 +654,7 @@ def run_instances():
               and fields.get("url", "").startswith("http://127.0.0.1:21"), f"endpoint resolves {{instance}}: {out.strip()}")
 
         def app_info():
-            status, out = run("app_info", tool=True)  # no SONDE_URL: from .qtmcp-run/endpoint.json
+            status, out = run("app_info", tool=True)  # no SONDE_URL: from .sonde/state/endpoint.json
             try:
                 return json.loads(out)
             except ValueError:
@@ -634,18 +672,18 @@ def run_instances():
             status, out = run("start", "--no-build")
             check(status == 0 and f"ready: local socket {fields.get('local')}" in out
                   and f":{first}/mcp" not in out, f"start takes the next port when the first is taken: {out.strip()}")
-            with open(os.path.join(work, ".qtmcp-run", "endpoint.json")) as f:
+            with open(os.path.join(work, ".sonde", "state", "endpoint.json")) as f:
                 recorded = json.load(f).get("url", "")
             fields["url"] = recorded
             info = app_info()
-            # The application and qtmcp-run compute the key independently: they must agree.
+            # The application and sonde compute the key independently: they must agree.
             check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
             check(same_path(info.get("executable"), os.path.realpath(demo)), "app_info names the executable")
             check(info.get("endpoints", {}).get("http") == recorded and recorded.endswith(f":{first + 1}/mcp"),
                   f"endpoint.json has the port the application took: {recorded}")
             holder.close()
 
-            # qtmcp-run bridge reaches the same copy, through the local socket.
+            # sonde bridge reaches the same copy, through the local socket.
             bridge = subprocess.Popen([*launcher, "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             try:
@@ -668,7 +706,7 @@ def run_instances():
                     if reply.get("id") == 2:
                         break
                 bridged = reply.get("result", {}).get("structuredContent", {})
-                check(bridged.get("instance") == key, "qtmcp-run bridge reaches this checkout's copy")
+                check(bridged.get("instance") == key, "sonde bridge reaches this checkout's copy")
             finally:
                 bridge.stdin.close()
                 bridge.terminate()
@@ -701,18 +739,19 @@ def run_instances():
 
 
 def run_instance_details(root, launcher, demo):
-    """Designs 0018 and 0019: mcpcall.py checks the build; case, bundles and the local file."""
-    print("qtmcp-run details")
+    """Designs 0018 and 0019: sonde checks the build; case, bundles and the local file."""
+    print("sonde details")
     import shutil
     import tempfile
     env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
 
     def run(work, *args, tool=False):
-        command = [sys.executable, os.path.join(root, "tools/mcpcall.py"), *args] if tool else [*launcher, *args]
+        command = [sys.executable, os.path.join(root, "tools/sonde"), *tool_args(args)] if tool else [*launcher, *args]
         p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
         return p.returncode, p.stdout + p.stderr
 
     def write(work, name, value):
+        os.makedirs(os.path.dirname(os.path.join(work, name)), exist_ok=True)
         with open(os.path.join(work, name), "w") as f:
             json.dump(value, f)
 
@@ -720,25 +759,25 @@ def run_instance_details(root, launcher, demo):
         return dict(line.split(": ", 1) for line in out.strip().splitlines() if ": " in line)
 
     with tempfile.TemporaryDirectory() as work:
-        os.makedirs(os.path.join(work, ".qtmcp-run"))
-        write(work, ".qtmcp-run.json", {"run": [demo], "local": f"sonde-details-{os.getpid()}-{{instance}}",
+        os.makedirs(os.path.join(work, ".sonde", "state"))
+        write(work, ".sonde/config.json", {"run": [demo], "local": f"sonde-details-{os.getpid()}-{{instance}}",
                                         "http": "{instance:23000-23999}"})
         key = fields_of(run(work, "endpoint")[1]).get("instance")
 
-        # .qtmcp-run.local.json replaces keys, and adds to "env".
-        write(work, ".qtmcp-run.local.json", {"http": "{instance:24000-24099}", "env": {"A": "1"}})
+        # local.json replaces keys, and adds to "env".
+        write(work, ".sonde/local.json", {"http": "{instance:24000-24099}", "env": {"A": "1"}})
         out = run(work, "endpoint")[1]
-        check(":24" in fields_of(out).get("url", ""), f".qtmcp-run.local.json replaces a key: {out.strip()}")
-        os.remove(os.path.join(work, ".qtmcp-run.local.json"))
+        check(":24" in fields_of(out).get("url", ""), f"local.json replaces a key: {out.strip()}")
+        os.remove(os.path.join(work, ".sonde", "local.json"))
 
         # A path written with other capitals gives the same key on a case-insensitive disk.
         upper = demo.replace("/examples/", "/EXAMPLES/")
         if os.path.exists(upper):
-            write(work, ".qtmcp-run.json", {"run": [upper], "local": "x-{instance}"})
+            write(work, ".sonde/config.json", {"run": [upper], "local": "x-{instance}"})
             out = run(work, "endpoint")[1]
             check(fields_of(out).get("instance") == key, f"the disk's spelling of the path counts: {out.strip()}")
 
-        # mcpcall.py refuses a URL from endpoint.json that another build holds.
+        # sonde refuses a URL from endpoint.json that another build holds.
         other = os.path.join(work, "other-demo" + EXE)
         shutil.copy2(demo, other)
         port = PORT + 7
@@ -746,16 +785,16 @@ def run_instance_details(root, launcher, demo):
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             wait_for_port(port, proc)
-            write(work, ".qtmcp-run/endpoint.json", {"url": f"http://127.0.0.1:{port}/mcp",
+            write(work, ".sonde/state/endpoint.json", {"url": f"http://127.0.0.1:{port}/mcp",
                                                      "executable": os.path.realpath(demo)})
             status, out = run(work, "app_info", tool=True)
-            check(status != 0 and "not this checkout's" in out, f"mcpcall.py names another build's copy: {out.strip()}")
+            check(status != 0 and "not this checkout's" in out, f"sonde names another build's copy: {out.strip()}")
         finally:
             proc.terminate()
             proc.wait(5)
 
     # An application bundle is run, and hashed, as the binary inside it. (Bundles are a macOS
-    # thing; qtmcp-run handles them the same way on Linux, so that is checked too.)
+    # thing; sonde handles them the same way on Linux, so that is checked too.)
     if os.name == "nt":
         return
     with tempfile.TemporaryDirectory() as work:
@@ -765,10 +804,10 @@ def run_instance_details(root, launcher, demo):
         shutil.copy2(demo, os.path.join(macos, "fakedemo"))
         with open(os.path.join(work, "Fake.app", "Contents", "Info.plist"), "wb") as f:
             plistlib.dump({"CFBundleExecutable": "fakedemo"}, f)
-        write(work, ".qtmcp-run.json", {"run": ["Fake.app"], "env": {"QT_QPA_PLATFORM": "offscreen"},
+        write(work, ".sonde/config.json", {"run": ["Fake.app"], "env": {"QT_QPA_PLATFORM": "offscreen"},
                                         "local": f"sonde-bundle-{os.getpid()}-{{instance}}"})
         try:
-            # "ready" means the binary listened on the socket name qtmcp-run computed for it.
+            # "ready" means the binary listened on the socket name sonde computed for it.
             status, out = run(work, "start", "--no-build")
             check(status == 0 and "ready:" in out, f"a bundle starts as its binary, with the same key: {out.strip()}")
         finally:
