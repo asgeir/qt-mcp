@@ -102,16 +102,20 @@ public:
     /// @brief A default-constructed value.
     Expected() : m_v(std::in_place_index<0>) { }
     /// @brief Holds @p value.
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): implicit, as std::expected's, so a function can return a value or failure()
     Expected(const T &value) : m_v(std::in_place_index<0>, value) { }
     /// @brief Holds @p value.
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): implicit, as std::expected's, so a function can return a value or failure()
     Expected(T &&value) : m_v(std::in_place_index<0>, std::move(value)) { }
     /// @brief Holds @p error's error.
     template <typename G>
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): implicit, as std::expected's, so a function can return a value or failure()
     Expected(const Unexpected<G> &error) : m_v(std::in_place_index<1>, error.error())
     {
     }
     /// @brief Holds @p error's error.
     template <typename G>
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): implicit, as std::expected's, so a function can return a value or failure()
     Expected(Unexpected<G> &&error) : m_v(std::in_place_index<1>, std::move(error).error())
     {
     }
@@ -255,11 +259,13 @@ public:
     Expected() = default;
     /// @brief Holds @p error's error.
     template <typename G>
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): implicit, as std::expected's, so a function can return a value or failure()
     Expected(const Unexpected<G> &error) : m_error(error.error())
     {
     }
     /// @brief Holds @p error's error.
     template <typename G>
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): implicit, as std::expected's, so a function can return a value or failure()
     Expected(Unexpected<G> &&error) : m_error(std::move(error).error())
     {
     }
