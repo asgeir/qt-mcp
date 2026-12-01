@@ -331,7 +331,7 @@ example, allow one export at a time.
   CI job.
 - **Each tool**, from a script, with good and bad arguments. Try
   out-of-range numbers, empty and very long strings, and wrong types.
-  [`tools/sonde`](../../tools/sonde) calls tools over HTTP from the
+  [`sonde`](using.md#trying-it-by-hand) calls tools over HTTP from the
   command line. For the local socket, pipe a file of JSON-RPC lines into
   `sonde-bridge myapp-automation` (see [using.md,
   "Troubleshooting"](using.md#troubleshooting)).

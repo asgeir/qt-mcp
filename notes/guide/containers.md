@@ -9,7 +9,7 @@ The short version:
 - Have the application **always listen on a local socket** in development
   builds (it costs nothing and opens no port).
 - **Label** the container, and commit an MCP config that connects with
-  `tools/sonde bridge --docker`, which runs `sonde-bridge` *inside* the
+  `sonde bridge --docker`, which runs `sonde-bridge` *inside* the
   container through `docker exec`.
 - When the bug appears, **leave the application as it is**, resume it if it's
   stopped in the debugger, and start the agent.
@@ -112,14 +112,16 @@ there knows how to reach the application:
 {
   "mcpServers": {
     "myapp": {
-      "command": "path/to/sonde/tools/sonde",
+      "command": "build/sonde",
       "args": ["bridge", "--docker", "label=sonde.app=myapp", "myapp-mcp"]
     }
   }
 }
 ```
 
-[`sonde bridge --docker`](../../tools/sonde) waits until a
+`sonde` is the program Sonde builds on the host, at the top of the build
+directory (or in `bin/` if you installed Sonde): change `build/` to yours.
+`sonde bridge --docker` waits until a
 running container matches the label, then hands over to
 `docker exec -i <container> sonde-bridge --wait myapp-mcp`. Inside the
 container, `--wait` then waits for the application to start listening. The
@@ -210,7 +212,7 @@ docker run -e SONDE_HTTP=0.0.0.0:8765 -e SONDE_TOKEN=$(openssl rand -hex 16) \
 - **Always set a token.** Binding `0.0.0.0` also makes the server reachable
   from other containers on the same Docker network.
 - Clients must send `Authorization: Bearer <token>`. With
-  [`tools/sonde`](using.md#trying-it-by-hand), pass `--token` or set
+  [`sonde`](using.md#trying-it-by-hand), pass `--token` or set
   `SONDE_TOKEN`.
 
 ### A socket on a bind mount (native Linux only)
@@ -281,9 +283,11 @@ python3 tests/docker_test.py            # builds the image first (a few minutes)
 python3 tests/docker_test.py --no-build # reuses an existing sonde-dev image
 ```
 
-The test builds `examples/docker/Dockerfile`, which compiles Sonde against
-Debian's Qt 6.8 and runs all the unit tests inside the container. It then
-checks against real containers:
+It runs `sonde bridge --docker` on the host, so `build/sonde` must be built
+first (`cmake --build build --target sonde-cli`), or `SONDE_TEST_SONDE` must
+name it. The test builds `examples/docker/Dockerfile`, which compiles Sonde
+against Debian's Qt 6.8 and runs all the unit tests inside the container. It
+then checks against real containers:
 
 - stdio through `sonde bridge --docker`, with the client started before the
   container;

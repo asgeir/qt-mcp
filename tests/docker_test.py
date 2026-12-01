@@ -3,6 +3,9 @@
 
     python3 tests/docker_test.py [--no-build]
 
+Needs the sonde program built on the host, in build/ (or SONDE_TEST_SONDE names it): it runs
+`sonde bridge --docker` there, as a user's MCP client would.
+
 Builds examples/docker/Dockerfile (which compiles Sonde against Debian's
 Qt 6.8 and runs the unit tests), then checks the workflows described in
 notes/guide/containers.md against real containers:
@@ -27,15 +30,14 @@ import subprocess
 import sys
 import time
 
-from mcptest import ROOT, StdioClient, check, initialize, report, text_of
+from mcptest import EXE, ROOT, StdioClient, check, initialize, report, text_of
 
 IMAGE = "sonde-dev"
 LABEL = f"sonde.test={os.getpid()}"
 SOCKET = "acme-orders-mcp"
-# SONDE_TEST_SONDE names a sonde program to test instead of tools/sonde: the C++ one in the
-# build directory (design 0030).
-DOCKER_BRIDGE = ([os.environ["SONDE_TEST_SONDE"]] if os.environ.get("SONDE_TEST_SONDE")
-                 else [sys.executable, os.path.join(ROOT, "tools", "sonde")]) + ["bridge", "--docker"]
+# The sonde program on the host (design 0030): build/sonde, or SONDE_TEST_SONDE.
+SONDE = os.environ.get("SONDE_TEST_SONDE") or os.path.join(ROOT, "build", "sonde" + EXE)
+DOCKER_BRIDGE = [SONDE, "bridge", "--docker"]
 
 
 def docker(*args, **kwargs):
@@ -146,6 +148,10 @@ def main():
             return 1
         print("SKIPPED: Docker is not available")
         return 0
+    if not os.path.isfile(SONDE):
+        print(f"FAILED: {SONDE} is missing: build it with `cmake --build build --target sonde-cli`, "
+              "or set SONDE_TEST_SONDE")
+        return 1
     if "--no-build" not in sys.argv:
         print(f"building {IMAGE} (compiles Sonde and runs the unit tests in the container)...")
         build = docker("build", "-f", os.path.join(ROOT, "examples/docker/Dockerfile"), "-t", IMAGE, ROOT)

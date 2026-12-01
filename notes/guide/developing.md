@@ -44,7 +44,7 @@ Without mise, you need:
 | CMake | 3.24 or newer | the build |
 | Ninja | any recent version | recommended generator (`make` also works) |
 | A C++17 compiler | Clang, GCC or MSVC | the build. Coverage needs Clang. |
-| Python 3 | 3.8 or newer | the end-to-end smoke test |
+| Python 3 | 3.8 or newer | the end-to-end, package and Docker tests, and `tools/check.py` (using Sonde doesn't need it) |
 | clang-tidy and run-clang-tidy | from LLVM | the `clang-tidy` target |
 | Doxygen | 1.9.5 or newer | the `docs` target |
 | clang-format | exactly the version in `mise.toml` (23.1.5) | formatting; other versions format some code differently |
@@ -245,7 +245,7 @@ There are two kinds:
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
 | The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
-| End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project) | The demo application, `sonde-bridge` and `tools/sonde` as separate processes | `python3 tests/smoke_test.py build` |
+| End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project) | The demo application, `sonde-bridge` and the `sonde` command (`build/sonde`) as separate processes, and the `tools/sonde` stub | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
 | Chaos test (only in its container) | `tests/chaos/` | Random changes to an application while random tool calls, cancellations and disconnections hit it ([below](#the-chaos-test)) | `python3 tests/chaos/run.py` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
@@ -254,7 +254,7 @@ The Python tests share `tests/mcptest.py`: `check()` and the summary, MCP client
 over HTTP and over a command's stdio, and a line reader with a timeout. They use only
 the standard library.
 
-The unit tests are built into two programs:
+The unit tests are built into three programs:
 
 - `sonde_core_tests` tests `Sonde::Core` and uses only QtCore, QtNetwork and
   QtTest (no GUI). Its files: `test_types.cpp` (value types),
@@ -268,6 +268,8 @@ The unit tests are built into two programs:
   `test_catalogue.cpp`, which keeps the tool list within its size budget and
   checks that the tool tables in `README.md` and `using.md` name every tool and
   no other.
+- `sonde_cli_tests` (`tests/cli/test_cli.cpp`) tests the parts of the `sonde`
+  command that start no processes, from `tools/cli/`.
 
 ### Running tests
 
@@ -688,7 +690,7 @@ Suppose `input_keys` with `"é"` types `É`. This really happened. The process:
 
 ## Debugging tips
 
-- **Call tools by hand** with `python3 tools/sonde <tool> '<json>'`
+- **Call tools by hand** with `build/sonde <tool> '<json>'`
   (see [using.md](using.md#trying-it-by-hand)).
 - **See the protocol traffic.** Use the curl commands in
   [using.md](using.md#trying-it-by-hand), or the MCP Inspector.

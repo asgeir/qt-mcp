@@ -42,7 +42,7 @@ supersedes it.
 | [0027](0027-tool-names-and-token-cost.md) | Tool names, and what the tool list costs | Implemented | 2026-12-01 |
 | [0028](0028-one-command-and-one-directory.md) | One command, and one project directory | Implemented | 2026-12-01 |
 | [0029](0029-randomised-tests.md) | Randomised tests, in disposable containers | Implemented | 2026-12-01 |
-| [0030](0030-sonde-command-in-cpp.md) | The `sonde` command in C++ | Accepted | |
+| [0030](0030-sonde-command-in-cpp.md) | The `sonde` command in C++ | Implemented | 2026-12-01 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

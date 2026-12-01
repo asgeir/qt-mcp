@@ -12,7 +12,7 @@ old each network packet is when the application handles it.
 - correlating an application's behaviour with what a server sent;
 - testing a theory in the running process (`object_invoke`, `signal_watch`)
   before changing any code;
-- `tools/sonde` for building and restarting, and checking the fix with
+- `sonde` for building and restarting, and checking the fix with
   the same visualization.
 
 **Who it's for:** anyone curious what the QML window tools are for. It reads
@@ -58,9 +58,9 @@ The example has a `.sonde/config.json`, so the agent can build and start the
 monitor with [sonde](../guide/agent-loop.md):
 
 ```bash
-cd examples/pump-monitor && python3 ../../tools/sonde start && cd ../..
+cd examples/pump-monitor && ../../build/sonde start && cd ../..
 export SONDE_URL=http://127.0.0.1:8799/mcp
-mcp() { python3 tools/sonde "$@"; }
+mcp() { build/sonde "$@"; }
 ```
 
 ```
@@ -74,7 +74,7 @@ Then leave it running for a minute: the report says it gets worse over time.
 ## Step 1: look at it
 
 ```bash
-mcp --image monitor.png screenshot
+mcp --image monitor.png window_screenshot
 ```
 
 ![The monitor, with the alarm red and pump-2 at 9.6 bar](images/packet-lag-01-stuck.png)
@@ -194,7 +194,7 @@ Objects: hub = @0x16f52dce8 HubConnection#hub
 After 45 seconds:
 
 ```bash
-mcp --image age.png screenshot '{"window": "Packet age"}'
+mcp --image age.png window_screenshot '{"window": "Packet age"}'
 ```
 
 ![Bars of 8 to 14 seconds, stepping up after each red bar](images/packet-lag-02-age.png)
@@ -292,7 +292,7 @@ void readPending()
 ## Step 6: check the fix the same way
 
 ```bash
-cd examples/pump-monitor && python3 ../../tools/sonde restart && cd ../..
+cd examples/pump-monitor && ../../build/sonde restart && cd ../..
 mcp ui_open '{"qml": "<the same QML>", "objects": {"hub": "hub"}, "title": "Packet age"}'
 ```
 
@@ -352,6 +352,6 @@ sent #31 pump-2 4.1
 ## Cleaning up
 
 ```bash
-cd examples/pump-monitor && python3 ../../tools/sonde stop && cd ../..
+cd examples/pump-monitor && ../../build/sonde stop && cd ../..
 kill %1    # the hub, if you started it from this shell
 ```

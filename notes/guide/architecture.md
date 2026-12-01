@@ -73,7 +73,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff` (`installStateTools()`) |
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
 | `src/core/sonde/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
-| `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`; `tools/sonde` reads the same file |
+| `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`, for the library and the `sonde` command |
+| `src/core/trust_p.h`, `trust.cpp` | `Sonde::Trust`: the configuration directory, where the project and user QML libraries are, and the trust store (design 0023). In Core, without QtQml, so that the `sonde` command shares them (design 0030) |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
 | `src/core/signaltrace.cpp` | `signal_trace_start`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
 | `src/gui/sonde/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
@@ -90,9 +91,10 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: Sonde's own client of Qt's QML engine debug service, in the same process (design 0022) |
 | `src/quick/sonde/qmlwindowtools.h`, `qmlwindowtools.cpp` | `ui_open` / `ui_close`: windows the client writes in QML, and `installQmlWindowTools()` |
 | `src/quick/qmltemplatetools.cpp` | `ui_template_list`, `ui_template_save`, `ui_template_delete` (design 0023) |
-| `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries, their headers, the trust store, `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
-| `tools/bridge/main.cpp` | `sonde-bridge` |
-| `tools/sonde` | The `sonde` command (Python, standard library only; design 0028): builds, (re)starts and stops an application for an agent and waits until Sonde listens; the bridge for this checkout, or into a container; calling tools by hand; trusting templates; `migrate` (see [agent-loop.md](agent-loop.md)) |
+| `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries and their headers, on top of `Sonde::Trust`; `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
+| `tools/bridge/` | The bridge between stdio and a local socket (`bridge.h`, `bridge.cpp`), and `sonde-bridge` (`main.cpp`), which runs it on its own: QtCore and QtNetwork only, for containers (designs 0010, 0030) |
+| `tools/cli/` | The `sonde` command (C++ with QtCore and QtNetwork, linking Sonde::Core for its private code; designs 0028, 0030), built at the top of the build directory as `sonde`. It builds, (re)starts and stops an application for an agent and waits until Sonde listens (`run.cpp`, with the platform code in `process*.cpp`); runs the bridge for this checkout, in its own process, or into a container (`bridgecommand.cpp`); calls tools by hand (`client.cpp`, `describe.cpp`); trusts templates (`trustcommand.cpp`); and runs `migrate`. See [agent-loop.md](agent-loop.md) |
+| `tools/sonde` | A Python stub that runs the built `sonde`, until the release after 0.8 |
 | `templates/` | Files for users to copy: `sonde-config.json` (for `.sonde/config.json`), VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. |
@@ -100,7 +102,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |
 | `.clang-format` | The Qt project's clang-format settings |
-| `mise.toml` | The development environment (pinned CMake, Ninja, Python, clang-format) and its tasks |
+| `mise.toml` | The development environment (pinned CMake, Ninja, Python for the tests, clang-format) and its tasks |
 | `.githooks/`, `tools/check.py` | The pre-commit and pre-push hooks, and the checks they run |
 | `tests/check_links.py` | Checks the relative links in the Markdown documentation |
 

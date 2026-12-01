@@ -220,6 +220,24 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
+      # The test runs `sonde bridge --docker` on the host, as a user's MCP client would, so
+      # the host needs the sonde program (design 0030): QtCore and QtNetwork only.
+      - name: Install Ninja
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          # Use the Python above: by default it installs its own, newer one, first on PATH.
+          setup-python: false
+          version: "6.8.*"
+          cache: true
+
+      - name: Build sonde on the host
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DSONDE_BUILD_GUI=OFF -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
+          && cmake --build build --target sonde-cli
+
       - name: Build in Debian's Qt 6.8, and test the container workflows
         env:
           SONDE_REQUIRE_TOOLS: "1"

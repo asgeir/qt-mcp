@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
+| **Implemented in** | "Move the template libraries' locations and the trust store to Core" (2026-12-01), "Add the sonde command in C++, without the commands that start processes" (2026-12-01), "Add start, restart, stop, status and log to the C++ sonde" (2026-12-01), "Share the bridge between sonde-bridge and sonde bridge, and port bridge --docker" (2026-12-01), "Build the C++ sonde with Qt 6.8, which can't add a u"" literal to a QString" (2026-12-01), "Fix the C++ sonde's log, and two smoke checks, on Windows" (2026-12-01), "Wait until a stopped application has exited, on macOS too" (2026-12-01), "Switch the install, templates, guides and tests to the C++ sonde" (2026-12-01) |
 | **Updates** | [0028](0028-one-command-and-one-directory.md) (the command, in Python), [0010](0010-agent-loop.md) (`sonde-bridge`), [0025](0025-installing-as-a-package.md) (what an install contains) |
 | **Related** | [0018](0018-endpoints-per-checkout.md) (instance keys), [0023](0023-qml-template-library.md) (the trust file), [0006](0006-containers.md) (the bridge in containers) |
 
@@ -207,6 +208,46 @@ Settled on 2026-12-01:
    replaced, names the built `sonde` if it finds one, and runs it. The
    release after removes it.
 4. **It ships in 0.8.0**, since how users find `sonde` changes.
+
+## Implementation notes
+
+What differs from the design, or wasn't settled in it:
+
+- **Core's trust code** is `Sonde::Trust`, in `src/core/trust_p.h` and
+  `trust.cpp`. The store can also list and revoke grants, and re-point them
+  (`repath()`) for `migrate`. `portRange()` and `expandHttp()` were not in
+  Core after all, and were added. The private functions `sonde` and
+  Sonde::Quick share are exported, for shared builds on Windows.
+- **Starting the application:** a new session on POSIX through
+  `QProcess::setUnixProcessParameters()` (not `setChildProcessModifier()`),
+  and `CREATE_NEW_PROCESS_GROUP` through QProcess on Windows. `stop` uses
+  `taskkill /T /F` on Windows, as the Python did, not a job object.
+- **Is the pid still ours, on macOS:** `sysctl(KERN_PROC)`, as `ps` reads it,
+  not `proc_pidinfo()`, which fails while a process exits although it still
+  holds its socket and port. On POSIX, a process that can be signalled counts
+  as gone only once it is a zombie.
+- **The port check** requires a peer: `QTcpSocket` can report a refused
+  connection as connected.
+- **On Windows, the application gets `QT_FORCE_STDERR_LOGGING=1`,** unless
+  the environment or the configuration sets it. Without a console, Qt sends
+  its messages to the debugger, and `.sonde/state/app.log` stayed empty.
+- **The bridge** is a small library (`tools/bridge/bridge.cpp`), which
+  `sonde-bridge` and `sonde bridge` both run. `sonde bridge` runs it in its
+  own process, unless the configuration's `"bridge"` names a program to run.
+- **The comparisons with the Python `sonde`,** which steps 2 to 4 ran in the
+  smoke test, became direct checks of the same output, files and exit
+  statuses when the Python went. The checks that the application and `sonde`
+  compute the same instance key stay.
+- **The install** puts the program in `bin/`, with an RPATH to `lib/` for
+  shared builds. The word list is built in, so only its license is
+  installed, as `LICENSE.wordlist` beside Sonde's.
+- **The docker CI job** builds `sonde` on the host (Qt 6.8, Core and Network
+  only), since `tests/docker_test.py` runs `sonde bridge --docker` there.
+- **The CLion template** runs `./cmake-build-debug/sonde restart`, relative to
+  its working directory (`$PROJECT_DIR$`), which works in the shells CLion
+  runs scripts with.
+- **The stub** prints which program it runs, and how to build one if it
+  finds none (exit status 3).
 
 ## Alternatives considered
 

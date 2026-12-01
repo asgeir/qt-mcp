@@ -44,13 +44,13 @@ SONDE_HTTP=8799 build/examples/acme-orders/acme-orders &
 Add `QT_QPA_PLATFORM=offscreen` in front to run it without a window on screen.
 Everything in this walkthrough still works, screenshots included.
 
-We'll talk to it with `tools/sonde`, a small command-line MCP client in
-this repository that keeps one session between calls:
+We'll talk to it with `sonde`, a small command-line MCP client that is
+built with Sonde, at `build/sonde`, and keeps one session between calls:
 
 ```bash
 export SONDE_URL=http://127.0.0.1:8799/mcp
-alias mcp='python3 tools/sonde'
-mcp list
+alias mcp=build/sonde
+mcp tools
 ```
 
 ```
@@ -70,7 +70,7 @@ See [Doing this with an AI agent](#doing-this-with-an-ai-agent).
 ## Step 1: look at the application
 
 ```bash
-mcp screenshot
+mcp window_screenshot
 ```
 
 ```
@@ -150,7 +150,7 @@ Now follow the report's steps: apply a coupon, then try to order.
 ```bash
 mcp input_text '{"object": "couponEdit", "text": "save10"}'
 mcp input_click '{"object": "applyCoupon"}'
-mcp --image toast.png screenshot
+mcp --image toast.png window_screenshot
 ```
 
 ```
@@ -165,7 +165,7 @@ couple of seconds for it to go away, take another screenshot, and click again:
 
 ```bash
 sleep 2
-mcp --image after.png screenshot
+mcp --image after.png window_screenshot
 mcp input_click '{"object": "placeOrder"}'
 mcp event_wait '{"sinceSequence": 3, "contains": "Order placed", "timeoutMs": 3000}'
 ```

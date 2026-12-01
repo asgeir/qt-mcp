@@ -110,6 +110,11 @@ SONDE_LOCAL=myapp-mcp ./myapp &
 claude mcp add myapp -- /path/to/sonde-bridge --reconnect myapp-mcp
 ```
 
+To let an agent build, restart and check the app on its own, use `sonde`,
+a small program built with Sonde at the top of your build directory
+(`build/sonde restart`, `build/sonde bridge`): see
+[agent-loop.md](notes/guide/agent-loop.md).
+
 ## Libraries
 
 The core speaks JSON-RPC through `QJsonDocument` over `QTcpServer` (MCP
@@ -123,6 +128,7 @@ sit in separate libraries, so you link only what your app already uses.
 | `Sonde::Widgets` | + Widgets         | `QWidget::grab()` screenshots, widget geometry and hit-testing |
 | `Sonde::Quick`   | + Quick           | `QQuickWindow::grabWindow()`, item geometry, the visual item tree |
 | `sonde-bridge`   | Core, Network     | stdio ⇄ `QLocalSocket`, for stdio-only MCP clients |
+| `sonde`          | Core, Network     | the command for agents and you: build, restart and stop the app, connect to it, call tools, trust QML templates. Built at `<build>/sonde` |
 
 ## Documentation
 
@@ -279,8 +285,9 @@ the tests before each commit, and run everything before each push.
 - **Libraries** are static by default so the server drops into an
   application without extra files to ship. Set `BUILD_SHARED_LIBS=ON` for
   shared libraries.
-- **Unit tests** live in `tests/`: `sonde_core_tests` (QtCore/QtNetwork only)
-  and `sonde_gui_tests` (Widgets and Quick, on the `offscreen` platform). They
+- **Unit tests** live in `tests/`: `sonde_core_tests` (QtCore/QtNetwork only),
+  `sonde_gui_tests` (Widgets and Quick, on the `offscreen` platform) and
+  `sonde_cli_tests` (the `sonde` command). They
   use GoogleTest, which is taken from an installed package if one is found and
   otherwise fetched (v1.17.0) with FetchContent, plus QtTest helpers. The
   tests drive the real transports in-process.

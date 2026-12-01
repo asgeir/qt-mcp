@@ -1,5 +1,5 @@
 # The BIP39 English word list (wordlist/LICENSE), embedded for instanceKey().
-# tools/sonde reads the same file, so the two compute the same keys.
+# The sonde command links Sonde::Core, so it computes the same keys.
 set(_sonde_wordlist ${CMAKE_CURRENT_SOURCE_DIR}/wordlist/bip39-english.txt)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_sonde_wordlist})
 file(STRINGS ${_sonde_wordlist} _sonde_words)

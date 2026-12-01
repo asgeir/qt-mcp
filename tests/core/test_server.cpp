@@ -616,7 +616,7 @@ TEST(ServerEnvironment, InvalidValues)
 
 TEST(ServerEnvironment, InstanceKeysAreThreeWordsFromThePath)
 {
-    // Fixed vectors: tools/sonde computes the same (the smoke test checks the two agree).
+    // Fixed vectors: the keys are part of each checkout's endpoints, so they must not change.
     EXPECT_EQ(instanceKeyFor(QStringLiteral("/work/viewer-a/build/viewer")),
               QStringLiteral("onion-candy-reason"));
     EXPECT_EQ(instanceKeyFor(QStringLiteral("/work/viewer-b/build/viewer")),

@@ -32,10 +32,14 @@ What we want the agent to be able to do on its own, as often as it needs:
 Steps 1, 2 and 4 are where agents usually get stuck. They start the
 application in the foreground and block. They start a second copy while the
 first still runs. They lose their connection on every restart. Or they never
-notice that the build failed. `tools/sonde` deals with all of that. (If
-you [installed Sonde](using.md#step-1-add-sonde-to-your-build), it is in the
-install's `bin/`, with `sonde-bridge`; the paths below are for a copy of
-Sonde in `third_party/`.)
+notice that the build failed. `sonde` deals with all of that.
+
+`sonde` is a small program, built with Sonde, with QtCore and QtNetwork
+only. It is at the top of your build directory: `build/sonde`, or
+`build/sonde.exe` on Windows. The paths below use `build/`; use your own
+build directory instead (CLion's default is `cmake-build-debug/`). If you
+[installed Sonde](using.md#step-1-add-sonde-to-your-build), it is in the
+install's `bin/`, with `sonde-bridge`.
 
 ## Two ways to run the application
 
@@ -64,6 +68,13 @@ gets a socket and port of its own: see [Several checkouts](#several-checkouts).
 > in your project to move `.qtmcp-run.json`, `.qtmcp-run.local.json` and
 > `.qtmcp/qml/` there (with `git mv`, keeping your trust grants), then change
 > `qtmcp-run` to `sonde` in your IDE configurations and `.mcp.json`.
+
+> **Set up before 0.8?** `sonde` is now a compiled program, not the Python
+> script `tools/sonde` (design
+> [0030](../design/0030-sonde-command-in-cpp.md)). Change
+> `python3 third_party/sonde/tools/sonde` to `build/sonde` (with your build
+> directory) in your IDE configurations, `.mcp.json` and agent instructions.
+> `tools/sonde` still runs the built program for one release, and says so.
 
 ### 1. Make debug builds listen when asked
 
@@ -104,7 +115,7 @@ Copy [templates/sonde-config.json](../../templates/sonde-config.json) to
 | `local` | Local socket name; sets `SONDE_LOCAL`. `{instance}` in it is this checkout's instance key (see [Several checkouts](#several-checkouts)). |
 | `http` | Port; sets `SONDE_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
 | `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `sonde` runs the binary inside it. |
-| `bridge` | The path of `sonde-bridge`, for `sonde bridge`. Optional: by default, Sonde's build directory, then next to `sonde` (where an install puts both), then `PATH`. |
+| `bridge` | A `sonde-bridge` program for `sonde bridge` to run. Optional: by default, `sonde bridge` runs the same bridge in its own process. |
 | `readyTimeout` | Seconds to wait for the listeners (default 30). |
 
 Add `.sonde/state/` and `.sonde/local.json` to your `.gitignore`. The
@@ -114,10 +125,12 @@ optional and holds this machine's settings: its keys replace those of
 differs per machine, such as `QT_QPA_PLATFORM` or another port range. A copy
 started from the IDE doesn't read it.
 
-Then try it:
+Then try it. Building your application's target doesn't build `sonde`, so
+build it once (building everything does too):
 
 ```bash
-python3 third_party/sonde/tools/sonde restart
+cmake --build build --target sonde-cli
+build/sonde restart
 ```
 
 ```
@@ -156,17 +169,17 @@ could have checked. The bridge also needs no HTTP. Put this in
 {
   "mcpServers": {
     "myapp": {
-      "command": "python3",
-      "args": ["third_party/sonde/tools/sonde", "bridge"]
+      "command": "build/sonde",
+      "args": ["bridge"]
     }
   }
 }
 ```
 
-`sonde bridge` runs `sonde-bridge --reconnect` on this checkout's socket
-name, from `.sonde/config.json`, so the same `.mcp.json` works in every
-checkout. (With a fixed name, you can run the bridge directly instead:
-`"command": "third_party/sonde/build/tools/bridge/sonde-bridge"`,
+`sonde bridge` runs the bridge, as `sonde-bridge --reconnect` would, on
+this checkout's socket name, from `.sonde/config.json`, so the same
+`.mcp.json` works in every checkout. (With a fixed name, you can run the bridge directly instead:
+`"command": "build/third_party/sonde/tools/bridge/sonde-bridge"`,
 `"args": ["--reconnect", "myapp-mcp"]`.)
 
 Claude Code reads `.mcp.json` when a session starts, from the folder it
@@ -195,10 +208,10 @@ Agents usually can't do that themselves.
 
 **From its shell with `sonde`,** for agents that can't add an MCP
 server, or whose MCP client refuses it. The agent runs
-[tools/sonde](../../tools/sonde) like any other command:
+`sonde` like any other command:
 
 ```bash
-python3 third_party/sonde/tools/sonde input_click '{"object": "saveButton"}'
+build/sonde input_click '{"object": "saveButton"}'
 ```
 
 It finds the application by itself: `sonde` writes this checkout's
@@ -249,10 +262,11 @@ Copy [templates/vscode/](../../templates/vscode/) into your project's
   (`${command:cmake.launchTargetPath}`); without that extension, put the
   path in instead.
 
-Change `third_party/sonde` and `myapp-mcp` to match your project. The
-`{instance}` placeholders stay: they give each checkout the same socket and
-port as `sonde` does.
-On Windows the tasks run `python` instead of `python3`.
+Change `build/` (where `sonde` is) and `myapp-mcp` to match your project.
+With the CMake Tools extension, `${command:cmake.buildDirectory}/sonde`
+follows its build directory setting. The `{instance}` placeholders stay: they
+give each checkout the same socket and port as `sonde` does.
+On Windows the tasks run `sonde.exe`.
 
 ## CLion
 
@@ -266,12 +280,13 @@ appear under *Run → Edit Configurations*:
   it stop the agent's copy first, add *Restart app for agent*'s command, with
   `stop` in place of `restart`, under *Before launch*.
 - **Restart app for agent** is a Shell Script configuration that runs
-  `sonde restart`.
+  `./cmake-build-debug/sonde restart` in the project directory. Change
+  `cmake-build-debug` if your CMake profile builds elsewhere.
 
 If CLion doesn't load a file, set the configuration up by hand: in your
 existing configuration, set *Environment variables* to
 `SONDE_LOCAL=myapp-mcp-{instance};SONDE_HTTP={instance}`. Then add a Shell Script
-configuration that runs `python3 third_party/sonde/tools/sonde restart`
+configuration that runs `./cmake-build-debug/sonde restart`
 in the project directory.
 
 ## What a session looks like
@@ -396,8 +411,7 @@ instead. `sonde` starts local processes only.
   - refusing to start while another copy holds the name;
   - stop.
 
-  That runs on macOS. The Windows code paths (named pipes, `python`) have not
-  been run.
+  It runs on Linux, macOS and Windows in CI.
 - **The templates** are checked to be valid JSON and XML, but have not been
   tried in VS Code or CLion. If something in them doesn't work, please fix it
   and say what you changed.

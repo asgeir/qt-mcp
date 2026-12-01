@@ -10,8 +10,8 @@ a Release build to check that both configurations can share one, as on Windows. 
   * tests/package is configured and built against it, once per configuration installed,
     with find_package(Sonde <major.minor> REQUIRED COMPONENTS Widgets Quick)
   * the application runs, and the installed sonde-bridge reaches it: app_info answers
-  * the installed sonde computes the same instance key as the application (so it
-    found the installed word list)
+  * the installed sonde (a program, design 0030) runs, knows its version, and computes the
+    same instance key as the application
   * a component that doesn't exist, and an older minor version, are refused
 
 Uses only the standard library.
@@ -116,6 +116,8 @@ def main():
         prefix = os.path.join(work, "moved")
         os.rename(installed, prefix)  # an install must work wherever it ends up
         bindir = os.path.join(prefix, "bin")
+        sonde = os.path.join(bindir, "sonde" + EXE)
+        check(os.path.isfile(sonde) and os.access(sonde, os.X_OK), "the sonde program is installed in bin/")
         check(os.path.isfile(os.path.join(prefix, "include", "sonde", "server.h"))
               and not any(f.endswith("_p.h") for f in os.listdir(os.path.join(prefix, "include", "sonde"))),
               "public headers installed, private ones not")
@@ -161,7 +163,9 @@ def main():
             os.makedirs(os.path.join(project, ".sonde"))
             with open(os.path.join(project, ".sonde", "config.json"), "w", encoding="utf-8") as f:
                 json.dump({"run": [consumer], "local": "x-{instance}"}, f)
-            status, out = run([sys.executable, os.path.join(bindir, "sonde"), "endpoint"], cwd=project)
+            # Not SONDE_LOCAL: sonde reads it, as the application does.
+            sonde_env = {k: v for k, v in env.items() if k != "SONDE_LOCAL"}
+            status, out = run([sonde, "endpoint"], cwd=project, env=sonde_env)
             check(status == 0 and bool(key) and f"x-{key}" in out,
                   f"the installed sonde computes the application's instance key ({key}, for "
                   f"{info.get('executable')}): {out.strip()}")
@@ -169,8 +173,11 @@ def main():
             app.terminate()
             app.wait(10)
 
-        status, out = run([sys.executable, os.path.join(bindir, "sonde"), "--version"])
-        check(status == 0 and f"sonde {major}.{minor}" in out, f"the installed sonde knows its version: {out.strip()}")
+        status, out = run([sonde, "--version"], env=env)
+        check(status == 0 and out.startswith(f"sonde {major}.{minor}."), f"the installed sonde knows its version: {out.strip()}")
+        check(not os.path.exists(os.path.join(prefix, "share", "sonde", "wordlist"))
+              and os.path.isfile(os.path.join(prefix, "share", "doc", "Sonde", "LICENSE.wordlist")),
+              "the word list is built in: only its license is installed")
 
         print("refusals")
         is_refused, out = refused(prefix, qt_dir, "REQUIRED COMPONENTS Nope")

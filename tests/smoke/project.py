@@ -3,6 +3,7 @@ set up before 0.5, and an endpoint for each checkout."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -10,19 +11,40 @@ import tempfile
 import time
 
 from mcptest import EXE, ROOT, check, line_reader, local_listening, same_path, wait_for_port
-from smoke.common import BRIDGE, BUILD, DEMO, LOCAL, PORT, both_sondes, config_file, program, tool_args
+from smoke.common import BRIDGE, BUILD, DEMO, LOCAL, PORT, config_file, expect_sonde, program, tool_args
+
+KEY = r"[a-z]+-[a-z]+-[a-z]+"  # an instance key
 
 
-def sonde_command(cpp):
-    """How to run sonde: the C++ one (<build>/sonde, design 0030), or the Python tools/sonde."""
-    return [program("sonde")] if cpp else [sys.executable, os.path.join(ROOT, "tools/sonde")]
+def endpoint_file(work):
+    """What work's .sonde/state/endpoint.json holds, or {}."""
+    try:
+        with open(os.path.join(work, ".sonde", "state", "endpoint.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
-def run_launcher(cpp=False):
-    """sonde: start, survive a restart (with sonde), refuse a taken name, stop. With cpp, the
-    C++ sonde, and the Python one reads what it wrote."""
-    print("sonde (C++)" if cpp else "sonde")
-    launcher = sonde_command(cpp)
+def check_endpoint_file(work, what, **expected):
+    """Checks work's endpoint.json has exactly the keys in expected, with those values (an
+    executable compared as a path)."""
+    found = endpoint_file(work)
+    ok = set(found) == set(expected) and all(
+        same_path(found[k], v) if k == "executable" else matches_value(v, found[k]) for k, v in expected.items())
+    check(ok, f"endpoint.json, {what}" + ("" if ok else f": {found} (expected {expected})"))
+
+
+def matches_value(expected, value):
+    """value is expected, or matches it in full if it is a compiled pattern."""
+    if isinstance(expected, re.Pattern):
+        return isinstance(value, str) and expected.fullmatch(value) is not None
+    return value == expected
+
+
+def run_launcher():
+    """sonde: start, survive a restart (with sonde), refuse a taken name, stop."""
+    print("sonde")
+    launcher = [program("sonde")]
     port = PORT + 1
     local = LOCAL + "-run"
     with tempfile.TemporaryDirectory() as work:
@@ -52,8 +74,7 @@ def run_launcher(cpp=False):
                   and "layout_explain" in out, f"sonde describe gives the arguments: {out[:200]}")
             status, out = run("describe", "no_such_tool", tool=True)
             check(status != 0 and "no such tool" in out, "sonde describe names an unknown tool")
-            if not cpp:
-                compare_tool_commands(work, env)
+            check_tool_commands(work, env, local, port)
             status, out = run("restart")
             check(status == 0 and "ready:" in out, f"restart (status {status}): {out.strip()[-500:]}")
             status, out = run("app_info", tool=True)
@@ -61,12 +82,13 @@ def run_launcher(cpp=False):
                   f"sonde carries on after the restart (status {status}): {out.strip()[:300]}")
             status, out = run("status")
             check(status == 0 and "running, pid" in out, f"status (status {status}): {out.strip()}")
-            if cpp:
-                # Each reads the other's pid file: the pid, and when that process started.
-                both_sondes(work, env, "status", what="status, of what the C++ one started")
-                status, out = run("log", "-n", "200")
-                check(status == 0 and "MCP (local)" in out, f"log shows the application's output: {out[-200:]}")
-                both_sondes(work, env, "log", "-n", "x")
+            expect_sonde(work, env, "status", what="status names the endpoints",
+                         out=re.compile(rf"running, pid \d+: local socket {re.escape(local)}, "
+                                        rf"http://127\.0\.0\.1:{port}/mcp\n"))
+            status, out = run("log", "-n", "200")
+            check(status == 0 and "MCP (local)" in out, f"log shows the application's output: {out[-200:]}")
+            expect_sonde(work, env, "log", "-n", "x", status=2,
+                         err="usage: sonde log [-h] [-n N]\nsonde log: error: argument -n: invalid int value: 'x'\n")
 
             # Another copy holding the name (as one started from an IDE would).
             run("stop")
@@ -87,19 +109,55 @@ def run_launcher(cpp=False):
         check("stopped" in out or "not running" in out, "stop")
 
 
-def compare_tool_commands(work, env):
-    """Design 0030: the C++ sonde's commands that start no processes, against the Python one's."""
-    endpoint = os.path.join(".sonde", "state", "endpoint.json")
-    for args in (["--version"], ["--help"], ["endpoint"], ["tools"], ["describe"],
-                 ["describe", "window_resize", "layout_explain"], ["describe", "no_such_tool"],
-                 ["app_info"], ["call", "object_tree", '{"depth": 1}'], ["object_tree", "[1]"],
-                 ["call"], ["session", "--reset"], ["session"], ["no-such-command"],
-                 ["--url", "http://127.0.0.1:1/mcp", "tools"],
-                 ["--token"]):
-        both_sondes(work, env, *args, files=[endpoint] if args == ["endpoint"] else ())
-    both_sondes(work, env, "--image", "shot.png", "window_screenshot")
+def check_tool_commands(work, env, local, port):
+    """Design 0030: the commands that start no processes, on a running application."""
+    url = f"http://127.0.0.1:{port}/mcp"
+    expect_sonde(work, env, "--version", out=re.compile(r"sonde \d+\.\d+\.\d+ \(Sonde for Qt\)\n"))
+    expect_sonde(work, env, "--help", what="--help lists the commands and options",
+                 out=lambda t: t.startswith("sonde: drive a Qt application with Sonde in it")
+                 and all(c in t for c in ("sonde restart", "sonde bridge --docker", "sonde trust --all",
+                                          "sonde migrate", "--config PATH", "Another NAME runs sonde-NAME")))
+    expect_sonde(work, env, "endpoint", what="endpoint, of a fixed name and port",
+                 out=re.compile(rf"instance: {KEY}\nlocal: {re.escape(local)}\nurl: {re.escape(url)}\n"))
+    check_endpoint_file(work, "of a fixed name and port", instance=re.compile(KEY), executable=program(DEMO),
+                        local=local, url=url)
+    expect_sonde(work, env, "tools", what="tools, one line each",
+                 out=lambda t: re.search(r"^window_resize +Resize a top-level window", t, re.M)
+                 and re.search(r"^app_info +Application name/version", t, re.M)
+                 and all(re.match(r"[a-z_]+ +\S", line) for line in t.split("\n\n")[0].splitlines())
+                 and t.endswith("\n\n`sonde describe <tool>` gives a tool's full description and arguments.\n"))
+    expect_sonde(work, env, "describe", what="describe, every tool",
+                 out=lambda t: t.startswith("action_list: List actions\n  ") and "Arguments:" in t
+                 and "\nwindow_resize: " in t)
+    expect_sonde(work, env, "describe", "window_resize", "layout_explain", what="describe, two tools in order",
+                 out=lambda t: t.startswith("layout_explain: Layout of an object\n")
+                 and "\n    object (string, required): Object spec.\n" in t and "\n\nwindow_resize: Resize" in t
+                 and "settleMs (integer)" in t and "action_list" not in t)
+    expect_sonde(work, env, "describe", "no_such_tool", status=1,
+                 err="sonde: no such tool: no_such_tool (see `sonde tools`)\n")
+
+    def app_info(text):
+        try:
+            return json.loads(text).get("applicationName") == "sonde-widgets-demo"
+        except ValueError:
+            return False
+    expect_sonde(work, env, "app_info", what="app_info, as indented JSON", out=app_info)
+    expect_sonde(work, env, "call", "object_tree", '{"depth": 1}',
+                 out=lambda t: re.match(r"@0x[0-9a-f]+ QMainWindow#mainWindow windowTitle=\"Sonde Widgets Demo\"\n", t)
+                 and "\n@0x" in t and "QApplication" in t)
+    expect_sonde(work, env, "object_tree", "[1]", status=1, err="sonde: 'arguments' must be an object\n")
+    expect_sonde(work, env, "call", status=3, err="sonde: usage: sonde call TOOL ['JSON arguments']\n")
+    expect_sonde(work, env, "session", "--reset", out="")
+    expect_sonde(work, env, "session", status=3, err="sonde: usage: sonde session --reset\n")
+    expect_sonde(work, env, "no-such-command", status=3, err="sonde: no command 'no-such-command' (see sonde --help)\n")
+    expect_sonde(work, env, "--url", "http://127.0.0.1:1/mcp", "tools", status=1,
+                 err="sonde: nothing is listening at http://127.0.0.1:1/mcp\n")
+    expect_sonde(work, env, "--token", status=3, err="sonde: --token needs a value\n")
+    expect_sonde(work, env, "--image", "shot.png", "window_screenshot",
+                 out=re.compile(r"\[image saved to shot\.png\]\n@0x[0-9a-f]+ QMainWindow \"Sonde Widgets Demo\", "
+                                r"\d+x\d+ px\. Image pixels are window coordinates\.\n"))
     with open(os.path.join(work, "shot.png"), "rb") as f:
-        check(f.read(8) == b"\x89PNG\r\n\x1a\n", "the C++ sonde saves an image where --image says")
+        check(f.read(8) == b"\x89PNG\r\n\x1a\n", "sonde saves an image where --image says")
 
 
 def run_templates():
@@ -122,8 +180,7 @@ def run_templates():
             env.pop(name, None)
 
         def run(*args, tool=None):
-            command = ([sys.executable, os.path.join(ROOT, "tools/sonde"), *tool_args(args)] if tool
-                       else [sys.executable, os.path.join(ROOT, "tools/sonde"), *args])
+            command = [program("sonde"), *(tool_args(args) if tool else args)]
             p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
             return p.returncode, p.stdout + p.stderr
 
@@ -135,7 +192,7 @@ def run_templates():
                   f"ui_template_list finds the project library above the working directory: {out[:300]}")
             status, out = run("ui_open", '{"template": "hello"}', tool=True)
             check(status != 0 and "sonde trust hello" in out, f"an untrusted template is refused: {out[:300]}")
-            compare_trust(work, env)
+            check_trust(work, env)
             status, out = run("trust", "hello")
             check(status == 0 and "trusted" in out, f"sonde trust: {out.strip()}")
             status, out = run("ui_open", '{"template": "hello"}', tool=True)
@@ -148,29 +205,49 @@ def run_templates():
             run("stop")
 
 
-def compare_trust(work, env):
-    """Design 0030: the C++ sonde's `trust` against the Python one's, each reading what the
-    other wrote. Leaves nothing trusted."""
-    def python_trusts():
-        subprocess.run([sys.executable, os.path.join(ROOT, "tools/sonde"), "trust", "hello"], cwd=work, env=env,
-                       capture_output=True, timeout=60)
+def check_trust(work, env):
+    """Design 0023: `sonde trust`, its options and its errors, in work's project library with
+    hello.qml in it. Leaves nothing trusted."""
+    trust_file = r"trust file: .*trust\.json\n"
+    trusted = re.compile(r"trusted .*hello\.qml \(project library, sha256 [0-9a-f]{12}\)\n")
+    listed = re.compile(trust_file + r"hello: .*hello\.qml, trusted everywhere \(user, \d{4}-\d\d-\d\dT[\d:]+Z\), matches\n")
+    nothing = re.compile(trust_file + "nothing is trusted\n")
+    usage = "usage: sonde trust [-h] [--user] [--all] [--list] [--revoke] [names ...]\n"
+    expect_sonde(work, env, "trust", "--list", what="trust --list, with nothing trusted", out=nothing)
+    expect_sonde(work, env, "trust", "hello", out=trusted)
+    expect_sonde(work, env, "trust", "--list", what="trust --list, of what it trusted", out=listed)
+    expect_sonde(work, env, "trust", "--all", out=trusted)
+    expect_sonde(work, env, "trust", "--list", what="trust --list, trusted twice", out=listed)
+    expect_sonde(work, env, "trust", "nope", status=3, err=re.compile(r"sonde: no nope\.qml in .*qml\n"))
+    expect_sonde(work, env, "trust", "Nope", what="trust Nope, a component", status=3,
+                 err=re.compile(r"sonde: no components/Nope\.qml in .*qml\n"))
+    expect_sonde(work, env, "trust", status=3,
+                 err="sonde: name the templates or components to trust, or use --all or --list\n")
+    expect_sonde(work, env, "trust", "--revoke", status=3, err="sonde: name the files to revoke\n")
+    expect_sonde(work, env, "trust", "--user", "--all", status=3, err=re.compile(r"sonde: no QML files in .*qml\n"))
+    expect_sonde(work, env, "trust", "-h", out=usage + """
+positional arguments:
+  names
 
-    for args in (["trust", "--list"], ["trust", "hello"], ["trust", "--list"], ["trust", "--all"],
-                 ["trust", "nope"], ["trust", "Nope"], ["trust"], ["trust", "--revoke"],
-                 ["trust", "--user", "--all"], ["trust", "-h"], ["trust", "hello", "--all", "x"]):
-        both_sondes(work, env, *args)
-    both_sondes(work, env, "trust", "--revoke", "hello", between=python_trusts)
-    both_sondes(work, env, "trust", "--list", what="trust --list, with nothing trusted")
-    p = subprocess.run([program("sonde"), "trust", "hello"], cwd=work, env=env, capture_output=True, text=True,
-                       timeout=60)
-    check(p.returncode == 0 and "trusted" in p.stdout, f"the C++ sonde trusts: {p.stdout.strip()}")
-    both_sondes(work, env, "trust", "--list", what="trust --list, of what the C++ one trusted")
-    both_sondes(work, env, "trust", "--rev", "hello", between=python_trusts)
+options:
+  -h, --help  show this help message and exit
+  --user      the user library
+  --all       every file in the library
+  --list      show what is trusted
+  --revoke    stop trusting the named files
+""")
+    expect_sonde(work, env, "trust", "hello", "--all", "x", status=2,
+                 err=usage + "sonde trust: error: unrecognized arguments: x\n")
+    expect_sonde(work, env, "trust", "--revoke", "hello", out="revoked 1 entry\n")
+    expect_sonde(work, env, "trust", "--list", what="trust --list, after --revoke", out=nothing)
+    expect_sonde(work, env, "trust", "hello", what="trust hello, again", out=trusted)
+    expect_sonde(work, env, "trust", "--rev", "hello", what="trust --rev, an abbreviation", out="revoked 1 entry\n")
+    expect_sonde(work, env, "trust", "--list", what="trust --list, at the end", out=nothing)
 
 
-def compare_migrate():
-    """Design 0030: the C++ sonde's `migrate` against the Python one's, on two copies of a
-    project set up before 0.5, with a trust grant for each one's QML file."""
+def check_migrate():
+    """Design 0028: `sonde migrate` on a project set up before 0.5, with a trust grant for its
+    QML file and one for another project's."""
     def canonical(path):
         # As sonde records a grant's path: realpath() (which on Windows expands 8.3 short names
         # such as RUNNER~1), with '/' as the separator, as Qt writes it.
@@ -180,62 +257,60 @@ def compare_migrate():
         config = os.path.join(top, "config")
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_QML_LIBRARY", "SONDE_TRUST_FILE")}
         env["XDG_CONFIG_HOME"] = config
-        grants = []
-        for name in ("python", "cpp"):
-            work = os.path.join(top, name)
-            os.makedirs(os.path.join(work, ".qtmcp", "qml"))
-            os.makedirs(os.path.join(work, ".qtmcp-run"))
-            for path, text in ((".qtmcp-run.json", '{"run": ["app"], "local": "x"}'),
-                               (".qtmcp-run.local.json", '{"http": 1234}'),
-                               (".gitignore", ".qtmcp-run/\n"),
-                               (os.path.join(".qtmcp", "qml", "hello.qml"), "Item {}\n"),
-                               (os.path.join(".qtmcp-run", "app.log"), "log\n")):
-                with open(os.path.join(work, path), "w") as f:
-                    f.write(text)
-            if shutil.which("git"):  # so that the configuration moves with git mv
-                subprocess.run(["git", "init", "-q"], cwd=work, check=True)
-                subprocess.run(["git", "add", ".qtmcp-run.json"], cwd=work, check=True)
-            grants.append({"sha256": "0" * 64, "where": "everywhere", "how": "user", "date": "2026-01-01T00:00:00Z",
-                           "path": canonical(os.path.join(work, ".qtmcp", "qml", "hello.qml")),
-                           "name": "hello"})
+        work = os.path.join(top, "project")
+        os.makedirs(os.path.join(work, ".qtmcp", "qml"))
+        os.makedirs(os.path.join(work, ".qtmcp-run"))
+        files = {".qtmcp-run.json": '{"run": ["app"], "local": "x"}', ".qtmcp-run.local.json": '{"http": 1234}',
+                 ".gitignore": ".qtmcp-run/\n", os.path.join(".qtmcp", "qml", "hello.qml"): "Item {}\n",
+                 os.path.join(".qtmcp-run", "app.log"): "log\n"}
+        for path, text in files.items():
+            with open(os.path.join(work, path), "w") as f:
+                f.write(text)
+        git = shutil.which("git")
+        if git:  # so that the configuration moves with git mv
+            subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+            subprocess.run(["git", "add", ".qtmcp-run.json"], cwd=work, check=True)
+        elsewhere = canonical(os.path.join(top, "elsewhere", ".qtmcp", "qml", "hello.qml"))
+        grants = [{"sha256": "0" * 64, "where": "everywhere", "how": "user", "date": "2026-01-01T00:00:00Z",
+                   "path": path, "name": "hello"}
+                  for path in (canonical(os.path.join(work, ".qtmcp", "qml", "hello.qml")), elsewhere)]
         os.makedirs(os.path.join(config, "sonde"))
         with open(os.path.join(config, "sonde", "trust.json"), "w") as f:
             json.dump({"version": 1, "files": grants}, f)
-        python, cpp = (os.path.join(top, n) for n in ("python", "cpp"))
-        # In the directory as realpath() spells it, as both_sondes() runs them.
-        results = [subprocess.run(command, cwd=os.path.realpath(cwd), env=env, capture_output=True, text=True,
-                                  timeout=60)
-                   for command, cwd in (([sys.executable, os.path.join(ROOT, "tools/sonde"), "migrate"], python),
-                                        ([program("sonde"), "migrate"], cpp))]
-        # The only difference: the note names each one's .gitignore, in its project directory
-        # (spelled either way, in case).
-        def normalise(text, work):
-            for spelling in (os.path.realpath(work), os.path.abspath(work)):
-                text = text.replace(spelling, "<work>")
-            return text
-        outputs = [(p.returncode, normalise(p.stdout, w), p.stderr) for p, w in zip(results, (python, cpp))]
-        check(outputs[0] == outputs[1] and "updated 1 trust grant(s)" in outputs[0][1],
-              "the C++ sonde, migrate: as the Python one"
-              + ("" if outputs[0] == outputs[1] else f": {outputs[0]!r} vs {outputs[1]!r}"))
 
-        def tree(work):
+        expect_sonde(work, env, "migrate", what="migrate, a project set up before 0.5", out=re.compile(
+            ("git mv" if git else "moved") + r" \.qtmcp-run\.json -> \.sonde/config\.json\n"
+            r"moved \.qtmcp-run\.local\.json -> \.sonde/local\.json\n"
+            r"moved \.qtmcp/qml -> \.sonde/qml\n"
+            r"removed \.qtmcp-run/ \(logs and state; sonde writes new ones in \.sonde/state/\)\n"
+            r"wrote \.sonde/\.gitignore \(local\.json, state/\)\n"
+            r"updated 1 trust grant\(s\) in .*trust\.json for the moved QML files\n"
+            r"note: .*\.gitignore still lists \.qtmcp-run/, which can go\n"))
+
+        def tree():
             found = {}
             for directory, dirs, names in os.walk(work):
                 dirs[:] = [d for d in dirs if d != ".git"]
                 for n in names:
-                    with open(os.path.join(directory, n), "rb") as f:
-                        found[os.path.relpath(os.path.join(directory, n), work)] = f.read()
+                    with open(os.path.join(directory, n)) as f:
+                        found[os.path.relpath(os.path.join(directory, n), work).replace(os.sep, "/")] = f.read()
             return found
-        check(tree(python) == tree(cpp), f"and leaves the same files: {sorted(tree(python))} vs {sorted(tree(cpp))}")
+        expected = {".gitignore": ".qtmcp-run/\n", ".sonde/config.json": files[".qtmcp-run.json"],
+                    ".sonde/local.json": files[".qtmcp-run.local.json"], ".sonde/qml/hello.qml": "Item {}\n",
+                    ".sonde/.gitignore": "# Written by sonde (design 0028): this machine's files.\nlocal.json\nstate/\n"}
+        check(tree() == expected, f"and leaves these files: {tree()}")
         with open(os.path.join(config, "sonde", "trust.json")) as f:
             paths = sorted(e["path"] for e in json.load(f)["files"])
-        check(paths == sorted(canonical(os.path.join(w, ".sonde", "qml", "hello.qml")) for w in (cpp, python)),
-              f"and points the trust grants at the moved files: {paths}")
-        both_sondes(cpp, env, "migrate", what="migrate, with nothing left to migrate")
-        with open(os.path.join(cpp, ".qtmcp-run.json"), "w") as f:
+        check(paths == sorted([canonical(os.path.join(work, ".sonde", "qml", "hello.qml")), elsewhere]),
+              f"and points the project's trust grant at the moved file, and leaves the other: {paths}")
+        expect_sonde(work, env, "migrate", what="migrate, with nothing left to migrate",
+                     out=re.compile(r"nothing to migrate in .*project\n"))
+        with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             f.write("{}")
-        both_sondes(cpp, env, "migrate", what="migrate, with the old and new files both there")
-        both_sondes(cpp, env, "endpoint", what="endpoint, with the old configuration there too")
+        expect_sonde(work, env, "migrate", what="migrate, with the old and new files both there", status=3,
+                     err="sonde: both the old and the new files exist (.sonde/config.json): move them by hand\n")
+        expect_sonde(work, env, "endpoint", what="endpoint, with the old configuration there too",
+                     out="local: x\nurl: http://127.0.0.1:1234/mcp\n")
 
 
 def run_old_names():
@@ -245,24 +320,23 @@ def run_old_names():
     with tempfile.TemporaryDirectory() as work:
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump({"run": [demo], "local": "x-{instance}"}, f)
-        sonde = [sys.executable, os.path.join(ROOT, "tools/sonde")]
-        p = subprocess.run([*sonde, "endpoint"], cwd=work, capture_output=True, text=True, timeout=60)
-        check(p.returncode != 0 and "sonde migrate" in p.stderr, f"the old layout is refused: {p.stderr.strip()}")
-        both_sondes(work, None, "endpoint", what="endpoint, in a project set up before 0.5")
+        sonde = [program("sonde")]
+        expect_sonde(work, None, "endpoint", what="endpoint, in a project set up before 0.5, is refused", status=3,
+                     err=re.compile(r"sonde: .*\.qtmcp-run\.json is a project set up before Sonde 0\.5: "
+                                    r"run `sonde migrate` to move its files to \.sonde/\n"))
         p = subprocess.run([*sonde, "migrate"], cwd=work, capture_output=True, text=True, timeout=60)
         check(p.returncode == 0 and os.path.isfile(os.path.join(work, ".sonde", "config.json"))
               and not os.path.exists(os.path.join(work, ".qtmcp-run.json")),
               f"sonde migrate moves the configuration: {p.stdout.strip()}")
         p = subprocess.run([*sonde, "endpoint"], cwd=work, capture_output=True, text=True, timeout=60)
         check(p.returncode == 0 and "local: x-" in p.stdout, f"and then it works: {p.stdout.strip()}")
-    compare_migrate()
+    check_migrate()
 
 
-def run_instances(cpp=False):
-    """Design 0018: an endpoint for each checkout, from {instance} in one configuration. With
-    cpp, started and stopped by the C++ sonde."""
-    print("sonde with {instance}" + (" (C++)" if cpp else ""))
-    launcher = sonde_command(cpp)
+def run_instances():
+    """Design 0018: an endpoint for each checkout, from {instance} in one configuration."""
+    print("sonde with {instance}")
+    launcher = [program("sonde")]
     demo = program(DEMO)
     with tempfile.TemporaryDirectory() as work:
         # On Windows without .exe, as a configuration shared across platforms has it: the
@@ -276,17 +350,20 @@ def run_instances(cpp=False):
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
 
         def run(*args, tool=False, **kwargs):
-            command = [sys.executable, os.path.join(ROOT, "tools/sonde"), *tool_args(args)] if tool else [*launcher, *args]
+            command = [*launcher, *(tool_args(args) if tool else args)]
             p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60, **kwargs)
             return p.returncode, p.stdout + p.stderr
 
-        endpoint = os.path.join(".sonde", "state", "endpoint.json")
-        both_sondes(work, env, "endpoint", files=[endpoint], what="endpoint, with nothing running")
-        status, out = run("endpoint")
+        local = re.escape(f"sonde-smoke-{os.getpid()}-")
+        status, out = expect_sonde(work, env, "endpoint", what="endpoint resolves {instance}, with nothing running",
+                                   out=re.compile(rf"instance: ({KEY})\nlocal: {local}\1\n"
+                                                  r"url: http://127\.0\.0\.1:21\d\d\d/mcp \(the first choice: nothing "
+                                                  r"is running; it takes the next free port if this one is taken\)\n"))
         fields = dict(line.split(": ", 1) for line in out.strip().splitlines() if ": " in line)
+        fields["url"] = fields.get("url", "").split(" ")[0]
         key = fields.get("instance", "")
-        check(status == 0 and len(key.split("-")) == 3 and fields.get("local", "").endswith(key)
-              and fields.get("url", "").startswith("http://127.0.0.1:21"), f"endpoint resolves {{instance}}: {out.strip()}")
+        check_endpoint_file(work, "with nothing running: no url", instance=key, executable=demo,
+                            local=fields.get("local"))
 
         def app_info():
             status, out = run("app_info", tool=True)  # no SONDE_URL: from .sonde/state/endpoint.json
@@ -296,7 +373,6 @@ def run_instances(cpp=False):
                 return {"error": out}
 
         # Design 0019: another program holds the first-choice port; the application takes the next.
-        import re
         import socket
         first = int(re.search(r":(\d+)/mcp", fields.get("url", ":0/mcp")).group(1))
         holder = socket.socket()
@@ -310,8 +386,10 @@ def run_instances(cpp=False):
             with open(os.path.join(work, ".sonde", "state", "endpoint.json")) as f:
                 recorded = json.load(f).get("url", "")
             fields["url"] = recorded
-            both_sondes(work, env, "endpoint", files=[endpoint], what="endpoint, asking the running copy")
-            both_sondes(work, env, "app_info", what="app_info, from endpoint.json")
+            expect_sonde(work, env, "endpoint", what="endpoint, asking the running copy",
+                         out=f"instance: {key}\nlocal: {fields['local']}\nurl: {recorded}\n")
+            check_endpoint_file(work, "asking the running copy", instance=key, executable=demo,
+                                local=fields["local"], url=recorded)
             info = app_info()
             # The application and sonde compute the key independently: they must agree.
             check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
@@ -321,7 +399,7 @@ def run_instances(cpp=False):
             holder.close()
 
             # sonde bridge reaches the same copy, through the local socket.
-            # With "bridge" in the configuration, the C++ sonde runs that program.
+            # With "bridge" in the configuration, sonde runs that program.
             bridge = subprocess.Popen([*launcher, "bridge"], cwd=work, env=env, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             try:
@@ -382,7 +460,7 @@ def run_instance_details(launcher, demo):
     env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
 
     def run(work, *args, tool=False):
-        command = [sys.executable, os.path.join(ROOT, "tools/sonde"), *tool_args(args)] if tool else [*launcher, *args]
+        command = [*launcher, *(tool_args(args) if tool else args)]
         p = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=60)
         return p.returncode, p.stdout + p.stderr
 
@@ -398,24 +476,26 @@ def run_instance_details(launcher, demo):
         os.makedirs(os.path.join(work, ".sonde", "state"))
         write(work, ".sonde/config.json", {"run": [demo], "local": f"sonde-details-{os.getpid()}-{{instance}}",
                                         "http": "{instance:23000-23999}"})
-        endpoint = os.path.join(".sonde", "state", "endpoint.json")
-        both_sondes(work, env, "endpoint", files=[endpoint])
-        key = fields_of(run(work, "endpoint")[1]).get("instance")
+        status, out = expect_sonde(work, env, "endpoint", what="endpoint, with a range of ports",
+                                   out=re.compile(rf"instance: ({KEY})\nlocal: sonde-details-{os.getpid()}-\1\n"
+                                                  r"url: http://127\.0\.0\.1:23\d\d\d/mcp \(the first choice.*\)\n"))
+        key = fields_of(out).get("instance")
+        check_endpoint_file(work, "with a range of ports", instance=key, executable=demo,
+                            local=f"sonde-details-{os.getpid()}-{key}")
 
         # local.json replaces keys, and adds to "env".
         write(work, ".sonde/local.json", {"http": "{instance:24000-24099}", "env": {"A": "1"}})
-        out = run(work, "endpoint")[1]
-        check(":24" in fields_of(out).get("url", ""), f"local.json replaces a key: {out.strip()}")
-        both_sondes(work, env, "endpoint", files=[endpoint], what="endpoint, with local.json")
+        expect_sonde(work, env, "endpoint", what="endpoint: local.json replaces a key",
+                     out=re.compile(rf"instance: {key}\nlocal: sonde-details-{os.getpid()}-{key}\n"
+                                    r"url: http://127\.0\.0\.1:240\d\d/mcp \(the first choice.*\)\n"))
         os.remove(os.path.join(work, ".sonde", "local.json"))
 
         # A path written with other capitals gives the same key on a case-insensitive disk.
         upper = demo.replace("/examples/", "/EXAMPLES/")
         if os.path.exists(upper):
             write(work, ".sonde/config.json", {"run": [upper], "local": "x-{instance}"})
-            out = run(work, "endpoint")[1]
-            check(fields_of(out).get("instance") == key, f"the disk's spelling of the path counts: {out.strip()}")
-            both_sondes(work, env, "endpoint", what="endpoint, with other capitals")
+            expect_sonde(work, env, "endpoint", what="endpoint: the disk's spelling of the path counts",
+                         out=f"instance: {key}\nlocal: x-{key}\n")
 
         # sonde refuses a URL from endpoint.json that another build holds.
         other = os.path.join(work, "other-demo" + EXE)
@@ -427,19 +507,20 @@ def run_instance_details(launcher, demo):
             wait_for_port(port, proc)
             write(work, ".sonde/state/endpoint.json", {"url": f"http://127.0.0.1:{port}/mcp",
                                                      "executable": os.path.realpath(demo)})
-            status, out = run(work, "app_info", tool=True)
-            check(status != 0 and "not this checkout's" in out, f"sonde names another build's copy: {out.strip()}")
-            both_sondes(work, env, "app_info", what="app_info, from another build's copy")
+            expect_sonde(work, env, "app_info", what="app_info: names another build's copy", status=1,
+                         err=re.compile(rf"sonde: http://127\.0\.0\.1:{port}/mcp is .*other-demo{re.escape(EXE)}, "
+                                        r"not this checkout's .*sonde-widgets-demo.*\. "
+                                        r"Run `sonde endpoint` to find this checkout's copy\.\n"))
 
             # Without a local socket, sonde finds the copy on the ports {instance} may take.
             config = os.path.join(".sonde", "config.json")
             with open(os.path.join(work, config)) as f:
                 saved = f.read()
             write(work, config, {"run": [other], "http": f"{{instance:{port}-{port}}}"})
-            status, out = run(work, "endpoint")
-            check(status == 0 and f"url: http://127.0.0.1:{port}/mcp\n" in out,
-                  f"endpoint asks the copy on the port over HTTP: {out.strip()}")
-            both_sondes(work, env, "endpoint", files=[endpoint], what="endpoint, asking over HTTP")
+            status, out = expect_sonde(work, env, "endpoint", what="endpoint asks the copy on the port over HTTP",
+                                       out=re.compile(rf"instance: {KEY}\nurl: http://127\.0\.0\.1:{port}/mcp\n"))
+            check_endpoint_file(work, "asking over HTTP", instance=fields_of(out).get("instance"),
+                                executable=os.path.realpath(other), url=f"http://127.0.0.1:{port}/mcp")
             with open(os.path.join(work, config), "w") as f:
                 f.write(saved)
         finally:
@@ -459,8 +540,12 @@ def run_instance_details(launcher, demo):
             plistlib.dump({"CFBundleExecutable": "fakedemo"}, f)
         write(work, ".sonde/config.json", {"run": ["Fake.app"], "env": {"QT_QPA_PLATFORM": "offscreen"},
                                         "local": f"sonde-bundle-{os.getpid()}-{{instance}}"})
-        both_sondes(work, env, "endpoint", files=[os.path.join(".sonde", "state", "endpoint.json")],
-                    what="endpoint, of an application bundle")
+        status, out = expect_sonde(work, env, "endpoint", what="endpoint, of an application bundle",
+                                   out=re.compile(rf"instance: ({KEY})\nlocal: sonde-bundle-{os.getpid()}-\1\n"))
+        key = fields_of(out).get("instance")
+        check_endpoint_file(work, "of an application bundle: the binary inside it", instance=key,
+                            executable=os.path.join(os.path.realpath(work), "Fake.app", "Contents", "MacOS", "fakedemo"),
+                            local=f"sonde-bundle-{os.getpid()}-{key}")
         try:
             # "ready" means the binary listened on the socket name sonde computed for it.
             status, out = run(work, "start", "--no-build")
@@ -469,11 +554,11 @@ def run_instance_details(launcher, demo):
             run(work, "stop")
 
 
-def compare_start_failures():
-    """Design 0030: what the C++ sonde says when the build fails, the application exits, or it
-    doesn't listen, against the Python one; the pids differ, and the build's time may."""
-    print("sonde start failures, C++ and Python")
-    import re
+def check_start_failures():
+    """What sonde says when the build fails, the application exits, it doesn't listen, Sonde
+    can't listen, or something else holds the endpoint; and that stop then stops what start
+    left running. Pids and the build's time are left out."""
+    print("sonde start failures")
 
     def normalise(text):
         return re.sub(r"built in [\d.]+ s", "built in T s", re.sub(r"pid \d+", "pid N", text))
@@ -482,19 +567,33 @@ def compare_start_failures():
     with tempfile.TemporaryDirectory() as work:
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
         local = f"sonde-failures-{os.getpid()}"
+        # What it is; the configuration; start's status and output; stop's output.
         cases = (
-            ("a build that fails", {"build": [*python, "print('compiling'); raise SystemExit(3)"]}),
+            ("a build that fails", {"build": [*python, "print('compiling'); raise SystemExit(3)"]},
+             2, "build failed (exit 3); last lines of .sonde/state/build.log:\ncompiling\n", "not running\n"),
             ("an application that exits", {"build": [*python, "print('compiled')"],
-                                            "run": [*python, "print('bye'); raise SystemExit(4)"]}),
+                                            "run": [*python, "print('bye'); raise SystemExit(4)"]},
+             1, "built in T s\nstarted pid N\nthe application exited with status 4; last lines of "
+                ".sonde/state/app.log:\nbye\n", "not running\n"),
             ("an application that doesn't listen", {"run": [*python, "import time; print('up'); time.sleep(60)"],
-                                                    "readyTimeout": 1}),
+                                                    "readyTimeout": 1},
+             1, re.compile(rf"started pid N\nnot listening on local socket {local} after 1 s \(does it call "
+                           rf"listenFromEnvironment\(\)\?\)\. If it computed another instance key than {KEY}, "
+                           r'"executable" may not be the application\'s path; app_info shows the one it uses\. '
+                           r"Last lines of \.sonde/state/app\.log:\n(up\n)?"), "stopped pid N\n"),
             ("Sonde's warning that it can't listen",
-             {"run": [*python, "import time; print('Sonde: cannot listen on x', flush=True); time.sleep(60)"]}),
-            ("an endpoint that is taken", None),
+             {"run": [*python, "import time; print('Sonde: cannot listen on x', flush=True); time.sleep(60)"]},
+             1, "started pid N\nthe application is running, but Sonde could not listen:\nSonde: cannot listen on x\n",
+             "stopped pid N\n"),
+            ("an endpoint that is taken", None,
+             1, re.compile(rf"something else is already listening on local socket {local}: .*sonde-widgets-demo"
+                           rf"{re.escape(EXE)} \(pid N\), another build, perhaps another checkout's\. Give this "
+                           r'checkout another "local" name or "http" port, or use \{instance\} \(see sonde --help\)\.\n'),
+             "not running\n"),
         )
         holder = None
         try:
-            for what, change in cases:
+            for what, change, status, out, stopped in cases:
                 config = {"run": [*python, "pass"], "local": local}
                 if change is None:  # something else listens on the local name
                     holder = subprocess.Popen([program(DEMO), "--local", local], env=dict(env, QT_QPA_PLATFORM="offscreen"),
@@ -506,11 +605,8 @@ def compare_start_failures():
                     config.update(change)
                 with open(config_file(work), "w") as f:
                     json.dump(config, f)
-                both_sondes(work, env, "start", what=f"start, {what}", normalise=normalise)
-                # The C++ one starts it again in between: the Python one stopped what it started.
-                both_sondes(work, env, "stop", what=f"stop, after {what}", normalise=normalise,
-                            between=lambda: subprocess.run([program("sonde"), "start"], cwd=work, env=env,
-                                                           capture_output=True, timeout=60))
+                expect_sonde(work, env, "start", what=f"start, {what}", status=status, out=out, normalise=normalise)
+                expect_sonde(work, env, "stop", what=f"stop, after {what}", out=stopped, normalise=normalise)
         finally:
             subprocess.run([program("sonde"), "stop"], cwd=work, env=env, capture_output=True, timeout=60)
             if holder:
@@ -518,17 +614,35 @@ def compare_start_failures():
                 holder.wait(5)
 
 
-def compare_bridge_commands():
-    """Design 0030: the C++ sonde's `bridge` arguments, and `--docker` with a stand-in docker
-    (POSIX), against the Python one's."""
-    print("sonde bridge, C++ and Python")
+def check_bridge_commands():
+    """`sonde bridge`'s arguments and errors, and `--docker` with a stand-in docker (POSIX)."""
+    print("sonde bridge's arguments")
+    usage = ("usage: sonde bridge [-h] [--hold HOLD] [--docker CONTAINER] [--user USER]\n"
+             "                    [--timeout TIMEOUT]\n"
+             "                    [socket]\n")
     with tempfile.TemporaryDirectory() as work:
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
         with open(config_file(work), "w") as f:
             json.dump({"run": ["app"], "http": 1234}, f)
-        for args in (["bridge", "-h"], ["bridge", "a", "b"], ["bridge", "--timeout", "x"], ["bridge"],
-                     ["bridge", "--docker", "label=x"]):
-            both_sondes(work, env, *args)
+        expect_sonde(work, env, "bridge", "-h", out=usage + """
+positional arguments:
+  socket              with --docker: the socket name
+
+options:
+  -h, --help          show this help message and exit
+  --hold HOLD         passed on to sonde-bridge --hold
+  --docker CONTAINER
+  --user USER         with --docker: the user the application runs as
+  --timeout TIMEOUT   with --docker: seconds to wait
+""")
+        expect_sonde(work, env, "bridge", "a", "b", status=2,
+                     err=usage + "sonde bridge: error: unrecognized arguments: b\n")
+        expect_sonde(work, env, "bridge", "--timeout", "x", status=2,
+                     err=usage + "sonde bridge: error: argument --timeout: invalid int value: 'x'\n")
+        expect_sonde(work, env, "bridge", what="bridge, without \"local\"", status=3,
+                     err='sonde: `sonde bridge` needs "local": the bridge talks to the local socket\n')
+        expect_sonde(work, env, "bridge", "--docker", "label=x", what="bridge --docker, without a socket name",
+                     status=3, err='sonde: give the socket name, or set "local" in the configuration\n')
         if os.name == "nt":
             return
         # A docker that finds a container by label only, and whose exec exits with 7.
@@ -545,17 +659,39 @@ esac
 """)
         os.chmod(os.path.join(bin_dir, "docker"), 0o755)
         docker_env = dict(env, PATH=bin_dir + os.pathsep + env.get("PATH", ""))
-        both_sondes(work, docker_env, "bridge", "--docker", "label=app=1", "sock", "--user", "me",
-                    what="bridge --docker, found by label")
-        both_sondes(work, docker_env, "bridge", "--docker", "nope", "sock", "--timeout", "1",
-                    what="bridge --docker, with no such container")
+        expect_sonde(work, docker_env, "bridge", "--docker", "label=app=1", "sock", "--user", "me",
+                     what="bridge --docker, found by label: runs docker exec, with its status", status=7,
+                     out="exec exec -i --user me abc123 sonde-bridge --wait sock\n",
+                     err="sonde: using container abc123\n")
+        expect_sonde(work, docker_env, "bridge", "--docker", "nope", "sock", "--timeout", "1",
+                     what="bridge --docker, with no such container", status=1,
+                     err="sonde: waiting for a running container matching 'nope'\n"
+                         "sonde: no running container matches 'nope'\n")
         with open(log) as f:
             calls = f.read().splitlines()
-        check(calls.count("exec -i --user me abc123 sonde-bridge --wait sock") == 2
+        check(calls.count("exec -i --user me abc123 sonde-bridge --wait sock") == 1
               and "ps -q --filter name=^/nope$" in calls and "ps -q --filter id=nope" in calls,
-              f"and they ask docker the same: {sorted(set(calls))}")
-        both_sondes(work, dict(env, PATH=os.path.join(work, "nothing")), "bridge", "--docker", "x", "sock",
-                    what="bridge --docker, without docker")
+              f"and asks docker by name, id and label: {sorted(set(calls))}")
+        expect_sonde(work, dict(env, PATH=os.path.join(work, "nothing")), "bridge", "--docker", "x", "sock",
+                     what="bridge --docker, without docker", status=1, err="sonde: docker is not on PATH\n")
+
+
+def run_stub():
+    """tools/sonde, for one release: says it is replaced, and runs the built sonde (design 0030)."""
+    print("tools/sonde forwards")
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "sonde"), "--version"],
+                       capture_output=True, text=True, timeout=60)
+    ran = re.fullmatch(r"sonde: tools/sonde is replaced by the compiled sonde, and goes away in the release "
+                       r"after 0\.8; running (.*)\n", p.stderr)
+    check(ran is not None, f"it says it is replaced, and what it runs: {p.stderr!r}")
+    if ran:
+        version = subprocess.run([ran.group(1), "--version"], capture_output=True, text=True, timeout=60)
+        check(p.returncode == 0 and p.stdout == version.stdout and p.stdout.startswith("sonde "),
+              f"and passes on its output and status: {p.returncode}, {p.stdout!r}")
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "sonde"), "no-such-command"],
+                       capture_output=True, text=True, timeout=60)
+    check(p.returncode == 3 and "sonde: no command 'no-such-command'" in p.stderr,
+          f"and its exit status: {p.returncode}, {p.stderr!r}")
 
 
 def run_example_configs():

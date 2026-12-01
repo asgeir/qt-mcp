@@ -42,8 +42,8 @@ function(sonde_set_library_properties)
     endforeach()
 endfunction()
 
-# Installs the libraries, public headers, sonde-bridge, the agent-loop scripts and the
-# files they read, and the package files.
+# Installs the libraries, public headers, sonde and sonde-bridge, the agent-loop templates,
+# the licenses, and the package files.
 function(sonde_install)
     _sonde_libraries(components)
     set(libraries)
@@ -68,22 +68,24 @@ function(sonde_install)
         install(TARGETS sonde-bridge EXPORT SondeTargets RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
 
-    # The sonde command (designs 0010, 0028), with its version filled in. It reads the
-    # word list to compute the same instance keys as the library, and finds sonde-bridge
-    # next to itself. Configured into a directory of its own: the C++ sonde is built at the
-    # top of the build directory (design 0030).
-    set(SONDE_VERSION ${PROJECT_VERSION})
-    configure_file("${PROJECT_SOURCE_DIR}/tools/sonde" "${PROJECT_BINARY_DIR}/python/sonde" @ONLY)
-    install(PROGRAMS
-        "${PROJECT_BINARY_DIR}/python/sonde"
-        DESTINATION "${CMAKE_INSTALL_BINDIR}")
-    install(FILES
-        "${PROJECT_SOURCE_DIR}/src/core/wordlist/bip39-english.txt"
-        "${PROJECT_SOURCE_DIR}/src/core/wordlist/LICENSE"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/sonde/wordlist")
+    # The sonde command (design 0030). The word list it computes instance keys with is built
+    # in, as in the libraries, so only its license is installed.
+    if(TARGET sonde-cli)
+        # The libraries, if they are shared, from bin/; and Qt's library directory (see above).
+        file(RELATIVE_PATH libdir "/prefix/${CMAKE_INSTALL_BINDIR}" "/prefix/${CMAKE_INSTALL_LIBDIR}")
+        if(APPLE)
+            set(rpath "@loader_path/${libdir}")
+        else()
+            set(rpath "$ORIGIN/${libdir}")
+        endif()
+        set_target_properties(sonde-cli PROPERTIES INSTALL_RPATH "${rpath}" INSTALL_RPATH_USE_LINK_PATH ON)
+        install(TARGETS sonde-cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    endif()
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/templates/"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/sonde/templates")
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+    install(FILES "${PROJECT_SOURCE_DIR}/src/core/wordlist/LICENSE"
+        DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME LICENSE.wordlist)
 
     install(EXPORT SondeTargets NAMESPACE Sonde:: DESTINATION "${SONDE_PACKAGE_DIR}")
 

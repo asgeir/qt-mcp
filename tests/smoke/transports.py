@@ -201,23 +201,23 @@ def run_bridge():
           f"bridge answers every piped request after stdin closes (got ids {sorted(answered)})")
 
 
-def run_reconnect(env, cpp=False):
-    """sonde-bridge --reconnect: one client connection across application restarts. With cpp,
-    the same bridge in the C++ sonde's process: `sonde bridge` on a project (design 0030)."""
-    print("sonde bridge (C++, in its process)" if cpp else "sonde-bridge --reconnect")
+def run_reconnect(env, project=False):
+    """sonde-bridge --reconnect: one client connection across application restarts. With
+    project, the same bridge in sonde's process: `sonde bridge` on a project (design 0030)."""
+    print("sonde bridge (in its process)" if project else "sonde-bridge --reconnect")
     local = LOCAL + "-reconnect"
     demo_command = [program(DEMO), "--local", local]
 
     def start_demo():
         return subprocess.Popen(demo_command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    work = tempfile.mkdtemp() if cpp else None
-    if cpp:  # no "bridge": sonde runs the bridge itself
+    work = tempfile.mkdtemp() if project else None
+    if project:  # no "bridge": sonde runs the bridge itself
         os.makedirs(os.path.join(work, ".sonde"))
         with open(os.path.join(work, ".sonde", "config.json"), "w") as f:
             json.dump({"run": [program(DEMO)], "local": local}, f)
     demo = start_demo()
-    command = ([program("sonde"), "bridge", "--hold", "2"] if cpp
+    command = ([program("sonde"), "bridge", "--hold", "2"] if project
                else [program(BRIDGE), "--reconnect", "--hold", "2", local])
     bridge = StdioClient(command, stderr=subprocess.DEVNULL, cwd=work)
     send, receive = bridge.send, bridge.receive

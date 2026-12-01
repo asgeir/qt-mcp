@@ -98,9 +98,8 @@ Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to kno
   libraries are named with a `d` (`SondeCored.lib`), as Qt's are, and CMake
   picks the one that matches your build. On Linux and macOS one build is
   enough.
-- **The install also has `sonde-bridge`, `sonde` and `sonde`** in
-  `bin/`, and the [agent-loop](agent-loop.md) templates in
-  `share/sonde/templates/`.
+- **The install also has `sonde` and `sonde-bridge`** in `bin/`, and the
+  [agent-loop](agent-loop.md) templates in `share/sonde/templates/`.
 
 Design: [0025](../design/0025-installing-as-a-package.md).
 
@@ -330,22 +329,24 @@ equivalent entry is:
 ### Letting a coding agent run the application itself
 
 To have your coding agent build, restart and check the application on its
-own, see [agent-loop.md](agent-loop.md). It covers `tools/sonde` and has
-templates for VS Code, CLion and your `CLAUDE.md` / `AGENTS.md`.
+own, see [agent-loop.md](agent-loop.md). It covers the `sonde` command and
+has templates for VS Code, CLion and your `CLAUDE.md` / `AGENTS.md`.
 
 ### Trying it by hand
 
-For you, at a terminal, the quickest way is `tools/sonde`, a small
-client in this repository that keeps a session between calls. (For a coding
+For you, at a terminal, the quickest way is `sonde`, a small client that is
+built with Sonde and keeps a session between calls. It is at the top of your
+build directory (`build/sonde`, or `sonde.exe` on Windows), or in `bin/` if
+you installed Sonde. (For a coding
 agent, connect the tools as an MCP server instead, so it sees them with
 their descriptions: see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects).)
 
 ```bash
 export SONDE_URL=http://127.0.0.1:8765/mcp
-python3 tools/sonde list                                        # one line per tool
-python3 tools/sonde describe layout_explain                      # its description and arguments
-python3 tools/sonde screenshot                                  # saves sonde-1.png
-python3 tools/sonde input_click '{"object": "QPushButton[text=OK]"}'
+build/sonde tools                                       # one line per tool
+build/sonde describe layout_explain                     # its description and arguments
+build/sonde window_screenshot                           # saves sonde-1.png
+build/sonde input_click '{"object": "QPushButton[text=OK]"}'
 ```
 
 [The walkthrough](../examples/invisible-overlay.md) uses it throughout.
@@ -941,7 +942,7 @@ content of each file it loads, the template and its components:
   reply names each file and the command to run:
 
   ```bash
-  python3 third_party/sonde/tools/sonde trust frame-times components/Plot.qml
+  build/sonde trust frame-times components/Plot.qml
   ```
 
   Read the files first. Trust follows the content: change one byte and the

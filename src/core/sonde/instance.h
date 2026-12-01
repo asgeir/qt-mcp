@@ -23,7 +23,7 @@ SONDE_CORE_EXPORT QString instanceKey();
 ///
 /// The first 33 bits of the SHA-1 of @p path, in UTF-8, most significant
 /// first, as three 11-bit indexes into the BIP39 English word list, joined
-/// by hyphens. `tools/sonde` computes the same. @p path is used as
+/// by hyphens. The `sonde` command uses the same code. @p path is used as
 /// given: instanceKey() passes the canonical path.
 SONDE_CORE_EXPORT QString instanceKeyFor(const QString &path);
 

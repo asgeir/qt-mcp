@@ -1,6 +1,9 @@
 <!-- Paste this into your project's CLAUDE.md or AGENTS.md, and adjust the
      paths, names and port. It tells an AI coding agent how to run your
-     application and check its own work in it. -->
+     application and check its own work in it. build/sonde is the sonde
+     program Sonde builds at the top of your build directory: change build/
+     if yours is elsewhere (CLion: cmake-build-debug/), or write sonde if it
+     is installed on PATH. -->
 
 ## Running and checking the application
 
@@ -8,7 +11,7 @@ The application embeds a Sonde server in debug builds, so you can look at it
 and drive it while it runs. Use this to check your changes in the running
 application before saying they work.
 
-- **Build and (re)start:** `python3 third_party/sonde/tools/sonde restart`.
+- **Build and (re)start:** `build/sonde restart`.
   It builds, replaces the copy it started before, and waits until the
   application is ready. On a build error it prints the end of the build
   output and exits with status 2. Run it after every change you want to try.
@@ -19,11 +22,11 @@ application before saying they work.
   what you want without asking me. A call that fails with "closed the
   connection before answering" was cut off by a restart; send it again.
 - **Only if those tools aren't connected,** use
-  `python3 third_party/sonde/tools/sonde <tool> '<json>'`. It finds
+  `build/sonde <tool> '<json>'`. It finds
   this checkout's copy by itself (`sonde endpoint` shows where). Run
   `sonde describe` first to read every tool's description and
   arguments. Screenshots are saved as PNG files you can open.
-- **Its output:** `python3 third_party/sonde/tools/sonde log -n 100`.
+- **Its output:** `build/sonde log -n 100`.
   `event_read` and `event_wait` give you the same Qt log, filterable.
 - **Stop it** when you are done: `sonde stop`.
 

@@ -88,8 +88,8 @@ If "run" starts a wrapper rather than the application, set "executable" to the
 application's path (an .app bundle is run and hashed as the binary inside it).
 With {instance}, a port that is taken is skipped: the application takes the
 next free one in the range (default 28600-29599), and sonde asks it which.
-"bridge" is the path of sonde-bridge (default: Sonde's build directory, then
-next to sonde, as installed, then PATH).
+"bridge" is the path of a bridge program for `sonde bridge` to run instead of
+its own (optional: by default sonde runs the bridge itself).
 
 Output is kept short, for agents: one line per step, and the end of the build
 or application output only when something failed. Full output is kept in

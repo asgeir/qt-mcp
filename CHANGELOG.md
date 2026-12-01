@@ -3,6 +3,46 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## Unreleased
+
+### Changed
+
+- **`sonde` is now a compiled program,** built with Sonde from QtCore and
+  QtNetwork (design [0030](notes/design/0030-sonde-command-in-cpp.md)). It
+  shares the library's code for instance keys, paths and the trust file, so
+  the two can't disagree. Its commands, options, files and output are the
+  same.
+  - **Where it is:** at the top of your build directory, `<build>/sonde`
+    (`sonde.exe` on Windows), when Sonde is part of your build; in `bin/`, with
+    `sonde-bridge`, if you install Sonde. Building only your application's
+    target doesn't build it: build it once with
+    `cmake --build <build> --target sonde-cli`, or build everything.
+  - **Python is no longer needed to use Sonde.** It is still needed to
+    develop Sonde: its tests and `tools/check.py`.
+  - **`tools/sonde` still works for this release.** It says it is replaced,
+    and runs the built `sonde` with the same arguments. It goes away in the
+    release after this one.
+  - **Update your IDE tasks, `.mcp.json` and agent instructions:** change
+    `python3 third_party/sonde/tools/sonde` to `build/sonde` (with your own
+    build directory, such as `cmake-build-debug/` in CLion). In `.mcp.json`,
+    `"command": "build/sonde", "args": ["bridge"]`. The
+    [templates](templates/) show each.
+  - **What you may notice:** some error messages are worded by Qt now: for
+    a configuration that isn't valid JSON, and for a file or program that
+    can't be opened or started. On Windows, the application
+    `sonde start` runs gets `QT_FORCE_STDERR_LOGGING=1`, unless you set it,
+    so that its Qt messages reach `.sonde/state/app.log`.
+- **The install no longer has `share/sonde/wordlist/`:** the word list is
+  built into the programs. Its license is in the documentation directory, as
+  `LICENSE.wordlist`.
+
+### For contributors
+
+- The smoke test checks the `sonde` program's output directly, where it
+  compared it with the Python script's, and checks that `tools/sonde`
+  forwards. The docker CI job builds `sonde` on the host, since
+  `tests/docker_test.py` runs `build/sonde bridge --docker` there.
+
 ## 0.7.0 (2026-12-01)
 
 ### Added

@@ -1,5 +1,8 @@
 // Copy into your project's .vscode/ folder (merge with an existing tasks.json).
-// Adjust the path to sonde if Sonde is not in third_party/sonde.
+// sonde is built with Sonde, at the top of your build directory: build/ here, as
+// CMake Tools uses by default. Change build/ if yours is elsewhere (with CMake Tools,
+// ${command:cmake.buildDirectory}/sonde follows its setting). Build it once with
+// `cmake --build build --target sonde-cli`, or by building everything.
 {
   "version": "2.0.0",
   "tasks": [
@@ -7,27 +10,27 @@
       "label": "Sonde: restart app for agent",
       "detail": "Build, stop the agent's copy, start a new one and wait until Sonde listens",
       "type": "process",
-      "command": "python3",
-      "windows": { "command": "python" },
-      "args": ["${workspaceFolder}/third_party/sonde/tools/sonde", "restart"],
+      "command": "${workspaceFolder}/build/sonde",
+      "windows": { "command": "${workspaceFolder}/build/sonde.exe" },
+      "args": ["restart"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": ["$gcc"]
     },
     {
       "label": "Sonde: stop app for agent",
       "type": "process",
-      "command": "python3",
-      "windows": { "command": "python" },
-      "args": ["${workspaceFolder}/third_party/sonde/tools/sonde", "stop"],
+      "command": "${workspaceFolder}/build/sonde",
+      "windows": { "command": "${workspaceFolder}/build/sonde.exe" },
+      "args": ["stop"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     },
     {
       "label": "Sonde: show app log",
       "type": "process",
-      "command": "python3",
-      "windows": { "command": "python" },
-      "args": ["${workspaceFolder}/third_party/sonde/tools/sonde", "log", "-n", "200"],
+      "command": "${workspaceFolder}/build/sonde",
+      "windows": { "command": "${workspaceFolder}/build/sonde.exe" },
+      "args": ["log", "-n", "200"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     }

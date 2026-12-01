@@ -40,9 +40,9 @@ The example has a `.sonde/config.json`, so [sonde](../guide/agent-loop.md)
 builds and starts it:
 
 ```bash
-cd examples/parts-bin && python3 ../../tools/sonde start && cd ../..
+cd examples/parts-bin && ../../build/sonde start && cd ../..
 export SONDE_URL=http://127.0.0.1:8799/mcp
-mcp() { python3 tools/sonde "$@"; }
+mcp() { build/sonde "$@"; }
 ```
 
 ```
@@ -68,7 +68,7 @@ application.
 ## Step 1: read the original
 
 ```bash
-mcp screenshot
+mcp window_screenshot
 ```
 
 ![Parts Bin: a table of ten parts, three of them red](images/widgets-to-qml-01-widgets.png)
@@ -273,7 +273,7 @@ Objects: inventory = @0xb1f0402d0 Inventory#inventory; parts = @0x1078d73f0 QSor
 ```
 
 ```bash
-mcp screenshot '{"window": "Parts Bin (QML)"}'
+mcp window_screenshot '{"window": "Parts Bin (QML)"}'
 ```
 
 ![The first draft: the same rows, no header, no red rows, no status bar](images/widgets-to-qml-02-draft.png)
@@ -491,7 +491,7 @@ then trust the library. `sonde trust` finds it the way the application
 does, from the directory it runs in:
 
 ```bash
-cd examples/parts-bin && python3 ../../tools/sonde trust --all && cd ../..
+cd examples/parts-bin && ../../build/sonde trust --all && cd ../..
 ```
 
 ```
@@ -501,7 +501,7 @@ trusted /Users/you/sonde/examples/parts-bin/.sonde/qml/components/PartColumns.qm
 
 ```bash
 mcp ui_open '{"template": "parts-bin", "acceptFocus": true}'
-mcp screenshot '{"window": "parts-bin"}'
+mcp window_screenshot '{"window": "parts-bin"}'
 ```
 
 ![The finished port: header, red rows and a status bar, like the original](images/widgets-to-qml-03-port.png)
@@ -553,7 +553,7 @@ current backend get us?".
 ## Cleaning up
 
 ```bash
-cd examples/parts-bin && python3 ../../tools/sonde stop && cd ../..
+cd examples/parts-bin && ../../build/sonde stop && cd ../..
 ```
 
 If you moved the finished port out of the way in [Set up](#set-up), put it
