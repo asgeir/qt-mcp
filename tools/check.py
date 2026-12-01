@@ -197,7 +197,20 @@ def build():
 def unit_tests():
     start = step("unit tests (ctest)")
     jobs = str(os.cpu_count() or 4)
-    return done(start, run(["ctest", "--test-dir", str(build_dir()), "-j", jobs, "--output-on-failure"], tail=60))
+    command = ["ctest", "--test-dir", str(build_dir()), "--output-on-failure"]
+    result = subprocess.run([*command, "-j", jobs], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode == 0:
+        return done(start)
+    # The failures' output is spread through the parallel run's: run only the failed
+    # tests again, one at a time, so their output is together (and, if they pass now,
+    # it shows they are flaky; the step still fails).
+    failed = [line.strip() for line in result.stdout.splitlines() if line.strip().endswith("(Failed)")]
+    rerun = subprocess.run([*command, "--rerun-failed"], cwd=ROOT, capture_output=True, text=True)
+    verdict = ("They failed again." if rerun.returncode != 0
+               else "They passed when run again on their own: they are flaky.")
+    show_failure(["Failed:", *failed, verdict, "", "Run again:",
+                  *(rerun.stdout + rerun.stderr).splitlines()[-80:]])
+    return done(start, False)
 
 
 def smoke_test(threaded=False):

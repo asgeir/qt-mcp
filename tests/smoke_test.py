@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -21,6 +22,25 @@ BUILD = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") el
 SHOT = sys.argv[sys.argv.index("--screenshot") + 1] if "--screenshot" in sys.argv else None
 PORT = 18765 + os.getpid() % 1000
 LOCAL = f"qtmcp-smoke-{os.getpid()}"
+
+
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def program(path):
+    """Absolute path of a program in the build directory (with .exe on Windows)."""
+    return os.path.abspath(os.path.join(BUILD, path)) + EXE
+
+
+def local_listening(name):
+    """Whether something listens on QLocalServer name: a named pipe on Windows, a socket
+    file in the temporary directory elsewhere."""
+    if os.name == "nt":
+        return os.path.exists("\\\\.\\pipe\\" + name)
+    import socket
+    with socket.socket(socket.AF_UNIX) as probe:
+        return probe.connect_ex(os.path.join(tempfile.gettempdir(), name)) == 0
+
 
 failures = 0
 
@@ -117,7 +137,7 @@ def main():
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.pop("QTMCP_HTTP", None)
     env.pop("QTMCP_LOCAL", None)
-    demo = subprocess.Popen([os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"),
+    demo = subprocess.Popen([program("examples/widgets/qtmcp-widgets-demo"),
                              "--port", str(PORT), "--local", LOCAL],
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -299,7 +319,7 @@ def run_http():
 def run_bridge():
     print("Local socket via qtmcp-bridge")
     # --wait is a flag; it must not swallow the socket name.
-    bridge = subprocess.Popen([os.path.join(BUILD, "tools/bridge/qtmcp-bridge"), "--wait", LOCAL],
+    bridge = subprocess.Popen([program("tools/bridge/qtmcp-bridge"), "--wait", LOCAL],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def rpc(msg):
@@ -325,7 +345,7 @@ def run_bridge():
              json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
              json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
              json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})]
-    piped = subprocess.run([os.path.join(BUILD, "tools/bridge/qtmcp-bridge"), LOCAL],
+    piped = subprocess.run([program("tools/bridge/qtmcp-bridge"), LOCAL],
                            input=("\n".join(lines) + "\n").encode(), capture_output=True, timeout=30)
     answered = {json.loads(l).get("id") for l in piped.stdout.decode().splitlines() if l.strip()}
     check(piped.returncode == 0 and answered == {1, 2, 3},
@@ -337,13 +357,13 @@ def run_reconnect(env):
     print("qtmcp-bridge --reconnect")
     import queue
     local = LOCAL + "-reconnect"
-    program = [os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"), "--local", local]
+    demo_command = [program("examples/widgets/qtmcp-widgets-demo"), "--local", local]
 
     def start_demo():
-        return subprocess.Popen(program, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return subprocess.Popen(demo_command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     demo = start_demo()
-    bridge = subprocess.Popen([os.path.join(BUILD, "tools/bridge/qtmcp-bridge"), "--reconnect", "--hold", "2", local],
+    bridge = subprocess.Popen([program("tools/bridge/qtmcp-bridge"), "--reconnect", "--hold", "2", local],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     lines = queue.Queue()
     threading.Thread(target=lambda: [lines.put(json.loads(l)) for l in bridge.stdout], daemon=True).start()
@@ -432,7 +452,7 @@ def run_launcher():
     port = PORT + 1
     local = LOCAL + "-run"
     with tempfile.TemporaryDirectory() as work:
-        config = {"run": [os.path.abspath(os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"))],
+        config = {"run": [program("examples/widgets/qtmcp-widgets-demo")],
                   "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": local, "http": port}
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump(config, f)
@@ -471,13 +491,8 @@ def run_launcher():
                                      env=dict(env, QT_QPA_PLATFORM="offscreen"),
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
-                import socket
-                path = os.path.join(tempfile.gettempdir(), local)
                 deadline = time.time() + 15
-                while time.time() < deadline:
-                    with socket.socket(socket.AF_UNIX) as probe:
-                        if probe.connect_ex(path) == 0:
-                            break
+                while time.time() < deadline and not local_listening(local):
                     time.sleep(0.1)
                 status, out = run("start", "--no-build")
                 check(status == 1 and "already listening" in out, "refuses to start when the name is taken")
@@ -501,7 +516,7 @@ def run_templates():
         with open(os.path.join(library, "hello.qml"), "w") as f:
             f.write("// qtmcp-template\n// description: Says hello.\nimport QtQuick\n"
                     "Window { width: 120; height: 40; Text { objectName: 'greeting'; text: 'hello' } }\n")
-        config = {"run": [os.path.abspath(os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"))],
+        config = {"run": [program("examples/widgets/qtmcp-widgets-demo")],
                   "env": {"QT_QPA_PLATFORM": "offscreen"}, "local": LOCAL + "-templates", "http": port}
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump(config, f)
@@ -543,11 +558,11 @@ def run_instances():
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     launcher = [sys.executable, os.path.join(root, "tools/qtmcp-run")]
-    demo = os.path.abspath(os.path.join(BUILD, "examples/widgets/qtmcp-widgets-demo"))
+    demo = program("examples/widgets/qtmcp-widgets-demo")
     with tempfile.TemporaryDirectory() as work:
         config = {"run": [demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
                   "local": f"qtmcp-smoke-{os.getpid()}-{{instance}}", "http": "{instance:21000-21999}",
-                  "bridge": os.path.abspath(os.path.join(BUILD, "tools/bridge/qtmcp-bridge"))}
+                  "bridge": program("tools/bridge/qtmcp-bridge")}
         with open(os.path.join(work, ".qtmcp-run.json"), "w") as f:
             json.dump(config, f)
         env = {k: v for k, v in os.environ.items() if k not in ("QTMCP_URL", "QTMCP_HTTP", "QTMCP_LOCAL")}
@@ -624,19 +639,16 @@ def run_instances():
             # The endpoint taken: by this checkout's build, then by another build.
             run("stop")
             for name, exe, expect in (("this checkout's build", demo, ": this checkout's build, already running"),
-                                      ("another build", os.path.join(work, "other-demo"), "other-demo (pid")):
+                                      ("another build", os.path.join(work, "other-demo" + EXE), "other-demo" + EXE + " (pid")):
                 if exe != demo:
                     shutil.copy2(demo, exe)
                 other = subprocess.Popen([exe], env=dict(env, QT_QPA_PLATFORM="offscreen", QTMCP_LOCAL=fields["local"]),
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 try:
-                    import socket
-                    path = os.path.join(tempfile.gettempdir(), fields["local"])
                     deadline = time.time() + 15
                     listening = False
                     while time.time() < deadline and not listening and other.poll() is None:
-                        with socket.socket(socket.AF_UNIX) as probe:
-                            listening = probe.connect_ex(path) == 0
+                        listening = local_listening(fields["local"])
                         time.sleep(0.1)
                     check(listening, f"{name} listens on the checkout's socket")
                     status, out = run("start", "--no-build")
@@ -689,7 +701,7 @@ def run_instance_details(root, launcher, demo):
             check(fields_of(out).get("instance") == key, f"the disk's spelling of the path counts: {out.strip()}")
 
         # mcpcall.py refuses a URL from endpoint.json that another build holds.
-        other = os.path.join(work, "other-demo")
+        other = os.path.join(work, "other-demo" + EXE)
         shutil.copy2(demo, other)
         port = PORT + 7
         proc = subprocess.Popen([other], env=dict(env, QT_QPA_PLATFORM="offscreen", QTMCP_HTTP=str(port)),
@@ -704,7 +716,10 @@ def run_instance_details(root, launcher, demo):
             proc.terminate()
             proc.wait(5)
 
-    # An application bundle is run, and hashed, as the binary inside it.
+    # An application bundle is run, and hashed, as the binary inside it. (Bundles are a macOS
+    # thing; qtmcp-run handles them the same way on Linux, so that is checked too.)
+    if os.name == "nt":
+        return
     with tempfile.TemporaryDirectory() as work:
         import plistlib
         macos = os.path.join(work, "Fake.app", "Contents", "MacOS")

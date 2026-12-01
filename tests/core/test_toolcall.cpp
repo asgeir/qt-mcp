@@ -144,8 +144,10 @@ TEST_F(ToolCallTest, ClientCancellationSuppressesResponse)
     pending.onCancelled([&] { ++cancelled; });
 
     c.notify(QStringLiteral("notifications/cancelled"), { { QStringLiteral("requestId"), id } });
-    ASSERT_TRUE(waitUntil([&] { return pending.isCancelled(); }));
-    EXPECT_EQ(cancelled, 1);
+    // With QTMCP_THREADED=1 the call is marked cancelled on the worker thread, and the
+    // handler is posted to this one: wait for the handler, not only the flag.
+    ASSERT_TRUE(waitUntil([&] { return cancelled == 1; }));
+    EXPECT_TRUE(pending.isCancelled());
     EXPECT_TRUE(pending.isFinished());
     EXPECT_TRUE(c.waitForResponse(id, 300).isEmpty());
 
