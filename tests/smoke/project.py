@@ -41,7 +41,7 @@ def run_launcher(cpp=False):
 
         try:
             status, out = run("start")
-            check(status == 0 and "ready:" in out, f"start waits until ready: {out.strip().splitlines()[-1:]}")
+            check(status == 0 and "ready:" in out, f"start waits until ready (status {status}): {out.strip()[-500:]}")
             status, out = run("app_info", tool=True)
             check(status == 0 and "sonde-widgets-demo" in out, "sonde talks to it")
             status, out = run("list", tool=True)
@@ -55,11 +55,12 @@ def run_launcher(cpp=False):
             if not cpp:
                 compare_tool_commands(work, env)
             status, out = run("restart")
-            check(status == 0 and "ready:" in out, "restart")
+            check(status == 0 and "ready:" in out, f"restart (status {status}): {out.strip()[-500:]}")
             status, out = run("app_info", tool=True)
-            check(status == 0 and "sonde-widgets-demo" in out, "sonde carries on after the restart")
+            check(status == 0 and "sonde-widgets-demo" in out,
+                  f"sonde carries on after the restart (status {status}): {out.strip()[:300]}")
             status, out = run("status")
-            check(status == 0 and "running, pid" in out, "status")
+            check(status == 0 and "running, pid" in out, f"status (status {status}): {out.strip()}")
             if cpp:
                 # Each reads the other's pid file: the pid, and when that process started.
                 both_sondes(work, env, "status", what="status, of what the C++ one started")

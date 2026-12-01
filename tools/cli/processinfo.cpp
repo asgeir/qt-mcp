@@ -22,9 +22,10 @@
 #    include <QtCore/QFile>
 #    include <unistd.h>
 #  elif defined(Q_OS_MACOS)
-#    include <libproc.h>
 #    include <sys/proc.h>
-#    include <sys/proc_info.h>
+#    include <sys/sysctl.h>
+
+#    include <array>
 #  else
 #    include <QtCore/QProcess>
 #  endif
@@ -120,15 +121,20 @@ std::optional<ProcessInfo> info(qint64 pid)
 
 #elif defined(Q_OS_MACOS)
 
-/// @brief Process @p pid's state and start, from proc_pidinfo().
+/// @brief Process @p pid's state and start, from sysctl(KERN_PROC), as ps reads them. Not
+///        proc_pidinfo(): that fails while a process exits, which can take long enough for a
+///        multi-threaded application that it still holds its sockets (design 0030).
 std::optional<ProcessInfo> info(qint64 pid)
 {
-    proc_bsdinfo bsd{ };
-    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &bsd, PROC_PIDTBSDINFO_SIZE)
-        != PROC_PIDTBSDINFO_SIZE) {
+    std::array<int, 4> mib{ CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid) };
+    kinfo_proc process{ };
+    size_t size = sizeof(process);
+    if (sysctl(mib.data(), static_cast<u_int>(mib.size()), &process, &size, nullptr, 0) != 0
+        || size == 0) {
         return std::nullopt;
     }
-    return ProcessInfo{ lstart(static_cast<qint64>(bsd.pbi_start_tvsec)), bsd.pbi_status == SZOMB };
+    return ProcessInfo{ lstart(static_cast<qint64>(process.kp_proc.p_starttime.tv_sec)),
+                        process.kp_proc.p_stat == SZOMB };
 }
 
 #else
@@ -167,9 +173,14 @@ bool processAlive(qint64 pid)
     // Not there, or another user's process: either way not ours.
     if (::kill(static_cast<pid_t>(pid), 0) != 0)
         return false;
-#endif
+    // It exists: gone only once it is a zombie, which has closed its files and sockets. If
+    // its state can't be read (it may be exiting), it isn't gone yet.
+    const auto found = info(pid);
+    return !found || !found->zombie;
+#else
     const auto found = info(pid);
     return found && !found->zombie;
+#endif
 }
 
 } // namespace Sonde::Cli
