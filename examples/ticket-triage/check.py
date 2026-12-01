@@ -78,7 +78,7 @@ class StdioClient:
 
 
 def check_ticket_server(work):
-    print("ticket server")
+    print("ticket server", flush=True)
     store, files = os.path.join(work, "store"), os.path.join(work, "files")
     os.makedirs(files)
     shot = os.path.join(files, "shot.png")
@@ -127,7 +127,10 @@ class Chores:
     """Chores started by `sonde start` in a project of its own, with a fresh chores file."""
 
     def __init__(self, work, executable):
-        self.root = os.path.join(work, "project")
+        # As realpath() spells it, as the application does: on Windows, a temporary
+        # directory's path may have 8.3 short names in it, and sonde would wait for an
+        # application in a directory of another name (as in tests/smoke/common.py).
+        self.root = os.path.join(os.path.realpath(work), "project")
         os.makedirs(os.path.join(self.root, ".sonde"))
         config = {"run": [executable, "--file", "chores.json"],
                   "env": {"QT_QPA_PLATFORM": "offscreen"},
@@ -137,7 +140,7 @@ class Chores:
         self.restart()
 
     def sonde(self, *args):
-        result = subprocess.run([SONDE, *args], cwd=self.root, capture_output=True, text=True)
+        result = subprocess.run([SONDE, *args], cwd=self.root, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
             raise RuntimeError(f"sonde {' '.join(args)} failed:\n{result.stdout}{result.stderr}")
         return result.stdout
@@ -231,7 +234,7 @@ def ch3(app):
 
 
 def check_bugs(work, executable):
-    print("planted bugs (each must still reproduce)")
+    print("planted bugs (each must still reproduce)", flush=True)
     for repro in (ch1, ch2, ch3):
         ticket = repro.__name__.upper().replace("CH", "CH-")
         app = Chores(os.path.join(work, ticket), executable)
@@ -257,7 +260,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ticket-triage-") as work:
         check_ticket_server(work)
         if options.chores_tests:
-            print("Chores' tests")
+            print("Chores' tests", flush=True)
             result = subprocess.run([options.chores_tests], capture_output=True, text=True)
             check(result.returncode == 0, "they pass" if result.returncode == 0 else
                   f"they fail:\n{result.stdout}{result.stderr}")
