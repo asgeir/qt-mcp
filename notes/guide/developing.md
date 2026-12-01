@@ -142,7 +142,8 @@ hooks.
   website, <https://asgeir.github.io/sonde/>, when a release is published: the
   README, the guides, the walkthroughs and the changelog (laid out for Jekyll
   by `tools/site.py`), and the API reference under `api/`. The design
-  documents stay on GitHub. Both can also
+  documents stay on GitHub. A push that changes the docs builds the site
+  without publishing it, as a check. Both can also
   be run by hand from the Actions tab.
 - **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
   Doxygen when CMake didn't find them, and the Docker test skips without

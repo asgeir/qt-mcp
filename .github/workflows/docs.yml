@@ -1,14 +1,22 @@
 # The documentation website on GitHub Pages: the README, the guides and walkthroughs (Jekyll,
 # laid out by tools/site.py), and the API reference (Doxygen) under api/. Built for each
-# published release, and by hand (workflow_dispatch) for any branch or tag; only a release, or
-# master, is deployed. Pages uses "GitHub Actions" as its source, and its environment lets
-# master and v* tags deploy.
+# published release, and by hand (workflow_dispatch) for any branch or tag; only a release, or a
+# run by hand on master, is deployed. A push that changes the docs builds it, as a check. Pages
+# uses "GitHub Actions" as its source, and its environment lets master and v* tags deploy.
 name: Docs site
 
 on:
   release:
     types: [published]
   workflow_dispatch:
+  push:
+    paths:
+      - README.md
+      - CHANGELOG.md
+      - notes/**
+      - Doxyfile
+      - tools/site.py
+      - .github/workflows/docs.yml
 
 permissions:
   contents: read
@@ -69,7 +77,9 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name == 'release' || github.ref == 'refs/heads/master'
+    if: >-
+      github.event_name == 'release'
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
