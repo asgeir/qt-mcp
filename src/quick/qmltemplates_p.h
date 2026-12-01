@@ -63,7 +63,6 @@ struct Header
     QString description; ///< One line, required.
     QList<ObjectSlot> objects; ///< The objects it expects.
     QString writtenFor; ///< The application it was written for, if given.
-    bool oldMarker = false; ///< Starts with `// qtmcp-template`, read until 0.6 (design 0026).
 };
 
 /// @brief Reads the header at the top of @p qml.
@@ -85,8 +84,6 @@ struct Locations
     QString projectFoundBy; ///< How the project library was found, for the reply.
     QString user; ///< The user library's directory (may not exist yet).
     QString trustFile; ///< The trust store's file (may not exist yet).
-    QString configNote; ///< Set when the old configuration directory is in use (design 0026).
-    QString projectNote; ///< Set when the project library has its old name (design 0028).
 
     /// @brief The directory of @p library (empty for a project library that wasn't found).
     QString directory(Library library) const

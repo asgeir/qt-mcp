@@ -289,14 +289,3 @@ TEST_F(QmlWindowTest, EventSourcesAddedLaterReachTheQml)
             },
             10000));
 }
-
-TEST_F(QmlWindowTest, TheOldNameOfTheBridgeStillWorks)
-{
-    // Design 0026: `qtmcp` is `sonde` until 0.6, with a warning in the reply.
-    const QJsonObject r = open(QStringLiteral(
-            "import QtQuick\nItem { objectName: 'oldName'; property bool same: qtmcp === sonde }"));
-    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
-    EXPECT_TRUE(child(windowOf(r), "oldName")->property("same").toBool());
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("the old name of `sonde`")))
-            << resultText(r).toStdString();
-}

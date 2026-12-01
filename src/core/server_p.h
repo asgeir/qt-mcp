@@ -211,7 +211,6 @@ public:
     std::weak_ptr<Session> session; ///< Calling session (may be gone).
     QString sessionId; ///< Id of the calling session.
     QString toolName; ///< Called tool.
-    QString renamedFrom; ///< The old name it was called by (design 0027), or empty.
     QJsonObject arguments; ///< Call arguments.
     QJsonValue requestId; ///< JSON-RPC request id.
     QString requestKey; ///< requestId serialized, for lookups.

@@ -10,8 +10,6 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
-#include <QtCore/QJsonDocument>
-
 #include <gtest/gtest.h>
 
 using namespace Sonde;
@@ -156,27 +154,14 @@ TEST_F(EventsTest, EmptyBufferRead)
     EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), 0);
 }
 
-TEST_F(EventsTest, OldToolNamesStillWorkButAreNotListed)
+TEST_F(EventsTest, NamesFromBeforeTheRenameAreUnknown)
 {
-    // Design 0027: events_read is event_read now; the old name works until 0.6, with a note.
-    const QJsonObject r = client->callTool(QStringLiteral("events_read"));
-    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
-    EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
-                      .toObject()
-                      .value(QStringLiteral("count"))
-                      .toInt(),
-              0);
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral(
-            "`events_read` is now `event_read`; the old name works until Sonde 0.6")))
-            << resultText(r).toStdString();
+    // Design 0027: the names before 0.5 were accepted in 0.5 only.
+    const QJsonObject r =
+            client->request(QStringLiteral("tools/call"),
+                            { { QStringLiteral("name"), QStringLiteral("events_read") } });
+    EXPECT_TRUE(r.contains(QStringLiteral("error")));
     EXPECT_FALSE(server.hasTool(QStringLiteral("events_read")));
-    const QString listed = QString::fromUtf8(
-            QJsonDocument(client->request(QStringLiteral("tools/list"))).toJson());
-    EXPECT_FALSE(listed.contains(QStringLiteral("\"events_read\"")));
-    // A name that was never a tool is still unknown.
-    EXPECT_TRUE(client->request(QStringLiteral("tools/call"),
-                                { { QStringLiteral("name"), QStringLiteral("no_such_tool") } })
-                        .contains(QStringLiteral("error")));
 }
 
 TEST_F(EventsTest, CapacityTrimsOldEvents)

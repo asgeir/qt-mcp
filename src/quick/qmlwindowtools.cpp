@@ -212,10 +212,6 @@ QString listLine(const LibraryFile &f)
         line += QStringLiteral(" Objects: ") + objects.join(QStringLiteral("; ")) + u'.';
     if (!f.header->writtenFor.isEmpty())
         line += QStringLiteral(" Written for %1.").arg(f.header->writtenFor);
-    if (f.header->oldMarker) {
-        line += QStringLiteral(" Its first line is the old '// qtmcp-template', read until Sonde "
-                               "0.6: change it to '// sonde-template'.");
-    }
     return line;
 }
 
@@ -437,15 +433,6 @@ public:
                                 { QStringLiteral("trustFile"), where.trustFile },
                                 { QStringLiteral("templates"), templatesJson },
                                 { QStringLiteral("components"), componentsJson } };
-        QJsonArray notes;
-        for (const QString &note : { where.configNote, where.projectNote }) {
-            if (!note.isEmpty()) {
-                text += QStringLiteral("\n\nNote: ") + note;
-                notes.append(note);
-            }
-        }
-        if (!notes.isEmpty())
-            structured.insert(QStringLiteral("notes"), notes);
         return ToolResult::text(text).setStructuredContent(structured);
     }
 
@@ -723,7 +710,7 @@ private:
         for (auto it = objects.begin(); it != objects.end(); ++it) {
             if (!isObjectName(it.key())) {
                 *error = QStringLiteral("'%1' can't be a name in QML: use a lower-case identifier "
-                                        "other than 'sonde' and 'qtmcp'")
+                                        "other than 'sonde'")
                                  .arg(it.key());
                 return std::nullopt;
             }
@@ -798,21 +785,8 @@ private:
         m_bridge->follow(m_server->eventSources());
         m_followTimer.start();
         w.context->setContextProperty(QStringLiteral("sonde"), m_bridge);
-        // Its name before the rename to Sonde, until 0.6 (design 0026).
-        w.context->setContextProperty(QStringLiteral("qtmcp"), m_bridge);
 
         QStringList warnings;
-        static const QRegularExpression oldName(QStringLiteral("\\bqtmcp\\b"));
-        QString text = source.text;
-        if (text.isNull() && source.url.isLocalFile()) {
-            QFile file(source.url.toLocalFile());
-            if (file.open(QIODevice::ReadOnly))
-                text = QString::fromUtf8(file.readAll());
-        }
-        if (oldName.match(text).hasMatch()) {
-            warnings << QStringLiteral("this QML uses `qtmcp`, the old name of `sonde`, which "
-                                       "works until Sonde 0.6: write `sonde`");
-        }
         const auto collect = connect(
                 engine(), &QQmlEngine::warnings, this,
                 [&warnings](const QList<QQmlError> &list) { warnings << errorLines(list); });

@@ -1,10 +1,8 @@
 /// @file server.cpp
 /// @brief Server, ServerPrivate dispatch, JSON-RPC helpers and ToolCall.
 
-#include "environment_p.h"
 #include "instance_p.h"
 #include "server_p.h"
-#include "toolrenames_p.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonDocument>
@@ -238,14 +236,7 @@ bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
     // The bookkeeping and the reply belong to the server's thread: done right
     // away when finishing there (as always), posted when a handler finishes
     // from another thread.
-    ToolResult delivered = result;
-    if (!renamedFrom.isEmpty()) {
-        delivered.addText(
-                QStringLiteral("Note: `%1` is now `%2`; the old name works until Sonde 0.6.")
-                        .arg(renamedFrom, toolName));
-    }
-    const QJsonObject response =
-            send ? JsonRpc::result(requestId, delivered.toJson()) : QJsonObject();
+    const QJsonObject response = send ? JsonRpc::result(requestId, result.toJson()) : QJsonObject();
     if (link) {
         link->run([weak = session, key = requestKey, deliver = std::move(deliver), send, response] {
             if (const auto s = weak.lock())
@@ -355,7 +346,7 @@ void ToolCall::onCancelled(std::function<void()> callback) const
 ServerPrivate::ServerPrivate(Server *server)
     : q(server), homeLink(std::make_shared<HomeLink>(server)), ioLink(homeLink)
 {
-    if (Environment::intValue("SONDE_THREADED") != 0)
+    if (qEnvironmentVariableIntValue("SONDE_THREADED") != 0)
         threading = ServerThreading::WorkerThread;
     name = QCoreApplication::applicationName();
     if (name.isEmpty())
@@ -793,17 +784,9 @@ QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject 
 void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue &id,
                                     const QJsonObject &params, const ReplyFunction &reply) const
 {
-    QString toolName = params.value(QStringLiteral("name")).toString();
+    const QString toolName = params.value(QStringLiteral("name")).toString();
     const auto c = currentCatalog();
-    auto it = c->tools.constFind(toolName);
-    QString renamedFrom;
-    if (it == c->tools.cend()) {
-        // A name from before Sonde 0.5, still accepted, unlisted, until 0.6 (design 0027).
-        if (const QStringView renamed = renamedTool(toolName); !renamed.isEmpty()) {
-            renamedFrom = std::exchange(toolName, renamed.toString());
-            it = c->tools.constFind(toolName);
-        }
-    }
+    const auto it = c->tools.constFind(toolName);
     if (it == c->tools.cend()) {
         reply(JsonRpc::error(id, JsonRpc::InvalidParams,
                              QStringLiteral("Unknown tool: %1").arg(toolName)));
@@ -846,7 +829,6 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->session = session;
     call->sessionId = session->id;
     call->toolName = toolName;
-    call->renamedFrom = std::move(renamedFrom);
     call->arguments = args;
     call->requestId = id;
     call->requestKey = requestKey(id);
@@ -1191,16 +1173,16 @@ std::optional<HttpSetting> httpSetting(const QString &value)
 bool Server::listenFromEnvironment()
 {
     bool any = false;
-    const QString http = Environment::string("SONDE_HTTP").trimmed();
+    const QString http = qEnvironmentVariable("SONDE_HTTP").trimmed();
     if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http);
         setting && listenHttp(setting->host, setting->port)) {
-        if (const QString token = Environment::string("SONDE_TOKEN"); !token.isEmpty())
+        if (const QString token = qEnvironmentVariable("SONDE_TOKEN"); !token.isEmpty())
             setHttpAuthToken(token);
         any = true;
     }
 
     // {instance} gives each checkout an endpoint of its own (design 0018).
-    const QString local = Instance::expandLocal(Environment::string("SONDE_LOCAL").trimmed());
+    const QString local = Instance::expandLocal(qEnvironmentVariable("SONDE_LOCAL").trimmed());
     if (!local.isEmpty() && listenLocal(local))
         any = true;
 

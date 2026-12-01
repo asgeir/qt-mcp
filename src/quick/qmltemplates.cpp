@@ -1,7 +1,6 @@
 /// @file qmltemplates.cpp
 /// @brief The QML template libraries, their headers, and the trust store (design 0023).
 
-#include "environment_p.h"
 #include "instance_p.h"
 #include "qmltemplates_p.h"
 
@@ -82,8 +81,6 @@ namespace {
 
 /// @brief The first line of every template.
 constexpr QStringView kMarker = u"// sonde-template";
-/// @brief The marker before the rename to Sonde, read until 0.6 (design 0026).
-constexpr QStringView kOldMarker = u"// qtmcp-template";
 /// @brief Longest template or component name.
 constexpr qsizetype kMaxNameLength = 64;
 /// @brief The "where" of a grant that applies in every checkout.
@@ -92,11 +89,7 @@ constexpr QStringView kEverywhere = u"everywhere";
 /// @brief Sonde's configuration directory: `$XDG_CONFIG_HOME/sonde` if that is set to an
 ///        absolute path (on every platform), otherwise `~/.config/sonde` (Linux and macOS
 ///        alike) or `%LOCALAPPDATA%/sonde` (Windows).
-///
-/// Until 0.6 (design 0026): if that doesn't exist and the old `qtmcp` directory beside it
-/// does, the old one, with @p note saying so. It is never moved: it holds the user's trust
-/// decisions.
-QString configDirectory(QString *note)
+QString configDirectory()
 {
     const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
     QString base;
@@ -109,15 +102,7 @@ QString configDirectory(QString *note)
         base = QDir::homePath() + QStringLiteral("/.config");
 #endif
     }
-    QString current = QDir::cleanPath(base + QStringLiteral("/sonde"));
-    QString old = QDir::cleanPath(base + QStringLiteral("/qtmcp"));
-    if (!QFileInfo::exists(current) && QFileInfo(old).isDir()) {
-        *note = QStringLiteral("using the old configuration directory %1, until Sonde 0.6: rename "
-                               "it to %2 to keep its templates and trust decisions")
-                        .arg(old, current);
-        return old;
-    }
-    return current;
+    return QDir::cleanPath(base + QStringLiteral("/sonde"));
 }
 
 /// @brief @p path made canonical if it exists, otherwise only absolute and clean.
@@ -155,7 +140,7 @@ bool parseObjectSlot(const QString &value, ObjectSlot *slot, QString *error)
         slot->name.chop(1);
     if (!isObjectName(slot->name)) {
         *error = QStringLiteral("'%1' can't be an object's name: use a lower-case identifier "
-                                "other than 'sonde' and 'qtmcp'")
+                                "other than 'sonde'")
                          .arg(slot->name);
         return false;
     }
@@ -232,7 +217,7 @@ std::optional<Header> parseHeader(const QString &qml, QString *error)
     const QStringList lines = qml.split(QLatin1Char('\n'));
     const QStringView first =
             lines.isEmpty() ? QStringView() : QStringView(lines.first()).trimmed();
-    if (first != kMarker && first != kOldMarker) {
+    if (first != kMarker) {
         *error = QStringLiteral("A template starts with the line '// sonde-template', then "
                                 "'// description: <one line>', then optionally '// object: "
                                 "<name> = <object spec>' lines (name? for an optional one) "
@@ -240,7 +225,6 @@ std::optional<Header> parseHeader(const QString &qml, QString *error)
         return std::nullopt;
     }
     Header header;
-    header.oldMarker = first == kOldMarker;
     for (qsizetype i = 1; i < lines.size(); ++i) {
         const QString line = lines.at(i).trimmed();
         if (!line.startsWith(QLatin1StringView("//")))
@@ -281,9 +265,8 @@ bool isComponentName(const QString &name)
 bool isObjectName(const QString &name)
 {
     static const QRegularExpression pattern(QStringLiteral("^[a-z_][A-Za-z0-9_]*$"));
-    // Both are names the window gives its bridge object (qtmcp until 0.6, design 0026).
-    return name != QLatin1StringView("sonde") && name != QLatin1StringView("qtmcp")
-            && pattern.match(name).hasMatch();
+    // `sonde` is the name the window gives its bridge object.
+    return name != QLatin1StringView("sonde") && pattern.match(name).hasMatch();
 }
 
 QString Locations::scopeKey() const
@@ -295,13 +278,13 @@ QString Locations::scopeKey() const
 Locations locate()
 {
     Locations where;
-    const QString config = configDirectory(&where.configNote);
+    const QString config = configDirectory();
     where.user = config + QStringLiteral("/qml");
-    const QString trustFile = Environment::string("SONDE_TRUST_FILE");
+    const QString trustFile = qEnvironmentVariable("SONDE_TRUST_FILE");
     where.trustFile = trustFile.isEmpty() ? config + QStringLiteral("/trust.json")
                                           : QDir::cleanPath(QDir(trustFile).absolutePath());
 
-    const QString explicitLibrary = Environment::string("SONDE_QML_LIBRARY");
+    const QString explicitLibrary = qEnvironmentVariable("SONDE_QML_LIBRARY");
     if (!explicitLibrary.isEmpty()) {
         where.project = canonicalOrClean(explicitLibrary);
         where.checkoutRoot = where.project;
@@ -313,41 +296,22 @@ Locations locate()
         { QCoreApplication::applicationDirPath(), QStringLiteral("above the executable") },
         { QDir::currentPath(), QStringLiteral("above the working directory") },
     };
-    // An existing library first (the old .qtmcp/qml until 0.6, design 0028), then the
-    // checkout's root, where a new library goes.
-    struct Search
-    {
-        std::function<bool(const QDir &)> matches; ///< Whether a directory is the one.
-        QString library; ///< The library, relative to that directory.
-        bool old; ///< Whether that is the name before 0.5.
+    // An existing library first, then the checkout's root, where a new library goes.
+    const auto hasLibrary = [](const QDir &d) {
+        return QFileInfo(d.filePath(QStringLiteral(".sonde/qml"))).isDir();
     };
-    const QList<Search> searches{
-        { [](const QDir &d) { return QFileInfo(d.filePath(QStringLiteral(".sonde/qml"))).isDir(); },
-          QStringLiteral("/.sonde/qml"), false },
-        { [](const QDir &d) { return QFileInfo(d.filePath(QStringLiteral(".qtmcp/qml"))).isDir(); },
-          QStringLiteral("/.qtmcp/qml"), true },
-        { [](const QDir &d) {
-             return d.exists(QStringLiteral(".sonde")) || d.exists(QStringLiteral(".git"))
-                     || d.exists(QStringLiteral(".qtmcp"))
-                     || d.exists(QStringLiteral(".qtmcp-run.json"));
-         },
-          QStringLiteral("/.sonde/qml"), false },
+    const auto isCheckout = [](const QDir &d) {
+        return d.exists(QStringLiteral(".sonde")) || d.exists(QStringLiteral(".git"));
     };
-    for (const Search &search : searches) {
+    for (const auto &matches : { std::function<bool(const QDir &)>(hasLibrary),
+                                 std::function<bool(const QDir &)>(isCheckout) }) {
         for (const auto &[start, how] : starts) {
-            const QString root = searchUp(start, search.matches);
+            const QString root = searchUp(start, matches);
             if (root.isEmpty())
                 continue;
             where.checkoutRoot = canonicalOrClean(root);
-            where.project = where.checkoutRoot + search.library;
+            where.project = where.checkoutRoot + QStringLiteral("/.sonde/qml");
             where.projectFoundBy = how;
-            if (search.old) {
-                where.projectNote =
-                        QStringLiteral("the project library %1 has its name from before Sonde "
-                                       "0.5, read until 0.6: run `sonde migrate` to move it to "
-                                       ".sonde/qml")
-                                .arg(where.project);
-            }
             return where;
         }
     }
