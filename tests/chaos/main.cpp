@@ -424,6 +424,7 @@ private:
         return m_main;
     }
 
+    /// @brief Adds a button, line edit or label to a container.
     QString addWidget()
     {
         QWidget *parent = container();
@@ -448,6 +449,7 @@ private:
         return QStringLiteral("add widget %1").arg(w->objectName());
     }
 
+    /// @brief Deletes a widget, at once or later.
     QString removeWidget()
     {
         if (m_widgets.isEmpty())
@@ -461,6 +463,7 @@ private:
         return QStringLiteral("remove widget %1").arg(name);
     }
 
+    /// @brief Moves a widget to another container.
     QString reparentWidget()
     {
         QWidget *parent = container();
@@ -472,6 +475,7 @@ private:
         return QStringLiteral("reparent widget %1").arg(w->objectName());
     }
 
+    /// @brief Shows or hides a widget.
     QString toggleVisible()
     {
         if (m_widgets.isEmpty())
@@ -481,12 +485,14 @@ private:
         return QStringLiteral("toggle %1").arg(w->objectName());
     }
 
+    /// @brief A model that still exists, or nullptr.
     QStandardItemModel *someModel()
     {
         m_models.removeIf([](const QPointer<QStandardItemModel> &m) { return m.isNull(); });
         return m_models.isEmpty() ? nullptr : m_random->pick(m_models).data();
     }
 
+    /// @brief Inserts rows into a model.
     QString addRows()
     {
         QStandardItemModel *m = someModel();
@@ -501,6 +507,7 @@ private:
         return QStringLiteral("add %1 rows at %2").arg(count).arg(at);
     }
 
+    /// @brief Removes rows from a model.
     QString removeRows()
     {
         QStandardItemModel *m = someModel();
@@ -512,6 +519,7 @@ private:
         return QStringLiteral("remove %1 rows at %2").arg(count).arg(at);
     }
 
+    /// @brief Clears a model.
     QString resetModel()
     {
         QStandardItemModel *m = someModel();
@@ -522,6 +530,7 @@ private:
         return QStringLiteral("reset a model");
     }
 
+    /// @brief Gives a view, or the Quick list, another model.
     QString swapModel()
     {
         QStandardItemModel *m = someModel();
@@ -537,6 +546,7 @@ private:
         return QStringLiteral("swap a view's model");
     }
 
+    /// @brief Adds a Qt Quick item under the root or another item.
     QString addQuickItem()
     {
         QQuickItem *root = m_quick ? m_quick->rootObject() : nullptr;
@@ -560,6 +570,7 @@ private:
         return QStringLiteral("add item %1").arg(item->objectName());
     }
 
+    /// @brief Deletes a Qt Quick item, later.
     QString removeQuickItem()
     {
         if (m_items.isEmpty())
@@ -570,6 +581,7 @@ private:
         return QStringLiteral("remove item %1").arg(name);
     }
 
+    /// @brief Opens a window, or closes or deletes one.
     QString window()
     {
         if (!m_windows.isEmpty() && m_random->chance(0.5)) {
@@ -591,6 +603,7 @@ private:
         return QStringLiteral("open window %1").arg(w->windowTitle());
     }
 
+    /// @brief Blocks the main thread for a moment.
     QString stall()
     {
         const int ms = m_random->between(20, 300);
@@ -639,6 +652,7 @@ public:
     }
 
 private:
+    /// @brief A value for argument @p name, as @p schema describes it.
     QJsonValue value(const QString &name, const QJsonObject &schema)
     {
         if (schema.contains(QStringLiteral("enum"))) {
@@ -671,6 +685,7 @@ private:
         return string(name);
     }
 
+    /// @brief An integer for argument @p name, in a range that keeps tools quick.
     QJsonValue integer(const QString &name)
     {
         if (name == QLatin1StringView("x") || name == QLatin1StringView("y")
@@ -687,6 +702,7 @@ private:
         return m_random->between(0, 20);
     }
 
+    /// @brief An object spec: an id seen in results, or a made-up one.
     QString object()
     {
         static const QStringList specs{
@@ -701,6 +717,7 @@ private:
         return m_random->pick(specs);
     }
 
+    /// @brief A string for argument @p name.
     QString string(const QString &name)
     {
         if (name == QLatin1StringView("object") || name == QLatin1StringView("root")
@@ -814,12 +831,14 @@ public:
     }
 
 private:
+    /// @brief Connects a new client.
     void connectClient()
     {
         m_clients.push_back(std::make_unique<Client>(m_name, &m_verdict, &m_clock));
         m_log.add(m_step, QStringLiteral("connect"));
     }
 
+    /// @brief A connected client (connecting one if none is).
     Client *someClient()
     {
         // partition, not remove_if: the clients that went are still read below.
@@ -895,6 +914,7 @@ private:
         }
     }
 
+    /// @brief Adds @p value to @p list, keeping the last 200.
     static void remember(QStringList *list, const QString &value)
     {
         if (list->contains(value))
