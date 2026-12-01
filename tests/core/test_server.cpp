@@ -671,15 +671,19 @@ TEST(ServerEnvironment, InstanceInTheEnvironment)
 TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
 {
     // Design 0019: with {instance}, a taken port means the next one, not a failure.
+    // ctest runs this test and its QTMCP_THREADED copy at the same time, with the same
+    // instance key: give each its own range, or they take each other's ports.
+    const QByteArray spec = qEnvironmentVariableIsSet("QTMCP_THREADED") ? "{instance:41010-41019}"
+                                                                        : "{instance:41000-41009}";
     QString error;
-    const auto range = Instance::portRange(QStringLiteral("{instance:41000-41009}"), &error);
+    const auto range = Instance::portRange(QString::fromLatin1(spec), &error);
     ASSERT_TRUE(range) << error.toStdString();
     QTcpServer holder;
     ASSERT_TRUE(holder.listen(QHostAddress::LocalHost, range->first));
     const quint16 next = range->first == range->high ? range->low : range->first + 1;
     EXPECT_EQ(Instance::freePort(QHostAddress::LocalHost, *range), next);
     {
-        const EnvGuard h("QTMCP_HTTP", "{instance:41000-41009}");
+        const EnvGuard h("QTMCP_HTTP", spec);
         const EnvGuard l("QTMCP_LOCAL", QByteArray());
         Server s;
         ASSERT_TRUE(s.listenFromEnvironment());

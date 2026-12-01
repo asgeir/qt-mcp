@@ -339,12 +339,52 @@ def tail(path, lines):
         return ""
 
 
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    _kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    _kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    _STILL_ACTIVE = 259
+
+    def _with_process(pid, query):
+        """query(handle) for process pid, or None if it can't be opened (gone, or not ours)."""
+        handle = _kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            return query(handle)
+        finally:
+            _kernel32.CloseHandle(handle)
+
+    def _windows_alive(pid):
+        def query(handle):
+            code = wintypes.DWORD()
+            return bool(_kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == _STILL_ACTIVE
+        return bool(_with_process(pid, query))
+
+    def _windows_start_time(pid):
+        def query(handle):
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if not _kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                return ""
+            return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+        return _with_process(pid, query) or ""
+
+
 def start_time(pid):
-    """When process pid started, as `ps` reports it, or "" if unknown (or not on a POSIX system).
+    """When process pid started (as `ps` reports it, or Windows' creation time), or "" if unknown.
 
     Recorded with the pid, so a pid reused by another process after a crash or a
     reboot is never taken for the application.
     """
+    if os.name == "nt":
+        return _windows_start_time(pid)
     if os.name != "posix":
         return ""
     result = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True)
@@ -374,6 +414,9 @@ def read_pid(paths):
 def alive(pid):
     if pid is None:
         return False
+    if os.name == "nt":
+        # Not os.kill(pid, 0): on Windows that is TerminateProcess, and kills it.
+        return _windows_alive(pid)
     try:
         os.kill(pid, 0)
     except (ProcessLookupError, PermissionError):
@@ -386,7 +429,12 @@ def alive(pid):
 
 
 def signal_group(pid, sig):
-    """Sends sig to the application's process group (POSIX) or the process; False if it is gone."""
+    """Sends sig to the application's process group (POSIX), or ends its process tree (Windows);
+    False if it is gone."""
+    if os.name == "nt":
+        # There are no signals: end the process and the ones it started (taskkill /T), at once.
+        result = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        return result.returncode == 0
     try:
         if os.name == "posix":
             os.killpg(pid, sig)  # the whole group: the app and anything it started
@@ -478,31 +526,48 @@ def app_info_over_http(port):
         return None
 
 
+def app_info_exchange(stream):
+    """Asks for app_info over a newline-delimited JSON-RPC stream; its structured result, or None."""
+    for message in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                     "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                "clientInfo": {"name": "qtmcp-run", "version": "1"}}},
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "app_info", "arguments": {}}}):
+        stream.write(json.dumps(message).encode() + b"\n")
+    stream.flush()
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        reply = json.loads(line)
+        if reply.get("id") == 2:
+            return structured(reply)
+
+
 def app_info_over_socket(name):
-    """app_info from the QtMcp server on local socket name, or None (and always None on Windows)."""
+    """app_info from the QtMcp server on local socket name (a named pipe on Windows), or None."""
     if os.name == "nt":
-        return None
+        # A pipe opened as a file has no timeout: ask from a thread, and give up after 3 s.
+        import threading
+        answer = []
+
+        def ask():
+            try:
+                with open(r"\\.\pipe" + "\\" + name, "r+b", buffering=0) as pipe:
+                    answer.append(app_info_exchange(pipe))
+            except (OSError, ValueError):
+                pass
+        thread = threading.Thread(target=ask, daemon=True)
+        thread.start()
+        thread.join(3)
+        return answer[0] if answer else None
     path = name if os.path.isabs(name) else os.path.join(tempfile.gettempdir(), name)
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(3)
             s.connect(path)
-            stream = s.makefile("rwb")
-            for message in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                             "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                                        "clientInfo": {"name": "qtmcp-run", "version": "1"}}},
-                            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                             "params": {"name": "app_info", "arguments": {}}}):
-                stream.write(json.dumps(message).encode() + b"\n")
-            stream.flush()
-            while True:
-                line = stream.readline()
-                if not line:
-                    return None
-                reply = json.loads(line)
-                if reply.get("id") == 2:
-                    return structured(reply)
+            return app_info_exchange(s.makefile("rwb"))
     except (OSError, ValueError):
         return None
 
