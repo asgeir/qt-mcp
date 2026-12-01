@@ -141,6 +141,13 @@ hooks.
 - **Why a job failed** is on the run's summary page: `check.py` also prints a
   failing step's output as an error annotation there. The full logs need a
   GitHub sign-in.
+- **Flaky tests warn, and don't fail.** When unit tests fail, `check.py` runs
+  the failed ones again on their own. If they pass, the step passes with a
+  "Flaky tests" warning (an annotation in CI) that names them. A test that
+  fails again fails the step. This applies to the hooks too. Fix a flaky test
+  when it shows up: it usually waits for something too briefly under load.
+- **The smoke test has a time limit** of 5 minutes, after which it is ended
+  with everything it started. In CI its output goes to the log as it runs.
 - **Not in CI:** coverage, the sanitizers and the fuzzers. Run them yourself
   when they apply, as below.
 - **Changing a tool version:** update `mise.toml` and the `env` block at the

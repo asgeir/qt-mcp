@@ -181,8 +181,9 @@ def instance_key_for(path):
 
 
 def canonical(path):
-    """path as QFileInfo::canonicalFilePath() gives it: absolute, links resolved, and on macOS
-    in the spelling the disk has, since a case-insensitive disk accepts any capitals."""
+    """path as QFileInfo::canonicalFilePath() gives it: absolute, links resolved, in the spelling
+    the disk has on macOS (a case-insensitive disk accepts any capitals), and with '/' as the
+    separator on Windows."""
     path = os.path.realpath(path)
     if sys.platform == "darwin" and os.path.exists(path):
         import fcntl
@@ -194,6 +195,9 @@ def canonical(path):
                 os.close(fd)
         except OSError:
             pass
+    if os.name == "nt":
+        # realpath already gives the disk's spelling there; Qt writes the separators as '/'.
+        path = path.replace("\\", "/")
     return path
 
 

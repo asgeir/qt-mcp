@@ -129,6 +129,36 @@ they fail instead.
   templates and trust files. `XDG_CONFIG_HOME` now applies on every platform
   when it's set ([0023](0023-qml-template-library.md)). Fixed in "Fix the QML
   template tests on Windows" (2026-11-30).
+- **On Windows, Qt puts every executable at the top of the build directory,**
+  next to the DLLs (`qt_standard_project_setup()`), not in its target's
+  directory. The smoke test looks there too. The examples' `.qtmcp-run.json`
+  files name the Linux and macOS paths, so they don't work on Windows yet.
+- **`qtmcp-run` had never run on Windows, and three things were wrong there:**
+  - `os.kill(pid, 0)` is `TerminateProcess` on Windows, so asking whether the
+    application was running killed it. It now asks Windows (`OpenProcess`,
+    `GetExitCodeProcess`), records the creation time against reused pids, and
+    stops the process tree with `taskkill /T`.
+  - The instance key hashed the path with `\` separators, and the application
+    hashes `QFileInfo::canonicalFilePath()`, which has `/`. They never agreed,
+    so `{instance}` endpoints didn't work, and trust grants (which store the
+    same paths) never matched. `canonical()` now uses `/` on Windows.
+  - Asking the application on the local socket which program it is now uses
+    the named pipe.
+
+  Fixed in "Make qtmcp-run's process handling work on Windows" (2026-12-01)
+  and "Fix qtmcp-run's instance keys on Windows, and stop the smoke test
+  hanging" (2026-12-01).
+- **The Windows smoke test hung** on a `readline()` from a bridge waiting for
+  an application that never started, and `check.py` captured the output
+  until the end, so the cancelled run's log showed nothing. Reads in the
+  smoke test now time out. `check.py` streams the smoke test's output in CI
+  and ends it after 5 minutes.
+- **Three tests were flaky on the slower runners,** each failing in one run
+  and passing on rerun: a cancellation test (it checked a flag before the
+  handler that follows it had run), a port test (its threaded copy ran at the
+  same time with the same ports) and a Quick table view test. The first two
+  are fixed. Rather than fail a whole run on a timing problem, `check.py` now
+  reports a test that passes on rerun as a "Flaky tests" warning.
 
 ## Decisions
 

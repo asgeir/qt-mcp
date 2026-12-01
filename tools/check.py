@@ -68,6 +68,16 @@ def step(name):
     return time.monotonic()
 
 
+def show_flaky(tests):
+    """Reports tests that failed in the parallel run and passed alone: as a warning annotation on
+    GitHub Actions."""
+    print("\n".join(["    flaky (failed in the parallel run, passed on their own):",
+                     *("      " + t for t in tests)]))
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        text = "Failed in the parallel run and passed on their own:%0A" + "%0A".join(tests)
+        print(f"::warning title=Flaky tests::{text}", flush=True)
+
+
 def show_failure(lines):
     """Prints the end of a failed command's output; on GitHub Actions, also as an error annotation,
     which the run's summary page shows without signing in (its logs need a sign-in)."""
@@ -207,9 +217,12 @@ def unit_tests():
     # it shows they are flaky; the step still fails).
     failed = [line.strip() for line in result.stdout.splitlines() if line.strip().endswith("(Failed)")]
     rerun = subprocess.run([*command, "--rerun-failed"], cwd=ROOT, capture_output=True, text=True)
-    verdict = ("They failed again." if rerun.returncode != 0
-               else "They passed when run again on their own: they are flaky.")
-    show_failure(["Failed:", *failed, verdict, "", "Run again:",
+    if rerun.returncode == 0 and failed:
+        # Flaky: failed under the parallel run's load, passed alone. Reported, not fatal, so one
+        # timing-sensitive test doesn't block every commit and CI run; fix it all the same.
+        show_flaky(failed)
+        return done(start, True, f"({len(failed)} flaky)")
+    show_failure(["Failed:", *failed, "They failed again when run on their own.", "", "Run again:",
                   *(rerun.stdout + rerun.stderr).splitlines()[-80:]])
     return done(start, False)
 

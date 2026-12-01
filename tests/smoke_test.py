@@ -54,6 +54,31 @@ def local_listening(name):
         return probe.connect_ex(os.path.join(tempfile.gettempdir(), name)) == 0
 
 
+def line_reader(stream):
+    """A function that returns stream's next line, or None at its end or after timeout seconds.
+    (A plain readline() waits forever for a program that never answers.)"""
+    import queue
+    lines = queue.Queue()
+
+    def pump():
+        for line in stream:
+            lines.put(line)
+        lines.put(None)
+    threading.Thread(target=pump, daemon=True).start()
+
+    def next_line(timeout):
+        try:
+            return lines.get(timeout=max(0.0, timeout))
+        except queue.Empty:
+            return None
+    return next_line
+
+
+def same_path(a, b):
+    """Whether a and b name the same file path (Qt writes '/' on Windows, Python '\\')."""
+    return bool(a) and bool(b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
 failures = 0
 
 
@@ -507,7 +532,7 @@ def run_launcher():
                 while time.time() < deadline and not local_listening(local):
                     time.sleep(0.1)
                 status, out = run("start", "--no-build")
-                check(status == 1 and "already listening" in out, "refuses to start when the name is taken")
+                check(status == 1 and "already listening" in out, f"refuses to start when the name is taken: {out.strip()}")
             finally:
                 other.terminate()
                 other.wait(5)
@@ -615,7 +640,7 @@ def run_instances():
             info = app_info()
             # The application and qtmcp-run compute the key independently: they must agree.
             check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
-            check(info.get("executable") == os.path.realpath(demo), "app_info names the executable")
+            check(same_path(info.get("executable"), os.path.realpath(demo)), "app_info names the executable")
             check(info.get("endpoints", {}).get("http") == recorded and recorded.endswith(f":{first + 1}/mcp"),
                   f"endpoint.json has the port the application took: {recorded}")
             holder.close()
@@ -634,8 +659,9 @@ def run_instances():
                 bridge.stdin.flush()
                 reply = {}
                 deadline = time.time() + 15
+                next_line = line_reader(bridge.stdout)
                 while time.time() < deadline:
-                    line = bridge.stdout.readline()
+                    line = next_line(deadline - time.time())
                     if not line:
                         break
                     reply = json.loads(line)
