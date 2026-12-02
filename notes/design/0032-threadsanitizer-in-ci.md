@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-01 |
-| **Updated** | 2026-12-01 |
+| **Updated** | 2026-12-02 |
 | **Implemented in** | "Run ThreadSanitizer weekly, against a Qt built with it" (2026-12-01), "Match the Qt Widgets race's suppression anywhere on the stack, as x64 needs" (2026-12-01) |
 | **Updates** | [0024](0024-continuous-integration.md) (sanitizers stay out of CI), [0029](0029-randomised-tests.md) (ThreadSanitizer is by hand only) |
 | **Related** | [0015](0015-threaded-transport.md) (the worker thread), [0006](0006-containers.md) (containers) |
@@ -281,10 +281,10 @@ Where it differs from the design above, and what it found:
 
 ## Open questions
 
-1. **Make the GHCR package public?** GHCR creates it private. The weekly
-   workflow can read it either way, through the repository's token. Public
-   lets anyone (a contributor, a fork's CI) pull it for a local run.
-   Proposed: public.
+1. **Make the GHCR package public?** Settled on 2026-12-02: it is public.
+   GHCR made it public by itself, since a workflow of this public repository
+   published it with the repository as its source, not private as expected
+   above. Anyone can pull it for a local run, without signing in.
 2. **The chaos test against this image,** in the weekly run: the image
    would become the base of a variant of `tests/chaos/Dockerfile`, keeping
    the chaos container's lockdown. Proposed as a follow-up once this runs
