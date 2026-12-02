@@ -3,7 +3,8 @@
 
     python3 tests/check_links.py
 
-Every [text](target) in README.md, notes/ and templates/ that is not a URL
+Every [text](target) in README.md, CHANGELOG.md, notes/, templates/ and
+examples/ that is not a URL
 must name an existing file, and a #fragment must name a heading of that file
 (GitHub's anchor rules: lower case, punctuation removed, spaces as dashes).
 Links inside fenced code blocks are ignored. Exits with status 1 if any link
@@ -30,7 +31,9 @@ def anchors(text):
 
 
 def main():
-    files = [ROOT / "README.md", *sorted((ROOT / "notes").rglob("*.md")), *sorted((ROOT / "templates").rglob("*.md"))]
+    files = [ROOT / "README.md", ROOT / "CHANGELOG.md"]
+    for folder in ("notes", "templates", "examples"):
+        files += sorted((ROOT / folder).rglob("*.md"))
     broken = 0
     for f in files:
         text = re.sub(r"```.*?```", "", f.read_text(encoding="utf-8"), flags=re.S)

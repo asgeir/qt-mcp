@@ -28,6 +28,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | See what Sonde can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
 | See an agent visualize live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
 | See an agent port a Qt Widgets window to QML, against the running application | [examples/widgets-to-qml.md](examples/widgets-to-qml.md) |
+| Find an example application to try or copy from            | [../examples/README.md](../examples/README.md): every example, what it shows, and how to run it |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
 | Look up a class or function                                | [api-reference.md](api-reference.md), then the [API reference](https://asgeir.github.io/sonde/api/) for the latest release, or generate it: `cmake --build build --target docs` and open `build/docs/html/index.html` |
 

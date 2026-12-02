@@ -1,0 +1,19 @@
+# Examples
+
+Every example builds with Sonde (`cmake --build build`), into
+`build/examples/<name>/`. Each folder has a README that says what the example
+shows, how to run it and where to read more.
+
+| Example | What it shows | Read |
+|---------|---------------|------|
+| [widgets](widgets/) | The smallest Qt Widgets application with Sonde: the lines to add, and a form to try the tools on | [README](widgets/README.md) |
+| [quick](quick/) | The same for Qt Quick | [README](quick/README.md) |
+| [acme-orders](acme-orders/) | A button that stops working, found with the object tree and the log, not the screen | [The button that stopped working](../notes/examples/invisible-overlay.md) |
+| [pump-monitor](pump-monitor/) | A network timing bug, found by the agent drawing its own chart inside the application | [The alarm that wouldn't clear](../notes/examples/packet-lag.md) |
+| [parts-bin](parts-bin/) | An agent porting a Qt Widgets window to Qt Quick while the application runs | [From widgets to QML](../notes/examples/widgets-to-qml.md) |
+| [ticket-triage](ticket-triage/) | An agent that reproduces, cuts down and tries to fix bug tickets on its own, in a disposable container | [ticket-triage.md](../notes/guide/ticket-triage.md) |
+| [notebook](notebook/) | An MCP interface in a release build, done safely: its own narrow tools, off by default, asking before a client gets in | [README](notebook/README.md), [release.md](../notes/guide/release.md) |
+| [docker](docker/) | A development container with a Sonde application in it, and an agent outside connecting to it | [containers.md](../notes/guide/containers.md) |
+
+acme-orders, pump-monitor and ticket-triage's application have bugs planted
+on purpose. Don't fix them: the walkthroughs and the triage agent need them.

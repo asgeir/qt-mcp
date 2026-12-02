@@ -54,13 +54,21 @@ with real tool output:
 - [**From widgets to QML**](notes/examples/widgets-to-qml.md): the agent ports
   a Qt Widgets window to Qt Quick while the app runs, hot-reloading as it goes.
 
-And one to run yourself:
+And two to build on:
 
 - [**An agent that triages bug tickets**](notes/guide/ticket-triage.md): a loop
   that claims tickets over MCP, reproduces each in the running app, cuts the
   steps down to the ones that matter, records them with screenshots, and
   spends a set time trying a fix. In a disposable container, since tickets
   come from outsiders ([the code](examples/ticket-triage/)).
+- [**An MCP interface in a shipped app**](examples/notebook/README.md): a
+  note-taking app that lets the user's own AI assistant use it, without the
+  debug tools. It has a few narrow tools of its own, is off until the user
+  turns it on, asks before each client gets in, and confirms before deleting
+  anything ([release.md](notes/guide/release.md) says why).
+
+[examples/](examples/README.md) lists every example, including the smallest
+Widgets and Qt Quick apps with Sonde in them.
 
 ![A bar chart the agent drew inside the running app, showing how old each network packet was when the app handled it](notes/examples/images/packet-lag-02-age.png)
 
