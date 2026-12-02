@@ -1,0 +1,320 @@
+# 0035: Repro scripts: running and recording
+
+| | |
+|---|---|
+| **Status** | Accepted (phase 1 not yet implemented; phase 2 to decide) |
+| **Created** | 2026-12-02 |
+| **Updated** | 2026-12-02 |
+| **Related** | [0028](0028-one-command-and-one-directory.md) and [0030](0030-sonde-command-in-cpp.md) (`sonde`'s commands), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0036](0036-man-pages-and-completions.md) (the command catalogue, completions) |
+
+## Summary
+
+`sonde` was made for agents, but a person can drive an application with it
+too, one step at a time. Written down, those steps are a **repro script**:
+it does what the bug report says, and ends in success if the application
+did the right thing and in failure if it didn't. A script like that is a
+bug report that checks itself, a regression test, and, with
+`git bisect run`, a way to find the commit that broke something without a
+person at the keyboard.
+
+A repro script is **JavaScript, run by `sonde run`**, in an engine built
+into `sonde` (QuickJS). Every tool of the running application is a
+function that takes its arguments as an object and returns its result.
+
+```js
+// repro.js: placing an order after applying a coupon does nothing (ticket 412)
+input_text({ object: "#couponEdit", text: "SAVE10" });
+input_click({ object: "#applyCoupon" });
+input_click({ object: "#placeOrder" });
+check(event_wait({ contains: "Order placed", sinceSequence: 0, timeoutMs: 2000 }));
+```
+
+This document has two phases:
+
+1. **Scripting** (next release): `sonde run`, the functions a script has,
+   how a script fails, what `sonde run` exits with, declarations for
+   editors, and an example, [repro-scripts](#the-example), on
+   `acme-orders` with `git bisect run`.
+2. **Recording** (later): a person uses the application while Sonde writes
+   down what they did, as a script in the same form, to edit and rerun.
+   Phase 2's questions are listed below and decided after phase 1, once the
+   example has shown what real scripts look like.
+
+## Motivation
+
+- **Bug reports that run.** "Type SAVE10, click Apply, click Place order:
+  nothing happens" is a script already. Run, it says whether the bug is
+  still there, on any build, in CI, in a container.
+- **Bisecting.** `git bisect run` builds and tests each commit and finds
+  the one that broke it. It needs a test whose exit status means good,
+  bad, or "can't test this one".
+- **No AI needed.** Sonde's tools are useful to people who don't use an
+  agent, and a script is how people automate.
+- **Recording needs a target.** A recorder has to write something a person
+  can read and change. Deciding the form first, with recording in view,
+  means phase 2 writes the scripts phase 1 runs.
+
+What we found trying it with today's `sonde` in a shell script
+(2026-12-02, on `acme-orders`):
+
+- **The arguments are JSON in shell quotes:**
+  `sonde input_click '{"object": "#placeOrder"}'`. Fine for an agent; no
+  person wants to write a script of them. Flattening them into
+  `name=value` arguments works for plain values, but lists, objects
+  (`ui_open`'s `objects` and `params`) and values of any type
+  (`object_invoke`'s `args`) each need a rule of their own.
+- **A check can't fail.** `state_wait` and `event_wait` that time out
+  return a normal result, and `sonde` exits 0. A script has to `grep` the
+  text for "Condition met", which is wording, not promised.
+- **Results are text.** A few tools return structured results (`met`,
+  `value`, `matched`), but `sonde` prints only the text, so a script
+  can't use a value without parsing it.
+- **Exit status 1 means too many things:** the application isn't
+  reachable, a tool refused, and (with the `grep`) "the bug is there". A
+  bisect has to tell "bad" from "couldn't test".
+- **`event_wait` waits for new events only,** so a check written after
+  the click misses the log line the click caused, unless it passes
+  `sinceSequence`.
+
+Goals (phase 1):
+- scripts a person would write by hand, in a language Qt developers know;
+- a check that fails the script, told apart from a script that couldn't
+  run;
+- results a script can use as values;
+- completion and documentation in the editor, without a language server
+  of our own;
+- an example that reproduces a bug, works as a regression test, and finds
+  the commit that broke it with `git bisect run`.
+
+Non-goals (phase 1):
+- recording (phase 2);
+- a test framework: no test discovery, fixtures or reports. A script is a
+  program; `ctest`, CI or a shell loop can run many;
+- anything an agent sees: tool results and descriptions don't change;
+- driving several applications from one script.
+
+## Design
+
+### Phase 1: scripting
+
+#### The language: JavaScript, in QuickJS
+
+`sonde run SCRIPT [ARG...]` runs a JavaScript file against the
+application, found as every other `sonde` command finds it (the
+project's endpoint, or `--url`).
+
+- **JavaScript,** because Qt developers write it already, in QML, and its
+  object literals are the tools' arguments as they are: no quoting, no
+  flattening rules, lists and nested objects included.
+- **QuickJS, the quickjs-ng fork** (MIT): small, ES2023, embeddable, and,
+  unlike the original QuickJS, built with MSVC as well as GCC and Clang.
+  Linked into the `sonde` program only, never into the libraries an
+  application links. `sonde` stays a QtCore and QtNetwork program, so
+  `sonde run` works wherever `sonde` does, Widgets-only Qt installs
+  included. (`QJSEngine`, QML's engine, would have made `sonde` need
+  QtQml.)
+- **Fetched, pinned:** CMake's FetchContent, from a release archive with
+  a `URL_HASH`, after `find_package` for a copy of the system's or a
+  package manager's. Offline builds point `FETCHCONTENT_SOURCE_DIR_QUICKJS`
+  at a copy. Compiled as third-party code, without Sonde's strict
+  warnings. `SONDE_BUILD_SCRIPTING` (ON) turns it off, and `sonde` is
+  built without `run` and `types`. Dependabot doesn't watch FetchContent,
+  so the release checklist gets a step: check for a newer QuickJS.
+
+#### What a script has
+
+- **Every tool, as a function of the same name:** `input_click(args)`,
+  made from the application's tool list when the script starts, so an
+  application's own tools are there too. Tool names have an underscore,
+  helpers don't, so the two never clash.
+- **A call waits for the result and returns it:** the tool's
+  `structuredContent` as an object, with the text output as `text`, and
+  images saved to files, their paths in `images`. A tool with no
+  structured content returns `{ text }`.
+- **A tool error throws** a `ToolError` with the message. Uncaught, it
+  ends the script (exit status 1).
+- **`check(result, message)`** fails the script, with exit status 4, if
+  `result.met` is `false`; `check(condition, message)` does the same for
+  a plain `false`. The message, or the result's text, is printed.
+- **A few helpers:**
+  - `log(...)` prints a line (to standard error, as `console.log` does);
+  - `sleep(ms)`, for the rare case nothing can be waited for;
+  - `args`, the script's own arguments after the file name;
+  - `start()`, `restart()` and `stop()` do what `sonde start`, `restart`
+    and `stop` do, from `.sonde/config.json`; a build that fails ends the
+    script with exit status 2.
+- **`event_wait` gets a `met` field** (the same as its `matched`), so one
+  rule covers both waiting tools.
+
+A script is a plain, synchronous program: each call returns when the tool
+has finished. No `await`, no promises; a recorder writes plain lines.
+
+An application a script started with `start()` is stopped when the script
+ends, passing or failing, unless the script called `stop()` itself: a
+bisect must not test one commit against the build of the one before.
+
+A script has no files, processes or network beyond the application: it is
+a list of steps against one application, and anything more is the job of
+the shell or CI around `sonde run`. That also keeps a script from a bug
+report safe to run.
+
+#### Exit statuses
+
+`sonde run` exits with:
+
+| Status | Meaning |
+|---|---|
+| 0 | the script finished; every check passed |
+| 1 | the script threw: a tool refused, the application isn't reachable, or a mistake in the script |
+| 2 | a build failed (`start()`, `restart()`) |
+| 3 | a configuration or usage error |
+| 4 | **new:** a check failed |
+
+With `--bisect`, it exits as `git bisect run` expects: 0 when it passes,
+1 when a check failed, and 125 ("can't test this commit") for anything
+else. So:
+
+```bash
+git bisect run sonde run --bisect repro.js
+```
+
+Without it, a bisect would call a commit bad because the script broke on
+it (a renamed button, a build that failed), not because the bug was there.
+
+`sonde TOOL` on the command line keeps its exit statuses, plus 4 when a
+result says `met: false`, so a shell script can check too. A wait that
+timed out exited 0 before, printing "Timed out"; the changelog says it
+now exits 4.
+
+#### Declarations for editors: `sonde types`
+
+`sonde types` writes TypeScript declarations for the running
+application's tools and the helpers: a function per tool, its arguments
+as an interface from the tool's input schema, its description as the
+comment. Saved next to the scripts as `sonde.d.ts`, it gives completion,
+argument checking and documentation in a plain `.js` file, in any editor
+with a TypeScript service (VS Code, CLion, Qt Creator), with a
+`// @ts-check` line at the top for checking. No language server of our
+own.
+
+#### The example
+
+`examples/repro-scripts/`, on `acme-orders` (its bug is known and
+deterministic):
+
+- `repro.js`: the script from the [summary](#summary), commented, starting
+  the application with `start()`;
+- `sonde.d.ts`, from `sonde types`, and a `jsconfig.json`, so an editor
+  completes it; a test checks the declarations match the demo's tools;
+- `make-history.sh`: builds a throwaway git repository, in a temporary
+  directory, of a small order form over about eight commits: the form,
+  the total, coupons, the toast that brings the bug, then a few unrelated
+  commits. Its own CMake project, built against the installed Sonde, so
+  every commit really builds;
+- a walkthrough, *The commit that broke Place order*, in `notes/examples/`:
+  writing the script from the bug report, running it as a test (exit 4,
+  then 0 on a fixed build), then
+  `git bisect run sonde run --bisect repro.js` finding the toast commit,
+  with real output;
+- a row in `examples/README.md`, and a place in the README's "See it in
+  action": the one example without an agent.
+
+`acme-orders` keeps its bug; the other walkthroughs need it. CI runs
+`repro.js` against the demo and checks it exits 4, and checks that
+`make-history.sh` makes its repository; it doesn't run the bisect, which
+builds every commit.
+
+### Phase 2: recording (to decide after phase 1)
+
+A person uses the application with recording on, and Sonde writes the
+script. The questions, for later:
+
+- **Starting it:** a tool (`input_record_start`/`_stop`), a `sonde record`
+  command, or an environment variable, so a person can record without an
+  agent.
+- **What is recorded:** clicks, keys, text, drags and scrolls on objects,
+  as the input tools' arguments; window resizes; probably not hovers.
+- **Naming objects so the script survives a restart:** `#objectName`
+  paths where there are names, class-and-text specs where there aren't,
+  and never `@0x` ids. What to write when nothing names an object well.
+- **Merging:** keystrokes into `input_text`; a press, moves and a release
+  into `input_drag`.
+- **Timing:** whether to write waits (`state_wait` until an object exists)
+  where the person waited for something, and how to tell.
+- **Checks:** a recorder can't know what "right" is. Leave a marked place
+  for the check, or let the person add one while recording (say, a
+  shortcut that records the property under the pointer).
+- **Secrets:** text typed into a password field is written as a
+  placeholder.
+- **Where it runs:** in the application, as an event filter on the input
+  Qt delivers, like the delivery reports of the input tools.
+
+## Alternatives considered
+
+- **Shell scripts calling `sonde`:** nothing new to build, and every CI
+  and `git bisect` runs one, but each step's arguments are JSON in
+  quotes, and reading a value or looping needs `jq` and text parsing.
+- **`name=value` arguments for `sonde TOOL`:** fixes plain values, but
+  lists, objects and values of any type need a rule each (comma lists,
+  dotted names, a raw-JSON escape): a small language of its own. Worth
+  having at a terminal some day; not the way to write scripts.
+- **`QJSEngine`:** the engine of QML itself, so the same quirks Qt
+  developers know, but `sonde` would need QtQml, which a Widgets-only Qt
+  install may not have.
+- **Lua:** small and easy to embed, with tables that suit tool arguments,
+  but a language most Qt developers don't write.
+- **A script format of our own** (YAML or JSON steps): easy for a recorder
+  to write, but no variables, loops or conditions, and a new format to
+  document.
+- **A language server of our own:** completion for exactly our functions,
+  but a project of its own to maintain. Declarations give the same in
+  editors that already have a TypeScript service.
+- **A failing tool result for unmet waits** (`isError` when `state_wait`
+  times out): one rule, no `check()`, but it changes what agents see, and
+  an error reads as "the call went wrong", not "the answer is no".
+
+## Decisions
+
+Discussed with the maintainer on 2026-12-02, one at a time:
+
+1. **Two phases, one design:** scripting now, recording after the
+   example, so recording writes the scripts phase 1 runs.
+2. **The script form:** JavaScript, run by `sonde run`, in QuickJS (the
+   quickjs-ng fork, fetched and pinned). Every tool is a function taking
+   its arguments as an object and returning its structured result;
+   `sonde types` writes `.d.ts` declarations for editors, so there is no
+   language server of our own.
+
+3. **How a script fails:** `check(result)` fails it with exit status 4
+   when `result.met` is `false`, and `check(condition, message)` for a
+   plain `false`; `event_wait` gets `met` beside `matched`. A tool error
+   throws a `ToolError`, which a script may catch; uncaught, it ends the
+   script with exit status 1. Waits don't throw by themselves, and tool
+   results don't change for agents.
+
+4. **What a call returns, and the helpers:** a call returns the tool's
+   `structuredContent` with `text` and `images` (the saved files' paths),
+   synchronously. The helpers are `check`, `log` (to standard error),
+   `sleep`, `args`, and `start`, `restart` and `stop`; an application
+   started by the script is stopped when it ends. No files, processes or
+   network beyond the application.
+
+5. **Exit statuses:** 0, 1, 2 and 3 keep their meaning, and 4 is a
+   failed check, for `sonde run` and for `sonde TOOL` when a result says
+   `met: false`. `sonde run --bisect` exits 0, 1 (a failed check) or 125
+   (anything else), as `git bisect run` expects.
+
+6. **The example:** `examples/repro-scripts/` on `acme-orders`, with
+   `repro.js`, its declarations, `make-history.sh` (a throwaway history to
+   bisect, built against the installed Sonde), and a walkthrough with real
+   output. In the README's "See it in action". CI runs the script, not the
+   bisect.
+
+Phase 2's decisions come after the example.
+
+## References
+
+- quickjs-ng: <https://github.com/quickjs-ng/quickjs>
+- `git bisect run`: <https://git-scm.com/docs/git-bisect#_bisect_run>
+- [Stability](../guide/using.md#stability): scripts should use exit
+  statuses, and `--json` where there is one.
