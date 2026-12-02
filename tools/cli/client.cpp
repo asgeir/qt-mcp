@@ -11,6 +11,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 
@@ -58,8 +59,21 @@ std::optional<std::pair<QString, std::optional<QString>>> endpointRecord()
     }
 }
 
+/// @brief A file name for an image no earlier call saved: sonde-N.@p ext with the lowest N
+///        not taken. Reusing a name would let a viewer that caches by path show an old image.
+QString freeImagePath(const QString &ext)
+{
+    for (int n = 1;; ++n) {
+        const QString path = QStringLiteral("sonde-%1.%2").arg(n).arg(ext);
+        if (!QFileInfo::exists(path))
+            return path;
+    }
+}
+
 /// @brief Prints the content of tool result @p result: text as it is, images saved to
-///        files (the first one to @p image, if given). Exits with 1 if it is an error.
+///        files (the first one to @p image, if given, else each to a new name), with the
+///        time each was saved, so an image read later can be told from an older one.
+///        Exits with 1 if it is an error.
 void printResult(const QJsonObject &result, const QString &image)
 {
     int images = 0;
@@ -74,16 +88,16 @@ void printResult(const QJsonObject &result, const QString &image)
                             == QLatin1StringView("image/jpeg")
                     ? QStringLiteral("jpg")
                     : QStringLiteral("png");
-            const QString path = !image.isEmpty() && images == 1
-                    ? image
-                    : QStringLiteral("sonde-%1.%2").arg(images).arg(ext);
+            const QString path = !image.isEmpty() && images == 1 ? image : freeImagePath(ext);
             QFile f(path);
             if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
                 fail(QStringLiteral("cannot write %1: %2").arg(path, f.errorString()), 1);
             }
             f.write(QByteArray::fromBase64(
                     block.value(QStringLiteral("data")).toString().toLatin1()));
-            print(QStringLiteral("[image saved to %1]").arg(path));
+            print(QStringLiteral("[image saved to %1 at %2]")
+                          .arg(path,
+                               QTime::currentTime().toString(QStringLiteral("HH:mm:ss.zzz"))));
         }
     }
     if (result.value(QStringLiteral("isError")).toBool())

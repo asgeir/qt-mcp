@@ -34,6 +34,18 @@ documents in [notes/design/](notes/design/README.md) say why.
 - **`Event::toLine()`** summarises lists of objects in an event's data as
   "(N items)", so `event_read` doesn't print every frame of every sample;
   `toJson()` still has them.
+- **`sonde` saves each image under a new name.** Without `--image`, a
+  screenshot is saved as `sonde-N.png` with the lowest N not taken, instead
+  of `sonde-1.png` each time: an agent whose viewer caches files by name
+  read an old screenshot as new. The line that says where it was saved also
+  says when: `[image saved to sonde-3.png at 15:02:11.482]`.
+- **`sonde bridge --docker` finds containers more ways:** any `docker ps`
+  filter, such as `ancestor=IMAGE` for containers started from your image,
+  and `auto`, the one running container where the application's socket
+  exists. Both help where an IDE gives containers random names and no labels.
+- **`sonde`'s own output leaves out Qt's notes about its logging set-up**,
+  which `QT_LOGGING_DEBUG` turned on. The application it starts still gets
+  the variable.
 
 ## 1.0.0 (2026-12-02)
 

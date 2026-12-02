@@ -113,6 +113,10 @@ def check_tool_commands(work, env, local, port):
     """Design 0030: the commands that start no processes, on a running application."""
     url = f"http://127.0.0.1:{port}/mcp"
     expect_sonde(work, env, "--version", out=re.compile(r"sonde \d+\.\d+\.\d+ \(Sonde for Qt\)\n"))
+    # QT_LOGGING_DEBUG is for the application; Qt's notes about its logging set-up stay out of
+    # sonde's own output.
+    expect_sonde(work, dict(env, QT_LOGGING_DEBUG="1"), "--version", what="--version with QT_LOGGING_DEBUG",
+                 out=re.compile(r"sonde \d+\.\d+\.\d+ \(Sonde for Qt\)\n"))
     expect_sonde(work, env, "--help", what="--help lists the commands and options",
                  out=lambda t: t.startswith("sonde: drive a Qt application with Sonde in it")
                  and all(c in t for c in ("sonde restart", "sonde bridge --docker", "sonde trust --all",
@@ -154,10 +158,16 @@ def check_tool_commands(work, env, local, port):
                  err="sonde: nothing is listening at http://127.0.0.1:1/mcp\n")
     expect_sonde(work, env, "--token", status=3, err="sonde: --token needs a value\n")
     expect_sonde(work, env, "--image", "shot.png", "window_screenshot",
-                 out=re.compile(r"\[image saved to shot\.png\]\n@0x[0-9a-f]+ QMainWindow \"Sonde Widgets Demo\", "
+                 out=re.compile(r"\[image saved to shot\.png at \d\d:\d\d:\d\d\.\d{3}\]\n"
+                                r"@0x[0-9a-f]+ QMainWindow \"Sonde Widgets Demo\", "
                                 r"\d+x\d+ px\. Image pixels are window coordinates\.\n"))
     with open(os.path.join(work, "shot.png"), "rb") as f:
         check(f.read(8) == b"\x89PNG\r\n\x1a\n", "sonde saves an image where --image says")
+    # Without --image, each capture gets a name no earlier one used: a viewer that caches by
+    # path would otherwise show an old image.
+    for n in (1, 2):
+        expect_sonde(work, env, "window_screenshot", what=f"window_screenshot, saved as sonde-{n}.png",
+                     out=re.compile(r"\[image saved to sonde-%d\.png at [\d:.]+\]\n[\s\S]*" % n))
 
 
 def run_templates():
@@ -660,7 +670,9 @@ options:
                      status=3, err='sonde: give the socket name, or set "local" in the configuration\n')
         if os.name == "nt":
             return
-        # A docker that finds a container by label only, and whose exec exits with 7.
+        # A docker that finds a container by label or image only, lists c1, c2 and c3 as
+        # running, says the socket exists in those named in $WITH_SOCKET, and whose
+        # `exec -i` exits with 7.
         bin_dir = os.path.join(work, "bin")
         os.makedirs(bin_dir)
         log = os.path.join(work, "docker.log")
@@ -668,8 +680,9 @@ options:
             f.write(f"""#!/bin/sh
 echo "$@" >> '{log}'
 case "$1" in
-ps) case "$4" in label=*) echo abc123 ;; esac ;;
-exec) echo "exec $*"; exit 7 ;;
+ps) case "$4" in label=*|ancestor=*) echo abc123 ;; "") echo c1; echo c2; echo c3 ;; esac ;;
+exec) if [ "$3" = sh ]; then case " $WITH_SOCKET " in *" $2 "*) exit 0 ;; esac; exit 1; fi
+      echo "exec $*"; exit 7 ;;
 esac
 """)
         os.chmod(os.path.join(bin_dir, "docker"), 0o755)
@@ -681,7 +694,23 @@ esac
         expect_sonde(work, docker_env, "bridge", "--docker", "nope", "sock", "--timeout", "1",
                      what="bridge --docker, with no such container", status=1,
                      err="sonde: waiting for a running container matching 'nope'\n"
-                         "sonde: no running container matches 'nope'\n")
+                         "sonde: no running container matching 'nope'\n")
+        expect_sonde(work, docker_env, "bridge", "--docker", "ancestor=myimage", "sock",
+                     what="bridge --docker, found by image", status=7,
+                     out="exec exec -i abc123 sonde-bridge --wait sock\n",
+                     err="sonde: using container abc123\n")
+        expect_sonde(work, dict(docker_env, WITH_SOCKET="c2"), "bridge", "--docker", "auto", "sock",
+                     what="bridge --docker auto: the one container with the socket", status=7,
+                     out="exec exec -i c2 sonde-bridge --wait sock\n",
+                     err="sonde: using container c2\n")
+        expect_sonde(work, dict(docker_env, WITH_SOCKET="c1 c3"), "bridge", "--docker", "auto", "sock",
+                     what="bridge --docker auto, with the socket in two containers", status=1,
+                     err="sonde: 2 running containers have the socket 'sock' (c1, c3); name one, or "
+                         "give a filter such as ancestor=IMAGE or label=KEY=VALUE\n")
+        expect_sonde(work, dict(docker_env, WITH_SOCKET=""), "bridge", "--docker", "auto", "sock",
+                     "--timeout", "1", what="bridge --docker auto, with the socket nowhere", status=1,
+                     err="sonde: waiting for a running container with the socket 'sock'\n"
+                         "sonde: no running container with the socket 'sock'\n")
         with open(log) as f:
             calls = f.read().splitlines()
         check(calls.count("exec -i --user me abc123 sonde-bridge --wait sock") == 1

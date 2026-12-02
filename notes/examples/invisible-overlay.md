@@ -74,7 +74,7 @@ mcp window_screenshot
 ```
 
 ```
-[image saved to sonde-1.png]
+[image saved to sonde-1.png at 10:42:07.311]
 @0x7d8c96460 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
 ```
 

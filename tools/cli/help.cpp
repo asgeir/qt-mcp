@@ -22,8 +22,10 @@ Run the application:
 Connect an MCP client (for .mcp.json):
     sonde bridge                      sonde-bridge --reconnect on this checkout's socket
     sonde bridge --docker CONTAINER [SOCKET] [--user USER] [--timeout SECONDS]
-                                      sonde-bridge inside a container (CONTAINER may be
-                                      label=KEY=VALUE); SOCKET defaults to the configuration's
+                                      sonde-bridge inside a container: CONTAINER is a name,
+                                      an id, a docker ps filter (label=KEY=VALUE,
+                                      ancestor=IMAGE), or auto (the one with the socket);
+                                      SOCKET defaults to the configuration's "local"
 
 Call tools from the command line (HTTP):
     sonde tools                       the application's tools, one line each

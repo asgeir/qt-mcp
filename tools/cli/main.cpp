@@ -19,6 +19,7 @@
 #include <QtCore/QStandardPaths>
 
 #include <cstdio>
+#include <cstring>
 
 using namespace Sonde::Cli;
 
@@ -144,11 +145,31 @@ int run(QStringList args)
     return 0;
 }
 
+/// @brief The message handler in place before ours.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): set once, in main()
+QtMessageHandler g_previousHandler = nullptr;
+
+/// @brief Passes Qt's messages on, except its own about how logging is set up: with
+///        QT_LOGGING_DEBUG in the environment (meant for the application, which sonde starts
+///        with the same environment), they would mix with sonde's output.
+void filterQtMessages(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (context.category && std::strcmp(context.category, "qt.core.logging") == 0)
+        return;
+    if (g_previousHandler) {
+        g_previousHandler(type, context, message);
+    } else {
+        static_cast<void>(std::fprintf(stderr, "%s\n",
+                                       qPrintable(qFormatLogMessage(type, context, message))));
+    }
+}
+
 } // namespace
 
 /// @brief The entry point: runs the command, and turns an Exit into its message and status.
 int main(int argc, char **argv)
 {
+    g_previousHandler = qInstallMessageHandler(filterQtMessages);
     const QCoreApplication app(argc, argv);
     try {
         return run(QCoreApplication::arguments().mid(1));

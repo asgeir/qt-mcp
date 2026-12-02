@@ -348,7 +348,7 @@ their descriptions: see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-con
 export SONDE_URL=http://127.0.0.1:8765/mcp
 build/sonde tools                                       # one line per tool
 build/sonde describe layout_explain                     # its description and arguments
-build/sonde window_screenshot                           # saves sonde-1.png
+build/sonde window_screenshot                           # saves sonde-1.png, the next sonde-2.png
 build/sonde input_click '{"object": "QPushButton[text=OK]"}'
 ```
 

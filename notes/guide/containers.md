@@ -89,10 +89,16 @@ user, so leaving it on in development is safe. Setting `SONDE_LOCAL` in the
 image (step 1) or in your IDE's run configuration does the same thing
 without a code change.
 
-### 3. Label the container
+### 3. Label the container, or let sonde find it
 
-IDEs and Compose often give containers generated names, so give yours a
-label to find it by:
+IDEs and Compose often give containers generated names. `sonde bridge
+--docker` can find yours in three ways:
+
+- **By its socket:** `auto` picks the one running container where the
+  application's socket exists. It needs nothing set up, but fails if two
+  running containers have it.
+- **By its image:** `ancestor=myapp-dev` (any `docker ps` filter works).
+- **By a label**, which you give it yourself:
 
 ```bash
 docker run --label sonde.app=myapp ...
@@ -256,7 +262,9 @@ Each of these was reproduced in testing.
 | Screenshots show empty boxes instead of text | No fonts in the image (Qt logs nothing) | Install `fontconfig` and a font package, e.g. `fonts-dejavu-core` |
 | `sonde-bridge: permission denied for '...'` | The bridge runs as a different user from the application | Run it as the application's user: `--user` for `sonde bridge --docker` or `docker exec -u` |
 | `sonde-bridge: waiting for '...' (... Invalid name)` and nothing more | The application isn't listening on that name (yet), or the name is wrong | Check `SONDE_LOCAL` in the container (`docker exec <c> env`); the socket is `/tmp/<name>` |
-| `sonde bridge --docker: waiting for a running container matching ...` | No running container has that label | Check `docker ps --filter label=...`, and that the label is set |
+| `sonde bridge --docker: waiting for a running container matching ...` | No running container passes that filter | Check `docker ps --filter label=...` (or `ancestor=...`), and that the label is set |
+| `sonde bridge --docker: waiting for a running container with the socket ...` | With `auto`: no running container has the socket yet | Check the application listens (`SONDE_LOCAL` in the container), and the socket's name |
+| `sonde: 2 running containers have the socket ...` | With `auto`: two copies run, and sonde can't tell which you mean | Name the container, or use a filter |
 | HTTP: `Remote end closed connection without response` | The server listens on `127.0.0.1` inside the container | Use `SONDE_HTTP=0.0.0.0:<port>` (with a token) |
 | HTTP: `401` / "needs the right bearer token" | Missing or wrong token | Pass the token the container was started with |
 | `QLocalServer::listen: Unknown error 22` in the application's log | Socket on a bind-mounted folder with Docker Desktop | Use the default socket location and `docker exec` |
