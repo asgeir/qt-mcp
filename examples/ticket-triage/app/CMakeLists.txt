@@ -12,8 +12,8 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
 if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
-    # No version: this example goes with the Sonde it ships in, and before 1.0 a
-    # version here would refuse the next minor release.
+    # No version: this example goes with the Sonde it ships in, and a version
+    # here would refuse the next minor release.
     find_package(Sonde REQUIRED COMPONENTS Widgets)
     qt_standard_project_setup()
     enable_testing()

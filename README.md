@@ -73,7 +73,7 @@ spike (red).*
 
 ```cmake
 add_subdirectory(sonde)            # or FetchContent, or an installed Sonde:
-# find_package(Sonde 0.9 REQUIRED COMPONENTS Widgets)
+# find_package(Sonde 1.0 REQUIRED COMPONENTS Widgets)
 target_link_libraries(myapp PRIVATE Sonde::Widgets)   # or Sonde::Quick / Sonde::Gui / Sonde::Core
 ```
 
@@ -142,8 +142,9 @@ sit in separate libraries, so you link only what your app already uses.
 
 This README is a quick overview. What changed in each release is in
 [CHANGELOG.md](CHANGELOG.md); upgrading from 0.4 (QtMcp) is covered there (go
-through 0.5). The
-full guides live in [notes/](notes/README.md):
+through 0.5). From 1.0, code that builds with one 1.x release builds with
+every later one: [Stability](notes/guide/using.md#stability) says what stays
+the same. The full guides live in [notes/](notes/README.md):
 
 - [Using the library](notes/guide/using.md)
 - [How it works](notes/guide/architecture.md)

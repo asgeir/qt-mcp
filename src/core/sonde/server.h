@@ -27,10 +27,6 @@ enum class ServerThreading {
     /// "sonde-io"; tool handlers and resource readers still on the server's
     /// thread. The protocol keeps answering while the server's thread is busy.
     WorkerThread = 1,
-#if SONDE_DEPRECATED_SINCE(0, 9)
-    /// The old name of ServerThread: the server's thread need not be the GUI thread.
-    GuiThread SONDE_DEPRECATED("Use ServerThreading::ServerThread") = ServerThread,
-#endif
 };
 
 /// @brief Limits that protect the server against clients that misbehave or

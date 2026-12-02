@@ -9,9 +9,9 @@
 
 #ifndef SONDE_DISABLE_DEPRECATED_BEFORE
 /// @brief Define as a SONDE_VERSION_CHECK() value to remove what was deprecated in that
-///        version or earlier from the headers, e.g. `-DSONDE_DISABLE_DEPRECATED_BEFORE=0x000900`
-///        for what 0.9 deprecated, to check that code uses none of it. As Qt's macro of the
-///        same name. By default nothing is removed.
+///        version or earlier from the headers, e.g. `-DSONDE_DISABLE_DEPRECATED_BEFORE=0x010200`
+///        for what 1.2 or earlier deprecated, to check that code uses none of it. As Qt's macro
+///        of the same name. By default nothing is removed.
 #  define SONDE_DISABLE_DEPRECATED_BEFORE 0
 #endif
 

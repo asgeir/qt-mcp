@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (implemented on the branch `api-0.9`, not yet merged) |
+| **Status** | Implemented (released in 0.9.0) |
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
-| **Implemented in** | "Let the application approve clients, and add the notebook example" (2026-12-01), on the branch `api-0.9` |
+| **Implemented in** | "Let the application approve clients, and add the notebook example" (2026-12-01), released in 0.9.0 |
 | **Related** | [0031](0031-public-api-for-1-0.md) (the API for 1.0), [0002](0002-core-server.md) (sessions), [0015](0015-threaded-transport.md) (threads), [0023](0023-qml-template-library.md) (asking the user to trust a template), [release.md](../guide/release.md) |
 
 ## Summary

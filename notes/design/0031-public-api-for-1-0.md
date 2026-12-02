@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (implemented on the branch `api-0.9`, not yet merged) |
+| **Status** | Implemented (released in 0.9.0 and 1.0.0) |
 | **Created** | 2026-12-01 |
-| **Updated** | 2026-12-01 |
-| **Implemented in** | "Rework the public API for 1.0, as design 0031 decided" (2026-12-01), on the branch `api-0.9` |
+| **Updated** | 2026-12-02 |
+| **Implemented in** | "Rework the public API for 1.0, as design 0031 decided" (2026-12-01), released in 0.9.0; `GuiThread` removed in "Release 1.0.0" (2026-12-02) |
 | **Related** | [0002](0002-core-server.md) (the server), [0003](0003-object-tree.md) (the object tree), [0004](0004-gui-integrations-and-input.md) (GUI integrations), [0025](0025-installing-as-a-package.md) (the package and its versions), [0027](0027-tool-names-and-token-cost.md) (tool names), [0028](0028-one-command-and-one-directory.md) and [0030](0030-sonde-command-in-cpp.md) (the command and the project directory) |
 
 ## Summary

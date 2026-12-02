@@ -3,6 +3,31 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## 1.0.0 (2026-12-02)
+
+0.9.0 without the one deprecated name it kept for old code, so that 1.0
+starts with nothing deprecated (design
+[0031](notes/design/0031-public-api-for-1-0.md)). From 1.0 on, code that
+builds with one 1.x release builds with every later one; what else stays the
+same is in [Stability](notes/guide/using.md#stability).
+
+### Upgrading from 0.9
+
+Code that builds with 0.9 without deprecation warnings builds with 1.0
+unchanged. Otherwise:
+
+| What | 0.9 | 1.0 |
+|------|-----|-----|
+| The default threading | `ServerThreading::GuiThread` (deprecated) | `ServerThreading::ServerThread` |
+
+The package finds only the minor version asked for, so change
+`find_package(Sonde 0.9 ...)` to `find_package(Sonde 1.0 ...)`.
+
+### Removed
+
+- **`ServerThreading::GuiThread`,** deprecated in 0.9. Use
+  `ServerThreading::ServerThread`, the same value.
+
 ## 0.9.0 (2026-12-02)
 
 The C++ API as 1.0 will have it (design

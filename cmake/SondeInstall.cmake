@@ -28,7 +28,7 @@ function(sonde_set_library_properties)
         set_target_properties(Sonde${component} PROPERTIES
             EXPORT_NAME ${component}
             VERSION ${PROJECT_VERSION}
-            # Until 1.0 a minor release may change the ABI.
+            # The ABI stays the same only within a minor version (design 0031).
             SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
             INSTALL_RPATH "${rpath}"
             # And Qt's library directory, as it was linked: CMake drops the build RPATH

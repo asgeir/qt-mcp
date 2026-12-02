@@ -85,14 +85,6 @@ TEST(Threading, ModeIsChosenWhenTheServerIsCreated)
     EXPECT_FALSE(s.localServerName().isEmpty());
 }
 
-TEST(Threading, GuiThreadIsADeprecatedNameForServerThread)
-{
-    QT_WARNING_PUSH
-    QT_WARNING_DISABLE_DEPRECATED
-    EXPECT_EQ(ServerThreading::GuiThread, ServerThreading::ServerThread);
-    QT_WARNING_POP
-}
-
 TEST(Threading, AnExplicitModeOverridesTheEnvironment)
 {
     qputenv("SONDE_THREADED", "1");
