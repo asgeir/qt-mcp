@@ -146,17 +146,17 @@ public:
 
 TEST_F(InstrumentTest, SondesLibraryIsListedAndNeedsNoTrust)
 {
-    const QJsonObject list = call(QStringLiteral("ui_template_list"));
-    const QString text = resultText(list);
-    for (const char *name : { "strip-chart", "timeline", "inspector", "model-table" }) {
-        EXPECT_TRUE(
-                text.contains(QStringLiteral("- %1 (sonde, compiled in)").arg(QLatin1String(name))))
-                << name << "\n"
+    const QJsonObject listing = call(QStringLiteral("ui_template_list"));
+    const QString text = resultText(listing);
+    for (const char *instrument : { "strip-chart", "timeline", "inspector", "model-table" }) {
+        EXPECT_TRUE(text.contains(
+                QStringLiteral("- %1 (sonde, compiled in)").arg(QLatin1String(instrument))))
+                << instrument << "\n"
                 << text.toStdString();
     }
     EXPECT_TRUE(text.contains(QStringLiteral("Settings (params): series = [\"target.value\"]")))
             << text.toStdString();
-    EXPECT_TRUE(list.value(QStringLiteral("structuredContent"))
+    EXPECT_TRUE(listing.value(QStringLiteral("structuredContent"))
                         .toObject()
                         .value(QStringLiteral("compiledLibraries"))
                         .toArray()
@@ -203,10 +203,10 @@ TEST_F(InstrumentTest, AProjectTemplateHidesSondesOfTheSameName)
                                     "Window { width: 100; height: 40; Text { objectName: 'mine'; "
                                     "text: 'mine' } }\n") } });
     ASSERT_FALSE(isError(saved)) << resultText(saved).toStdString();
-    const QString list = text(QStringLiteral("ui_template_list"));
-    EXPECT_TRUE(list.contains(
+    const QString listing = text(QStringLiteral("ui_template_list"));
+    EXPECT_TRUE(listing.contains(
             QStringLiteral("- timeline (sonde, hidden by an earlier library's timeline)")))
-            << list.toStdString();
+            << listing.toStdString();
     const QJsonObject r = open(QStringLiteral("timeline"));
     ASSERT_FALSE(isError(r)) << resultText(r).toStdString();
     EXPECT_EQ(textOf(windowOf(r), "mine"), QStringLiteral("mine"));
@@ -228,10 +228,10 @@ TEST_F(InstrumentTest, SettingsAreCheckedAndGivenToTheWindow)
                                "  Text { objectName: 'out'; text: sonde.params.who + ' x' + "
                                "sonde.params.times + ' ' + sonde.params.tags.join('|') } }\n") } });
     ASSERT_FALSE(isError(saved)) << resultText(saved).toStdString();
-    const QString list = text(QStringLiteral("ui_template_list"));
-    EXPECT_TRUE(
-            list.contains(QStringLiteral("who = \"world\" (whom to greet); times = 1 (how often)")))
-            << list.toStdString();
+    const QString listing = text(QStringLiteral("ui_template_list"));
+    EXPECT_TRUE(listing.contains(
+            QStringLiteral("who = \"world\" (whom to greet); times = 1 (how often)")))
+            << listing.toStdString();
 
     QQuickWindow *w = windowOf(open(QStringLiteral("greeter")));
     EXPECT_EQ(textOf(w, "out"), QStringLiteral("world x1 a|b//c"));
@@ -368,12 +368,12 @@ TEST_F(InstrumentTest, AnApplicationLibraryIsRegisteredAndUsed)
     EXPECT_FALSE(addTemplateLibrary(QStringLiteral("testlib"), QStringLiteral(":/testlib")))
             << "registered twice";
 
-    const QString list = text(QStringLiteral("ui_template_list"));
-    EXPECT_TRUE(list.contains(
+    const QString listing = text(QStringLiteral("ui_template_list"));
+    EXPECT_TRUE(listing.contains(
             QStringLiteral("Compiled in (read-only, no trust needed): testlib, sonde")))
-            << list.toStdString();
-    EXPECT_TRUE(list.contains(QStringLiteral("- hello (testlib, compiled in)")))
-            << list.toStdString();
+            << listing.toStdString();
+    EXPECT_TRUE(listing.contains(QStringLiteral("- hello (testlib, compiled in)")))
+            << listing.toStdString();
     QQuickWindow *w = windowOf(
             open(QStringLiteral("hello"),
                  { { QStringLiteral("params"),
