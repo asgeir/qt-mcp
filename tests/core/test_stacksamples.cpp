@@ -186,7 +186,7 @@ TEST_F(StackSamplesTest, TheUserTurnsSamplesOff)
                         .contains(QStringLiteral("turned off by SONDE_STACK_SAMPLES")));
 }
 
-TEST_F(StackSamplesTest, ArmingSamplesAShortStallClosely)
+TEST_F(StackSamplesTest, ArmingSamplesAStallBelowTheThreshold)
 {
     ASSERT_TRUE(server.listenLocal(name));
     LocalClient c(name);
@@ -195,11 +195,12 @@ TEST_F(StackSamplesTest, ArmingSamplesAShortStallClosely)
             QStringLiteral("app_stall_arm"),
             { { QStringLiteral("thresholdMs"), 40 }, { QStringLiteral("intervalMs"), 20 } });
     EXPECT_TRUE(armed.startsWith(QStringLiteral("Armed"))) << armed.toStdString();
-    // A stall of 150 to 250 ms, below the source's 300 ms threshold: reported, and sampled
-    // every 20 ms from 40 ms on, only because armed.
+    // A stall of 150 to 250 ms, below the source's 300 ms threshold: reported, and sampled,
+    // only because armed. (How many samples fit depends on how soon a busy machine runs the
+    // sampler thread; ManySamplesWhileTheThreadAllocates checks the pace, with room to spare.)
     const Event e = blockAndReport(250);
     ASSERT_FALSE(e.message.isEmpty()) << "a stall below the threshold wasn't reported";
-    EXPECT_GE(e.data.value(QStringLiteral("samples")).toArray().size(), 2)
+    EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
             << e.message.toStdString();
 
     // The arming covered that stall only: a short one later is not reported.
@@ -209,8 +210,10 @@ TEST_F(StackSamplesTest, ArmingSamplesAShortStallClosely)
 
 TEST_F(StackSamplesTest, ManySamplesWhileTheThreadAllocates)
 {
-    // Close sampling of a busy, allocating thread: for the sanitizer builds above all,
-    // where a sample taken at the wrong moment would deadlock or be reported.
+    // Close sampling of a busy, allocating thread: the pace an arming asks for (every 10 ms,
+    // so about 140 samples in this stall; 20 leave room for a busy machine), and for the
+    // sanitizer builds above all, where a sample taken at the wrong moment would deadlock or
+    // be reported.
     ASSERT_TRUE(server.listenLocal(name));
     LocalClient c(name);
     c.initialize();

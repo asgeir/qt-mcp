@@ -483,10 +483,11 @@ QString elfBuildId(quintptr base)
                 // The object's lowest PT_LOAD address is what dladdr() calls its base.
                 quintptr low = ~static_cast<quintptr>(0);
                 for (int i = 0; i < info->dlpi_phnum; ++i) {
-                    if (info->dlpi_phdr[i].p_type == PT_LOAD)
+                    if (info->dlpi_phdr[i].p_type == PT_LOAD) {
                         low = qMin(low,
                                    static_cast<quintptr>(info->dlpi_addr
                                                          + info->dlpi_phdr[i].p_vaddr));
+                    }
                 }
                 if (low != s->base)
                     return 0;
@@ -727,20 +728,22 @@ FrameFacts frameFacts(quintptr address)
     if (!dbgHelpReady())
         return { };
     const HANDLE process = GetCurrentProcess();
-    IMAGEHLP_MODULEW64 module = { };
-    module.SizeOfStruct = sizeof(module);
-    if (!SymGetModuleInfoW64(process, address, &module) || module.SymType != SymPdb)
-        return { };
     constexpr int kMaxName = 512;
     std::array<char, sizeof(SYMBOL_INFOW) + kMaxName * sizeof(wchar_t)> buffer{ };
     auto *symbol = reinterpret_cast<SYMBOL_INFOW *>(buffer.data());
     symbol->SizeOfStruct = sizeof(SYMBOL_INFOW);
     symbol->MaxNameLen = kMaxName;
     DWORD64 displacement = 0;
+    // Looking the name up first loads the module's symbols: with deferred loading, the
+    // module's symbol type says "deferred" until something does.
     if (!SymFromAddrW(process, address, &displacement, symbol)
         || (symbol->Size != 0 && displacement >= symbol->Size)) {
         return { };
     }
+    IMAGEHLP_MODULEW64 module = { };
+    module.SizeOfStruct = sizeof(module);
+    if (!SymGetModuleInfoW64(process, address, &module) || module.SymType != SymPdb)
+        return { };
     FrameFacts f;
     f.name = QString::fromWCharArray(symbol->Name, static_cast<int>(symbol->NameLen));
     IMAGEHLP_LINEW64 line = { };
