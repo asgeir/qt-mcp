@@ -172,7 +172,7 @@ an application can leave out what it doesn't use (see
 
 | Group | Tools | What they do |
 |-------|-------|--------------|
-| `app` | `app_info`, `app_status` | name, version, pid, Qt version, platform, screens, focus, which build this is; whether the main thread is responding (answers during a freeze in WorkerThread mode) |
+| `app` | `app_info`, `app_status`, `app_stall_arm` | name, version, pid, Qt version, platform, screens, focus, which build this is; whether the main thread is responding (answers during a freeze in WorkerThread mode), and where it is stuck (stack samples); sampling an expected freeze closely |
 | `window` | `window_list`, `window_resize`, `window_screenshot` | top-level windows; resize one and wait for its layouts; a PNG/JPEG of a window or one widget/item, at logical resolution so image pixels are window coordinates |
 | `object` | `object_tree`, `object_at`, `object_inspect`, `object_set`, `object_invoke` | the QObject / widget / Quick item tree (naming the hidden subtrees it skips); hit-testing; properties, signals, slots and invokables; writing a property (enums by name, geometry as `{x,y,width,height}`, gadgets as an object of their properties); calling a slot or `Q_INVOKABLE` |
 | `layout` | `layout_explain`, `layout_overflow` | why a widget or item has its size and place (hints, policies, layouts, anchors, clipping, what covers it); what sticks out of a panel or window, and why |

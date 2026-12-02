@@ -31,6 +31,11 @@ Call tools from the command line (HTTP):
     sonde call TOOL ['JSON']          call a tool; or just: sonde TOOL ['JSON']
     sonde session --reset             forget the MCP session and start a new one
 
+Stack samples of stalls (design 0016):
+    sonde symbolize [FILE] [--json]   name the frames the application couldn't, with addr2line
+                                      or atos: in the current and recent stalls (app_status),
+                                      or in the JSON in FILE ('-': standard input)
+
 QML templates (design 0023):
     sonde trust NAME...               trust these templates or components (read them first)
     sonde trust --all                 trust every file in the project's QML library

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not yet implemented) |
+| **Status** | Accepted (phase 1 implemented, not yet released; phase 2 to do) |
 | **Created** | 2026-11-29 |
 | **Updated** | 2026-12-02 |
 | **Updates** | [0015](0015-threaded-transport.md) (takes over its phase 6) |
@@ -381,6 +381,46 @@ The answers to the questions above:
    code that doesn't would see an error. That argues for sampling on Linux
    only when asked, or only during a stall, never continuously, and for
    letting an application turn it off.
+
+## Implementation notes
+
+Phase 1, on the branch `stack-samples`:
+
+- **Where it lives.** The sampler is `StackSampler` (`stacksampler.cpp`), owned
+  by `StallEventSourcePrivate`. The server starts it when it starts
+  listening and stops it when it closes, through
+  `ServerPrivate::updateStackSampling()`, and keeps the running samplers in
+  a registry guarded by a mutex, which `app_status` and `app_stall_arm` read
+  on any thread. Sampling needs the stall source on the server's thread;
+  otherwise `app_status` says so.
+- **When.** The first sample is taken once the main thread is late by the
+  source's threshold, counted from when its tick was due, so a block of B ms
+  shows as a stall of B - 100 to B ms. The tests leave room for that.
+  Arming also lowers the threshold at which the source *reports* a stall, or
+  an armed short stall would be sampled and never reported.
+- **One target per process:** a second stall source that tries to sample is
+  told another thread is sampled already.
+- **Linux:** the handler stays installed once Sonde has installed it: a
+  signal still on its way after sampling stopped must not meet the default
+  action, which ends the process. When sampling starts again, Sonde checks
+  that the application hasn't replaced the handler since.
+- **macOS, a certain name:** `dladdr()`'s symbol must start the very
+  function that contains the address, by the image's `LC_FUNCTION_STARTS`.
+  Where those can't be read (some images in the shared cache), the frame is
+  module and offset. Where the linker folded identical functions into one,
+  the name is one of them; `atos` says `<deduplicated_symbol>` instead.
+- **Windows:** x64 only. A name needs the module's PDB loaded
+  (`SymPdb`), and the address within the symbol's size.
+- **The text** elides each name's parameter list ("`Export::run(…) const`");
+  the data keeps the full names. `Event::toLine()` summarises lists of
+  objects in an event's data as "(N items)", so `event_read` doesn't print
+  every frame.
+- **QML** on the stack is sampled like any other code: the interpreter's
+  frames (`QV4::Moth::VME::exec` and the like) are named on macOS.
+- **`sonde symbolize`** takes the stalls from `app_status` by default, or
+  JSON from a file. It reads ELF build IDs and Mach-O UUIDs from the files
+  itself. On Windows it does nothing: the application names frames from the
+  PDBs itself.
 
 ## Decisions
 

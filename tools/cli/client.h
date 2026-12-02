@@ -70,6 +70,10 @@ private:
     Http m_http; ///< Makes the requests.
 };
 
+/// @brief The client `sonde` uses with @p options: --url, $SONDE_URL, this checkout's
+///        endpoint.json, or the default.
+Client clientFrom(const Options &options);
+
 /// @brief `sonde tools`, `describe`, `call` and `session`, with the arguments after the
 ///        command in @p rest.
 void toolsCommand(const Options &options, const QString &command, const QStringList &rest);

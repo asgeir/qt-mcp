@@ -11,6 +11,7 @@
 #include "migrate.h"
 #include "project.h"
 #include "run.h"
+#include "symbolize.h"
 #include "trustcommand.h"
 
 #include <QtCore/QCoreApplication>
@@ -127,6 +128,8 @@ int run(QStringList args)
     } else if (command.contains(u'_')) {
         // sonde TOOL: tool names have an underscore
         toolsCommand(options, QStringLiteral("call"), args);
+    } else if (command == QLatin1StringView("symbolize")) {
+        symbolizeCommand(options, rest);
     } else if (command == QLatin1StringView("trust")) {
         trustCommand(parseTrustArguments(rest));
     } else if (command == QLatin1StringView("migrate")) {

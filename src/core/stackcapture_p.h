@@ -1,0 +1,80 @@
+#pragma once
+
+/// @file stackcapture_p.h
+/// @brief Private: taking a sample of another thread's call stack, and naming its frames
+///        (design 0016).
+
+#include <sonde/sonde_core_export.h>
+
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonObject>
+#include <QtCore/QString>
+
+#include <array>
+#include <chrono>
+
+namespace Sonde::Detail {
+
+/// @brief A sample of a thread's stack: return addresses, innermost first.
+struct RawStack
+{
+    /// @brief The most frames kept (design 0016: at most 64 per sample).
+    static constexpr int kCapacity = 64;
+    std::array<quintptr, kCapacity> pcs{ }; ///< Program counters; [0] is where the thread was.
+    int count = 0; ///< How many of pcs are set.
+    /// @brief Index of a frame taken from the link register (arm64 macOS) rather than
+    ///        the stack, or -1. It is dropped if it turns out to be in the same function
+    ///        as the frame before it (a stale value, not the caller).
+    int linkRegisterIndex = -1;
+};
+
+/// @brief Taking samples of one thread's stack from another thread. One thread in the
+///        process at a time can be the target.
+///
+/// The rules that keep it safe (design 0016): between suspending the target and resuming
+/// it, or in the signal handler, the code allocates nothing, takes no lock and is not
+/// instrumented by a sanitizer; it reads only the target's own stack, within its bounds.
+class StackCapture
+{
+public:
+    /// @brief Makes the calling thread the target. Call it on that thread. Returns why it
+    ///        can't, or an empty string: another thread is already the target, or (Linux)
+    ///        the application has a handler on the signal Sonde would use.
+    static QString prepare();
+    /// @brief Stops targeting the thread; call it once no capture() can be running.
+    static void release();
+    /// @brief Takes a sample of the target's stack into @p out, waiting at most @p timeout
+    ///        (Linux: for the signal handler to run). Returns why there is no sample, or an
+    ///        empty string. Never call it on the target thread.
+    static QString capture(RawStack &out, std::chrono::milliseconds timeout);
+    /// @brief The signal used on Linux, or 0.
+    static int signalNumber();
+};
+
+/// @brief Names frames, and collects the modules they are in, for the samples of one event.
+///        Runs on the sampler thread, after the target runs again: it allocates and may
+///        take the loader's locks.
+class SONDE_CORE_EXPORT FrameNamer
+{
+public:
+    /// @brief The frames of @p stack, as JSON objects: "module" (an index into modules()),
+    ///        "offset", and "name", "file" and "line" when they are certain (design 0016).
+    QJsonArray frames(const RawStack &stack);
+    /// @brief The modules seen so far: "name", "path", "base" (hex) and "buildId".
+    QJsonArray modules() const { return m_modules; }
+
+private:
+    /// @brief The index of the module that contains @p pc in m_modules, adding it if
+    ///        needed; -1 if no module does. Sets @p base to its load address.
+    int moduleIndex(quintptr pc, quintptr &base);
+
+    QJsonArray m_modules; ///< As modules() returns.
+    QList<quintptr> m_bases; ///< Load address of each entry of m_modules.
+};
+
+/// @brief The samples of one stall as text, one frame per line: identical samples folded,
+///        the top @p topFrames frames of each, and the rest summarised (design 0016).
+SONDE_CORE_EXPORT QString formatSamples(const QJsonArray &samples, const QJsonArray &modules,
+                                        int topFrames = 20);
+
+} // namespace Sonde::Detail

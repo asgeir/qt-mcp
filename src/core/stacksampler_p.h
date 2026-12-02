@@ -1,0 +1,110 @@
+#pragma once
+
+/// @file stacksampler_p.h
+/// @brief Private: Sonde::Detail::StackSampler, which samples a thread's stack while it is
+///        stalled (design 0016).
+
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonObject>
+#include <QtCore/QString>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <map>
+#include <mutex>
+#include <thread>
+
+namespace Sonde::Detail {
+
+/// @brief Samples the stack of the thread it is started on, from a thread of its own, while
+///        that thread is stalled. Thread-safe: the watched thread ticks it and takes the
+///        samples of a stall that ended; any thread may read the stall in progress or arm it.
+///
+/// The watched thread calls tick() at every turn of its event loop's timer (every
+/// kTick). When no tick has come for kTick plus the threshold, the thread is stalled: the
+/// sampler takes a sample, then one every interval, up to the cap.
+class StackSampler
+{
+public:
+    /// @brief How samples are taken.
+    struct Settings
+    {
+        std::chrono::milliseconds threshold{ 250 }; ///< Stalled this long: take the first sample.
+        std::chrono::milliseconds interval{ 1000 }; ///< Then one every interval.
+        int maxSamples = 10; ///< At most this many per stall.
+    };
+
+    /// @brief The interval of the watched thread's ticks.
+    static constexpr std::chrono::milliseconds kTick{ 100 };
+
+    /// @brief Samples with @p settings by default (the threshold is the stall source's).
+    explicit StackSampler(Settings settings);
+    /// @brief Stops sampling.
+    ~StackSampler();
+    StackSampler(const StackSampler &) = delete;
+    StackSampler &operator=(const StackSampler &) = delete;
+
+    /// @brief Starts sampling the calling thread. Returns why it can't, or an empty string.
+    QString start();
+    /// @brief Stops sampling; returns once the sampler thread has ended.
+    void stop();
+    /// @brief Whether it is sampling.
+    bool isRunning() const { return m_running.load(); }
+
+    /// @brief The watched thread's tick: it is responsive now.
+    void tick();
+
+    /// @brief The samples of the stall that just ended, taken by the watched thread when it
+    ///        reports the stall. Empty if none.
+    struct Stall
+    {
+        QJsonArray samples; ///< Each: "atMs" (into the stall) and "frames".
+        QJsonArray modules; ///< The modules the frames are in.
+        /// @brief Whether no sample was taken.
+        bool isEmpty() const { return samples.isEmpty(); }
+    };
+    /// @brief The samples taken since the tick before the last one, which is when the stall
+    ///        began; ends an arming that has samples.
+    Stall takeEndedStall();
+    /// @brief The samples of the stall in progress, if the watched thread is stalled now.
+    Stall currentStall() const;
+
+    /// @brief Samples the next stall, or the stalls of the next @p duration, with
+    ///        @p settings instead of the defaults. Replaces an earlier arming.
+    void arm(Settings settings, std::chrono::milliseconds duration);
+    /// @brief The threshold in effect: lower while armed with a lower one.
+    std::chrono::milliseconds effectiveThreshold() const;
+
+private:
+    /// @brief The sampler thread.
+    void run();
+    /// @brief The settings in effect at @p nowMs (an arming that ran out is dropped).
+    Settings settingsAt(qint64 nowMs);
+    /// @brief Milliseconds on a steady clock.
+    static qint64 nowMs();
+
+    const Settings m_defaults; ///< Without arming.
+    std::atomic<bool> m_running{ false }; ///< Between start() and stop().
+    std::atomic<qint64> m_lastTickMs{ 0 }; ///< When the watched thread last ticked.
+    qint64 m_previousTickMs = 0; ///< The tick before the last (watched thread only).
+
+    mutable std::mutex m_mutex; ///< Guards everything below.
+    std::condition_variable m_wake; ///< Wakes the sampler thread: stop, or armed.
+    bool m_stopping = false; ///< stop() was called.
+    bool m_armed = false; ///< arm() is in effect.
+    Settings m_armedSettings; ///< The settings while armed.
+    qint64 m_armedUntilMs = 0; ///< When an arming without a stall runs out.
+    /// @brief One stall's samples, by the tick it began after.
+    struct Samples
+    {
+        QJsonArray samples; ///< As in Stall.
+        QJsonArray modules; ///< As in Stall.
+        qint64 lastSampleMs = 0; ///< When the last was taken.
+        int attempts = 0; ///< Samples tried, including any that failed.
+    };
+    std::map<qint64, Samples> m_stalls; ///< At most the current stall and one ended.
+    std::thread m_thread; ///< The sampler thread.
+};
+
+} // namespace Sonde::Detail

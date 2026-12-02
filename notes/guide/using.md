@@ -255,7 +255,9 @@ thread called "sonde-io":
   work the same way.
 - The `app_status` tool answers on the worker thread, even during a block:
   whether the main thread is responding, how long it has been blocked, how
-  many calls are waiting for it, and the last few stalls.
+  many calls are waiting for it, where the main thread is now
+  ([stack samples](#where-the-main-thread-was-stack-samples)), and the last
+  few stalls.
 - `event_read`, `event_wait` and the `events://` resources also answer
   during a block. Events from other threads, such as log messages from a
   network thread, arrive in the meantime, so an agent can watch what the
@@ -435,6 +437,7 @@ the whole list within a budget. Tools were renamed in 0.5 (the
 | What is the state in QML? | `qml_eval` |
 | Is this property still bound, or did an assignment break its binding? | `qml_binding`; `event_read` with `contains: "qt.qml.binding.removal"` for where it broke |
 | Did the UI freeze? | `event_read {"sources": ["stalls"]}` |
+| Where was the main thread stuck? | The stack samples in the `stalls` event; `app_stall_arm` before an action you expect to freeze |
 | How can I watch something live? | `ui_open`: a window of your own, bound to the objects |
 | Is there a debugging window for this already? | `ui_template_list`, then `ui_open {"template": ...}` |
 
@@ -454,7 +457,8 @@ the whole list within a budget. Tools were renamed in 0.5 (the
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
 | `model_locate` | Where a cell is on screen, scrolling it into view, for the mouse tools |
-| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked and which calls wait for it; the last few stalls |
+| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on |
+| `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, during the next stall |
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
@@ -1061,6 +1065,73 @@ timer coalescing), so stalls seen then are reported at `info` level, not
 `warning`, with `"background": true` and a note saying so. Use
 `StallEventSource` from `<sonde/stalleventsource.h>` on its own for another
 threshold, and `setBackgroundCheck()` to decide what "background" means.
+
+### Where the main thread was: stack samples
+
+A stall event also says *where* the main thread was, not only that it was
+blocked (design [0016](../design/0016-main-thread-stack-samples.md)). While
+the server listens, a small thread of Sonde's watches the `stalls` source's
+tick. Once the main thread has been blocked past the threshold, it takes a
+sample of the main thread's call stack, then one a second while the block
+lasts, up to 10. The event carries them:
+
+```
+warning stalls: The main thread was blocked for about 1840 ms; 3 stack sample(s):
+  at 310 ms:
+    QBasicMutex::lockInternal()  (QtCore)
+    Exporter::waitForLock(…)  (myapp)
+    ExportDialog::accept()  (myapp)
+    ... 14 more frame(s), down to start  (dyld)
+  at 1310 ms, at 1610 ms: the same
+```
+
+Identical samples are folded into "the same": the thread was stuck there.
+Samples that differ mean it was busy, and show where the time went. The text
+shows the top 20 frames of each sample with their parameter lists elided;
+the event's JSON (`toJson()`, the `events://` resources, `app_status`'s
+`recentStalls`) has every frame, the full names, and for each module its
+path, load address and build ID.
+
+**Names.** A frame is named only when the name can't be wrong; otherwise it
+shows as module and offset, such as `myapp+0x3d40`:
+- **macOS** names every function, the application's own static ones
+  included. Where the linker merged identical functions into one, the name
+  is one of them.
+- **Linux** names only exported functions, so mostly Qt's: the
+  application's own frames are module and offset.
+- **Windows** names frames from the PDBs it finds beside the modules, with
+  file and line; a module without one is module and offset. Qt's PDBs come
+  with its debug information, which the installer leaves out by default.
+
+`sonde symbolize` names the rest, with `addr2line` (or `llvm-symbolizer`) on
+Linux and `atos` on macOS, with file and line. With no argument it takes the
+stall in progress and the recent stalls from `app_status`; given a file (or
+`-` for standard input), it reads stall events as JSON. It first checks each
+module's build ID against the file: if the application was rebuilt since,
+it says so and leaves those frames unnamed rather than guess.
+
+**A closer look at an expected freeze.** Before an action you expect to
+freeze the application, call `app_stall_arm`. The next stall, from 100 ms on,
+is sampled every 100 ms, up to 50 samples, then the defaults apply again.
+Then act, and `event_wait` on `stalls`:
+
+```bash
+sonde app_stall_arm
+sonde input_click '{"object": "exportButton"}'
+sonde event_wait '{"sources": ["stalls"]}'
+```
+
+**What it costs, and turning it off.** Nothing is sampled while the main
+thread responds, nor while the server isn't listening. On macOS and Windows
+the main thread is suspended for a few microseconds, and can't tell. On
+Linux a sample is taken by a signal (`SIGRTMIN + 3`): a blocking call that
+the kernel doesn't restart, such as `poll()` or `nanosleep()`, returns early
+with `EINTR`. Qt's own waits retry; code that doesn't would see an error. If
+the application handles that signal itself, Sonde leaves it alone and
+samples nothing; `SONDE_STACK_SAMPLES_SIGNAL` names another. To turn samples
+off, set `SONDE_STACK_SAMPLES=off`, or call
+`server.setStackSampling(Sonde::StackSampling::Off)` in the application.
+`app_status` says whether samples are on, and why not if they're off.
 
 
 `installStandardTools()` adds a `LogEventSource`, which captures everything

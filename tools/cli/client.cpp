@@ -58,26 +58,6 @@ std::optional<std::pair<QString, std::optional<QString>>> endpointRecord()
     }
 }
 
-/// @brief The client `sonde` uses with @p options: --url, $SONDE_URL, this checkout's
-///        endpoint.json, or the default.
-Client clientFrom(const Options &options)
-{
-    QString url = options.url.value_or(QString());
-    if (url.isEmpty())
-        url = qEnvironmentVariable("SONDE_URL");
-    std::optional<QString> expected;
-    if (url.isEmpty()) {
-        if (const auto record = endpointRecord()) {
-            url = record->first;
-            expected = record->second;
-        } else {
-            url = kDefaultUrl;
-        }
-    }
-    const QString token = options.token ? *options.token : qEnvironmentVariable("SONDE_TOKEN");
-    return { url, token, expected };
-}
-
 /// @brief Prints the content of tool result @p result: text as it is, images saved to
 ///        files (the first one to @p image, if given). Exits with 1 if it is an error.
 void printResult(const QJsonObject &result, const QString &image)
@@ -139,6 +119,24 @@ void describeTools(Client &client, const QStringList &names)
 }
 
 } // namespace
+
+Client clientFrom(const Options &options)
+{
+    QString url = options.url.value_or(QString());
+    if (url.isEmpty())
+        url = qEnvironmentVariable("SONDE_URL");
+    std::optional<QString> expected;
+    if (url.isEmpty()) {
+        if (const auto record = endpointRecord()) {
+            url = record->first;
+            expected = record->second;
+        } else {
+            url = kDefaultUrl;
+        }
+    }
+    const QString token = options.token ? *options.token : qEnvironmentVariable("SONDE_TOKEN");
+    return { url, token, expected };
+}
 
 Client::Client(QString url, QString token, std::optional<QString> expectedExecutable)
     : m_url(std::move(url)),

@@ -24,6 +24,11 @@ class StallEventSourcePrivate;
 ///
 ///     warning stalls: The main thread was blocked for about 1840 ms {"blockedMs": 1840}
 ///
+/// While a server it was added to listens, a thread of Sonde's also takes samples of the
+/// blocked thread's call stack during the stall, and the event carries them, so it says
+/// where the thread was, not only that it was blocked (design 0016). Server::setStackSampling()
+/// and the SONDE_STACK_SAMPLES environment variable turn that off.
+///
 /// installStandardTools() adds one with the default threshold.
 class SONDE_CORE_EXPORT StallEventSource : public EventSource
 {
@@ -46,6 +51,7 @@ public:
     void setBackgroundCheck(std::function<bool()> inBackground);
 
 private:
+    friend class StallEventSourcePrivate;
     PrivatePtr<StallEventSourcePrivate> d; ///< Implementation.
 };
 

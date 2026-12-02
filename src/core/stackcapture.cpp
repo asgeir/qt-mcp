@@ -1,0 +1,952 @@
+/// @file stackcapture.cpp
+/// @brief Private: Sonde::Detail::StackCapture, FrameNamer and formatSamples() (design 0016).
+
+#include "stackcapture_p.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QFileInfo>
+#include <QtCore/QStringList>
+
+#include <atomic>
+#include <cstring>
+
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+#  include <cxxabi.h>
+#  include <dlfcn.h>
+#  include <pthread.h>
+#endif
+
+#if defined(Q_OS_LINUX)
+#  include <cerrno>
+#  include <csignal>
+#  include <ctime>
+#  include <execinfo.h>
+#  include <link.h>
+#  include <semaphore.h>
+#elif defined(Q_OS_MACOS)
+#  include <mach-o/loader.h>
+#  include <mach/mach.h>
+#elif defined(Q_OS_WIN)
+#  include <qt_windows.h>
+// After windows.h.
+#  include <dbghelp.h>
+#endif
+
+// Code that runs while the target is suspended, or in the signal handler, must not be
+// instrumented: under TSan an instrumented access while the target is suspended inside
+// TSan's runtime deadlocks (design 0016, the spike).
+#if defined(__clang__) || defined(__GNUC__)
+#  define SONDE_NOT_INSTRUMENTED __attribute__((no_sanitize("address", "thread", "undefined")))
+#else
+#  define SONDE_NOT_INSTRUMENTED
+#endif
+
+namespace Sonde::Detail {
+
+namespace {
+
+/// @brief @p value as "0x..." in lower case.
+QString hex(quintptr value)
+{
+    return QStringLiteral("0x") + QString::number(value, 16);
+}
+
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+/// @brief @p name demangled, or as it is if it isn't a mangled C++ name.
+QString demangled(const char *name)
+{
+    int status = 0;
+    char *plain = abi::__cxa_demangle(name, nullptr, nullptr, &status);
+    const QString result = QString::fromUtf8(status == 0 && plain ? plain : name);
+    std::free(plain); // NOLINT(cppcoreguidelines-no-malloc): __cxa_demangle's buffer
+    return result;
+}
+#endif
+
+/// @brief The address to look up for frame @p index: a return address points after its
+///        call, so the call is in the byte before it. Frame 0 is where the thread was.
+quintptr lookupAddress(const RawStack &stack, int index)
+{
+    const quintptr pc = stack.pcs.at(static_cast<std::size_t>(index));
+    return index == 0 ? pc : pc - 1;
+}
+
+} // namespace
+
+// The platform code below reads stacks, registers and loaded images by address, and shares
+// state with a signal handler: these checks don't fit it.
+// NOLINTBEGIN(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)
+// ---------------------------------------------------------------------------------------
+#if defined(Q_OS_LINUX)
+// A signal to the target; the handler records the stack with backtrace(), which follows
+// the unwind tables (frame pointers stop inside Qt's own binaries).
+
+namespace {
+
+/// @brief Where a request stands; the handler and the sampler agree through it.
+enum RequestState : int {
+    Idle, ///< Nothing asked.
+    Requested, ///< The signal is sent; the handler may claim it.
+    Writing, ///< The handler is writing the sample.
+    Done, ///< The sample is ready.
+    Abandoned, ///< The sampler gave up waiting; the handler must not write.
+};
+
+/// @brief The frames backtrace() records above the interrupted code: the handler, and
+///        the kernel's return trampoline.
+constexpr int kHandlerFrames = 2;
+
+std::atomic<int> g_state{ Idle }; // NOLINT: shared with the signal handler
+RawStack g_buffer; // NOLINT: written only by the handler, read after Done
+sem_t g_done; // NOLINT: posted by the handler (async-signal-safe)
+pthread_t g_target; // NOLINT: the thread signalled
+int g_signal = 0; // NOLINT: the signal used, once installed
+std::atomic<bool> g_targetSet{ false }; // NOLINT: a thread is the target
+
+/// @brief The signal handler: claims the request, records the stack, and posts.
+SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/, void * /*context*/)
+{
+    int expected = Requested;
+    if (!g_state.compare_exchange_strong(expected, Writing))
+        return; // not asked for, or the sampler gave up
+    const int savedErrno = errno;
+    std::array<void *, RawStack::kCapacity + kHandlerFrames> frames{ };
+    const int n = backtrace(frames.data(), static_cast<int>(frames.size()));
+    g_buffer.count = 0;
+    g_buffer.linkRegisterIndex = -1;
+    for (int i = kHandlerFrames; i < n; ++i) {
+        g_buffer.pcs[static_cast<std::size_t>(g_buffer.count++)] =
+                reinterpret_cast<quintptr>(frames[static_cast<std::size_t>(i)]);
+    }
+    g_state.store(Done);
+    sem_post(&g_done);
+    errno = savedErrno;
+}
+
+/// @brief The signal to use: SONDE_STACK_SAMPLES_SIGNAL, or SIGRTMIN + 3.
+int chosenSignal()
+{
+    bool ok = false;
+    const int fromEnv = qEnvironmentVariableIntValue("SONDE_STACK_SAMPLES_SIGNAL", &ok);
+    return ok && fromEnv > 0 ? fromEnv : SIGRTMIN + 3;
+}
+
+} // namespace
+
+QString StackCapture::prepare()
+{
+    if (g_targetSet.load())
+        return QStringLiteral("another thread's stalls are already being sampled");
+    if (g_signal == 0) {
+        const int sig = chosenSignal();
+        struct sigaction current = { };
+        if (sigaction(sig, nullptr, &current) != 0)
+            return QStringLiteral("signal %1 can't be used").arg(sig);
+        const bool hasHandler = (current.sa_flags & SA_SIGINFO) != 0
+                ? current.sa_sigaction != nullptr
+                : current.sa_handler != SIG_DFL;
+        if (hasHandler) {
+            return QStringLiteral("the application already handles signal %1; set "
+                                  "SONDE_STACK_SAMPLES_SIGNAL to a free one")
+                    .arg(sig);
+        }
+        // backtrace() loads libgcc_s and allocates on its first call: do that here, never
+        // in the handler.
+        std::array<void *, 4> warm{ };
+        backtrace(warm.data(), static_cast<int>(warm.size()));
+        sem_init(&g_done, 0, 0);
+        struct sigaction sa = { };
+        sa.sa_sigaction = onSampleSignal;
+        sa.sa_flags = SA_SIGINFO | SA_RESTART;
+        sigemptyset(&sa.sa_mask);
+        if (sigaction(sig, &sa, nullptr) != 0)
+            return QStringLiteral("signal %1 can't be used").arg(sig);
+        // The handler stays installed: a signal still on its way after release() must
+        // not meet the default action, which for this signal ends the process.
+        g_signal = sig;
+    } else {
+        // Installed before: check the application hasn't replaced it since.
+        struct sigaction current = { };
+        if (sigaction(g_signal, nullptr, &current) != 0 || (current.sa_flags & SA_SIGINFO) == 0
+            || current.sa_sigaction != onSampleSignal) {
+            return QStringLiteral("the application replaced Sonde's handler for signal %1")
+                    .arg(g_signal);
+        }
+    }
+    g_target = pthread_self();
+    g_targetSet.store(true);
+    return { };
+}
+
+void StackCapture::release()
+{
+    g_targetSet.store(false);
+}
+
+int StackCapture::signalNumber()
+{
+    return g_signal;
+}
+
+QString StackCapture::capture(RawStack &out, std::chrono::milliseconds timeout)
+{
+    if (!g_targetSet.load())
+        return QStringLiteral("no thread to sample");
+    g_state.store(Requested);
+    if (const int err = pthread_kill(g_target, g_signal)) {
+        g_state.store(Idle);
+        return QStringLiteral("the signal couldn't be sent (%1)").arg(qt_error_string(err));
+    }
+    timespec deadline = { };
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    const auto ms = timeout.count();
+    deadline.tv_sec += static_cast<time_t>(ms / 1000);
+    deadline.tv_nsec += static_cast<long>((ms % 1000) * 1000000);
+    if (deadline.tv_nsec >= 1000000000L) {
+        ++deadline.tv_sec;
+        deadline.tv_nsec -= 1000000000L;
+    }
+    int rc = 0;
+    while ((rc = sem_timedwait(&g_done, &deadline)) == -1 && errno == EINTR) { }
+    if (rc == -1) {
+        int expected = Requested;
+        if (g_state.compare_exchange_strong(expected, Abandoned))
+            return QStringLiteral("the thread didn't take the signal in time (it may block it)");
+        // The handler claimed it just in time: it finishes quickly, and posts.
+        while (sem_wait(&g_done) == -1 && errno == EINTR) { }
+    }
+    out = g_buffer;
+    g_state.store(Idle);
+    return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
+}
+
+// ---------------------------------------------------------------------------------------
+#elif defined(Q_OS_MACOS)
+// Suspend the target, read its registers, walk the frame pointers within its stack.
+
+namespace {
+
+mach_port_t g_port = MACH_PORT_NULL; // NOLINT: the target thread
+quintptr g_stackLow = 0; // NOLINT: the target's stack bounds
+quintptr g_stackHigh = 0; // NOLINT
+std::atomic<bool> g_targetSet{ false }; // NOLINT
+
+/// @brief @p p without pointer-authentication bits (arm64e libraries sign return addresses).
+SONDE_NOT_INSTRUMENTED inline quintptr stripPac(quintptr p)
+{
+    return p & 0x0000'7fff'ffff'ffffULL;
+}
+
+/// @brief Walks the frame records from @p fp into @p out. Reads only the target's stack.
+SONDE_NOT_INSTRUMENTED void walkFrames(quintptr fp, RawStack &out)
+{
+    while (out.count < RawStack::kCapacity) {
+        if (fp < g_stackLow || fp + 2 * sizeof(quintptr) > g_stackHigh || fp % sizeof(quintptr))
+            break;
+        const auto *frame = reinterpret_cast<const quintptr *>(fp);
+        const quintptr next = stripPac(frame[0]);
+        const quintptr ret = stripPac(frame[1]);
+        if (ret == 0)
+            break;
+        out.pcs[static_cast<std::size_t>(out.count++)] = ret;
+        if (next <= fp)
+            break;
+        fp = next;
+    }
+}
+
+/// @brief Suspends the target, copies its stack into @p out, and resumes it.
+SONDE_NOT_INSTRUMENTED kern_return_t suspendAndWalk(RawStack &out)
+{
+    if (thread_suspend(g_port) != KERN_SUCCESS)
+        return KERN_FAILURE;
+    // Between here and thread_resume(): no allocation, no locks, no instrumented code.
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+#  if defined(__arm64__)
+    arm_thread_state64_t state = { };
+    mach_msg_type_number_t n = ARM_THREAD_STATE64_COUNT;
+    const kern_return_t kr = thread_get_state(g_port, ARM_THREAD_STATE64,
+                                              reinterpret_cast<thread_state_t>(&state), &n);
+    if (kr == KERN_SUCCESS) {
+        const quintptr pc = stripPac(arm_thread_state64_get_pc(state));
+        const quintptr fp = stripPac(arm_thread_state64_get_fp(state));
+        const quintptr lr = stripPac(arm_thread_state64_get_lr(state));
+        out.pcs[static_cast<std::size_t>(out.count++)] = pc;
+        // A leaf function may not have saved its caller yet; the caller is then only in
+        // lr. FrameNamer drops it if it is in pc's own function (a stale value).
+        quintptr firstReturn = 0;
+        if (fp >= g_stackLow && fp + 2 * sizeof(quintptr) <= g_stackHigh)
+            firstReturn = stripPac(reinterpret_cast<const quintptr *>(fp)[1]);
+        if (lr != 0 && lr != firstReturn) {
+            out.linkRegisterIndex = out.count;
+            out.pcs[static_cast<std::size_t>(out.count++)] = lr;
+        }
+        walkFrames(fp, out);
+    }
+#  else
+    x86_thread_state64_t state = { };
+    mach_msg_type_number_t n = x86_THREAD_STATE64_COUNT;
+    const kern_return_t kr = thread_get_state(g_port, x86_THREAD_STATE64,
+                                              reinterpret_cast<thread_state_t>(&state), &n);
+    if (kr == KERN_SUCCESS) {
+        out.pcs[static_cast<std::size_t>(out.count++)] = state.__rip;
+        walkFrames(state.__rbp, out);
+    }
+#  endif
+    thread_resume(g_port);
+    return kr;
+}
+
+} // namespace
+
+QString StackCapture::prepare()
+{
+    if (g_targetSet.load())
+        return QStringLiteral("another thread's stalls are already being sampled");
+    pthread_t self = pthread_self();
+    g_port = pthread_mach_thread_np(self);
+    g_stackHigh = reinterpret_cast<quintptr>(pthread_get_stackaddr_np(self));
+    g_stackLow = g_stackHigh - pthread_get_stacksize_np(self);
+    g_targetSet.store(true);
+    return { };
+}
+
+void StackCapture::release()
+{
+    g_targetSet.store(false);
+}
+
+int StackCapture::signalNumber()
+{
+    return 0;
+}
+
+QString StackCapture::capture(RawStack &out, std::chrono::milliseconds /*timeout*/)
+{
+    if (!g_targetSet.load())
+        return QStringLiteral("no thread to sample");
+    if (suspendAndWalk(out) != KERN_SUCCESS)
+        return QStringLiteral("the thread's registers couldn't be read");
+    return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
+}
+
+// ---------------------------------------------------------------------------------------
+#elif defined(Q_OS_WIN)
+// Suspend the target, read its registers, unwind with the image's unwind tables.
+
+namespace {
+
+HANDLE g_thread = nullptr; // NOLINT: the target thread
+ULONG_PTR g_stackLow = 0; // NOLINT: the target's stack bounds
+ULONG_PTR g_stackHigh = 0; // NOLINT
+std::atomic<bool> g_targetSet{ false }; // NOLINT
+
+} // namespace
+
+QString StackCapture::prepare()
+{
+#  if defined(_M_X64)
+    if (g_targetSet.load())
+        return QStringLiteral("another thread's stalls are already being sampled");
+    HANDLE handle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &handle,
+                         THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+                         FALSE, 0)) {
+        return QStringLiteral("the thread can't be opened");
+    }
+    g_thread = handle;
+    GetCurrentThreadStackLimits(&g_stackLow, &g_stackHigh);
+    g_targetSet.store(true);
+    return { };
+#  else
+    return QStringLiteral("stack samples are only taken on x64 Windows");
+#  endif
+}
+
+void StackCapture::release()
+{
+    if (!g_targetSet.exchange(false))
+        return;
+    CloseHandle(g_thread);
+    g_thread = nullptr;
+}
+
+int StackCapture::signalNumber()
+{
+    return 0;
+}
+
+QString StackCapture::capture(RawStack &out, std::chrono::milliseconds /*timeout*/)
+{
+#  if defined(_M_X64)
+    if (!g_targetSet.load())
+        return QStringLiteral("no thread to sample");
+    if (SuspendThread(g_thread) == static_cast<DWORD>(-1))
+        return QStringLiteral("the thread couldn't be suspended");
+    // Between here and ResumeThread(): no allocation, no locks.
+    CONTEXT ctx = { };
+    ctx.ContextFlags = CONTEXT_FULL;
+    // GetThreadContext also waits until the suspension has taken effect.
+    const bool ok = GetThreadContext(g_thread, &ctx) != 0;
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+    while (ok && out.count < RawStack::kCapacity && ctx.Rip != 0) {
+        out.pcs[static_cast<std::size_t>(out.count++)] = ctx.Rip;
+        DWORD64 imageBase = 0;
+        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+        if (fn == nullptr) {
+            // A leaf function: its return address is on top of the stack.
+            if (ctx.Rsp < g_stackLow || ctx.Rsp + sizeof(DWORD64) > g_stackHigh)
+                break;
+            ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
+            ctx.Rsp += sizeof(DWORD64);
+        } else {
+            void *handlerData = nullptr;
+            DWORD64 establisher = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData,
+                             &establisher, nullptr);
+        }
+        if (ctx.Rsp < g_stackLow || ctx.Rsp > g_stackHigh)
+            break;
+    }
+    ResumeThread(g_thread);
+    if (!ok)
+        return QStringLiteral("the thread's registers couldn't be read");
+    return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
+#  else
+    Q_UNUSED(out);
+    return QStringLiteral("stack samples are only taken on x64 Windows");
+#  endif
+}
+
+// ---------------------------------------------------------------------------------------
+#else
+
+QString StackCapture::prepare()
+{
+    return QStringLiteral("stack samples aren't supported on this platform");
+}
+
+void StackCapture::release() { }
+
+int StackCapture::signalNumber()
+{
+    return 0;
+}
+
+QString StackCapture::capture(RawStack &, std::chrono::milliseconds)
+{
+    return QStringLiteral("stack samples aren't supported on this platform");
+}
+
+#endif
+// NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)
+
+// ---------------------------------------------------------------------------------------
+// Names: only from sources that can't be wrong (design 0016); otherwise module and offset.
+
+namespace {
+
+/// @brief What is known about the module that contains an address.
+struct ModuleFacts
+{
+    quintptr base = 0; ///< Load address.
+    QString path; ///< File.
+    QString buildId; ///< ELF build ID, Mach-O UUID, or PDB signature and age; may be empty.
+};
+
+/// @brief A frame's certain name, and its source file and line when known.
+struct FrameFacts
+{
+    QString name; ///< Empty unless certain.
+    QString file; ///< Empty if not known.
+    int line = 0; ///< 0 if not known.
+};
+
+// The platform code below reads stacks, registers and loaded images by address, and shares
+// state with a signal handler: these checks don't fit it.
+// NOLINTBEGIN(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)
+#if defined(Q_OS_LINUX)
+
+/// @brief The GNU build ID of the object loaded at @p base, as hex, or empty.
+QString elfBuildId(quintptr base)
+{
+    struct Search
+    {
+        quintptr base;
+        QString id;
+    } search{ base, { } };
+    dl_iterate_phdr(
+            [](dl_phdr_info *info, size_t, void *data) -> int {
+                auto *s = static_cast<Search *>(data);
+                // The object's lowest PT_LOAD address is what dladdr() calls its base.
+                quintptr low = ~static_cast<quintptr>(0);
+                for (int i = 0; i < info->dlpi_phnum; ++i) {
+                    if (info->dlpi_phdr[i].p_type == PT_LOAD)
+                        low = qMin(low,
+                                   static_cast<quintptr>(info->dlpi_addr
+                                                         + info->dlpi_phdr[i].p_vaddr));
+                }
+                if (low != s->base)
+                    return 0;
+                for (int i = 0; i < info->dlpi_phnum; ++i) {
+                    const ElfW(Phdr) &ph = info->dlpi_phdr[i];
+                    if (ph.p_type != PT_NOTE)
+                        continue;
+                    const auto *p = reinterpret_cast<const char *>(info->dlpi_addr + ph.p_vaddr);
+                    const char *end = p + ph.p_memsz;
+                    while (p + sizeof(ElfW(Nhdr)) <= end) {
+                        const auto *note = reinterpret_cast<const ElfW(Nhdr) *>(p);
+                        const char *name = p + sizeof(ElfW(Nhdr));
+                        const char *desc = name + ((note->n_namesz + 3) & ~3U);
+                        if (note->n_type == NT_GNU_BUILD_ID && note->n_namesz == 4
+                            && std::memcmp(name, "GNU", 4) == 0) {
+                            s->id = QString::fromLatin1(
+                                    QByteArray(desc, static_cast<int>(note->n_descsz)).toHex());
+                            return 1;
+                        }
+                        p = desc + ((note->n_descsz + 3) & ~3U);
+                    }
+                }
+                return 1;
+            },
+            &search);
+    return search.id;
+}
+
+ModuleFacts moduleFacts(quintptr pc)
+{
+    Dl_info info = { };
+    if (dladdr(reinterpret_cast<void *>(pc), &info) == 0 || info.dli_fbase == nullptr)
+        return { };
+    ModuleFacts m;
+    m.base = reinterpret_cast<quintptr>(info.dli_fbase);
+    m.path = info.dli_fname && *info.dli_fname ? QString::fromLocal8Bit(info.dli_fname)
+                                               : QCoreApplication::applicationFilePath();
+    m.buildId = elfBuildId(m.base);
+    return m;
+}
+
+FrameFacts frameFacts(quintptr address)
+{
+    // glibc's dladdr() names a symbol only if the address is within its recorded size,
+    // so a name it gives is the right one; it names only exported symbols.
+    Dl_info info = { };
+    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_sname == nullptr)
+        return { };
+    return { demangled(info.dli_sname), { }, 0 };
+}
+
+/// @brief The start of the function that contains @p address, or 0 if unknown.
+quintptr functionStart(quintptr address)
+{
+    Dl_info info = { };
+    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_sname == nullptr)
+        return 0;
+    return reinterpret_cast<quintptr>(info.dli_saddr);
+}
+
+#elif defined(Q_OS_MACOS)
+
+/// @brief What the load commands of a Mach-O image say, for naming.
+struct MachImage
+{
+    quintptr header = 0; ///< Where the image is loaded.
+    quintptr textVmaddr = 0; ///< __TEXT's address in the file.
+    const quint8 *functionStarts = nullptr; ///< LC_FUNCTION_STARTS data, if readable.
+    quint32 functionStartsSize = 0; ///< Its size.
+    QString uuid; ///< LC_UUID, as hex.
+};
+
+MachImage machImage(quintptr header)
+{
+    MachImage image;
+    image.header = header;
+    const auto *h = reinterpret_cast<const mach_header_64 *>(header);
+    if (h->magic != MH_MAGIC_64)
+        return image;
+    const auto *cmd = reinterpret_cast<const load_command *>(h + 1);
+    const segment_command_64 *linkedit = nullptr;
+    const linkedit_data_command *starts = nullptr;
+    for (quint32 i = 0; i < h->ncmds; ++i) {
+        if (cmd->cmd == LC_SEGMENT_64) {
+            const auto *seg = reinterpret_cast<const segment_command_64 *>(cmd);
+            if (std::strncmp(seg->segname, SEG_TEXT, sizeof(seg->segname)) == 0) {
+                image.textVmaddr = seg->vmaddr;
+            } else if (std::strncmp(seg->segname, SEG_LINKEDIT, sizeof(seg->segname)) == 0) {
+                linkedit = seg;
+            }
+        } else if (cmd->cmd == LC_FUNCTION_STARTS) {
+            starts = reinterpret_cast<const linkedit_data_command *>(cmd);
+        } else if (cmd->cmd == LC_UUID) {
+            const auto *u = reinterpret_cast<const uuid_command *>(cmd);
+            image.uuid = QString::fromLatin1(
+                    QByteArray(reinterpret_cast<const char *>(u->uuid), sizeof(u->uuid)).toHex());
+        }
+        cmd = reinterpret_cast<const load_command *>(reinterpret_cast<const char *>(cmd)
+                                                     + cmd->cmdsize);
+    }
+    if (linkedit && starts) {
+        const quintptr slide = header - image.textVmaddr;
+        const quintptr linkeditStart = slide + linkedit->vmaddr;
+        const quintptr data = linkeditStart - linkedit->fileoff + starts->dataoff;
+        // Only if it lies within __LINKEDIT as mapped (in the shared cache it may not).
+        if (data >= linkeditStart && data + starts->datasize <= linkeditStart + linkedit->vmsize) {
+            image.functionStarts = reinterpret_cast<const quint8 *>(data);
+            image.functionStartsSize = starts->datasize;
+        }
+    }
+    return image;
+}
+
+/// @brief The start of the function in @p image that contains @p address, from
+///        LC_FUNCTION_STARTS, or 0 if unknown.
+quintptr functionStartIn(const MachImage &image, quintptr address)
+{
+    if (!image.functionStarts)
+        return 0;
+    quintptr current = image.header; // the deltas start at __TEXT, where the header is
+    quintptr best = 0;
+    const quint8 *p = image.functionStarts;
+    const quint8 *end = p + image.functionStartsSize;
+    while (p < end) {
+        quint64 delta = 0;
+        int shift = 0;
+        quint8 byte = 0;
+        do {
+            byte = *p++;
+            delta |= static_cast<quint64>(byte & 0x7fU) << shift;
+            shift += 7;
+        } while ((byte & 0x80) && p < end && shift < 64);
+        if (delta == 0)
+            break;
+        current += delta;
+        if (current > address)
+            break;
+        best = current;
+    }
+    return best;
+}
+
+ModuleFacts moduleFacts(quintptr pc)
+{
+    Dl_info info = { };
+    if (dladdr(reinterpret_cast<void *>(pc), &info) == 0 || info.dli_fbase == nullptr)
+        return { };
+    ModuleFacts m;
+    m.base = reinterpret_cast<quintptr>(info.dli_fbase);
+    m.path = QString::fromLocal8Bit(info.dli_fname);
+    m.buildId = machImage(m.base).uuid;
+    return m;
+}
+
+/// @brief The start of the function that contains @p address, or 0 if unknown.
+quintptr functionStart(quintptr address)
+{
+    Dl_info info = { };
+    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_fbase == nullptr)
+        return 0;
+    return functionStartIn(machImage(reinterpret_cast<quintptr>(info.dli_fbase)), address);
+}
+
+FrameFacts frameFacts(quintptr address)
+{
+    // Mach-O symbols have no size: dladdr() gives the nearest symbol below, which in a
+    // stripped image can be another function. The name is certain only if that symbol
+    // starts the very function that contains the address.
+    Dl_info info = { };
+    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_sname == nullptr)
+        return { };
+    const quintptr start = functionStart(address);
+    if (start == 0 || start != reinterpret_cast<quintptr>(info.dli_saddr))
+        return { };
+    return { demangled(info.dli_sname), { }, 0 };
+}
+
+#elif defined(Q_OS_WIN)
+
+/// @brief Whether DbgHelp is set up for this process (only the sampler thread uses it).
+bool dbgHelpReady()
+{
+    static const bool ready = [] {
+        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES
+                      | SYMOPT_FAIL_CRITICAL_ERRORS);
+        return SymInitializeW(GetCurrentProcess(), nullptr, TRUE) != 0;
+    }();
+    return ready;
+}
+
+/// @brief The CodeView signature (GUID and age) of the PE image at @p base, as hex.
+QString pdbSignature(quintptr base)
+{
+    const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+        return { };
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+    const IMAGE_DATA_DIRECTORY &dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
+    const auto *entries =
+            reinterpret_cast<const IMAGE_DEBUG_DIRECTORY *>(base + dir.VirtualAddress);
+    const DWORD n = dir.Size / sizeof(IMAGE_DEBUG_DIRECTORY);
+    for (DWORD i = 0; i < n; ++i) {
+        if (entries[i].Type != IMAGE_DEBUG_TYPE_CODEVIEW || entries[i].AddressOfRawData == 0)
+            continue;
+        const auto *cv = reinterpret_cast<const quint8 *>(base + entries[i].AddressOfRawData);
+        if (std::memcmp(cv, "RSDS", 4) != 0)
+            continue;
+        // RSDS, a 16-byte GUID, then a 4-byte age.
+        const QByteArray guid(reinterpret_cast<const char *>(cv + 4), 16);
+        quint32 age = 0;
+        std::memcpy(&age, cv + 20, sizeof(age));
+        return QString::fromLatin1(guid.toHex()) + QString::number(age, 16);
+    }
+    return { };
+}
+
+ModuleFacts moduleFacts(quintptr pc)
+{
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(pc), &module)) {
+        return { };
+    }
+    ModuleFacts m;
+    m.base = reinterpret_cast<quintptr>(module);
+    std::array<wchar_t, MAX_PATH> path{ };
+    const DWORD n = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+    m.path = QString::fromWCharArray(path.data(), static_cast<int>(n));
+    m.buildId = pdbSignature(m.base);
+    return m;
+}
+
+FrameFacts frameFacts(quintptr address)
+{
+    // Without a PDB, DbgHelp gives the nearest exported name, however far away: names
+    // are taken only from modules whose PDB is loaded, and only within the symbol.
+    if (!dbgHelpReady())
+        return { };
+    const HANDLE process = GetCurrentProcess();
+    IMAGEHLP_MODULEW64 module = { };
+    module.SizeOfStruct = sizeof(module);
+    if (!SymGetModuleInfoW64(process, address, &module) || module.SymType != SymPdb)
+        return { };
+    constexpr int kMaxName = 512;
+    std::array<char, sizeof(SYMBOL_INFOW) + kMaxName * sizeof(wchar_t)> buffer{ };
+    auto *symbol = reinterpret_cast<SYMBOL_INFOW *>(buffer.data());
+    symbol->SizeOfStruct = sizeof(SYMBOL_INFOW);
+    symbol->MaxNameLen = kMaxName;
+    DWORD64 displacement = 0;
+    if (!SymFromAddrW(process, address, &displacement, symbol)
+        || (symbol->Size != 0 && displacement >= symbol->Size)) {
+        return { };
+    }
+    FrameFacts f;
+    f.name = QString::fromWCharArray(symbol->Name, static_cast<int>(symbol->NameLen));
+    IMAGEHLP_LINEW64 line = { };
+    line.SizeOfStruct = sizeof(line);
+    DWORD column = 0;
+    if (SymGetLineFromAddrW64(process, address, &column, &line)) {
+        f.file = QString::fromWCharArray(line.FileName);
+        f.line = static_cast<int>(line.LineNumber);
+    }
+    return f;
+}
+
+quintptr functionStart(quintptr)
+{
+    return 0;
+}
+
+#else
+
+/// @brief The module that contains an address: unknown on this platform.
+ModuleFacts moduleFacts(quintptr)
+{
+    return { };
+}
+
+/// @brief A frame's certain name: none on this platform.
+FrameFacts frameFacts(quintptr)
+{
+    return { };
+}
+
+/// @brief The start of the function that contains an address: unknown on this platform.
+quintptr functionStart(quintptr)
+{
+    return 0;
+}
+
+#endif
+// NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)
+
+} // namespace
+
+int FrameNamer::moduleIndex(quintptr pc, quintptr &base)
+{
+    // Most frames are in a module already seen: check those first, by the facts below.
+    const ModuleFacts facts = moduleFacts(pc);
+    if (facts.base == 0)
+        return -1;
+    base = facts.base;
+    const auto known = m_bases.indexOf(facts.base);
+    if (known >= 0)
+        return static_cast<int>(known);
+    m_bases.append(facts.base);
+    m_modules.append(QJsonObject{ { QStringLiteral("name"), QFileInfo(facts.path).fileName() },
+                                  { QStringLiteral("path"), facts.path },
+                                  { QStringLiteral("base"), hex(facts.base) },
+                                  { QStringLiteral("buildId"), facts.buildId } });
+    return static_cast<int>(m_modules.size() - 1);
+}
+
+QJsonArray FrameNamer::frames(const RawStack &stack)
+{
+    QJsonArray out;
+    for (int i = 0; i < stack.count; ++i) {
+        // A link-register frame in the same function as the frame before it is a stale
+        // value, not the caller.
+        if (i == stack.linkRegisterIndex && i > 0) {
+            const quintptr here = functionStart(lookupAddress(stack, i - 1));
+            if (here != 0 && here == functionStart(lookupAddress(stack, i)))
+                continue;
+        }
+        const quintptr address = lookupAddress(stack, i);
+        quintptr base = 0;
+        const int module = moduleIndex(address, base);
+        QJsonObject frame;
+        if (module < 0) {
+            frame.insert(QStringLiteral("address"), hex(stack.pcs.at(static_cast<std::size_t>(i))));
+            out.append(frame);
+            continue;
+        }
+        frame.insert(QStringLiteral("module"), module);
+        frame.insert(QStringLiteral("offset"),
+                     static_cast<qint64>(stack.pcs.at(static_cast<std::size_t>(i)) - base));
+        const FrameFacts facts = frameFacts(address);
+        if (!facts.name.isEmpty())
+            frame.insert(QStringLiteral("name"), facts.name);
+        if (!facts.file.isEmpty()) {
+            frame.insert(QStringLiteral("file"), facts.file);
+            frame.insert(QStringLiteral("line"), facts.line);
+        }
+        out.append(frame);
+    }
+    return out;
+}
+
+namespace {
+
+/// @brief @p name with its parameter list elided: "Ns::Class::method(…) const". The
+///        parameter list is the last parenthesised group outside template arguments
+///        ("(anonymous namespace)" and "operator()" come before it).
+QString shortName(const QString &name)
+{
+    qsizetype open = -1;
+    qsizetype close = -1;
+    int angles = 0;
+    int parens = 0;
+    qsizetype groupStart = -1;
+    for (qsizetype i = 0; i < name.size(); ++i) {
+        const QChar c = name.at(i);
+        if (c == QLatin1Char('<')) {
+            ++angles;
+        } else if (c == QLatin1Char('>') && angles > 0) {
+            --angles;
+        } else if (c == QLatin1Char('(') && angles == 0) {
+            if (parens == 0)
+                groupStart = i;
+            ++parens;
+        } else if (c == QLatin1Char(')') && angles == 0 && parens > 0) {
+            --parens;
+            if (parens == 0) {
+                open = groupStart;
+                close = i;
+            }
+        }
+    }
+    if (open < 0 || close - open <= 1)
+        return name;
+    return name.left(open + 1) + QChar(0x2026) + name.mid(close);
+}
+
+/// @brief One frame as a line of text.
+QString frameLine(const QJsonObject &frame, const QJsonArray &modules)
+{
+    if (!frame.contains(QStringLiteral("module")))
+        return frame.value(QStringLiteral("address")).toString();
+    const QString module = modules.at(frame.value(QStringLiteral("module")).toInt())
+                                   .toObject()
+                                   .value(QStringLiteral("name"))
+                                   .toString();
+    const QString name = frame.value(QStringLiteral("name")).toString();
+    if (name.isEmpty()) {
+        return module + QLatin1Char('+')
+                + hex(static_cast<quintptr>(frame.value(QStringLiteral("offset")).toInteger()));
+    }
+    QString line = shortName(name) + QStringLiteral("  (") + module;
+    const QString file = frame.value(QStringLiteral("file")).toString();
+    if (!file.isEmpty()) {
+        line += QStringLiteral(", ") + QFileInfo(file).fileName() + QLatin1Char(':')
+                + QString::number(frame.value(QStringLiteral("line")).toInt());
+    }
+    return line + QLatin1Char(')');
+}
+
+/// @brief What identifies a sample's frames, to fold identical samples.
+QJsonArray frameKeys(const QJsonArray &frames)
+{
+    QJsonArray keys;
+    for (const auto &f : frames) {
+        const QJsonObject o = f.toObject();
+        keys.append(o.contains(QStringLiteral("address"))
+                            ? o.value(QStringLiteral("address"))
+                            : QJsonValue(QString::number(o.value(QStringLiteral("module")).toInt())
+                                         + QLatin1Char('+')
+                                         + QString::number(
+                                                 o.value(QStringLiteral("offset")).toInteger())));
+    }
+    return keys;
+}
+
+} // namespace
+
+QString formatSamples(const QJsonArray &samples, const QJsonArray &modules, int topFrames)
+{
+    QStringList lines;
+    QJsonArray previousKeys;
+    QStringList sameAs; // times of samples identical to the last one shown
+    const auto flushSame = [&] {
+        if (sameAs.isEmpty())
+            return;
+        lines << QStringLiteral("  at %1: the same").arg(sameAs.join(QStringLiteral(", at ")));
+        sameAs.clear();
+    };
+    for (const auto &v : samples) {
+        const QJsonObject sample = v.toObject();
+        const QString at =
+                QStringLiteral("%1 ms").arg(sample.value(QStringLiteral("atMs")).toInteger());
+        const QJsonArray frames = sample.value(QStringLiteral("frames")).toArray();
+        const QJsonArray keys = frameKeys(frames);
+        if (!lines.isEmpty() && keys == previousKeys) {
+            sameAs << at;
+            continue;
+        }
+        flushSame();
+        previousKeys = keys;
+        lines << QStringLiteral("  at %1:").arg(at);
+        const qsizetype shown = qMin<qsizetype>(frames.size(), topFrames);
+        for (qsizetype i = 0; i < shown; ++i)
+            lines << QStringLiteral("    ") + frameLine(frames.at(i).toObject(), modules);
+        if (frames.size() > shown) {
+            lines << QStringLiteral("    ... %1 more frame(s), down to %2")
+                             .arg(frames.size() - shown)
+                             .arg(frameLine(frames.last().toObject(), modules));
+        }
+    }
+    flushSame();
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace Sonde::Detail

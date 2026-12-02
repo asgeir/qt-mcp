@@ -59,6 +59,7 @@ sonde_add_test(sonde_core_tests
     core/test_signals.cpp
     core/test_state.cpp
     core/test_stalls.cpp
+    core/test_stacksamples.cpp
     core/test_threading.cpp
     core/test_trust.cpp
 )

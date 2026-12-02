@@ -29,6 +29,16 @@ enum class ServerThreading {
     WorkerThread = 1,
 };
 
+/// @brief Whether stall events carry samples of the blocked thread's stack (see
+///        Server::setStackSampling(), design 0016).
+enum class StackSampling {
+    /// No stack samples.
+    Off = 0,
+    /// While the server listens, a thread of Sonde's samples the stack of a thread that a
+    /// StallEventSource watches, while it is blocked: the default.
+    DuringStalls = 1,
+};
+
 /// @brief Limits that protect the server against clients that misbehave or
 ///        try to exhaust its resources. The defaults suit interactive use by
 ///        one or a few agents; see Server::setLimits().
@@ -233,6 +243,18 @@ public:
 
     /// @brief The threads the server uses (chosen when it was created).
     ServerThreading threading() const;
+
+    /// @brief Sets whether stall events carry samples of the blocked thread's stack
+    ///        (design 0016). The default, StackSampling::DuringStalls, samples only a thread
+    ///        that a StallEventSource of this server watches, only while it is blocked, and
+    ///        only while the server listens. Choose StackSampling::Off if the application
+    ///        can't have that: on Linux a sample is taken by a signal, which makes a blocking
+    ///        call such as poll() return early with EINTR, and needs a signal the application
+    ///        doesn't use (SIGRTMIN + 3, or SONDE_STACK_SAMPLES_SIGNAL). The user turns it off
+    ///        with SONDE_STACK_SAMPLES=off. Off also refuses app_stall_arm.
+    void setStackSampling(StackSampling sampling);
+    /// @brief Whether stall events carry stack samples (see setStackSampling()).
+    StackSampling stackSampling() const;
 
     /// @brief Sets the resource limits. Applies to new connections, sessions and calls.
     void setLimits(const ServerLimits &limits);

@@ -243,7 +243,9 @@ struct SONDE_CORE_EXPORT Event
 
     /// @brief The event as JSON (used for log notifications).
     QJsonObject toJson() const;
-    /// @brief The event as one line: "#seq time level source[category]: message {data}".
+    /// @brief The event as text: "#seq time level source[category]: message {data}". Lists
+    ///        of objects in data, such as a stall's stack samples, are summarised as
+    ///        "(N items)"; toJson() has them in full. The message may span lines.
     QString toLine() const;
 };
 

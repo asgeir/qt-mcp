@@ -3,27 +3,37 @@
 
 #include <sonde/stalleventsource.h>
 
-#include <QtCore/QElapsedTimer>
-#include <QtCore/QTimer>
+#include "stackcapture_p.h"
+#include "stalleventsource_p.h"
 
 namespace Sonde {
 
 namespace {
 
 /// @brief Interval of the tick.
-constexpr std::chrono::milliseconds kTick{ 100 };
+constexpr std::chrono::milliseconds kTick = Detail::StackSampler::kTick;
 
 } // namespace
 
-/// @brief StallEventSource's private part.
-class StallEventSourcePrivate
+QString StallEventSourcePrivate::startSampling()
 {
-public:
-    std::chrono::milliseconds threshold{ 1 }; ///< Smallest stall reported.
-    QTimer timer; ///< The 100 ms tick.
-    QElapsedTimer since; ///< Time since the previous tick.
-    std::function<bool()> inBackground; ///< Optional: whether the application is in the background.
-};
+    if (sampler && sampler->isRunning())
+        return { };
+    Detail::StackSampler::Settings settings;
+    settings.threshold = threshold;
+    auto s = std::make_shared<Detail::StackSampler>(settings);
+    if (const QString why = s->start(); !why.isEmpty())
+        return why;
+    sampler = std::move(s);
+    return { };
+}
+
+void StallEventSourcePrivate::stopSampling()
+{
+    if (sampler)
+        sampler->stop();
+    sampler.reset();
+}
 
 StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject *parent)
     : EventSource(QStringLiteral("stalls"),
@@ -36,7 +46,12 @@ StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject 
     d->timer.setTimerType(Qt::PreciseTimer);
     connect(&d->timer, &QTimer::timeout, this, [this] {
         const auto late = std::chrono::milliseconds(d->since.restart()) - kTick;
-        if (late <= d->threshold)
+        const std::shared_ptr<Detail::StackSampler> sampler = d->sampler;
+        if (sampler)
+            sampler->tick();
+        // While armed, shorter stalls than the threshold count too (app_stall_arm).
+        const auto reportAbove = sampler ? sampler->effectiveThreshold() : d->threshold;
+        if (late <= reportAbove)
             return;
         const bool background = d->inBackground && d->inBackground();
         QString message =
@@ -46,15 +61,27 @@ StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject 
                     " while the application was in the background, where the system may delay "
                     "its timers (App Nap, timer coalescing); this may not be a real block");
         }
-        emitEvent(background ? LogLevel::Info : LogLevel::Warning, message, QString(),
-                  { { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
-                    { QStringLiteral("background"), background } });
+        QJsonObject data{ { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
+                          { QStringLiteral("background"), background } };
+        if (sampler) {
+            const Detail::StackSampler::Stall stall = sampler->takeEndedStall();
+            if (!stall.isEmpty()) {
+                message += QStringLiteral("; %1 stack sample(s):\n").arg(stall.samples.size())
+                        + Detail::formatSamples(stall.samples, stall.modules);
+                data.insert(QStringLiteral("samples"), stall.samples);
+                data.insert(QStringLiteral("modules"), stall.modules);
+            }
+        }
+        emitEvent(background ? LogLevel::Info : LogLevel::Warning, message, QString(), data);
     });
     d->timer.start(kTick);
     d->since.start();
 }
 
-StallEventSource::~StallEventSource() = default;
+StallEventSource::~StallEventSource()
+{
+    d->stopSampling();
+}
 
 std::chrono::milliseconds StallEventSource::threshold() const
 {

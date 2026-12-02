@@ -4,6 +4,8 @@
 
 #include "instance_p.h"
 #include "server_p.h"
+#include "stackcapture_p.h"
+#include "stalleventsource_p.h"
 #include "threadcheck_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -113,17 +115,111 @@ ToolResult ServerPrivate::appStatus() const
         recentStalls.append(e.toJson());
     if (!stalls.isEmpty())
         text += QStringLiteral("\nRecent stalls:\n") + formatEvents(stalls);
-    return ToolResult::text(text).setStructuredContent(
-            { { QStringLiteral("threading"),
-                worker ? QStringLiteral("WorkerThread") : QStringLiteral("ServerThread") },
-              { QStringLiteral("mainThreadResponding"), responding },
-              { QStringLiteral("mainThreadUnresponsiveMs"), unresponsive },
-              { QStringLiteral("callsWaitingToStart"), waiting },
-              { QStringLiteral("oldestWaitingMs"), oldest },
-              { QStringLiteral("sessions"), static_cast<int>(sessions.size()) },
-              { QStringLiteral("guiResponseTimeoutMs"),
-                static_cast<qint64>(limits.guiResponseTimeout.count()) },
-              { QStringLiteral("recentStalls"), recentStalls } });
+    QJsonObject fields{ { QStringLiteral("threading"),
+                          worker ? QStringLiteral("WorkerThread")
+                                 : QStringLiteral("ServerThread") },
+                        { QStringLiteral("mainThreadResponding"), responding },
+                        { QStringLiteral("mainThreadUnresponsiveMs"), unresponsive },
+                        { QStringLiteral("callsWaitingToStart"), waiting },
+                        { QStringLiteral("oldestWaitingMs"), oldest },
+                        { QStringLiteral("sessions"), static_cast<int>(sessions.size()) },
+                        { QStringLiteral("guiResponseTimeoutMs"),
+                          static_cast<qint64>(limits.guiResponseTimeout.count()) },
+                        { QStringLiteral("recentStalls"), recentStalls } };
+    describeStackSampling(text, fields);
+    return ToolResult::text(text).setStructuredContent(fields);
+}
+
+// --- Stack samples during stalls (design 0016) ------------------------------------------
+
+namespace {
+
+/// @brief Whether SONDE_STACK_SAMPLES turns stack samples off.
+bool samplesOffByEnvironment()
+{
+    const QString value = qEnvironmentVariable("SONDE_STACK_SAMPLES").trimmed().toLower();
+    return value == QLatin1String("off") || value == QLatin1String("0")
+            || value == QLatin1String("false") || value == QLatin1String("no");
+}
+
+} // namespace
+
+void ServerPrivate::updateStackSampling()
+{
+    stallSources.removeAll(nullptr);
+    QString why;
+    if (stackSampling == StackSampling::Off) {
+        why = QStringLiteral("turned off by the application (Server::setStackSampling)");
+    } else if (samplesOffByEnvironment()) {
+        why = QStringLiteral("turned off by SONDE_STACK_SAMPLES");
+    } else if (!q->isListeningHttp() && !q->isListeningLocal()) {
+        why = QStringLiteral("the server isn't listening");
+    } else if (stallSources.isEmpty()) {
+        why = QStringLiteral(
+                "no stalls event source is installed (installStandardTools() adds one)");
+    }
+
+    std::vector<std::shared_ptr<Detail::StackSampler>> running;
+    QString failure;
+    for (const QPointer<StallEventSource> &source : std::as_const(stallSources)) {
+        StallEventSourcePrivate *sp = StallEventSourcePrivate::get(source.data());
+        if (!why.isEmpty()) {
+            sp->stopSampling();
+            continue;
+        }
+        if (source->thread() != q->thread()) {
+            sp->stopSampling();
+            failure = QStringLiteral("the stalls source lives on another thread than the server");
+            continue;
+        }
+        if (const QString err = sp->startSampling(); !err.isEmpty()) {
+            if (failure.isEmpty()) {
+                failure = err;
+                qWarning("Sonde: stack samples during stalls are off: %s", qPrintable(err));
+            }
+            continue;
+        }
+        running.push_back(sp->sampler);
+    }
+    const std::scoped_lock lock(samplersMutex);
+    samplers = std::move(running);
+    if (!why.isEmpty()) {
+        samplingNote = std::move(why);
+    } else {
+        samplingNote = samplers.empty() ? failure : QString();
+    }
+}
+
+std::pair<std::vector<std::shared_ptr<Detail::StackSampler>>, QString>
+ServerPrivate::stackSamplers() const
+{
+    const std::scoped_lock lock(samplersMutex);
+    return { samplers, samplingNote };
+}
+
+void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields) const
+{
+    const auto [running, note] = stackSamplers();
+    if (running.empty()) {
+        text += QStringLiteral("\nStack samples during stalls: off (%1).").arg(note);
+        fields.insert(
+                QStringLiteral("stackSamples"),
+                QJsonObject{ { QStringLiteral("on"), false }, { QStringLiteral("why"), note } });
+        return;
+    }
+    fields.insert(QStringLiteral("stackSamples"), QJsonObject{ { QStringLiteral("on"), true } });
+    for (const auto &sampler : running) {
+        const Detail::StackSampler::Stall stall = sampler->currentStall();
+        if (stall.isEmpty())
+            continue;
+        text += QStringLiteral("\nWhere the main thread is now, %1 stack sample(s):\n")
+                        .arg(stall.samples.size())
+                + Detail::formatSamples(stall.samples, stall.modules);
+        fields.insert(QStringLiteral("currentStall"),
+                      QJsonObject{ { QStringLiteral("samples"), stall.samples },
+                                   { QStringLiteral("modules"), stall.modules } });
+        break;
+    }
 }
 
 qint64 ServerPrivate::nowMs()
@@ -328,6 +424,19 @@ Server::~Server()
     d->eventBuffer->setFlush(nullptr, { }); // sources on other threads may still record
 }
 
+void Server::setStackSampling(StackSampling sampling)
+{
+    SONDE_CHECK_THREAD(this);
+    d->stackSampling = sampling;
+    d->updateStackSampling();
+}
+
+StackSampling Server::stackSampling() const
+{
+    SONDE_CHECK_THREAD(this);
+    return d->stackSampling;
+}
+
 ServerThreading Server::threading() const
 {
     SONDE_CHECK_THREAD(this);
@@ -395,6 +504,7 @@ bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString
         d->http = std::move(transport);
         ok = true;
     });
+    d->updateStackSampling();
     return ok;
 }
 
@@ -466,6 +576,7 @@ bool Server::listenLocal(const QString &name)
         d->local = std::move(transport);
         ok = true;
     });
+    d->updateStackSampling();
     return ok;
 }
 
@@ -577,6 +688,7 @@ void Server::close()
         for (const QString &id : ids)
             d->endSession(id);
     });
+    d->updateStackSampling();
 }
 
 void Server::addTool(const ToolDefinition &definition, ToolHandler handler)

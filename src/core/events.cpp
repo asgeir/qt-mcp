@@ -466,9 +466,14 @@ void Server::addEventSource(EventSource *source)
             source, &EventSource::eventOccurred, this,
             [buffer = d->eventBuffer](const Sonde::Event &e) { buffer->record(e); },
             Qt::DirectConnection);
+    if (auto *stalls = qobject_cast<StallEventSource *>(source)) {
+        d->stallSources.append(stalls);
+        d->updateStackSampling();
+    }
     const QString name = source->name();
     connect(source, &QObject::destroyed, this, [this, name] {
         d->sources.removeAll(nullptr);
+        d->updateStackSampling();
         removeResource(resourceUriFor(name));
         d->registerEventTools();
     });

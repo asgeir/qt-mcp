@@ -3,6 +3,38 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Where the main thread was stuck** (design
+  [0016](notes/design/0016-main-thread-stack-samples.md), phase 1). While the
+  server listens, a `stalls` event carries samples of the main thread's call
+  stack, taken during the stall: once the threshold has passed, then once a
+  second, up to 10. Identical samples are folded, so "stuck here" and "busy
+  there" read differently. Frames are named only where the name can't be
+  wrong, otherwise given as module and offset; the event's JSON has every
+  frame and each module's build ID. It works in both threading modes, on
+  Linux, macOS and x64 Windows. [using.md](notes/guide/using.md#where-the-main-thread-was-stack-samples)
+  explains it, and what it costs on Linux.
+- **`app_stall_arm`:** before an action you expect to freeze the
+  application, samples the next stall closely: from 100 ms, every 100 ms, up
+  to 50 samples.
+- **`app_status`** shows where the main thread is during a block (in
+  WorkerThread mode), and whether stack samples are on.
+- **`sonde symbolize`** names the frames the application couldn't, with
+  `addr2line`, `llvm-symbolizer` or `atos`, with file and line, after
+  checking each module's build ID against its file.
+- **`Server::setStackSampling()`** and `StackSampling` let an application
+  turn samples off; `SONDE_STACK_SAMPLES=off` lets the user.
+  `SONDE_STACK_SAMPLES_SIGNAL` chooses the signal used on Linux.
+
+### Changed
+
+- **`Event::toLine()`** summarises lists of objects in an event's data as
+  "(N items)", so `event_read` doesn't print every frame of every sample;
+  `toJson()` still has them.
+
 ## 1.0.0 (2026-12-02)
 
 0.9.0 without the one deprecated name it kept for old code, so that 1.0

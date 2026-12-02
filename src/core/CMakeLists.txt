@@ -70,7 +70,12 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     signaltools.cpp
     signaltrace.cpp
     statetools.cpp
+    stalleventsource_p.h
     stalleventsource.cpp
+    stackcapture_p.h
+    stackcapture.cpp
+    stacksampler_p.h
+    stacksampler.cpp
     instance.cpp
     trust_p.h
     trust.cpp
@@ -90,3 +95,9 @@ target_include_directories(SondeCore PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 target_link_libraries(SondeCore PUBLIC Qt6::Core Qt6::Network)
+# Naming the frames of stack samples (design 0016).
+if(WIN32)
+    target_link_libraries(SondeCore PRIVATE dbghelp)
+elseif(UNIX AND NOT APPLE)
+    target_link_libraries(SondeCore PRIVATE ${CMAKE_DL_LIBS})
+endif()

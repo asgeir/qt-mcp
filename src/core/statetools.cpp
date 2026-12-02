@@ -460,6 +460,71 @@ void installAppStatus(Server &server)
     d->addThreadSafeTool(def, [d](const ToolCall &call) { call.finish(d->appStatus()); });
 }
 
+/// @brief Registers app_stall_arm, which runs on the sessions' thread (design 0016).
+void installStallArm(Server &server)
+{
+    static constexpr int kDefaultThresholdMs = 100;
+    static constexpr int kDefaultIntervalMs = 100;
+    static constexpr int kDefaultMaxSamples = 50;
+    static constexpr int kMaxSamples = 100;
+    static constexpr int kMaxForMs = 60000;
+    ToolDefinition def;
+    def.name = QStringLiteral("app_stall_arm");
+    def.title = QStringLiteral("Sample the next stall closely");
+    def.description = QStringLiteral(
+            "Before an action expected to freeze the main thread: sample its stack often, and "
+            "from shorter stalls, during the next stall. Then act and event_wait on source "
+            "'stalls'.");
+    def.inputSchema = Schema::object({
+            { QStringLiteral("thresholdMs"),
+              Schema::property(
+                      JsonType::Integer,
+                      QStringLiteral("From this long (default %1).").arg(kDefaultThresholdMs)) },
+            { QStringLiteral("intervalMs"),
+              Schema::property(
+                      JsonType::Integer,
+                      QStringLiteral("Between samples (default %1).").arg(kDefaultIntervalMs)) },
+            { QStringLiteral("maxSamples"),
+              Schema::property(JsonType::Integer,
+                               QStringLiteral("Default %1, at most %2.")
+                                       .arg(kDefaultMaxSamples)
+                                       .arg(kMaxSamples)) },
+            { QStringLiteral("forMs"),
+              Schema::property(
+                      JsonType::Integer,
+                      QStringLiteral("Give up after (default, at most %1).").arg(kMaxForMs)) },
+    });
+    ServerPrivate *d = ServerPrivate::get(&server);
+    d->addThreadSafeTool(def, [d](const ToolCall &call) {
+        const QJsonObject args = call.arguments();
+        const auto [samplers, why] = d->stackSamplers();
+        if (samplers.empty()) {
+            call.fail(QStringLiteral("Stack samples are off: %1.").arg(why));
+            return;
+        }
+        Detail::StackSampler::Settings settings;
+        settings.threshold = std::chrono::milliseconds(
+                qBound(10, args.value(QStringLiteral("thresholdMs")).toInt(kDefaultThresholdMs),
+                       kMaxForMs));
+        settings.interval = std::chrono::milliseconds(qBound(
+                10, args.value(QStringLiteral("intervalMs")).toInt(kDefaultIntervalMs), kMaxForMs));
+        settings.maxSamples = qBound(
+                1, args.value(QStringLiteral("maxSamples")).toInt(kDefaultMaxSamples), kMaxSamples);
+        const int forMs =
+                qBound(1, args.value(QStringLiteral("forMs")).toInt(kMaxForMs), kMaxForMs);
+        for (const auto &sampler : samplers)
+            sampler->arm(settings, std::chrono::milliseconds(forMs));
+        call.finish(ToolResult::text(
+                QStringLiteral("Armed: the next stall of %1 ms or more in the next %2 s is "
+                               "sampled every %3 ms, up to %4 samples. Act now, then event_wait "
+                               "on source 'stalls'.")
+                        .arg(settings.threshold.count())
+                        .arg(static_cast<double>(forMs) / 1000.0, 0, 'f', 1)
+                        .arg(settings.interval.count())
+                        .arg(settings.maxSamples)));
+    });
+}
+
 /// @brief Registers state_wait.
 void installWaitUntil(Server &server)
 {
@@ -581,6 +646,7 @@ void installStateTools(Server &server)
     installWaitUntil(server);
     installSnapshots(server);
     installAppStatus(server);
+    installStallArm(server);
 }
 
 } // namespace Sonde

@@ -207,8 +207,16 @@ QString Event::toLine() const
                            .arg(timestamp.toString(QStringLiteral("HH:mm:ss.zzz")),
                                 logLevelName(level), where, message);
     if (!data.isEmpty()) {
+        // Lists of objects, such as a stall's stack samples, are summarised: the message
+        // says what they hold, and toJson() has them in full.
+        QJsonObject shown = data;
+        for (auto it = shown.begin(); it != shown.end(); ++it) {
+            const QJsonArray list = it.value().toArray();
+            if (it.value().isArray() && !list.isEmpty() && list.first().isObject())
+                it.value() = QStringLiteral("(%1 items)").arg(list.size());
+        }
         line += QLatin1Char(' ')
-                + QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact));
+                + QString::fromUtf8(QJsonDocument(shown).toJson(QJsonDocument::Compact));
     }
     return line;
 }

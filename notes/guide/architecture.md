@@ -71,7 +71,10 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/sonde/schema.h` | `Sonde::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
 | `src/core/sonde/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set`, `object_invoke` |
 | `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff` (`installStateTools()`) |
-| `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp` | `StallEventSource`: a 100 ms timer that reports how late it fires |
+| `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp`, `stalleventsource_p.h` | `StallEventSource`: a 100 ms timer that reports how late it fires, with stack samples of the stall; its private part is where the server starts and stops them |
+| `src/core/stacksampler_p.h`, `stacksampler.cpp` | `StackSampler`: a thread that watches the stall source's tick and samples the stalled thread's stack; arming (design 0016) |
+| `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal and `backtrace()` on Linux; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
+| `tools/cli/symbolize.h`, `symbolize.cpp` | `sonde symbolize`: names frames with `addr2line`, `llvm-symbolizer` or `atos`, after checking build IDs |
 | `src/core/sonde/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
 | `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`, for the library and the `sonde` command |
 | `src/core/trust_p.h`, `trust.cpp` | `Sonde::Trust`: the configuration directory, where the project and user QML libraries are, and the trust store (design 0023). In Core, without QtQml, so that the `sonde` command shares them (design 0030) |
@@ -365,8 +368,9 @@ modes.
 - **Thread-safe tools:** `addThreadSafeTool()` (internal) registers a tool
   whose handler runs on the sessions' thread, directly from dispatch. It must
   only read thread-safe state: `app_status` (the heartbeat, the waiting
-  calls, the last stalls) and `event_read` and `event_wait` (the event
-  buffer). `addThreadSafeResource()` does the same for `events://`.
+  calls, the last stalls, and the stall in progress from the samplers'
+  registry, `ServerPrivate::stackSamplers()`), `app_stall_arm` (the same
+  registry) and `event_read` and `event_wait` (the event buffer). `addThreadSafeResource()` does the same for `events://`.
 - **`~Server`:**
   1. `close()` on the worker, which cancels the sessions' calls and posts
      their cancel callbacks;

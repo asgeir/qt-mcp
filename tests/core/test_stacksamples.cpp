@@ -1,0 +1,277 @@
+// Stack samples during stalls (design 0016).
+
+#include <sonde/introspectiontools.h>
+#include <sonde/server.h>
+#include <sonde/stalleventsource.h>
+
+#include "stackcapture_p.h"
+#include "testsupport.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QFileInfo>
+#include <QtCore/QList>
+#include <QtCore/QThread>
+
+#include <algorithm>
+#include <csignal>
+
+#include <gtest/gtest.h>
+
+using namespace Sonde;
+using namespace SondeTest;
+using namespace std::chrono_literals;
+
+// Not static, and never inlined, so it has a name of its own in every sample (on Linux
+// only in the module and offset: dladdr() names exported functions only).
+Q_NEVER_INLINE void sondeTestBlockTheMainThread(int ms);
+
+void sondeTestBlockTheMainThread(int ms)
+{
+    // Busy, with calls into the C library, so a signal under TSan is taken soon.
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < ms) {
+        QList<QString> list;
+        for (int i = 0; i < 50; ++i)
+            list.append(QString::number(i));
+        QThread::usleep(200);
+    }
+}
+
+namespace {
+
+/// @brief A server with the state tools and a stalls source, and the stall events it reports.
+///
+/// A block of B ms shows as a stall of B - 100 to B ms: the source measures how late its
+/// 100 ms tick is, and the block may begin anywhere between two ticks. The threshold leaves
+/// room for that on both sides.
+class StackSamplesTest : public ::testing::Test
+{
+protected:
+    /// @brief Installs the tools and the stalls source.
+    void SetUp() override
+    {
+        installStateTools(server);
+        stalls = new StallEventSource(300ms);
+        QObject::connect(stalls, &EventSource::eventOccurred, stalls,
+                         [this](const Event &e) { events << e; });
+        server.addEventSource(stalls);
+        name = uniqueName(QStringLiteral("samples"));
+    }
+
+    /// @brief Blocks the main thread for @p ms, then lets the stall be reported; returns
+    ///        the stall event, or an empty one.
+    Event blockAndReport(int ms)
+    {
+        events.clear();
+        spin(250);
+        events.clear();
+        sondeTestBlockTheMainThread(ms);
+        spin(250);
+        const auto it = std::find_if(events.cbegin(), events.cend(), [ms](const Event &e) {
+            return e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
+        });
+        return it == events.cend() ? Event() : *it;
+    }
+
+    Server server; ///< The server under test.
+    StallEventSource *stalls = nullptr; ///< Its stalls source (the server owns it).
+    QList<Event> events; ///< The stall events reported.
+    QString name; ///< The local socket's name.
+};
+
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+/// @brief The names of @p event's frames (only macOS and Windows name this program's).
+QStringList frameNames(const Event &event)
+{
+    QStringList names;
+    for (const auto &sample : event.data.value(QStringLiteral("samples")).toArray()) {
+        for (const auto &f : sample.toObject().value(QStringLiteral("frames")).toArray())
+            names << f.toObject().value(QStringLiteral("name")).toString();
+    }
+    return names;
+}
+#endif
+
+} // namespace
+
+TEST_F(StackSamplesTest, AStallCarriesSamplesWhileTheServerListens)
+{
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event e = blockAndReport(700);
+    ASSERT_FALSE(e.message.isEmpty()) << "no stall reported";
+    const QJsonArray samples = e.data.value(QStringLiteral("samples")).toArray();
+    ASSERT_FALSE(samples.isEmpty()) << e.message.toStdString();
+    EXPECT_TRUE(e.message.contains(QStringLiteral("stack sample(s):")));
+    const QJsonArray modules = e.data.value(QStringLiteral("modules")).toArray();
+    ASSERT_FALSE(modules.isEmpty());
+
+    // Some frame is in this test program, and every module says where it is loaded.
+    const QString self = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+    bool inSelf = false;
+    for (const auto &m : modules) {
+        EXPECT_TRUE(m.toObject()
+                            .value(QStringLiteral("base"))
+                            .toString()
+                            .startsWith(QStringLiteral("0x")));
+        if (m.toObject().value(QStringLiteral("name")).toString() == self) {
+            inSelf = true;
+            EXPECT_FALSE(m.toObject().value(QStringLiteral("buildId")).toString().isEmpty())
+                    << "no build ID for " << self.toStdString();
+        }
+    }
+    EXPECT_TRUE(inSelf) << e.message.toStdString();
+    // The first sample comes once the threshold has passed, not before.
+    EXPECT_GE(samples.first().toObject().value(QStringLiteral("atMs")).toInt(), 290);
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    const QStringList names = frameNames(e);
+    EXPECT_TRUE(std::any_of(names.cbegin(), names.cend(), [](const QString &n) {
+        return n.contains(QStringLiteral("sondeTestBlockTheMainThread"));
+    })) << e.message.toStdString();
+#endif
+    // The event's line summarises the samples; its JSON has them in full.
+    EXPECT_TRUE(e.toLine().contains(QStringLiteral("\"samples\":\"("))) << e.toLine().toStdString();
+    EXPECT_EQ(e.toJson().value(QStringLiteral("data")).toObject().value(QStringLiteral("samples")),
+              QJsonValue(samples));
+}
+
+TEST_F(StackSamplesTest, NothingIsSampledWhileTheServerDoesNotListen)
+{
+    const Event e = blockAndReport(500);
+    ASSERT_FALSE(e.message.isEmpty());
+    EXPECT_FALSE(e.data.contains(QStringLiteral("samples")));
+}
+
+TEST_F(StackSamplesTest, TheApplicationTurnsSamplesOff)
+{
+    server.setStackSampling(StackSampling::Off);
+    EXPECT_EQ(server.stackSampling(), StackSampling::Off);
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event e = blockAndReport(500);
+    ASSERT_FALSE(e.message.isEmpty());
+    EXPECT_FALSE(e.data.contains(QStringLiteral("samples")));
+
+    LocalClient c(name);
+    c.initialize();
+    const QJsonObject status = c.callTool(QStringLiteral("app_status"))
+                                       .value(QStringLiteral("structuredContent"))
+                                       .toObject()
+                                       .value(QStringLiteral("stackSamples"))
+                                       .toObject();
+    EXPECT_FALSE(status.value(QStringLiteral("on")).toBool());
+    EXPECT_TRUE(status.value(QStringLiteral("why"))
+                        .toString()
+                        .contains(QStringLiteral("setStackSampling")));
+    // Off means off: arming is refused, with the reason.
+    const QString armed = c.callToolText(QStringLiteral("app_stall_arm"));
+    EXPECT_TRUE(armed.contains(QStringLiteral("Stack samples are off"))) << armed.toStdString();
+
+    // On again, it samples.
+    server.setStackSampling(StackSampling::DuringStalls);
+    EXPECT_FALSE(blockAndReport(500).data.value(QStringLiteral("samples")).toArray().isEmpty());
+}
+
+TEST_F(StackSamplesTest, TheUserTurnsSamplesOff)
+{
+    qputenv("SONDE_STACK_SAMPLES", "off");
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event e = blockAndReport(500);
+    qunsetenv("SONDE_STACK_SAMPLES");
+    ASSERT_FALSE(e.message.isEmpty());
+    EXPECT_FALSE(e.data.contains(QStringLiteral("samples")));
+    LocalClient c(name);
+    c.initialize();
+    EXPECT_TRUE(c.callToolText(QStringLiteral("app_status"))
+                        .contains(QStringLiteral("turned off by SONDE_STACK_SAMPLES")));
+}
+
+TEST_F(StackSamplesTest, ArmingSamplesAShortStallClosely)
+{
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+    const QString armed = c.callToolText(
+            QStringLiteral("app_stall_arm"),
+            { { QStringLiteral("thresholdMs"), 40 }, { QStringLiteral("intervalMs"), 20 } });
+    EXPECT_TRUE(armed.startsWith(QStringLiteral("Armed"))) << armed.toStdString();
+    // A stall of 150 to 250 ms, below the source's 300 ms threshold: reported, and sampled
+    // every 20 ms from 40 ms on, only because armed.
+    const Event e = blockAndReport(250);
+    ASSERT_FALSE(e.message.isEmpty()) << "a stall below the threshold wasn't reported";
+    EXPECT_GE(e.data.value(QStringLiteral("samples")).toArray().size(), 2)
+            << e.message.toStdString();
+
+    // The arming covered that stall only: a short one later is not reported.
+    const Event after = blockAndReport(200);
+    EXPECT_TRUE(after.message.isEmpty()) << after.message.toStdString();
+}
+
+TEST_F(StackSamplesTest, ManySamplesWhileTheThreadAllocates)
+{
+    // Close sampling of a busy, allocating thread: for the sanitizer builds above all,
+    // where a sample taken at the wrong moment would deadlock or be reported.
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+    c.callToolText(QStringLiteral("app_stall_arm"),
+                   { { QStringLiteral("thresholdMs"), 20 },
+                     { QStringLiteral("intervalMs"), 10 },
+                     { QStringLiteral("maxSamples"), 100 } });
+    const Event e = blockAndReport(1500);
+    ASSERT_FALSE(e.message.isEmpty());
+    EXPECT_GE(e.data.value(QStringLiteral("samples")).toArray().size(), 20);
+}
+
+TEST(StackSamplesFormat, IdenticalSamplesAreFolded)
+{
+    const QJsonArray modules{ QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") },
+                                           { QStringLiteral("base"), QStringLiteral("0x1000") } } };
+    const QJsonArray frames{
+        QJsonObject{
+                { QStringLiteral("module"), 0 },
+                { QStringLiteral("offset"), 0x40 },
+                { QStringLiteral("name"), QStringLiteral("Export::run(QString const&) const") } },
+        QJsonObject{ { QStringLiteral("module"), 0 }, { QStringLiteral("offset"), 0x99 } },
+    };
+    const QJsonArray samples{
+        QJsonObject{ { QStringLiteral("atMs"), 300 }, { QStringLiteral("frames"), frames } },
+        QJsonObject{ { QStringLiteral("atMs"), 1300 }, { QStringLiteral("frames"), frames } },
+        QJsonObject{ { QStringLiteral("atMs"), 2300 }, { QStringLiteral("frames"), frames } },
+    };
+    const QString text = Detail::formatSamples(samples, modules);
+    EXPECT_TRUE(text.contains(QStringLiteral("at 300 ms:"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("at 1300 ms, at 2300 ms: the same")))
+            << text.toStdString();
+    // The parameter list is elided in the text; an unnamed frame is module and offset.
+    EXPECT_TRUE(text.contains(QStringLiteral("Export::run(…) const  (app)"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("app+0x99"))) << text.toStdString();
+}
+
+#if defined(Q_OS_LINUX)
+namespace {
+void applicationHandler(int /*signal*/) { }
+} // namespace
+
+TEST_F(StackSamplesTest, AnApplicationHandlerOnTheSignalIsLeftAlone)
+{
+    // The application handles the signal Sonde would use: Sonde doesn't take it over.
+    const int sig = SIGRTMIN + 3;
+    struct sigaction previous = { };
+    struct sigaction sa = { };
+    sa.sa_handler = applicationHandler;
+    sigemptyset(&sa.sa_mask);
+    sigaction(sig, &sa, &previous);
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event e = blockAndReport(500);
+    struct sigaction now = { };
+    sigaction(sig, nullptr, &now);
+    EXPECT_EQ(now.sa_handler, &applicationHandler);
+    EXPECT_FALSE(e.data.contains(QStringLiteral("samples")));
+    LocalClient c(name);
+    c.initialize();
+    EXPECT_TRUE(c.callToolText(QStringLiteral("app_status"))
+                        .contains(QStringLiteral("already handles signal")));
+    sigaction(sig, &previous, nullptr);
+}
+#endif

@@ -5,9 +5,11 @@
 ///        Not part of the public API.
 
 #include "httpparser_p.h"
+#include "stacksampler_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/server.h>
+#include <sonde/stalleventsource.h>
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
@@ -548,6 +550,21 @@ public:
     // --- events (events.cpp)
 
     QList<QPointer<EventSource>> sources; ///< Added event sources (server's thread).
+
+    // --- Stack samples during stalls (design 0016) ----------------------------------
+    /// @brief Starts or stops the stack samples of the stalls sources, as the setting, the
+    ///        environment and listening say. Server's thread.
+    void updateStackSampling();
+    /// @brief The samplers that are running, and why there are none if so; any thread.
+    std::pair<std::vector<std::shared_ptr<Detail::StackSampler>>, QString> stackSamplers() const;
+    /// @brief The app_status lines and fields about stack samples; any thread.
+    void describeStackSampling(QString &text, QJsonObject &fields) const;
+
+    StackSampling stackSampling = StackSampling::DuringStalls; ///< setStackSampling().
+    QList<QPointer<StallEventSource>> stallSources; ///< The stalls sources added (server's thread).
+    mutable std::mutex samplersMutex; ///< Guards samplers and samplingNote.
+    std::vector<std::shared_ptr<Detail::StackSampler>> samplers; ///< Running, for app_status.
+    QString samplingNote; ///< Why no sampler runs, if none does.
     /// @brief The buffer; shared with the sources' connections, which may outlive us
     ///        briefly on other threads.
     std::shared_ptr<EventBuffer> eventBuffer = std::make_shared<EventBuffer>();

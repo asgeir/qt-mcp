@@ -1,0 +1,202 @@
+/// @file stacksampler.cpp
+/// @brief Private: Sonde::Detail::StackSampler (design 0016).
+
+#include "stacksampler_p.h"
+
+#include "stackcapture_p.h"
+
+namespace Sonde::Detail {
+
+namespace {
+
+/// @brief How long to wait for a sample (Linux: for the signal handler to run).
+constexpr std::chrono::milliseconds kCaptureTimeout{ 200 };
+
+/// @brief Adds @p modules of one sample to @p into, and renumbers @p frames to match.
+void mergeModules(QJsonArray &into, const QJsonArray &modules, QJsonArray &frames)
+{
+    QList<int> map;
+    for (const auto &m : modules) {
+        const QString base = m.toObject().value(QStringLiteral("base")).toString();
+        int index = -1;
+        for (qsizetype i = 0; i < into.size(); ++i) {
+            if (into.at(i).toObject().value(QStringLiteral("base")).toString() == base) {
+                index = static_cast<int>(i);
+                break;
+            }
+        }
+        if (index < 0) {
+            into.append(m);
+            index = static_cast<int>(into.size() - 1);
+        }
+        map.append(index);
+    }
+    for (qsizetype i = 0; i < frames.size(); ++i) {
+        QJsonObject f = frames.at(i).toObject();
+        if (!f.contains(QStringLiteral("module")))
+            continue;
+        f.insert(QStringLiteral("module"), map.value(f.value(QStringLiteral("module")).toInt()));
+        frames.replace(i, f);
+    }
+}
+
+} // namespace
+
+StackSampler::StackSampler(Settings settings) : m_defaults(settings) { }
+
+StackSampler::~StackSampler()
+{
+    stop();
+}
+
+qint64 StackSampler::nowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+}
+
+QString StackSampler::start()
+{
+    if (m_running.load())
+        return { };
+    if (const QString why = StackCapture::prepare(); !why.isEmpty())
+        return why;
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_stopping = false;
+        m_stalls.clear();
+    }
+    m_previousTickMs = nowMs();
+    m_lastTickMs.store(m_previousTickMs);
+    m_running.store(true);
+    m_thread = std::thread([this] { run(); });
+    return { };
+}
+
+void StackSampler::stop()
+{
+    if (!m_running.exchange(false))
+        return;
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_stopping = true;
+    }
+    m_wake.notify_all();
+    m_thread.join();
+    StackCapture::release();
+}
+
+void StackSampler::tick()
+{
+    m_previousTickMs = m_lastTickMs.load();
+    m_lastTickMs.store(nowMs());
+}
+
+StackSampler::Settings StackSampler::settingsAt(qint64 now)
+{
+    if (m_armed && now > m_armedUntilMs)
+        m_armed = false;
+    return m_armed ? m_armedSettings : m_defaults;
+}
+
+std::chrono::milliseconds StackSampler::effectiveThreshold() const
+{
+    const std::scoped_lock lock(m_mutex);
+    if (m_armed && nowMs() <= m_armedUntilMs)
+        return qMin(m_defaults.threshold, m_armedSettings.threshold);
+    return m_defaults.threshold;
+}
+
+void StackSampler::arm(Settings settings, std::chrono::milliseconds duration)
+{
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_armed = true;
+        m_armedSettings = settings;
+        m_armedUntilMs = nowMs() + duration.count();
+    }
+    m_wake.notify_all();
+}
+
+StackSampler::Stall StackSampler::takeEndedStall()
+{
+    // Called by the watched thread right after tick(): the stall began after the tick
+    // before this one.
+    const qint64 began = m_previousTickMs;
+    const std::scoped_lock lock(m_mutex);
+    Stall stall;
+    const auto it = m_stalls.find(began);
+    if (it != m_stalls.end()) {
+        stall.samples = it->second.samples;
+        stall.modules = it->second.modules;
+        if (m_armed && !stall.isEmpty())
+            m_armed = false; // an arming covers the next stall
+    }
+    // Older stalls are over too.
+    m_stalls.erase(m_stalls.begin(), m_stalls.upper_bound(began));
+    return stall;
+}
+
+StackSampler::Stall StackSampler::currentStall() const
+{
+    const qint64 began = m_lastTickMs.load();
+    const std::scoped_lock lock(m_mutex);
+    Stall stall;
+    const auto it = m_stalls.find(began);
+    if (it != m_stalls.end()) {
+        stall.samples = it->second.samples;
+        stall.modules = it->second.modules;
+    }
+    return stall;
+}
+
+void StackSampler::run()
+{
+    std::unique_lock<std::mutex> lock(m_mutex);
+    while (!m_stopping) {
+        const qint64 now = nowMs();
+        const qint64 began = m_lastTickMs.load();
+        const Settings settings = settingsAt(now);
+        const auto it = m_stalls.find(began);
+        // Attempts, not samples: a capture that failed is not retried at once.
+        const int taken = it == m_stalls.end() ? 0 : it->second.attempts;
+        qint64 due = 0;
+        if (taken == 0) {
+            due = began + kTick.count() + settings.threshold.count();
+        } else if (taken < settings.maxSamples) {
+            due = it->second.lastSampleMs + settings.interval.count();
+        } else {
+            due = now + kTick.count(); // the cap is reached: wait for the stall to end
+        }
+        if (now < due) {
+            // Woken early by stop() or arm(); a tick only moves "began", checked next time.
+            m_wake.wait_for(lock, std::chrono::milliseconds(due - now));
+            continue;
+        }
+        if (taken >= settings.maxSamples)
+            continue;
+
+        lock.unlock();
+        RawStack raw;
+        const QString why = StackCapture::capture(raw, kCaptureTimeout);
+        FrameNamer namer;
+        QJsonArray frames = why.isEmpty() ? namer.frames(raw) : QJsonArray();
+        const qint64 at = nowMs();
+        lock.lock();
+
+        Samples &stall = m_stalls[began];
+        stall.lastSampleMs = at;
+        ++stall.attempts;
+        if (frames.isEmpty())
+            continue;
+        mergeModules(stall.modules, namer.modules(), frames);
+        stall.samples.append(QJsonObject{ { QStringLiteral("atMs"), at - began - kTick.count() },
+                                          { QStringLiteral("frames"), frames } });
+        // Only the current stall and the one that just ended are kept.
+        while (m_stalls.size() > 2)
+            m_stalls.erase(m_stalls.begin());
+    }
+}
+
+} // namespace Sonde::Detail

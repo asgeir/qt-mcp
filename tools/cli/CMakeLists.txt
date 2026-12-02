@@ -31,6 +31,8 @@ add_library(sonde_cli STATIC
     replaceprocess.cpp
     run.h
     run.cpp
+    symbolize.h
+    symbolize.cpp
     trustcommand.h
     trustcommand.cpp
 )

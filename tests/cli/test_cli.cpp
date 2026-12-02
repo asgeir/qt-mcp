@@ -11,6 +11,8 @@
 #include "processes.h"
 #include "project.h"
 #include "run.h"
+#include "stackcapture_p.h"
+#include "symbolize.h"
 #include "trust_p.h"
 #include "trustcommand.h"
 
@@ -21,6 +23,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -440,4 +443,121 @@ TEST(Cli, MigrateMovesTheGrantsOfTheMovedLibrary)
     ASSERT_EQ(entries->size(), 1);
     EXPECT_EQ(entries->first().path,
               Sonde::Instance::canonicalPath(work + QStringLiteral("/.sonde/qml/hello.qml")));
+}
+
+// --- sonde symbolize (design 0016) --------------------------------------------------------
+
+// Not static, never inlined: a function of this program for `sonde symbolize` to name.
+Q_NEVER_INLINE int sondeCliTestNamedFunction(int x);
+
+int sondeCliTestNamedFunction(int x)
+{
+    return x * 3 + 1;
+}
+
+namespace {
+
+/// @brief A stall with one sample of one frame, inside sondeCliTestNamedFunction, without
+///        the name the application may have given it.
+QJsonObject unnamedStall()
+{
+    Sonde::Detail::RawStack raw;
+    raw.pcs.at(0) = reinterpret_cast<quintptr>(&sondeCliTestNamedFunction) + 4;
+    raw.count = 1;
+    Sonde::Detail::FrameNamer namer;
+    QJsonArray frames = namer.frames(raw);
+    QJsonObject frame = frames.at(0).toObject();
+    frame.remove(QStringLiteral("name"));
+    frames.replace(0, frame);
+    return { { QStringLiteral("samples"),
+               QJsonArray{ QJsonObject{ { QStringLiteral("atMs"), 300 },
+                                        { QStringLiteral("frames"), frames } } } },
+             { QStringLiteral("modules"), namer.modules() } };
+}
+
+/// @brief The name of the first frame of @p stall.
+QString firstName(const QJsonObject &stall)
+{
+    return stall.value(QStringLiteral("samples"))
+            .toArray()
+            .at(0)
+            .toObject()
+            .value(QStringLiteral("frames"))
+            .toArray()
+            .at(0)
+            .toObject()
+            .value(QStringLiteral("name"))
+            .toString();
+}
+
+/// @brief Whether this platform's naming tool is installed.
+bool haveNamingTool()
+{
+#if defined(Q_OS_MACOS)
+    return !QStandardPaths::findExecutable(QStringLiteral("atos")).isEmpty();
+#elif defined(Q_OS_WIN)
+    return false;
+#else
+    return !QStandardPaths::findExecutable(QStringLiteral("addr2line")).isEmpty()
+            || !QStandardPaths::findExecutable(QStringLiteral("llvm-symbolizer")).isEmpty();
+#endif
+}
+
+} // namespace
+
+TEST(Symbolize, NamesAFrameOfThisProgram)
+{
+    if (!haveNamingTool())
+        GTEST_SKIP() << "no addr2line, llvm-symbolizer or atos";
+    const QJsonObject stall = unnamedStall();
+    const QJsonObject module = stall.value(QStringLiteral("modules")).toArray().at(0).toObject();
+    EXPECT_EQ(Sonde::Cli::binaryFacts(module.value(QStringLiteral("path")).toString()).buildId,
+              module.value(QStringLiteral("buildId")).toString());
+    QStringList notes;
+    const QJsonObject named = Sonde::Cli::nameFrames(stall, notes);
+    EXPECT_TRUE(firstName(named).contains(QStringLiteral("sondeCliTestNamedFunction")))
+            << firstName(named).toStdString() << " " << notes.join(u'\n').toStdString();
+}
+
+TEST(Symbolize, LeavesFramesOfARebuiltModuleUnnamed)
+{
+#if defined(Q_OS_WIN)
+    GTEST_SKIP() << "on Windows the application names frames itself";
+#endif
+    QJsonObject stall = unnamedStall();
+    QJsonArray modules = stall.value(QStringLiteral("modules")).toArray();
+    QJsonObject module = modules.at(0).toObject();
+    module.insert(QStringLiteral("buildId"), QStringLiteral("00112233"));
+    modules.replace(0, module);
+    stall.insert(QStringLiteral("modules"), modules);
+    QStringList notes;
+    const QJsonObject named = Sonde::Cli::nameFrames(stall, notes);
+    EXPECT_TRUE(firstName(named).isEmpty());
+    ASSERT_EQ(notes.size(), 1);
+    EXPECT_TRUE(notes.first().contains(QStringLiteral("rebuilt"))) << notes.first().toStdString();
+}
+
+TEST(Symbolize, FindsTheStallsInAppStatus)
+{
+    const QJsonObject stall{ { QStringLiteral("samples"), QJsonArray() },
+                             { QStringLiteral("modules"), QJsonArray() } };
+    const QJsonObject status{
+        { QStringLiteral("currentStall"), stall },
+        { QStringLiteral("recentStalls"),
+          QJsonArray{
+                  QJsonObject{ { QStringLiteral("sequence"), 7 },
+                               { QStringLiteral("timestamp"), QStringLiteral("12:00") },
+                               { QStringLiteral("data"),
+                                 QJsonObject{ { QStringLiteral("blockedMs"), 900 },
+                                              { QStringLiteral("samples"), QJsonArray() },
+                                              { QStringLiteral("modules"), QJsonArray() } } } } } },
+    };
+    const auto found = Sonde::Cli::findStalls(status);
+    ASSERT_EQ(found.size(), 2);
+    QStringList titles;
+    for (const auto &f : found)
+        titles << f.first;
+    EXPECT_TRUE(titles.contains(QStringLiteral("The stall in progress")));
+    EXPECT_TRUE(titles.contains(QStringLiteral("Stall #7, 12:00, blocked for about 900 ms")))
+            << titles.join(u'|').toStdString();
 }
