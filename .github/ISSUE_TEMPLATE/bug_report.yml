@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in Sonde doesn't work as its documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A security problem goes through the repository's
+        Security tab instead ("Report a vulnerability"), not a public issue: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: >
+        The smallest way you know: a sequence of tool calls (with `sonde` or your client),
+        one of the examples, or a few lines of application code.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The tool's reply, the error, or the application's log (`sonde log`).
+      render: text
+  - type: input
+    id: sonde
+    attributes:
+      label: Sonde version
+      description: "`sonde --version`, or the release or commit you build from."
+    validations:
+      required: true
+  - type: input
+    id: qt
+    attributes:
+      label: Qt version
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: The operating system and its version, and the QPA platform if not the default (offscreen, xcb, wayland).
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      description: Claude Code, another agent, `sonde`, ... and how it connects (HTTP, sonde-bridge, a container).
+  - type: dropdown
+    id: ui
+    attributes:
+      label: The application's UI
+      options:
+        - Qt Widgets
+        - Qt Quick / QML
+        - Both
+        - No GUI (Sonde::Core)

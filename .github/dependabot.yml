@@ -1,0 +1,14 @@
+# Keeps the workflows' actions current: a new major version (a security fix, or a move off a
+# Node.js version GitHub retires) arrives as one pull request a month, every update grouped,
+# so CI (macOS runners included) runs once for them. Merge it with "Rebase and merge".
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Update the workflows' actions:"

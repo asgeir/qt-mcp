@@ -1,0 +1,21 @@
+name: Idea or feature request
+description: Something Sonde could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you were trying to do
+      description: The problem, in terms of your application or your agent's work, rather than a solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: A tool, an option, a change in a reply, a document. Rough is fine.
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today instead
+      description: The workaround, if there is one.

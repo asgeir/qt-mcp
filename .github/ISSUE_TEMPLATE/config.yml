@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://asgeir.github.io/sonde/
+    about: The guides and the API reference, for the released version.
+  - name: Which tool answers my question?
+    url: https://github.com/asgeir/sonde/blob/master/notes/guide/using.md#which-tool-answers-my-question
+    about: A table from questions ("what is in this table?", "did it finish?") to tools.
+  - name: Report a security vulnerability
+    url: https://github.com/asgeir/sonde/security/advisories/new
+    about: Privately, not as a public issue (see SECURITY.md).
