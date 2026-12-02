@@ -43,6 +43,10 @@ struct Arguments
     QHash<QString, QString> values; ///< The value of each option given that takes one.
 };
 
+/// @brief Prints the usage of @p spec and @p message, and exits with 2, as argparse's error()
+///        does.
+[[noreturn]] void usageError(const ArgumentSpec &spec, const QString &message);
+
 /// @brief Reads @p args as @p spec says. With `-h` or `--help`, prints the help and exits
 ///        with 0; with an argument it doesn't know, prints the usage and an error and exits
 ///        with 2.

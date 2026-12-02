@@ -37,6 +37,10 @@ public:
     /// @brief The server's URL.
     QString url() const { return m_url; }
 
+    /// @brief Gives up on an answer after @p ms (default: a little over five minutes, for tool
+    ///        calls that wait); shell completion uses a second (design 0036).
+    void setTimeoutMs(int ms) { m_timeoutMs = ms; }
+
     /// @brief The file the session's id is kept in (its directory created).
     QString sessionFile() const;
 
@@ -66,6 +70,7 @@ private:
 
     QString m_url; ///< See url().
     QString m_token; ///< The bearer token, or empty.
+    int m_timeoutMs = 330'000; ///< See setTimeoutMs().
     std::optional<QString> m_expectedExecutable; ///< The executable the server must be.
     Http m_http; ///< Makes the requests.
 };

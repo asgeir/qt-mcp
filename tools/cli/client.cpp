@@ -22,7 +22,6 @@ namespace Sonde::Cli {
 namespace {
 
 /// @brief How long a request may take, in milliseconds: a tool may wait for up to 5 minutes.
-constexpr int kRequestTimeoutMs = 330'000;
 
 /// @brief The server `sonde` calls when nothing else names one.
 constexpr QLatin1StringView kDefaultUrl{ "http://127.0.0.1:8765/mcp" };
@@ -191,7 +190,7 @@ Client::Answer Client::post(const QJsonObject &message, const QByteArray &sessio
         headers.append({ "Mcp-Session-Id", session });
     const HttpReply reply =
             m_http.send("POST", url, headers, QJsonDocument(message).toJson(QJsonDocument::Compact),
-                        kRequestTimeoutMs);
+                        m_timeoutMs);
     if (reply.status == 0) {
         if (reply.error == QNetworkReply::ConnectionRefusedError)
             fail(QStringLiteral("nothing is listening at %1").arg(m_url), 1);

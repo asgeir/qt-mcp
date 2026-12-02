@@ -109,6 +109,41 @@ def run_launcher():
         check("stopped" in out or "not running" in out, "stop")
 
 
+def check_shell_files(work, env):
+    """Design 0036: the man pages, the completion scripts, and what the scripts ask sonde for,
+    with the application running."""
+    expect_sonde(work, env, "__man", "sonde", what="__man sonde",
+                 out=lambda t: t.startswith(".TH SONDE 1 ") and "\n.SH COMMANDS\n" in t
+                 and "sonde completion bash|zsh" in t)
+    expect_sonde(work, env, "__man", "sonde-bridge", what="__man sonde-bridge",
+                 out=lambda t: t.startswith(".TH SONDE\\-BRIDGE 1 ") and "\\-\\-reconnect" in t)
+    expect_sonde(work, env, "completion", "fish", status=2,
+                 err="usage: sonde completion [-h] [shell]\nsonde completion: error: argument shell: "
+                     "invalid choice: 'fish' (choose from 'bash', 'zsh')\n")
+    scripts = {}
+    for shell in ("bash", "zsh"):
+        _, scripts[shell] = expect_sonde(work, env, "completion", shell, what=f"completion {shell}",
+                                         out=lambda t: "__complete tools" in t and "sonde-bridge" in t)
+        if shutil.which(shell):
+            p = subprocess.run([shell, "-n"], input=scripts[shell], capture_output=True, text=True, timeout=30)
+            check(p.returncode == 0, f"{shell} -n accepts the script" + ("" if p.returncode == 0 else f": {p.stderr}"))
+    if shutil.which("bash"):
+        # The script, as bash runs it for `sonde des<TAB>` and `sonde app_<TAB>`, finding this
+        # sonde on PATH.
+        probe = (scripts["bash"] + "\n"
+                 "COMP_WORDS=(sonde des); COMP_CWORD=1; _sonde; echo \"${COMPREPLY[*]}\"\n"
+                 "COMP_WORDS=(sonde app_); COMP_CWORD=1; _sonde; echo \"${COMPREPLY[*]}\"\n")
+        path_env = dict(env, PATH=os.path.dirname(program("sonde")) + os.pathsep + env.get("PATH", ""))
+        p = subprocess.run(["bash", "-c", probe], cwd=os.path.realpath(work), env=path_env, capture_output=True,
+                           text=True, timeout=30)
+        lines = p.stdout.splitlines()
+        check(len(lines) == 2 and lines[0] == "describe" and "app_info" in lines[1].split(),
+              f"bash completes commands and the running application's tools: {p.stdout!r} {p.stderr!r}")
+    expect_sonde(work, env, "__complete", "tools", what="__complete tools names the running application's tools",
+                 out=lambda t: "app_info" in t.split("\n") and "window_resize" in t.split("\n"))
+    expect_sonde(work, env, "__complete", "nothing", what="__complete, something it doesn't know", out="")
+
+
 def check_tool_commands(work, env, local, port):
     """Design 0030: the commands that start no processes, on a running application."""
     url = f"http://127.0.0.1:{port}/mcp"
@@ -121,6 +156,7 @@ def check_tool_commands(work, env, local, port):
                  out=lambda t: t.startswith("sonde: drive a Qt application with Sonde in it")
                  and all(c in t for c in ("sonde restart", "sonde bridge --docker", "sonde trust --all",
                                           "sonde migrate", "--config PATH", "Another NAME runs sonde-NAME")))
+    check_shell_files(work, env)
     expect_sonde(work, env, "endpoint", what="endpoint, of a fixed name and port",
                  out=re.compile(rf"instance: {KEY}\nlocal: {re.escape(local)}\nurl: {re.escape(url)}\n"))
     check_endpoint_file(work, "of a fixed name and port", instance=re.compile(KEY), executable=program(DEMO),

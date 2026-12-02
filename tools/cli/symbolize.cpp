@@ -3,6 +3,7 @@
 
 #include "symbolize.h"
 
+#include "commands.h"
 #include "common.h"
 
 #include "stackcapture_p.h"
@@ -418,17 +419,9 @@ QJsonObject nameFrames(QJsonObject stall, QStringList &notes)
 
 void symbolizeCommand(const Options &options, const QStringList &args)
 {
-    bool json = false;
-    QString input;
-    for (const QString &a : args) {
-        if (a == QLatin1String("--json")) {
-            json = true;
-        } else if (input.isEmpty()) {
-            input = a;
-        } else {
-            fail(QStringLiteral("usage: sonde symbolize [FILE] [--json]"));
-        }
-    }
+    const Arguments arguments = parseArguments(command(QStringLiteral("symbolize"))->spec, args);
+    const bool json = arguments.flags.contains(QStringLiteral("--json"));
+    const QString input = arguments.positionals.value(0);
     QJsonValue source;
     if (input.isEmpty()) {
         Client client = clientFrom(options);

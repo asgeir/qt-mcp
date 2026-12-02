@@ -48,8 +48,22 @@ documents in [notes/design/](notes/design/README.md) say why.
   the application: read-only, needing no trust, and found wherever the
   debug build runs.
 
+- **Man pages and shell completions** (design
+  [0036](notes/design/0036-man-pages-and-completions.md)). The package
+  installs `man sonde` and `man sonde-bridge`, and completions for bash and
+  zsh: commands, options, files, the running application's tool names,
+  templates to trust, and containers for `sonde bridge --docker`. Each waits
+  at most a second for what it asks. `sonde completion bash|zsh` prints the
+  script, for a `sonde` that isn't installed. `SONDE_INSTALL_SHELL_FILES=OFF`
+  leaves them out. None on Windows or when cross-compiling.
+  [using.md](notes/guide/using.md#trying-it-by-hand) says how to use them
+  from a custom prefix.
+
 ### Changed
 
+- **`sonde --help`** is written from the same catalogue of commands as the
+  man page and the completions, so they can't disagree. Its layout is the
+  same; a few summaries are worded differently.
 - **`ui_template_list`** lists the compiled-in libraries too, with each
   template's settings, and says "hidden by an earlier library's" for a
   template a nearer library hides.

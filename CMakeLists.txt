@@ -19,6 +19,7 @@ option(SONDE_BUILD_TESTS    "Build the GoogleTest unit tests" ${PROJECT_IS_TOP_L
 option(SONDE_COVERAGE       "Instrument for source-based code coverage (Clang) and add a 'coverage' target" OFF)
 option(SONDE_BUILD_CHAOS    "Build the chaos test (design 0029; it runs only in its container, tests/chaos/run.py)" OFF)
 option(SONDE_BUILD_FUZZERS  "Build libFuzzer targets (Clang with libFuzzer; see tests/fuzz)" OFF)
+option(SONDE_INSTALL_SHELL_FILES "Install sonde's man pages and bash and zsh completions (not on Windows)" ON)
 option(SONDE_STRICT_WARNINGS "Build Sonde's own targets with strict warnings, as errors" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_INSTALL        "Add install rules and the CMake package (off when Sonde is part of another build)" ${PROJECT_IS_TOP_LEVEL})
 

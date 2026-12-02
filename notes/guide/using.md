@@ -354,6 +354,31 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
 
 [The walkthrough](../examples/invisible-overlay.md) uses it throughout.
 
+`man sonde` describes every command, and `man sonde-bridge` the bridge. The
+package installs both, with completions for bash and zsh that complete
+commands, options, files, and tool names from the running application. On
+Windows, and in a cross-compiled build, there are none: `sonde --help` says
+the same.
+
+If you installed Sonde under a prefix the system doesn't search, such as
+`~/opt/sonde`, tell the shell where they are:
+
+```bash
+export MANPATH="$HOME/opt/sonde/share/man:$MANPATH"
+```
+
+For bash, source `share/bash-completion/completions/sonde` from `~/.bashrc`;
+for zsh, add `share/zsh/site-functions` to `fpath` before `compinit` in
+`~/.zshrc`. Or, for a `sonde` that isn't installed, such as `build/sonde`,
+load the script from `sonde` itself, in `~/.bashrc` or after `compinit` in
+`~/.zshrc`:
+
+```bash
+eval "$(build/sonde completion bash)"   # or: completion zsh
+```
+
+(`eval` works with macOS's bash 3.2, where `source <(...)` reads nothing.)
+
 With curl, which shows the raw protocol, this is useful to check that the server is reachable. MCP over HTTP needs a
 session, so first send `initialize` and note the `Mcp-Session-Id` header in
 the response:

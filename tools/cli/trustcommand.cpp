@@ -3,6 +3,8 @@
 
 #include "trustcommand.h"
 
+#include "commands.h"
+
 #include "arguments.h"
 #include "common.h"
 #include "instance_p.h"
@@ -109,18 +111,7 @@ QString libraryFileName(const QString &relative)
 
 TrustRequest parseTrustArguments(const QStringList &args)
 {
-    const ArgumentSpec spec{
-        QStringLiteral("sonde trust"),
-        { { QStringLiteral("--user"), QStringLiteral("the user library") },
-          { QStringLiteral("--all"), QStringLiteral("every file in the library") },
-          { QStringLiteral("--list"), QStringLiteral("show what is trusted") },
-          { QStringLiteral("--revoke"), QStringLiteral("stop trusting the named files") } },
-        QStringLiteral("names"),
-        { },
-        false,
-        { }
-    };
-    const Arguments parsed = parseArguments(spec, args);
+    const Arguments parsed = parseArguments(command(QStringLiteral("trust"))->spec, args);
     TrustRequest request;
     request.names = parsed.positionals;
     request.user = parsed.flags.contains(QStringLiteral("--user"));

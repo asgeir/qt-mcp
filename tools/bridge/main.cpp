@@ -8,6 +8,7 @@
 #include "bridge.h"
 
 #include <QtCore/QCommandLineParser>
+#include <QtCore/QHash>
 #include <QtCore/QCoreApplication>
 
 #include <cstdio>
@@ -21,31 +22,23 @@ int main(int argc, char **argv)
     const QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("sonde-bridge"));
 
+    // The options are described once, in the bridge's library, so that sonde's man page for
+    // sonde-bridge says the same (design 0036).
     QCommandLineParser parser;
-    parser.setApplicationDescription(
-            QStringLiteral("Bridge stdio to a Sonde local socket server."));
+    parser.setApplicationDescription(commandLineDescription());
     parser.addHelpOption();
-    const QCommandLineOption waitOption(
-            QStringLiteral("wait"), QStringLiteral("Keep retrying until the server is available."));
-    const QCommandLineOption waitTimeoutOption(
-            QStringLiteral("wait-timeout"),
-            QStringLiteral("Like --wait, but give up after <seconds>."), QStringLiteral("seconds"));
-    const QCommandLineOption reconnectOption(
-            QStringLiteral("reconnect"),
-            QStringLiteral("Keep running when the application exits, and reconnect when it is back "
-                           "(implies --wait)."));
-    parser.addOption(waitOption);
-    parser.addOption(waitTimeoutOption);
-    const QCommandLineOption holdOption(
-            QStringLiteral("hold"),
-            QStringLiteral("With --reconnect: how long to hold requests while the application is "
-                           "away (default %1).")
-                    .arg(kDefaultHoldSeconds),
-            QStringLiteral("seconds"));
-    parser.addOption(reconnectOption);
-    parser.addOption(holdOption);
-    parser.addPositionalArgument(QStringLiteral("name"),
-                                 QStringLiteral("Local server name or socket path."));
+    QHash<QString, QCommandLineOption> options;
+    for (const OptionDoc &o : commandLineOptions()) {
+        const QCommandLineOption option(o.name, o.description, o.valueName);
+        parser.addOption(option);
+        options.insert(o.name, option);
+    }
+    const QCommandLineOption waitOption = *options.constFind(QStringLiteral("wait"));
+    const QCommandLineOption waitTimeoutOption = *options.constFind(QStringLiteral("wait-timeout"));
+    const QCommandLineOption reconnectOption = *options.constFind(QStringLiteral("reconnect"));
+    const QCommandLineOption holdOption = *options.constFind(QStringLiteral("hold"));
+    const auto [argument, argumentHelp] = commandLineArgument();
+    parser.addPositionalArgument(argument, argumentHelp);
     parser.process(app);
     if (parser.positionalArguments().size() != 1)
         parser.showHelp(2);

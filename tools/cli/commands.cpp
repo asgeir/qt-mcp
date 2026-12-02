@@ -1,0 +1,485 @@
+/// @file commands.cpp
+/// @brief The catalogue of `sonde`'s commands (design 0036), and `--help` made from it.
+
+#include "commands.h"
+
+namespace Sonde::Cli {
+
+namespace {
+
+/// @brief Where --help puts the summaries of the commands.
+constexpr qsizetype kSummaryColumn = 38;
+/// @brief The width --help wraps the summaries to.
+constexpr qsizetype kWidth = 94;
+
+/// @brief A spec with nothing but its name: a command with no options.
+ArgumentSpec bare(const QString &command)
+{
+    return { QStringLiteral("sonde ") + command, { }, { }, { }, false, { } };
+}
+
+/// @brief The commands that run the application, appended to @p list.
+void addRunCommands(QList<CommandDoc> &list)
+{
+    const QString run = QStringLiteral("Run the application");
+    ArgumentSpec start = bare(QStringLiteral("start"));
+    start.flags.append(
+            { QStringLiteral("--no-build"), QStringLiteral("start without building first") });
+    ArgumentSpec restart = start;
+    restart.prog = QStringLiteral("sonde restart");
+    ArgumentSpec log = bare(QStringLiteral("log"));
+    log.values.append({ QStringLiteral("-n"), QStringLiteral("N"),
+                        QStringLiteral("how many lines (default 50; 0 for all)"), true });
+
+    const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
+    add({ QStringLiteral("start"),
+          run,
+          { { QStringLiteral("start"),
+              QStringLiteral("build, stop any copy started earlier, start, wait until Sonde "
+                             "listens") } },
+          start,
+          Completion::None,
+          { },
+          { },
+          QStringLiteral("Builds with \"build\", stops the copy started before, starts \"run\" "
+                         "with \"env\" and the endpoints in SONDE_LOCAL and SONDE_HTTP, and waits "
+                         "until each endpoint accepts connections (\"readyTimeout\" seconds, 30 "
+                         "by default). On a build error it prints the end of the build's output "
+                         "and exits with 2.") });
+    add({ QStringLiteral("restart"),
+          run,
+          { { QStringLiteral("restart"), QStringLiteral("the same as start") } },
+          restart,
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("stop"),
+          run,
+          { { QStringLiteral("stop"), QStringLiteral("stop the copy started by sonde") } },
+          bare(QStringLiteral("stop")),
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("status"),
+          run,
+          { { QStringLiteral("status"),
+              QStringLiteral("whether it is running, its pid and endpoints") } },
+          bare(QStringLiteral("status")),
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("log"),
+          run,
+          { { QStringLiteral("log [-n N]"),
+              QStringLiteral("the last N lines (default 50) of the application's output") } },
+          log,
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("endpoint"),
+          run,
+          { { QStringLiteral("endpoint"),
+              QStringLiteral("this checkout's endpoints (no application needed)") } },
+          bare(QStringLiteral("endpoint")),
+          Completion::None,
+          { },
+          { },
+          { } });
+}
+
+/// @brief The commands that connect a client and call tools, appended to @p list.
+void addToolCommands(QList<CommandDoc> &list)
+{
+    const QString connect = QStringLiteral("Connect an MCP client (for .mcp.json)");
+    const QString tools = QStringLiteral("Call tools from the command line (HTTP)");
+    const ArgumentSpec bridge{
+        QStringLiteral("sonde bridge"),
+        { },
+        QStringLiteral("socket"),
+        { { QStringLiteral("--hold"), QStringLiteral("HOLD"),
+            QStringLiteral("passed on to sonde-bridge --hold"), false },
+          { QStringLiteral("--docker"), QStringLiteral("CONTAINER"), QString(), false },
+          { QStringLiteral("--user"), QStringLiteral("USER"),
+            QStringLiteral("with --docker: the user the application runs as"), false },
+          { QStringLiteral("--timeout"), QStringLiteral("TIMEOUT"),
+            QStringLiteral("with --docker: seconds to wait"), true } },
+        true,
+        QStringLiteral("with --docker: the socket name")
+    };
+
+    ArgumentSpec describe = bare(QStringLiteral("describe"));
+    describe.positional = QStringLiteral("tools");
+    describe.positionalHelp = QStringLiteral("the tools to describe; all if none");
+    ArgumentSpec call = bare(QStringLiteral("call"));
+    call.positional = QStringLiteral("tool");
+    call.positionalHelp = QStringLiteral("the tool, then its arguments as JSON");
+    ArgumentSpec session = bare(QStringLiteral("session"));
+    session.flags.append({ QStringLiteral("--reset"),
+                           QStringLiteral("forget the MCP session and start a new one") });
+
+    const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
+    add({ QStringLiteral("bridge"),
+          connect,
+          { { QStringLiteral("bridge"),
+              QStringLiteral("sonde-bridge --reconnect on this checkout's socket") },
+            { QStringLiteral(
+                      "bridge --docker CONTAINER [SOCKET] [--user USER] [--timeout SECONDS]"),
+              QStringLiteral("sonde-bridge inside a container: CONTAINER is a name, an id, a "
+                             "docker ps filter (label=KEY=VALUE, ancestor=IMAGE), or auto (the "
+                             "one with the socket); SOCKET defaults to the configuration's "
+                             "\"local\"") } },
+          bridge,
+          Completion::None,
+          { },
+          { { QStringLiteral("--docker"), Completion::Container } },
+          QStringLiteral("An MCP client starts it, as a stdio server, in .mcp.json: it keeps "
+                         "running when the application restarts, and holds requests while it "
+                         "is away (--hold seconds). With --docker it waits for the container, "
+                         "then runs sonde-bridge inside it with docker exec.") });
+
+    add({ QStringLiteral("tools"),
+          tools,
+          { { QStringLiteral("tools"), QStringLiteral("the application's tools, one line each") } },
+          bare(QStringLiteral("tools")),
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("describe"),
+          tools,
+          { { QStringLiteral("describe [TOOL ...]"),
+              QStringLiteral("each tool's description and arguments") } },
+          describe,
+          Completion::Tool,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("call"),
+          tools,
+          { { QStringLiteral("call TOOL ['JSON']"),
+              QStringLiteral("call a tool; or just: sonde TOOL ['JSON']") } },
+          call,
+          Completion::Tool,
+          { },
+          { },
+          QStringLiteral("A tool's name has an underscore, so `sonde window_screenshot` is "
+                         "`sonde call window_screenshot`. Images in the reply are saved as files "
+                         "(--image, or sonde-N.png with the lowest N not taken), and the line "
+                         "that says where gives the time it was saved.") });
+    add({ QStringLiteral("session"),
+          tools,
+          { { QStringLiteral("session --reset"),
+              QStringLiteral("forget the MCP session and start a new one") } },
+          session,
+          Completion::None,
+          { },
+          { },
+          { } });
+}
+
+/// @brief The other commands, appended to @p list.
+void addOtherCommands(QList<CommandDoc> &list)
+{
+    const QString samples = QStringLiteral("Stack samples of stalls (design 0016)");
+    const QString qml = QStringLiteral("QML templates (design 0023)");
+    const QString shell = QStringLiteral("Your shell (design 0036)");
+    ArgumentSpec symbolize = bare(QStringLiteral("symbolize"));
+    symbolize.flags.append(
+            { QStringLiteral("--json"), QStringLiteral("print the named samples as JSON") });
+    symbolize.positional = QStringLiteral("file");
+    symbolize.positionalOptional = true;
+    symbolize.positionalHelp = QStringLiteral("stall events as JSON ('-': standard input); the "
+                                              "application's if none");
+
+    const ArgumentSpec trust{
+        QStringLiteral("sonde trust"),
+        { { QStringLiteral("--user"), QStringLiteral("the user library") },
+          { QStringLiteral("--all"), QStringLiteral("every file in the library") },
+          { QStringLiteral("--list"), QStringLiteral("show what is trusted") },
+          { QStringLiteral("--revoke"), QStringLiteral("stop trusting the named files") } },
+        QStringLiteral("names"),
+        { },
+        false,
+        { }
+    };
+
+    ArgumentSpec completion = bare(QStringLiteral("completion"));
+    completion.positional = QStringLiteral("shell");
+    completion.positionalOptional = true;
+    completion.positionalHelp = QStringLiteral("bash or zsh");
+
+    const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
+    add({ QStringLiteral("symbolize"),
+          samples,
+          { { QStringLiteral("symbolize [FILE] [--json]"),
+              QStringLiteral("name the frames the application couldn't, with addr2line or atos: "
+                             "in the current and recent stalls (app_status), or in the JSON in "
+                             "FILE ('-': standard input)") } },
+          symbolize,
+          Completion::Path,
+          { },
+          { },
+          QStringLiteral("Each module's build ID is checked against its file first: frames of "
+                         "a module rebuilt since the sample stay unnamed.") });
+
+    add({ QStringLiteral("trust"),
+          qml,
+          { { QStringLiteral("trust NAME..."),
+              QStringLiteral("trust these templates or components (read them first)") },
+            { QStringLiteral("trust --all"),
+              QStringLiteral("trust every file in the project's QML library") },
+            { QStringLiteral("trust --list"),
+              QStringLiteral("what is trusted, and whether the files still match") },
+            { QStringLiteral("trust --revoke NAME..."), QString() } },
+          trust,
+          Completion::Template,
+          { },
+          { },
+          { } });
+
+    add({ QStringLiteral("completion"),
+          shell,
+          { { QStringLiteral("completion bash|zsh"),
+              QStringLiteral("a completion script for the shell") } },
+          completion,
+          Completion::Choices,
+          { QStringLiteral("bash"), QStringLiteral("zsh") },
+          { },
+          QStringLiteral("Prints a script that completes commands, options, paths, and tool "
+                         "names from the running application (waiting at most a second). The "
+                         "package installs it where bash and zsh find it; this command is for "
+                         "a sonde that isn't installed: add `eval \"$(sonde completion bash)\"` "
+                         "to ~/.bashrc, or `eval \"$(sonde completion zsh)\"` to ~/.zshrc "
+                         "after compinit.") });
+
+    add({ QStringLiteral("migrate"),
+          { },
+          { { QStringLiteral("migrate"),
+              QStringLiteral("move a project's files from the names before 0.5") } },
+          bare(QStringLiteral("migrate")),
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("--version"),
+          { },
+          { { QStringLiteral("--version"), QString() } },
+          bare(QStringLiteral("--version")),
+          Completion::None,
+          { },
+          { },
+          { } });
+}
+
+/// @brief The catalogue's commands.
+QList<CommandDoc> buildCommands()
+{
+    QList<CommandDoc> list;
+    addRunCommands(list);
+    addToolCommands(list);
+    addOtherCommands(list);
+    return list;
+}
+
+/// @brief @p text wrapped to @p width columns, each line after the first indented by
+///        @p indent spaces.
+QString wrap(const QString &text, qsizetype width, qsizetype indent)
+{
+    QStringList lines;
+    QString line;
+    for (const QString &word : text.split(u' ', Qt::SkipEmptyParts)) {
+        if (!line.isEmpty() && line.size() + 1 + word.size() > width) {
+            lines << line;
+            line.clear();
+        }
+        line += line.isEmpty() ? word : u' ' + word;
+    }
+    if (!line.isEmpty())
+        lines << line;
+    return lines.join(u'\n' + QString(indent, u' '));
+}
+
+} // namespace
+
+const QList<CommandDoc> &commands()
+{
+    static const QList<CommandDoc> list = buildCommands();
+    return list;
+}
+
+const CommandDoc *command(const QString &name)
+{
+    for (const CommandDoc &c : commands()) {
+        if (c.name == name)
+            return &c;
+    }
+    return nullptr;
+}
+
+const QList<GlobalOptionDoc> &globalOptions()
+{
+    static const QList<GlobalOptionDoc> list{
+        { QStringLiteral("--config"), QStringLiteral("PATH"),
+          QStringLiteral("the configuration (default: .sonde/config.json in this directory or "
+                         "above)"),
+          Completion::Path },
+        { QStringLiteral("--url"), QStringLiteral("URL"),
+          QStringLiteral("server for tools/describe/call (default: $SONDE_URL, else this "
+                         "checkout's endpoint, else http://127.0.0.1:8765/mcp)"),
+          Completion::None },
+        { QStringLiteral("--token"), QStringLiteral("TOKEN"),
+          QStringLiteral("bearer token, if the server requires one (default: $SONDE_TOKEN)"),
+          Completion::None },
+        { QStringLiteral("--image"), QStringLiteral("PATH"),
+          QStringLiteral("where `call` saves an image (default: sonde-<n>.png)"),
+          Completion::Path },
+    };
+    return list;
+}
+
+const QList<TopicDoc> &topics()
+{
+    static const QList<TopicDoc> list{
+        { QStringLiteral("FILES"),
+          QStringLiteral(R"(A project keeps its files in .sonde/ at its root:
+    .sonde/config.json   how to build and run the application (in git)
+    .sonde/local.json    this machine's settings: its keys replace config.json's, and
+                         its "env" adds to it (not in git)
+    .sonde/state/        pid, logs and endpoint.json (not in git)
+    .sonde/qml/          the project's QML templates (in git)
+sonde writes .sonde/.gitignore, which leaves out local.json and state/.)") },
+        { QStringLiteral("CONFIGURATION"),
+          QStringLiteral(
+                  R"(The configuration is JSON. Paths and commands are relative to the project's root:
+
+    {
+      "build": ["cmake", "--build", "build", "--target", "myapp"],
+      "run": ["build/myapp", "--some-option"],
+      "env": {"QT_LOGGING_RULES": "myapp.*=true"},
+      "local": "myapp-mcp",
+      "http": 8765,
+      "readyTimeout": 30
+    }
+
+"local" and "http" set SONDE_LOCAL and SONDE_HTTP, so the application must call
+Server::listenFromEnvironment(). At least one of them is needed. sonde waits
+until each one accepts connections. "build" and "env" are optional.
+
+On Windows the program in "run" may leave out .exe, so one configuration serves
+every platform.
+
+Several checkouts (development builds only; see release.md): "{instance}" in
+"local" becomes this build's instance key, three words such as amber-falcon-tide,
+and "http": "{instance}" (or "{instance:9000-9099}") a port chosen by it, so
+each checkout gets endpoints of its own from the same configuration:
+
+      "local": "myapp-mcp-{instance}",
+      "http": "{instance}"
+
+The key comes from the executable's path; the application computes the same.
+If "run" starts a wrapper rather than the application, set "executable" to the
+application's path (an .app bundle is run and hashed as the binary inside it).
+With {instance}, a port that is taken is skipped: the application takes the
+next free one in the range (default 28600-29599), and sonde asks it which.
+"bridge" is the path of a bridge program for `sonde bridge` to run instead of
+its own (optional: by default sonde runs the bridge itself).)") },
+        { QStringLiteral("OUTPUT"),
+          QStringLiteral(
+                  R"(Output is kept short, for agents: one line per step, and the end of the build
+or application output only when something failed. Full output is kept in
+.sonde/state/.)") },
+        { QStringLiteral("TRUST"),
+          QStringLiteral(
+                  R"(`trust`: a template opens only if the user trusts its files' content. NAME is a
+template's name (frame-times), a component's (Plot, or components/Plot.qml).
+The project library is .sonde/qml/ in this checkout, or SONDE_QML_LIBRARY;
+--user uses the user library (~/.config/sonde/qml/) instead. The trust file is
+~/.config/sonde/trust.json, or SONDE_TRUST_FILE, from this shell's environment:
+not the configuration's "env", which may name paths inside a container.)") },
+        { QStringLiteral("PROJECTS BEFORE 0.5"),
+          QStringLiteral(R"(A project set up before 0.5 (.qtmcp-run.json, .qtmcp-run.local.json,
+.qtmcp-run/, .qtmcp/qml/): `sonde migrate` moves its files to .sonde/.)") },
+        { QStringLiteral("EXIT STATUS"),
+          QStringLiteral(
+                  R"(Exit status: 0 on success, 1 if the application failed to start or become
+ready, 2 if the build failed, 3 for a configuration error.)") },
+    };
+    return list;
+}
+
+const QList<std::pair<QString, QString>> &environment()
+{
+    static const QList<std::pair<QString, QString>> list{
+        { QStringLiteral("SONDE_URL"),
+          QStringLiteral("The server for tools, describe and call, unless --url is given.") },
+        { QStringLiteral("SONDE_TOKEN"),
+          QStringLiteral("The bearer token for that server, unless --token is given.") },
+        { QStringLiteral("SONDE_QML_LIBRARY"),
+          QStringLiteral("The project's QML library, for trust, in place of .sonde/qml/.") },
+        { QStringLiteral("SONDE_TRUST_FILE"),
+          QStringLiteral("The trust file, in place of ~/.config/sonde/trust.json.") },
+        { QStringLiteral("SONDE_LOCAL, SONDE_HTTP"),
+          QStringLiteral("Set by start for the application, from \"local\" and \"http\"; it "
+                         "listens where they say.") },
+    };
+    return list;
+}
+
+const QList<std::pair<QString, QString>> &examples()
+{
+    static const QList<std::pair<QString, QString>> list{
+        { QStringLiteral("sonde restart"),
+          QStringLiteral("Build the application, replace the running copy, and wait until it "
+                         "is ready.") },
+        { QStringLiteral("sonde window_screenshot '{\"window\": \"mainWindow\"}'"),
+          QStringLiteral("Call a tool; the screenshot is saved as sonde-1.png.") },
+        { QStringLiteral("sonde describe object_inspect"),
+          QStringLiteral("Read a tool's description and arguments.") },
+        { QStringLiteral("sonde log -n 100"),
+          QStringLiteral("The last 100 lines of the application's output.") },
+        { QStringLiteral("claude mcp add myapp -- sonde bridge"),
+          QStringLiteral("Connect Claude Code to this checkout's application, through restarts.") },
+    };
+    return list;
+}
+
+QString usageText()
+{
+    QString out = QStringLiteral(
+            "sonde: drive a Qt application with Sonde in it, for an AI agent (design 0028).\n");
+    QString group = QStringLiteral("(none)");
+    for (const CommandDoc &c : commands()) {
+        if (c.group != group) {
+            group = c.group;
+            out += u'\n';
+            if (!group.isEmpty())
+                out += group + QStringLiteral(":\n");
+        }
+        for (const FormDoc &form : c.forms) {
+            const QString synopsis = QStringLiteral("    sonde ") + form.synopsis;
+            const QString summary = wrap(form.summary, kWidth - kSummaryColumn, kSummaryColumn);
+            if (summary.isEmpty()) {
+                out += synopsis + u'\n';
+            } else if (synopsis.size() < kSummaryColumn) {
+                out += synopsis.leftJustified(kSummaryColumn) + summary + u'\n';
+            } else {
+                out += synopsis + u'\n' + QString(kSummaryColumn, u' ') + summary + u'\n';
+            }
+        }
+    }
+    out += QStringLiteral("\nAnother NAME runs sonde-NAME from PATH, as git does.\n\n"
+                          "Options, before the command:\n");
+    for (const GlobalOptionDoc &o : globalOptions()) {
+        const QString name = QStringLiteral("    %1 %2").arg(o.name, o.metavar);
+        out += name.leftJustified(20) + wrap(o.help, kWidth - 20, 20) + u'\n';
+    }
+    for (const TopicDoc &t : topics())
+        out += u'\n' + t.text + u'\n';
+    return out;
+}
+
+} // namespace Sonde::Cli

@@ -196,6 +196,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
 | `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
+| `SONDE_INSTALL_SHELL_FILES` | ON | Install the man pages and the bash and zsh completions (written at build time; never on Windows or when cross-compiling) |
 | `SONDE_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
 | `BUILD_SHARED_LIBS` | OFF | Build shared instead of static libraries |
 

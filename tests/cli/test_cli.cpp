@@ -3,9 +3,12 @@
 
 #include "arguments.h"
 #include "bridge.h"
+#include "commands.h"
 #include "common.h"
+#include "completion.h"
 #include "describe.h"
 #include "endpoints.h"
+#include "manpage.h"
 #include "instance_p.h"
 #include "migrate.h"
 #include "processes.h"
@@ -560,4 +563,62 @@ TEST(Symbolize, FindsTheStallsInAppStatus)
     EXPECT_TRUE(titles.contains(QStringLiteral("The stall in progress")));
     EXPECT_TRUE(titles.contains(QStringLiteral("Stall #7, 12:00, blocked for about 900 ms")))
             << titles.join(u'|').toStdString();
+}
+
+// --- The command catalogue, the man pages and the completions (design 0036) ----------------
+
+TEST(Catalogue, EverythingMadeFromItHasEveryCommandAndOption)
+{
+    const QString help = Sonde::Cli::usageText();
+    const QString man = Sonde::Cli::manPage(QStringLiteral("sonde")).value_or(QString());
+    const QString bash = Sonde::Cli::completionScript(QStringLiteral("bash")).value_or(QString());
+    const QString zsh = Sonde::Cli::completionScript(QStringLiteral("zsh")).value_or(QString());
+    ASSERT_FALSE(man.isEmpty());
+    // The man page escapes hyphens.
+    const auto inMan = [&man](QString text) {
+        return man.contains(text.replace(u'-', QStringLiteral("\\-")));
+    };
+    for (const Sonde::Cli::CommandDoc &c : Sonde::Cli::commands()) {
+        EXPECT_TRUE(help.contains(QStringLiteral("sonde ") + c.name)) << c.name.toStdString();
+        EXPECT_TRUE(inMan(QStringLiteral("sonde ") + c.name)) << c.name.toStdString();
+        if (c.name.startsWith(u'-'))
+            continue;
+        EXPECT_TRUE(bash.contains(QStringLiteral("        %1)\n").arg(c.name)))
+                << c.name.toStdString();
+        EXPECT_TRUE(zsh.contains(QStringLiteral("        %1)\n").arg(c.name)))
+                << c.name.toStdString();
+        for (const auto &flag : c.spec.flags) {
+            EXPECT_TRUE(inMan(flag.first))
+                    << c.name.toStdString() << " " << flag.first.toStdString();
+            EXPECT_TRUE(bash.contains(flag.first)) << flag.first.toStdString();
+            EXPECT_TRUE(zsh.contains(flag.first)) << flag.first.toStdString();
+        }
+        for (const Sonde::Cli::ValueOption &v : c.spec.values) {
+            EXPECT_TRUE(inMan(v.name)) << c.name.toStdString() << " " << v.name.toStdString();
+            EXPECT_TRUE(bash.contains(v.name) && zsh.contains(v.name)) << v.name.toStdString();
+        }
+    }
+    for (const Sonde::Cli::GlobalOptionDoc &o : Sonde::Cli::globalOptions()) {
+        EXPECT_TRUE(help.contains(o.name) && inMan(o.name)) << o.name.toStdString();
+        EXPECT_TRUE(bash.contains(o.name) && zsh.contains(o.name)) << o.name.toStdString();
+    }
+}
+
+TEST(Catalogue, TheBridgesManPageHasEveryOption)
+{
+    const QString man = Sonde::Cli::manPage(QStringLiteral("sonde-bridge")).value_or(QString());
+    ASSERT_TRUE(man.startsWith(QStringLiteral(".TH SONDE\\-BRIDGE 1")));
+    const QString bash = Sonde::Cli::completionScript(QStringLiteral("bash")).value_or(QString());
+    for (const Sonde::Bridge::OptionDoc &o : Sonde::Bridge::commandLineOptions()) {
+        const QString name = QStringLiteral("--") + o.name;
+        EXPECT_TRUE(man.contains(QString(name).replace(u'-', QStringLiteral("\\-"))))
+                << name.toStdString();
+        EXPECT_TRUE(bash.contains(name)) << name.toStdString();
+    }
+}
+
+TEST(Catalogue, OnlyBashAndZshHaveScripts)
+{
+    EXPECT_FALSE(Sonde::Cli::completionScript(QStringLiteral("fish")));
+    EXPECT_FALSE(Sonde::Cli::manPage(QStringLiteral("other")));
 }

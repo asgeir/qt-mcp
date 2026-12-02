@@ -74,6 +74,10 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp`, `stalleventsource_p.h` | `StallEventSource`: a 100 ms timer that reports how late it fires, with stack samples of the stall; its private part is where the server starts and stops them |
 | `src/core/stacksampler_p.h`, `stacksampler.cpp` | `StackSampler`: a thread that watches the stall source's tick and samples the stalled thread's stack; arming (design 0016) |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal and `backtrace()` on Linux; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
+| `tools/cli/commands.h`, `commands.cpp` | The command catalogue (design 0036): each command's forms, options, what completes its arguments, and the help's topics. `--help`, the parsing, the man pages and the completions all come from it |
+| `tools/cli/manpage.h`, `manpage.cpp` | The man pages, in roff, written by the hidden `sonde __man` at build time |
+| `tools/cli/completion.h`, `completion.cpp` | `sonde completion bash\|zsh`, and the hidden `sonde __complete`, which the scripts ask for tool, template and container names |
+| `cmake/SondeShellFiles.cmake` | Runs `sonde` at build time to write a man page or a completion script into `build/share/` |
 | `tools/cli/symbolize.h`, `symbolize.cpp` | `sonde symbolize`: names frames with `addr2line`, `llvm-symbolizer` or `atos`, after checking build IDs |
 | `src/core/sonde/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
 | `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`, for the library and the `sonde` command |

@@ -15,8 +15,12 @@ add_library(sonde_cli STATIC
     describe.cpp
     endpoints.h
     endpoints.cpp
-    help.h
-    help.cpp
+    commands.h
+    commands.cpp
+    completion.h
+    completion.cpp
+    manpage.h
+    manpage.cpp
     http.h
     http.cpp
     migrate.h
@@ -52,3 +56,37 @@ set_target_properties(sonde-cli PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     MACOSX_BUNDLE OFF
     WIN32_EXECUTABLE OFF)
+
+# Its man pages and shell completions (design 0036), written by the sonde just built, into
+# share/ in the build directory: `man -l build/share/man/man1/sonde.1` works without
+# installing. Not on Windows, and not when cross-compiling, where the built sonde can't run.
+if(NOT WIN32)
+    if(CMAKE_CROSSCOMPILING)
+        message(STATUS "Cross-compiling: sonde's man pages and shell completions aren't made")
+    else()
+        set(_share ${PROJECT_BINARY_DIR}/share)
+        set(_files)
+        foreach(spec
+                "man/man1/sonde.1|__man|sonde"
+                "man/man1/sonde-bridge.1|__man|sonde-bridge"
+                "bash-completion/completions/sonde|completion|bash"
+                "bash-completion/completions/sonde-bridge|completion|bash"
+                "zsh/site-functions/_sonde|completion|zsh")
+            string(REPLACE "|" ";" parts "${spec}")
+            list(GET parts 0 file)
+            list(GET parts 1 command)
+            list(GET parts 2 argument)
+            get_filename_component(dir ${_share}/${file} DIRECTORY)
+            add_custom_command(OUTPUT ${_share}/${file}
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${dir}
+                COMMAND ${CMAKE_COMMAND} -DSONDE=$<TARGET_FILE:sonde-cli> -DCOMMAND=${command}
+                        -DARGUMENT=${argument} -DOUT=${_share}/${file}
+                        -P ${PROJECT_SOURCE_DIR}/cmake/SondeShellFiles.cmake
+                DEPENDS sonde-cli ${PROJECT_SOURCE_DIR}/cmake/SondeShellFiles.cmake
+                COMMENT "Writing ${file}"
+                VERBATIM)
+            list(APPEND _files ${_share}/${file})
+        endforeach()
+        add_custom_target(sonde_shell_files ALL DEPENDS ${_files})
+    endif()
+endif()

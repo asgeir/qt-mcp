@@ -4,6 +4,8 @@
 
 #include "bridgecommand.h"
 
+#include "commands.h"
+
 #include "arguments.h"
 #include "bridge.h"
 #include "common.h"
@@ -115,23 +117,6 @@ QStringList findContainers(const QString &target, const QString &socket)
     replaceProcess(QStringLiteral("docker"), args);
 }
 
-/// @brief What `sonde bridge` accepts, as the Python `sonde`'s argparse had it.
-ArgumentSpec bridgeArguments()
-{
-    return { QStringLiteral("sonde bridge"),
-             { },
-             QStringLiteral("socket"),
-             { { QStringLiteral("--hold"), QStringLiteral("HOLD"),
-                 QStringLiteral("passed on to sonde-bridge --hold"), false },
-               { QStringLiteral("--docker"), QStringLiteral("CONTAINER"), QString(), false },
-               { QStringLiteral("--user"), QStringLiteral("USER"),
-                 QStringLiteral("with --docker: the user the application runs as"), false },
-               { QStringLiteral("--timeout"), QStringLiteral("TIMEOUT"),
-                 QStringLiteral("with --docker: seconds to wait"), true } },
-             true,
-             QStringLiteral("with --docker: the socket name") };
-}
-
 /// @brief Runs the bridge on this checkout's socket, @p local, holding requests @p hold
 ///        seconds (empty: the default) while the application is away: the program in
 ///        "bridge", if set, otherwise in this process.
@@ -166,7 +151,7 @@ ArgumentSpec bridgeArguments()
 
 void bridgeCommand(const Options &options, const QStringList &rest)
 {
-    const Arguments arguments = parseArguments(bridgeArguments(), rest);
+    const Arguments arguments = parseArguments(command(QStringLiteral("bridge"))->spec, rest);
     const QString docker = arguments.values.value(QStringLiteral("--docker"));
     if (!docker.isEmpty()) {
         QString socket = arguments.positionals.value(0);

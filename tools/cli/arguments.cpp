@@ -71,14 +71,6 @@ QString usage(const ArgumentSpec &spec)
     return prefix + lines.join(u'\n');
 }
 
-/// @brief Prints the usage and @p message, and exits with 2, as argparse's error() does.
-[[noreturn]] void usageError(const ArgumentSpec &spec, const QString &message)
-{
-    printError(usage(spec));
-    printError(QStringLiteral("%1: error: %2").arg(spec.prog, message));
-    exitWith(2);
-}
-
 /// @brief The flag of @p spec that @p arg names, in full or abbreviated, or an empty string
 ///        for none. Fails if it is ambiguous.
 QString matchFlag(const ArgumentSpec &spec, const QString &arg)
@@ -189,6 +181,13 @@ bool takeOption(const ArgumentSpec &spec, const QStringList &args, qsizetype &i,
 }
 
 } // namespace
+
+void usageError(const ArgumentSpec &spec, const QString &message)
+{
+    printError(usage(spec));
+    printError(QStringLiteral("%1: error: %2").arg(spec.prog, message));
+    exitWith(2);
+}
 
 QString helpText(const ArgumentSpec &spec)
 {

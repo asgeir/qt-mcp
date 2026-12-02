@@ -5,9 +5,11 @@
 ///        and so does `sonde bridge`, in its own process (design 0030). QtCore and QtNetwork
 ///        only, so `sonde-bridge` stays small enough for a container.
 
+#include <QtCore/QList>
 #include <QtCore/QString>
 
 #include <optional>
+#include <utility>
 
 namespace Sonde::Bridge {
 
@@ -27,6 +29,22 @@ struct RetryPolicy
     int holdSeconds = kDefaultHoldSeconds; ///< With reconnect: how long to hold requests while
     ///< the server is away.
 };
+
+/// @brief One of sonde-bridge's command-line options, as its parser and sonde's man page for
+///        it describe it (design 0036).
+struct OptionDoc
+{
+    QString name; ///< The long name, without "--": "wait-timeout".
+    QString valueName; ///< What its value is called, or empty for a flag: "seconds".
+    QString description; ///< What it does.
+};
+
+/// @brief sonde-bridge's options, in the order its help lists them.
+QList<OptionDoc> commandLineOptions();
+/// @brief One line on what sonde-bridge does.
+QString commandLineDescription();
+/// @brief Its argument's name and description: the local server.
+std::pair<QString, QString> commandLineArgument();
 
 /// @brief The seconds in a --hold value: a number from 0 to kMaxHoldSeconds, or nothing.
 std::optional<int> holdSeconds(const QString &text);

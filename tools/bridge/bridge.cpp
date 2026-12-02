@@ -419,6 +419,35 @@ private:
 
 } // namespace
 
+QList<OptionDoc> commandLineOptions()
+{
+    return {
+        { QStringLiteral("wait"),
+          { },
+          QStringLiteral("Keep retrying until the server is available.") },
+        { QStringLiteral("wait-timeout"), QStringLiteral("seconds"),
+          QStringLiteral("Like --wait, but give up after <seconds>.") },
+        { QStringLiteral("reconnect"),
+          { },
+          QStringLiteral("Keep running when the application exits, and reconnect when it is back "
+                         "(implies --wait).") },
+        { QStringLiteral("hold"), QStringLiteral("seconds"),
+          QStringLiteral("With --reconnect: how long to hold requests while the application is "
+                         "away (default %1).")
+                  .arg(kDefaultHoldSeconds) },
+    };
+}
+
+QString commandLineDescription()
+{
+    return QStringLiteral("Bridge stdio to a Sonde local socket server.");
+}
+
+std::pair<QString, QString> commandLineArgument()
+{
+    return { QStringLiteral("name"), QStringLiteral("Local server name or socket path.") };
+}
+
 std::optional<int> holdSeconds(const QString &text)
 {
     bool ok = false;

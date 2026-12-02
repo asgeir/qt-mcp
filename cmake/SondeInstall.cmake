@@ -93,6 +93,18 @@ function(sonde_install)
         set_target_properties(sonde-cli PROPERTIES INSTALL_RPATH "${rpath}" INSTALL_RPATH_USE_LINK_PATH ON)
         install(TARGETS sonde-cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
+    # Man pages and shell completions (design 0036), where man, bash-completion and zsh look
+    # under the prefix; SONDE_INSTALL_SHELL_FILES=OFF for a packager who places them.
+    if(SONDE_INSTALL_SHELL_FILES AND TARGET sonde_shell_files)
+        set(share ${PROJECT_BINARY_DIR}/share)
+        install(FILES ${share}/man/man1/sonde.1 ${share}/man/man1/sonde-bridge.1
+            DESTINATION "${CMAKE_INSTALL_MANDIR}/man1")
+        install(FILES ${share}/bash-completion/completions/sonde
+                      ${share}/bash-completion/completions/sonde-bridge
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/bash-completion/completions")
+        install(FILES ${share}/zsh/site-functions/_sonde
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/zsh/site-functions")
+    endif()
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/templates/"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/sonde/templates")
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION "${CMAKE_INSTALL_DOCDIR}")

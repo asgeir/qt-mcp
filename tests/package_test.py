@@ -191,6 +191,22 @@ def main():
               and os.path.isfile(os.path.join(prefix, "share", "doc", "Sonde", "LICENSE.wordlist")),
               "the word list is built in: only its license is installed")
 
+        if os.name != "nt":
+            # Design 0036: the man pages and completions, written at build time.
+            share = os.path.join(prefix, "share")
+            shell_files = [os.path.join("man", "man1", "sonde.1"), os.path.join("man", "man1", "sonde-bridge.1"),
+                           os.path.join("bash-completion", "completions", "sonde"),
+                           os.path.join("bash-completion", "completions", "sonde-bridge"),
+                           os.path.join("zsh", "site-functions", "_sonde")]
+            missing = [f for f in shell_files if not os.path.isfile(os.path.join(share, f))]
+            check(not missing, f"the man pages and completions are installed: missing {missing}" if missing
+                  else "the man pages and completions are installed")
+            if not missing:
+                with open(os.path.join(share, "man", "man1", "sonde.1"), encoding="utf-8") as f:
+                    page = f.read()
+                check(page.startswith(".TH SONDE 1") and f"Sonde {major}.{minor}." in page,
+                      "the installed man page has the version")
+
         print("refusals")
         is_refused, out = refused(prefix, qt_dir, "REQUIRED COMPONENTS Nope")
         check(is_refused and "no such component" in out, "an unknown component is refused, and named")

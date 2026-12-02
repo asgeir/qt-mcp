@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not yet implemented) |
+| **Status** | Accepted (implemented, not yet released) |
 | **Created** | 2026-12-02 |
 | **Updated** | 2026-12-02 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) (`sonde`'s commands), [0030](0030-sonde-command-in-cpp.md) (`sonde` in C++), [0025](0025-installing-as-a-package.md) (the package), [0031](0031-public-api-for-1-0.md) (what 1.x promises) |
@@ -172,6 +172,31 @@ Discussed with the maintainer on 2026-12-02, one at a time:
 4. **Installing and the promise:** installed by default where the system
    finds them, with `SONDE_INSTALL_SHELL_FILES` to turn it off; 1.x
    promises `sonde completion <shell>`, not the files' content.
+
+## Implementation notes
+
+On the branch `design-0036`:
+
+- **The catalogue** is `tools/cli/commands.cpp`. Each command has its forms
+  (the lines of `--help` and the man page), its `ArgumentSpec` (the
+  parsing), what completes its arguments, and its details; the help's
+  topics (files, configuration, output, trust, exit status) are there too,
+  as text both `--help` and the man page use. `sonde-bridge`'s options come
+  from `Bridge::commandLineOptions()`, which its own parser uses as well.
+- **`eval "$(sonde completion bash)"`, not `source <(...)`:** macOS's
+  `/bin/bash` is 3.2, where `source` on a process substitution reads
+  nothing. The scripts and the guide say `eval`, which works everywhere.
+- **The zsh script works both ways:** autoloaded from `fpath` (`#compdef`),
+  it completes; sourced, it registers itself with `compdef`.
+- **No date in the man pages' `.TH`:** the build would otherwise write a
+  different file each day, against reproducible builds; the version is
+  there instead.
+- **`sonde completion` with another shell is a usage error** (exit status
+  2), like any other bad argument.
+- **Tested** by `sonde_cli_tests` (every command and option of the catalogue
+  is in `--help`, the man page and both scripts), the smoke test (the
+  scripts pass `bash -n` and `zsh -n`; bash completes a command and the
+  running demo's tools), and the package test (the files are installed).
 
 ## References
 

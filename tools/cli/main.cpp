@@ -7,7 +7,9 @@
 #include "client.h"
 #include "common.h"
 #include "endpoints.h"
-#include "help.h"
+#include "commands.h"
+#include "completion.h"
+#include "manpage.h"
 #include "migrate.h"
 #include "project.h"
 #include "run.h"
@@ -82,14 +84,9 @@ bool isApplicationCommand(const QString &command)
 ///        arguments after it in @p rest, on the project of @p options.
 void applicationCommand(const Options &options, const QString &command, const QStringList &rest)
 {
-    ArgumentSpec spec{ QStringLiteral("sonde ") + command, { }, { }, { }, false, { } };
     const bool starts =
             command == QLatin1StringView("start") || command == QLatin1StringView("restart");
-    if (starts)
-        spec.flags.append({ QStringLiteral("--no-build"), QString() });
-    if (command == QLatin1StringView("log"))
-        spec.values.append({ QStringLiteral("-n"), QStringLiteral("N"), QString(), true });
-    const Arguments arguments = parseArguments(spec, rest);
+    const Arguments arguments = parseArguments(Sonde::Cli::command(command)->spec, rest);
     const Project project = findProject(options.config);
     const QJsonObject config = loadConfig(project);
     if (starts) {
@@ -126,6 +123,17 @@ int run(QStringList args)
                                            QStringLiteral("call"), QStringLiteral("session") };
     if (toolCommands.contains(command)) {
         toolsCommand(options, command, rest);
+    } else if (command == QLatin1StringView("__man")) {
+        // Hidden: the build writes the man pages with it (design 0036).
+        const auto page = manPage(rest.value(0));
+        if (!page)
+            fail(QStringLiteral("usage: sonde __man sonde|sonde-bridge"));
+        write(*page);
+    } else if (command == QLatin1StringView("completion")) {
+        completionCommand(rest);
+    } else if (command == QLatin1StringView("__complete")) {
+        // Hidden: what the completion scripts ask for, quickly and quietly (design 0036).
+        completeCommand(options, rest);
     } else if (command.contains(u'_')) {
         // sonde TOOL: tool names have an underscore
         toolsCommand(options, QStringLiteral("call"), args);
