@@ -7,6 +7,7 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QFileInfo>
+#include <QtNetwork/QTcpSocket>
 
 #include <gtest/gtest.h>
 
@@ -174,6 +175,21 @@ TEST_F(SessionsTest, NoAnswerInTimeRefusesTheClient)
     EXPECT_TRUE(requests.constFirst().isAnswered());
 }
 
+TEST_F(SessionsTest, ATimeoutOfZeroWaitsForTheAnswer)
+{
+    ServerLimits limits;
+    limits.approvalTimeout = 0ms; // no limit, as guiResponseTimeout's 0
+    server.setLimits(limits);
+    collectRequests();
+    LocalClient c(name);
+    const int init = c.sendRequest(QStringLiteral("initialize"), initializeParams());
+    ASSERT_TRUE(waitUntil([&] { return requests.size() == 1; }));
+    spin(200);
+    EXPECT_FALSE(requests.constFirst().isAnswered());
+    requests.constFirst().approve();
+    EXPECT_TRUE(c.waitForResponse(init).contains(QStringLiteral("result")));
+}
+
 TEST_F(SessionsTest, AClientThatGoesAwayCancelsTheRequest)
 {
     collectRequests();
@@ -269,4 +285,43 @@ TEST(SessionsHttp, ApprovalWorksOverHttpAndKnowsTheAddress)
               QStringLiteral("Only one"));
     EXPECT_TRUE(waitUntil([&] { return server.sessionCount() == 1; }));
     EXPECT_EQ(server.sessions().size(), 1);
+}
+
+TEST(SessionsHttp, AClientThatHangsUpWhileWaitingIsNotLetInLater)
+{
+    Server server;
+    ASSERT_TRUE(server.listenHttp());
+    QList<SessionRequest> requests;
+    server.setSessionApproval([&](const SessionRequest &r) { requests << r; });
+    bool cancelled = false;
+
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress::LocalHost, server.httpPort());
+    ASSERT_TRUE(socket.waitForConnected(3000));
+    const QByteArray body =
+            QJsonDocument(
+                    QJsonObject{
+                            { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                            { QStringLiteral("id"), 1 },
+                            { QStringLiteral("method"), QStringLiteral("initialize") },
+                            { QStringLiteral("params"),
+                              QJsonObject{ { QStringLiteral("protocolVersion"),
+                                             QStringLiteral("2025-06-18") },
+                                           { QStringLiteral("capabilities"), QJsonObject() },
+                                           { QStringLiteral("clientInfo"),
+                                             QJsonObject{ { QStringLiteral("name"),
+                                                            QStringLiteral("gtest") } } } } } })
+                    .toJson(QJsonDocument::Compact);
+    socket.write("POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                 "Accept: application/json, text/event-stream\r\nContent-Length: "
+                 + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+    ASSERT_TRUE(waitUntil([&] { return requests.size() == 1; }));
+    requests.constFirst().onCancelled([&] { cancelled = true; });
+
+    socket.abort(); // the client gives up
+    EXPECT_TRUE(waitUntil([&] { return cancelled; }));
+    EXPECT_TRUE(waitUntil([&] { return server.sessionCount() == 0; }));
+    requests.constFirst().approve(); // too late: nothing happens
+    spin(50);
+    EXPECT_TRUE(server.sessions().isEmpty());
 }

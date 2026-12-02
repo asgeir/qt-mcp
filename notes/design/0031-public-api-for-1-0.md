@@ -427,6 +427,14 @@ arguments, the loud failures, then the documentation.
   items; one with no parent and no window yet can't be found.
 - **R6 and R8 for the event sources were done with R14,** since their
   constructors were rewritten for the d-pointers anyway.
+- **From the review of `api-0.9`:** `ToolResult` has no move operations, since
+  a defaulted move over `QSharedDataPointer` left the moved-from result without
+  contents, and any call on it dereferenced null; a copy only adds a reference.
+  `Expected` gained the rest of `std::expected`'s comparisons: with another
+  `Expected` (which didn't compile before: the two value comparisons were
+  ambiguous) and with an `Unexpected`, with `Error` comparing kind and message.
+  `window_resize` resizes through an object only if it has a `size` property,
+  now that `objectForWindow()` returns the window itself.
 - **A flaky test found on the way:** `ServerTest.InitializeNegotiatesVersionAndReportsCapabilities`
   checked `sessionStarted` straight after the reply. In WorkerThread mode the
   reply comes from the worker and the signal is posted to the main thread, so

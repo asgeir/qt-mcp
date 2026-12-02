@@ -123,6 +123,28 @@ TEST(ExpectedDeathTest, ValueOfAnErrorStopsLoudly)
     EXPECT_DEATH((void)e.value(), "the window is hidden");
 }
 
+TEST(Expected, ComparesWithExpectedsUnexpectedsAndValues)
+{
+    const Expected<int> one = 1;
+    const Expected<int> alsoOne = 1;
+    const Expected<int> two = 2;
+    const Expected<int> broken = failure(QStringLiteral("broken"));
+    const Expected<int> alsoBroken = failure(QStringLiteral("broken"));
+    const Expected<int> other = failure(QStringLiteral("other"));
+    EXPECT_TRUE(one == alsoOne);
+    EXPECT_TRUE(one != two);
+    EXPECT_TRUE(broken == alsoBroken);
+    EXPECT_TRUE(broken != other);
+    EXPECT_TRUE(one != broken);
+    EXPECT_TRUE(broken == failure(QStringLiteral("broken")));
+    EXPECT_TRUE(failure(QStringLiteral("other")) != broken);
+    EXPECT_TRUE(one == 1);
+    EXPECT_TRUE(2 == two);
+    EXPECT_TRUE(broken != 1);
+    EXPECT_EQ(one, alsoOne); // what a test of a function returning Expected writes
+    EXPECT_TRUE(Expected<int>(notHandled()) != broken); // the kinds differ
+}
+
 // --- Expected<void> ------------------------------------------------------
 
 TEST(ExpectedVoid, SucceedsByDefault)
@@ -132,6 +154,17 @@ TEST(ExpectedVoid, SucceedsByDefault)
     EXPECT_TRUE(static_cast<bool>(e));
     e.value();
     *e;
+}
+
+TEST(ExpectedVoid, Compares)
+{
+    const Expected<void> ok;
+    const Expected<void> alsoOk;
+    const Expected<void> refused = failure(QStringLiteral("refused"));
+    EXPECT_TRUE(ok == alsoOk);
+    EXPECT_TRUE(ok != refused);
+    EXPECT_TRUE(refused == failure(QStringLiteral("refused")));
+    EXPECT_TRUE(refused != Expected<void>(failure(QStringLiteral("other"))));
 }
 
 TEST(ExpectedVoid, HoldsAnError)

@@ -69,9 +69,7 @@ public:
 
 ToolResult::ToolResult() : d(new ToolResultData) { }
 ToolResult::ToolResult(const ToolResult &other) = default;
-ToolResult::ToolResult(ToolResult &&other) noexcept = default;
 ToolResult &ToolResult::operator=(const ToolResult &other) = default;
-ToolResult &ToolResult::operator=(ToolResult &&other) noexcept = default;
 ToolResult::~ToolResult() = default;
 
 bool ToolResult::isError() const

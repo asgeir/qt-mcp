@@ -79,14 +79,12 @@ class SONDE_CORE_EXPORT ToolResult
 public:
     /// @brief An empty, successful result.
     ToolResult();
-    /// @brief Shares @p other's contents (copied when either changes).
+    /// @brief Shares @p other's contents (copied when either changes). There are no move
+    ///        operations on purpose: a move would leave @p other without contents, and
+    ///        sharing costs only a reference count.
     ToolResult(const ToolResult &other);
-    /// @brief Takes @p other's contents.
-    ToolResult(ToolResult &&other) noexcept;
     /// @brief Shares @p other's contents (copied when either changes).
     ToolResult &operator=(const ToolResult &other);
-    /// @brief Takes @p other's contents.
-    ToolResult &operator=(ToolResult &&other) noexcept;
     /// @brief Destroys the result.
     ~ToolResult();
 

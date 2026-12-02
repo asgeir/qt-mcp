@@ -168,7 +168,7 @@ void Automation::addTools()
             call.fail(QStringLiteral("No note is titled '%1'").arg(title));
             return;
         }
-        m_asker->askToDelete(title, [this, call, title](bool agreed) {
+        m_asker->askToDelete(title, call, [this, call, title](bool agreed) {
             if (call.isFinished())
                 return; // cancelled meanwhile
             if (!agreed) {

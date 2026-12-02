@@ -233,6 +233,16 @@ then the example.
   interface over the socket with a scripted "user", and the window stays thin.
 - **`QmlTemplateTrust` keeps its members inline** (one `std::function`): a
   d-pointer for one field didn't pay for itself.
+- **From the review of `api-0.9`:**
+  - An HTTP client that hangs up while it waits for approval has given up, so its
+    session ends, as a local one does when its socket closes. Before, the user
+    could approve it later and see a client that wasn't there.
+  - `approvalTimeout` of 0 waits forever, as `guiResponseTimeout`'s 0 does.
+  - Setting the approval while clients are connected is a `qCritical()`. It stays
+    a setter, not a constructor argument as 0031's principles would have it,
+    because an application may change its rule while it runs.
+  - The notebook's delete confirmation closes when the call is cancelled, so
+    `Asker::askToDelete()` is given the `ToolCall`.
 
 ## Decisions
 

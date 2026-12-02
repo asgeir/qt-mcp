@@ -147,9 +147,12 @@ Expected<QImage> grabWindow(QWindow *window)
         if (!pm.isNull())
             return pm.toImage();
     }
-    const QString why = !image && answered(image)
-            ? image.error().message
-            : QStringLiteral("no integration handles this window type");
+    QString why = QStringLiteral("no integration handles this window type");
+    if (image) { // an integration handled it, but rendered nothing
+        why = QStringLiteral("its integration rendered an empty image");
+    } else if (answered(image)) {
+        why = image.error().message;
+    }
     return failure(QStringLiteral("Could not grab %1 (%2, and the platform grab failed)")
                            .arg(describeWindow(window), why));
 }

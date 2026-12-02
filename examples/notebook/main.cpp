@@ -98,7 +98,8 @@ public:
         box->open();
     }
 
-    void askToDelete(const QString &title, std::function<void(bool)> answer) override
+    void askToDelete(const QString &title, const Sonde::ToolCall &call,
+                     std::function<void(bool)> answer) override
     {
         auto *box = new QMessageBox(QMessageBox::Warning, QObject::tr("Delete a note?"),
                                     QObject::tr("An assistant wants to delete \"%1\".").arg(title),
@@ -110,6 +111,11 @@ public:
         box->setAttribute(Qt::WA_DeleteOnClose);
         QObject::connect(box, &QMessageBox::finished, box,
                          [box, remove, answer] { answer(box->clickedButton() == remove); });
+        // The assistant cancelled, or went away: nothing left to ask about.
+        call.onCancelled([box = QPointer<QMessageBox>(box)] {
+            if (box)
+                box->close();
+        });
         box->open();
     }
 
@@ -204,8 +210,11 @@ public:
         connect(m_titles, &QListWidget::currentRowChanged, this, &MainWindow::showNote);
         connect(store, &NotesStore::changed, this, &MainWindow::refresh);
         connect(m_enable, &QAction::toggled, this, &MainWindow::setAutomation);
-        connect(clients, &QAction::triggered, this,
-                [this] { (new ClientsDialog(m_automation, this))->open(); });
+        connect(clients, &QAction::triggered, this, [this] {
+            auto *dialog = new ClientsDialog(m_automation, this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose); // one per opening, gone on close
+            dialog->open();
+        });
         connect(automation, &Automation::runningChanged, this, &MainWindow::showStatus);
         connect(automation, &Automation::clientsChanged, this, &MainWindow::showStatus);
 

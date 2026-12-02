@@ -85,6 +85,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     Sonde::ServerPrivate *d = Sonde::ServerPrivate::get(&f.server);
     const Sonde::SessionPtr session = d->createSession(QStringLiteral("fuzz"));
     require(session != nullptr);
+    // Admitted from the start, as if initialize had been answered, so that inputs without
+    // an initialize line (most of the corpus) still reach dispatch (design 0033).
+    session->admission = Sonde::Session::Admission::Admitted;
 
     const QByteArray input(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size));
     for (const QByteArray &line : input.split('\n')) {

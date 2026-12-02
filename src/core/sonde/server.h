@@ -60,7 +60,8 @@ struct SONDE_CORE_EXPORT ServerLimits
     ///        for applications that do long work on their GUI thread on purpose.
     std::chrono::milliseconds guiResponseTimeout{ 5000 };
     /// @brief How long a client asking to start a session waits for the application's
-    ///        approval (see Server::setSessionApproval()) before it is refused.
+    ///        approval (see Server::setSessionApproval()) before it is refused. 0 waits
+    ///        forever, as for guiResponseTimeout.
     std::chrono::milliseconds approvalTimeout{ 2 * 60 * 1000 };
 };
 

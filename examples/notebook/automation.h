@@ -27,9 +27,11 @@ public:
     ///        client goes away first, SessionRequest::onCancelled() says so.
     virtual void askToConnect(const Sonde::SessionRequest &request) = 0;
 
-    /// @brief A client asks to delete note @p title: call @p answer with whether the user
-    ///        agreed, now or later.
-    virtual void askToDelete(const QString &title, std::function<void(bool)> answer) = 0;
+    /// @brief A client asks to delete note @p title, in tool call @p call: call @p answer
+    ///        with whether the user agreed, now or later. If the client cancels the call or
+    ///        goes away first, ToolCall::onCancelled() says so.
+    virtual void askToDelete(const QString &title, const Sonde::ToolCall &call,
+                             std::function<void(bool)> answer) = 0;
 };
 
 /// @brief The MCP server and its tools, over @p store.

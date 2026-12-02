@@ -77,6 +77,18 @@ TEST(ToolResult, TextAndError)
     EXPECT_EQ(e.content().size(), 1);
 }
 
+TEST(ToolResult, AMovedFromResultIsStillUsable)
+{
+    ToolResult r = ToolResult::text(QStringLiteral("x"));
+    // NOLINTNEXTLINE(performance-move-const-arg): a move, as a caller would write it
+    const ToolResult s = std::move(r);
+    EXPECT_EQ(s.content().size(), 1);
+    // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved): what this checks
+    r.addText(QStringLiteral("y"));
+    EXPECT_FALSE(r.isError());
+    EXPECT_FALSE(r.toJson().isEmpty());
+}
+
 TEST(ToolResult, ImageIsBase64)
 {
     const QJsonObject img =

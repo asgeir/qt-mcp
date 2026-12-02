@@ -187,6 +187,8 @@ void ServerPrivate::handleInitializeRequest(const SessionPtr &session, const QJs
         }
     });
     const auto timeout = limits.approvalTimeout;
+    if (timeout <= std::chrono::milliseconds::zero())
+        return; // no time limit, as guiResponseTimeout's 0
     QTimer::singleShot(timeout, ioObject(), [request, timeout] {
         request->settle(
                 false,
@@ -205,8 +207,11 @@ void Server::setSessionApproval(SessionApproval approval)
 {
     SONDE_CHECK_THREAD(this);
     if (sessionCount() > 0) {
-        qWarning("Sonde: setSessionApproval() was called while clients are connected: those "
-                 "weren't asked. Set it before listening.");
+        // Loud (design 0031): clients that are in were never asked. A setter rather than a
+        // constructor argument, since an application may change its rule while it runs.
+        qCritical("Sonde: setSessionApproval() was called while clients are connected, so they "
+                  "weren't asked. Set it before listening, or end their sessions "
+                  "(Server::endSession()).");
     }
     d->hasApproval = static_cast<bool>(approval);
     d->approval = std::move(approval);

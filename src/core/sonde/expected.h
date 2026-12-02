@@ -44,6 +44,17 @@ struct Error
     ErrorKind kind = ErrorKind::Failed; ///< What kind of error it is.
 };
 
+/// @brief Whether @p a and @p b are the same error: the same kind and message.
+inline bool operator==(const Error &a, const Error &b)
+{
+    return a.kind == b.kind && a.message == b.message;
+}
+/// @brief Whether @p a and @p b are different errors.
+inline bool operator!=(const Error &a, const Error &b)
+{
+    return !(a == b);
+}
+
 /// @brief An error, to construct an Expected from, as std::unexpected.
 template <typename E>
 class Unexpected
@@ -226,31 +237,6 @@ private:
     std::variant<T, E> m_v; ///< The value (index 0) or the error (index 1).
 };
 
-/// @brief Whether @p e holds a value equal to @p value, as std::expected's operator==.
-template <typename T, typename E, typename U>
-bool operator==(const Expected<T, E> &e, const U &value)
-{
-    return e.has_value() && *e == value;
-}
-/// @brief Whether @p e holds a value equal to @p value.
-template <typename T, typename E, typename U>
-bool operator==(const U &value, const Expected<T, E> &e)
-{
-    return e == value;
-}
-/// @brief Whether @p e doesn't hold a value equal to @p value.
-template <typename T, typename E, typename U>
-bool operator!=(const Expected<T, E> &e, const U &value)
-{
-    return !(e == value);
-}
-/// @brief Whether @p e doesn't hold a value equal to @p value.
-template <typename T, typename E, typename U>
-bool operator!=(const U &value, const Expected<T, E> &e)
-{
-    return !(e == value);
-}
-
 /// @brief Success, or an error of type @p E, as std::expected<void, E>.
 template <typename E>
 class Expected<void, E>
@@ -330,5 +316,108 @@ public:
 private:
     std::optional<E> m_error; ///< The error, if it failed.
 };
+
+namespace Detail {
+/// @brief Whether @p X is an Expected.
+template <typename X>
+struct IsExpected : std::false_type
+{
+};
+/// @brief An Expected is one.
+template <typename T, typename E>
+struct IsExpected<Expected<T, E>> : std::true_type
+{
+};
+/// @brief Whether @p X is an Unexpected.
+template <typename X>
+struct IsUnexpected : std::false_type
+{
+};
+/// @brief An Unexpected is one.
+template <typename E>
+struct IsUnexpected<Unexpected<E>> : std::true_type
+{
+};
+/// @brief Whether @p U is a plain value to compare an Expected's value with: not an
+///        Expected or an Unexpected, which have comparisons of their own.
+template <typename U>
+inline constexpr bool isPlainValue = !IsExpected<U>::value && !IsUnexpected<U>::value;
+} // namespace Detail
+
+// The comparisons std::expected has: with another Expected, with an Unexpected, and with
+// a value.
+
+/// @brief Whether @p a and @p b hold equal values, or equal errors.
+template <typename T, typename E, typename T2, typename E2>
+bool operator==(const Expected<T, E> &a, const Expected<T2, E2> &b)
+{
+    if (a.has_value() != b.has_value())
+        return false;
+    if constexpr (std::is_void_v<T> && std::is_void_v<T2>) {
+        return a.has_value() || a.error() == b.error();
+    } else {
+        return a.has_value() ? *a == *b : a.error() == b.error();
+    }
+}
+/// @brief Whether @p a and @p b differ.
+template <typename T, typename E, typename T2, typename E2>
+bool operator!=(const Expected<T, E> &a, const Expected<T2, E2> &b)
+{
+    return !(a == b);
+}
+
+/// @brief Whether @p e holds an error equal to @p u's.
+template <typename T, typename E, typename G>
+bool operator==(const Expected<T, E> &e, const Unexpected<G> &u)
+{
+    return !e.has_value() && e.error() == u.error();
+}
+/// @brief Whether @p e holds an error equal to @p u's.
+template <typename T, typename E, typename G>
+bool operator==(const Unexpected<G> &u, const Expected<T, E> &e)
+{
+    return e == u;
+}
+/// @brief Whether @p e doesn't hold an error equal to @p u's.
+template <typename T, typename E, typename G>
+bool operator!=(const Expected<T, E> &e, const Unexpected<G> &u)
+{
+    return !(e == u);
+}
+/// @brief Whether @p e doesn't hold an error equal to @p u's.
+template <typename T, typename E, typename G>
+bool operator!=(const Unexpected<G> &u, const Expected<T, E> &e)
+{
+    return !(e == u);
+}
+
+/// @brief Whether @p e holds a value equal to @p value.
+template <typename T, typename E, typename U,
+          std::enable_if_t<Detail::isPlainValue<U> && !std::is_void_v<T>, int> = 0>
+bool operator==(const Expected<T, E> &e, const U &value)
+{
+    return e.has_value() && *e == value;
+}
+/// @brief Whether @p e holds a value equal to @p value.
+template <typename T, typename E, typename U,
+          std::enable_if_t<Detail::isPlainValue<U> && !std::is_void_v<T>, int> = 0>
+bool operator==(const U &value, const Expected<T, E> &e)
+{
+    return e == value;
+}
+/// @brief Whether @p e doesn't hold a value equal to @p value.
+template <typename T, typename E, typename U,
+          std::enable_if_t<Detail::isPlainValue<U> && !std::is_void_v<T>, int> = 0>
+bool operator!=(const Expected<T, E> &e, const U &value)
+{
+    return !(e == value);
+}
+/// @brief Whether @p e doesn't hold a value equal to @p value.
+template <typename T, typename E, typename U,
+          std::enable_if_t<Detail::isPlainValue<U> && !std::is_void_v<T>, int> = 0>
+bool operator!=(const U &value, const Expected<T, E> &e)
+{
+    return !(e == value);
+}
 
 } // namespace Sonde

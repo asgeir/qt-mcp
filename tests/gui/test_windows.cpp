@@ -357,6 +357,8 @@ TEST_F(GuiTest, WindowResizeResizesWidgetsAndQuickWindows)
     EXPECT_TRUE(t.contains(QStringLiteral("300x200 -> 250x200"))) << t.toStdString();
     EXPECT_EQ(quick->size(), QSize(250, 200));
     EXPECT_EQ(quick->contentItem()->width(), 250);
+    // QWindow has no "size" property: resizing it mustn't add a dynamic one.
+    EXPECT_FALSE(quick->dynamicPropertyNames().contains("size"));
 }
 
 TEST_F(GuiTest, WindowResizeSaysWhyItGotAnotherSize)

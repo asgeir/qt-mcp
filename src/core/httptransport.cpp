@@ -359,8 +359,20 @@ void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const S
     m_connections.value(socket)->busy = true;
 
     QList<QPair<QByteArray, QByteArray>> headers;
-    if (isInitialize)
+    if (isInitialize) {
         headers.append({ "Mcp-Session-Id", session->id.toLatin1() });
+        // A client that hangs up while the application decides whether to let it in has
+        // given up: end the session, as the local socket does, rather than let it in later
+        // with nobody there (design 0033).
+        connect(
+                socket, &QTcpSocket::disconnected, this,
+                [this, weak = std::weak_ptr<Session>(session)] {
+                    const SessionPtr s = weak.lock();
+                    if (s && s->admission == Session::Admission::Waiting)
+                        d->endSession(s->id);
+                },
+                Qt::SingleShotConnection);
+    }
 
     const QPointer<HttpTransport> self(this);
     const QPointer<QTcpSocket> sock(socket);

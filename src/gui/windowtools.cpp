@@ -532,7 +532,11 @@ void windowResize(const ToolCall &call)
     }
     // A widget's window must be resized through the widget, or the widget
     // keeps its old geometry; QWidget has a writable size property, QWindow doesn't.
+    // objectForWindow() is the window itself when no integration has an object for it, and
+    // setProperty() on a property the object doesn't declare would add a dynamic one.
     QObject *object = Gui::objectForWindow(window);
+    if (object == window || object->metaObject()->indexOfProperty("size") < 0)
+        object = nullptr;
     if (!object || !object->setProperty("size", asked))
         window->resize(asked);
     const int settle =

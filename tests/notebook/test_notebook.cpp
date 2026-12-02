@@ -30,8 +30,10 @@ public:
         }
     }
 
-    void askToDelete(const QString &title, std::function<void(bool)> answer) override
+    void askToDelete(const QString &title, const Sonde::ToolCall &call,
+                     std::function<void(bool)> answer) override
     {
+        Q_UNUSED(call);
         deletions << title;
         if (deferDelete) {
             pendingAnswer = std::move(answer);
