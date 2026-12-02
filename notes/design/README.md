@@ -28,7 +28,7 @@ supersedes it.
 | [0013](0013-models-state-and-layout.md) | Models, waiting, state diffs, QML evaluation and layout | Implemented | 2026-11-29 |
 | [0014](0014-code-style-and-hooks.md) | Code style, git hooks and the development environment | Implemented | 2026-11-29 |
 | [0015](0015-threaded-transport.md) | Answering while the main thread is blocked | Implemented | 2026-11-29 |
-| [0016](0016-main-thread-stack-samples.md) | Main-thread stack samples | Draft | |
+| [0016](0016-main-thread-stack-samples.md) | Main-thread stack samples | Accepted | |
 | [0017](0017-overflow-search.md) | Finding items that overflow | Implemented | 2026-11-30 |
 | [0018](0018-endpoints-per-checkout.md) | An endpoint for each checkout | Implemented | 2026-11-30 |
 | [0019](0019-avoiding-port-clashes.md) | Avoiding port clashes between checkouts | Implemented | 2026-11-30 |
