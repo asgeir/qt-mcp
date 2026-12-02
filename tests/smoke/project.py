@@ -121,13 +121,16 @@ def check_shell_files(work, env):
                  err="usage: sonde completion [-h] [shell]\nsonde completion: error: argument shell: "
                      "invalid choice: 'fish' (choose from 'bash', 'zsh')\n")
     scripts = {}
+    # On Windows, the bash on PATH may be WSL's, which needs a Linux installed; the scripts are
+    # for Unix shells anyway.
+    shells = () if os.name == "nt" else ("bash", "zsh")
     for shell in ("bash", "zsh"):
         _, scripts[shell] = expect_sonde(work, env, "completion", shell, what=f"completion {shell}",
                                          out=lambda t: "__complete tools" in t and "sonde-bridge" in t)
-        if shutil.which(shell):
+        if shell in shells and shutil.which(shell):
             p = subprocess.run([shell, "-n"], input=scripts[shell], capture_output=True, text=True, timeout=30)
             check(p.returncode == 0, f"{shell} -n accepts the script" + ("" if p.returncode == 0 else f": {p.stderr}"))
-    if shutil.which("bash"):
+    if "bash" in shells and shutil.which("bash"):
         # The script, as bash runs it for `sonde des<TAB>` and `sonde app_<TAB>`, finding this
         # sonde on PATH.
         probe = (scripts["bash"] + "\n"
