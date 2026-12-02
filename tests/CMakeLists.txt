@@ -130,9 +130,18 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_overflow.cpp
         gui/test_bindings.cpp
         gui/test_qmltemplates.cpp
+        gui/test_instruments.cpp
         gui/test_catalogue.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
+    # A template library compiled into the tests, for addTemplateLibrary() (design 0034).
+    qt_add_resources(sonde_gui_tests sonde_test_templates
+        PREFIX /testlib
+        BASE gui/testlib
+        FILES
+            gui/testlib/hello.qml
+            gui/testlib/components/Greeting.qml
+            gui/testlib/components/values/QColor.qml)
     target_include_directories(sonde_gui_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/quick)
     # The docs whose tool tables test_catalogue.cpp compares with tools/list.
     target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

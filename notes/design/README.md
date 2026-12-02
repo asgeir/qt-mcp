@@ -46,7 +46,7 @@ supersedes it.
 | [0031](0031-public-api-for-1-0.md) | The public API, for 1.0 | Implemented | 2026-12-01 |
 | [0032](0032-threadsanitizer-in-ci.md) | ThreadSanitizer in CI, against a Qt built with it | Implemented | 2026-12-01 |
 | [0033](0033-approving-clients.md) | Approving clients, and a release-build example | Implemented | 2026-12-01 |
-| [0034](0034-instruments.md) | Instruments that come with Sonde | Accepted | |
+| [0034](0034-instruments.md) | Instruments that come with Sonde | Implemented | 2026-12-02 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

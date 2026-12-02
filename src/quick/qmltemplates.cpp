@@ -3,6 +3,7 @@
 
 #include "instance_p.h"
 #include "qmltemplates_p.h"
+#include "server_p.h"
 #include "threadcheck_p.h"
 #include "trust_p.h"
 
@@ -127,9 +128,94 @@ bool parseObjectSlot(const QString &value, ObjectSlot *slot, QString *error)
     return true;
 }
 
+/// @brief Where the JSON value that starts at @p from in @p s ends (one past it), or -1 if it
+///        doesn't end. Strings and brackets are followed, so the text after the value (a
+///        setting's description) needs no separator.
+qsizetype jsonValueEnd(QStringView s, qsizetype from)
+{
+    qsizetype i = from;
+    if (i >= s.size())
+        return -1;
+    const QChar first = s.at(i);
+    if (first != u'"' && first != u'[' && first != u'{') {
+        while (i < s.size() && !s.at(i).isSpace()) // a number, true, false or null
+            ++i;
+        return i;
+    }
+    int depth = 0;
+    bool inString = false;
+    for (; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (inString) {
+            if (c == u'\\') {
+                ++i;
+            } else if (c == u'"') {
+                inString = false;
+                if (depth == 0)
+                    return i + 1; // a string on its own
+            }
+        } else if (c == u'"') {
+            inString = true;
+        } else if (c == u'[' || c == u'{') {
+            ++depth;
+        } else if ((c == u']' || c == u'}') && --depth == 0) {
+            return i + 1;
+        }
+    }
+    return -1;
+}
+
+/// @brief Parses a `param:` header value, "name = <JSON> <description>", into @p slot.
+bool parseParamSlot(const QString &value, ParamSlot *slot, QString *error)
+{
+    const qsizetype equals = value.indexOf(QLatin1Char('='));
+    if (equals < 0) {
+        *error = QStringLiteral("'param: %1' needs the form 'param: name = <JSON default> "
+                                "<description>'")
+                         .arg(value);
+        return false;
+    }
+    slot->name = value.left(equals).trimmed();
+    static const QRegularExpression name(QStringLiteral("^[a-z_][A-Za-z0-9_]*$"));
+    if (!name.match(slot->name).hasMatch()) {
+        *error = QStringLiteral("'%1' can't be a setting's name: use an identifier starting "
+                                "with a lower-case letter")
+                         .arg(slot->name);
+        return false;
+    }
+    const QStringView rest = QStringView(value).mid(equals + 1).trimmed();
+    const qsizetype end = jsonValueEnd(rest, 0);
+    QJsonParseError parseError{ };
+    const QJsonDocument doc = end > 0
+            ? QJsonDocument::fromJson(QStringLiteral("[%1]").arg(rest.left(end)).toUtf8(),
+                                      &parseError)
+            : QJsonDocument();
+    if (end <= 0 || parseError.error != QJsonParseError::NoError || doc.array().size() != 1) {
+        *error = QStringLiteral("setting %1's default isn't one JSON value: %2")
+                         .arg(slot->name, rest.toString());
+        return false;
+    }
+    slot->defaultValue = doc.array().first();
+    slot->description = rest.mid(end).trimmed().toString();
+    return true;
+}
+
 /// @brief Adds the header line `key: value` to @p header.
 bool addHeaderLine(const QString &key, const QString &value, Header *header, QString *error)
 {
+    if (key == QLatin1StringView("param")) {
+        ParamSlot slot;
+        if (!parseParamSlot(value, &slot, error))
+            return false;
+        for (const ParamSlot &other : std::as_const(header->params)) {
+            if (other.name == slot.name) {
+                *error = QStringLiteral("setting %1 is named twice").arg(slot.name);
+                return false;
+            }
+        }
+        header->params << slot;
+        return true;
+    }
     if (key == QLatin1StringView("description")) {
         header->description = value;
     } else if (key == QLatin1StringView("written-for")) {
@@ -147,7 +233,7 @@ bool addHeaderLine(const QString &key, const QString &value, Header *header, QSt
         header->objects << slot;
     } else {
         *error = QStringLiteral("unknown header line '%1:' (known: description, object, "
-                                "written-for)")
+                                "param, written-for)")
                          .arg(key);
         return false;
     }
@@ -170,8 +256,9 @@ std::optional<Header> parseHeader(const QString &qml, QString *error)
     if (first != kMarker) {
         *error = QStringLiteral("A template starts with the line '// sonde-template', then "
                                 "'// description: <one line>', then optionally '// object: "
-                                "<name> = <object spec>' lines (name? for an optional one) "
-                                "and '// written-for: <application>'");
+                                "<name> = <object spec>' lines (name? for an optional one), "
+                                "'// param: <name> = <JSON default> <description>' lines and "
+                                "'// written-for: <application>'");
         return std::nullopt;
     }
     Header header;
@@ -208,7 +295,9 @@ bool isTemplateName(const QString &name)
 
 bool isComponentName(const QString &name)
 {
-    static const QRegularExpression pattern(QStringLiteral("^[A-Z][A-Za-z0-9_]*$"));
+    // A QML type name, or a value visualiser, values/<value type> (design 0034).
+    static const QRegularExpression pattern(
+            QStringLiteral("^([A-Z][A-Za-z0-9_]*|values/[A-Za-z_][A-Za-z0-9_]*)$"));
     return name.size() <= kMaxNameLength && pattern.match(name).hasMatch();
 }
 
@@ -217,6 +306,128 @@ bool isObjectName(const QString &name)
     static const QRegularExpression pattern(QStringLiteral("^[a-z_][A-Za-z0-9_]*$"));
     // `sonde` is the name the window gives its bridge object.
     return name != QLatin1StringView("sonde") && pattern.match(name).hasMatch();
+}
+
+std::optional<QJsonObject> windowParams(const Header *header, const QJsonObject &given,
+                                        QString *error)
+{
+    if (!header)
+        return given; // QML text: no declarations to check against
+    QJsonObject params;
+    QStringList names;
+    for (const ParamSlot &slot : header->params) {
+        params.insert(slot.name, slot.defaultValue);
+        names << slot.name;
+    }
+    for (auto it = given.begin(); it != given.end(); ++it) {
+        const auto slot = std::find_if(header->params.cbegin(), header->params.cend(),
+                                       [&](const ParamSlot &p) { return p.name == it.key(); });
+        if (slot == header->params.cend()) {
+            *error = names.isEmpty()
+                    ? QStringLiteral("params.%1: this template takes no settings").arg(it.key())
+                    : QStringLiteral("params.%1: no such setting (there are: %2)")
+                              .arg(it.key(), names.join(QStringLiteral(", ")));
+            return std::nullopt;
+        }
+        if (!slot->defaultValue.isNull() && it.value().type() != slot->defaultValue.type()) {
+            *error = QStringLiteral("params.%1 must be like its default, %2")
+                             .arg(it.key(), jsonText(slot->defaultValue));
+            return std::nullopt;
+        }
+        params.insert(it.key(), it.value());
+    }
+    return params;
+}
+
+namespace {
+
+/// @brief Sonde's own compiled-in library: the instruments (design 0034).
+constexpr QStringView kSondeLibraryRoot = u":/sonde/instruments";
+
+/// @brief The libraries the application registered, in order (the GUI thread's).
+QList<CompiledLibrary> &applicationLibraries()
+{
+    static QList<CompiledLibrary> libraries;
+    return libraries;
+}
+
+} // namespace
+
+QList<CompiledLibrary> compiledLibraries()
+{
+    QList<CompiledLibrary> all = applicationLibraries();
+    all.append({ QStringLiteral("sonde"), kSondeLibraryRoot.toString() });
+    return all;
+}
+
+Expected<void> registerCompiledLibrary(const QString &name, const QString &root)
+{
+    if (!isTemplateName(name)) {
+        return failure(QStringLiteral("'%1' can't be a library's name: use lower-case letters, "
+                                      "digits and '-'")
+                               .arg(name));
+    }
+    for (const CompiledLibrary &l : compiledLibraries()) {
+        if (l.name == name) {
+            return failure(QStringLiteral("a library named '%1' is registered already").arg(name));
+        }
+    }
+    if (name == QLatin1StringView("project") || name == QLatin1StringView("user"))
+        return failure(QStringLiteral("'%1' is the name of a library on disk").arg(name));
+    QString path = root;
+    if (path.startsWith(QLatin1StringView("qrc:/")))
+        path = path.mid(3);
+    while (path.size() > 2 && path.endsWith(u'/'))
+        path.chop(1);
+    if (!path.startsWith(QLatin1StringView(":/"))) {
+        return failure(QStringLiteral("'%1' isn't a resource path (\":/...\"): only libraries "
+                                      "compiled into the application need no trust; a "
+                                      "directory on disk is the project or user library")
+                               .arg(root));
+    }
+    if (!QDir(path).exists())
+        return failure(QStringLiteral("there is no resource directory %1").arg(path));
+    applicationLibraries().append({ name, path });
+    return { };
+}
+
+QUrl LibraryFile::url() const
+{
+    if (!compiled.isEmpty())
+        return QUrl{ QStringLiteral("qrc") + path };
+    return QUrl::fromLocalFile(path);
+}
+
+std::optional<LibraryFile> readCompiledFile(const CompiledLibrary &library, const QString &name,
+                                            bool component)
+{
+    LibraryFile f;
+    f.name = name;
+    f.component = component;
+    f.compiled = library.name;
+    f.path = component ? QStringLiteral("%1/components/%2.qml").arg(library.root, name)
+                       : QStringLiteral("%1/%2.qml").arg(library.root, name);
+    QFile file(f.path);
+    if (!file.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    f.data = file.readAll();
+    if (!component)
+        f.header = parseHeader(QString::fromUtf8(f.data), &f.headerError);
+    return f; // compiled in: trusted like the application's code
+}
+
+std::optional<LibraryFile> findTemplate(const Locations &where, const QString &name)
+{
+    for (const Library library : { Library::Project, Library::User }) {
+        const QString dir = where.directory(library);
+        if (!dir.isEmpty() && QFileInfo::exists(filePath(dir, name, false)))
+            return readLibraryFile(where, name, library, false);
+    }
+    for (const CompiledLibrary &library : compiledLibraries()) {
+        if (auto f = readCompiledFile(library, name, false))
+            return f;
+    }
+    return std::nullopt;
 }
 
 // --- TrustStore -------------------------------------------------------------
@@ -260,7 +471,7 @@ QList<TrustFile> LibraryGuard::untrusted() const
     return m_untrusted;
 }
 
-bool LibraryGuard::check(const QString &path)
+bool LibraryGuard::check(const QString &path, bool record)
 {
     Locations where;
     {
@@ -295,6 +506,8 @@ bool LibraryGuard::check(const QString &path)
     if (!f.name.contains(QLatin1Char('/')) && f.name.endsWith(QLatin1StringView(".qml")))
         f.name.chop(4);
     f.source = QString::fromUtf8(data);
+    if (!record)
+        return false;
     const QMutexLocker lock(&m_mutex);
     const bool recorded = std::any_of(m_untrusted.cbegin(), m_untrusted.cend(),
                                       [&](const TrustFile &u) { return u.path == f.path; });
@@ -341,7 +554,8 @@ bool checkName(const QString &name, bool component, QString *error)
         return true;
     *error = component
             ? QStringLiteral("'%1' can't be a component's name: use a QML type name, a capital "
-                             "letter then letters, digits or _ (at most 64), e.g. 'Plot'")
+                             "letter then letters, digits or _ (at most 64), e.g. 'Plot'; or "
+                             "values/<value type> for a value visualiser, e.g. 'values/QColor'")
                       .arg(name)
             : QStringLiteral("'%1' can't be a template's name: use lower-case letters, digits "
                              "and '-' (at most 64), e.g. 'frame-times'")

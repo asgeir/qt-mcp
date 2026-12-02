@@ -16,6 +16,28 @@ qt_add_library(SondeQuick ${SONDE_LIBRARY_TYPE}
 )
 add_library(Sonde::Quick ALIAS SondeQuick)
 
+# Sonde's own template library, compiled in: the instruments and their value visualisers
+# (design 0034). In a static build the resources are extra targets, installed with the library.
+qt_add_resources(SondeQuick sonde_instruments
+    PREFIX /sonde/instruments
+    BASE instruments
+    FILES
+        instruments/strip-chart.qml
+        instruments/timeline.qml
+        instruments/inspector.qml
+        instruments/model-table.qml
+        instruments/components/ValueCell.qml
+        instruments/components/RectView.qml
+        instruments/components/values/bool.qml
+        instruments/components/values/QColor.qml
+        instruments/components/values/QImage.qml
+        instruments/components/values/QRect.qml
+        instruments/components/values/QRectF.qml
+        instruments/components/values/QSize.qml
+        instruments/components/values/QSizeF.qml
+    OUTPUT_TARGETS _sonde_quick_resources)
+set_property(TARGET SondeQuick PROPERTY SONDE_RESOURCE_TARGETS "${_sonde_quick_resources}")
+
 generate_export_header(SondeQuick
     BASE_NAME SONDE_QUICK
     EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/sonde/sonde_quick_export.h)

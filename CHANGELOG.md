@@ -28,9 +28,31 @@ documents in [notes/design/](notes/design/README.md) say why.
 - **`Server::setStackSampling()`** and `StackSampling` let an application
   turn samples off; `SONDE_STACK_SAMPLES=off` lets the user.
   `SONDE_STACK_SAMPLES_SIGNAL` chooses the signal used on Linux.
+- **Instruments** (design [0034](notes/design/0034-instruments.md)): four
+  windows that come with Sonde, opened with `ui_open {"template": ...}`:
+  `strip-chart` (values over time), `timeline` (events on lanes, starting
+  with the recent past), `inspector` (every property of an object, flashing
+  on change) and `model-table` (a model, live). They are compiled into
+  `Sonde::Quick`, so every project has them, and need no trust.
+  [using.md](notes/guide/using.md#instruments-windows-that-come-with-sonde)
+  shows them.
+- **Settings for templates:** `param:` lines in a template's header, and
+  `ui_open`'s `params`. Each window's `sonde` object has `params`,
+  `objects`, `recentEvents()`, `describe()`, `read()`, `describeValue()`,
+  `model()` and `visualiser()`.
+- **Value visualisers:** `components/values/<Type>.qml` in any library draws
+  values of that type in the instruments; Sonde's own cover colours, bools,
+  rectangles, sizes and images. Save one with
+  `ui_template_save {"component": true, "name": "values/<Type>"}`.
+- **`addTemplateLibrary()`** registers a library of templates compiled into
+  the application: read-only, needing no trust, and found wherever the
+  debug build runs.
 
 ### Changed
 
+- **`ui_template_list`** lists the compiled-in libraries too, with each
+  template's settings, and says "hidden by an earlier library's" for a
+  template a nearer library hides.
 - **`Event::toLine()`** summarises lists of objects in an event's data as
   "(N items)", so `event_read` doesn't print every frame of every sample;
   `toJson()` still has them.

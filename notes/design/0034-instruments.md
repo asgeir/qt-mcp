@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not yet implemented) |
+| **Status** | Accepted (implemented, not yet released) |
 | **Created** | 2026-12-02 |
 | **Updated** | 2026-12-02 |
 | **Updates** | [0023](0023-qml-template-library.md) (libraries compiled in, and settings for templates) |
@@ -290,6 +290,35 @@ platform.
   four, and add what agents keep writing.
 - **A `watch` table of chosen properties beside an `inspector`:** the
   `inspector` with `properties` is that table, so one instrument does both.
+
+## Implementation notes
+
+On the branch `design-0034`:
+
+- **More members on `sonde`** than the design's table: `describeValue(value)`
+  (what `read()` gives for one value, for a model's cells), `model(object)`
+  (a view's model, through `Gui::modelFor()`) and `visualiser(typeName)`
+  (the lookup, so a template can draw values the same way). They fall under
+  the same 1.x promise.
+- **`model-table` has no `maxRows`:** `TableView` only creates the cells it
+  shows, so a large model costs nothing more.
+- **Saving a value visualiser:** `ui_template_save` takes a component named
+  `values/<Type>`, so an agent can write one for an application type, and it
+  is trusted on saving like any component. The type part may start with a
+  lower-case letter (`values/bool`).
+- **Finding a visualiser asks the trust store without recording:** an
+  untrusted file is passed over for the next library's, rather than
+  refusing the window that asked.
+- **Each window's `sonde`** is a `QmlWindowApi`, a child of the window's
+  context, which forwards the shared bridge's events.
+- **Packaging:** in a static build, `qt_add_resources()` makes the
+  resources targets of their own, which the package installs with the
+  libraries (`SONDE_RESOURCE_TARGETS`).
+- **Token budget:** `ui_open` grew by `params`, and its description was
+  tightened to stay within 1,700 bytes; the list stays within 29,000.
+- **Found by the tests:** `ListModel.get()` returns a live object, so the
+  `inspector` reads a row's count before changing it; and a `Canvas`
+  function named `x` hides the item's own `x`.
 
 ## Decisions
 

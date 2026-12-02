@@ -4,6 +4,7 @@
 
 #include "instance_p.h"
 #include "qmltemplates_p.h"
+#include "server_p.h"
 
 #include <sonde/schema.h>
 
@@ -19,43 +20,89 @@ using namespace QmlTemplates;
 
 namespace {
 
-/// @brief Every template and component in both libraries, project first.
+/// @brief The names of the templates in @p dir, or with @p component of its components,
+///        value visualisers (components/values/, as "values/<Type>") included.
+QStringList libraryNames(const QString &dir, bool component)
+{
+    QStringList out;
+    const QStringList subdirs = component
+            ? QStringList{ QStringLiteral("components"), QStringLiteral("components/values") }
+            : QStringList{ QString() };
+    for (const QString &sub : subdirs) {
+        const QDir d(sub.isEmpty() ? dir : dir + u'/' + sub);
+        const QString prefix = sub == QLatin1StringView("components/values")
+                ? QStringLiteral("values/")
+                : QString();
+        for (const QString &fileName :
+             d.entryList({ QStringLiteral("*.qml") }, QDir::Files, QDir::Name)) {
+            const QString name = prefix + fileName.chopped(4);
+            if (component ? isComponentName(name) : isTemplateName(name))
+                out << name;
+        }
+    }
+    return out;
+}
+
+/// @brief Every template and component in every library, in the order ui_open searches
+///        them: project, user, then the compiled-in ones. A template is hidden by one of the
+///        same name in an earlier library.
 QList<LibraryFile> scanLibraries(const Locations &where)
 {
     QList<LibraryFile> files;
-    QSet<QString> projectTemplates;
+    QSet<QString> seen;
+    const auto add = [&](LibraryFile f) {
+        if (!f.component) {
+            f.hidden = seen.contains(f.name);
+            seen.insert(f.name);
+        }
+        files << f;
+    };
     for (const Library library : { Library::Project, Library::User }) {
         const QString dir = where.directory(library);
-        if (dir.isEmpty())
-            continue;
         for (const bool component : { false, true }) {
-            const QDir d(component ? dir + QStringLiteral("/components") : dir);
-            const QStringList names =
-                    d.entryList({ QStringLiteral("*.qml") }, QDir::Files, QDir::Name);
-            for (const QString &fileName : names) {
-                const QString name = fileName.chopped(4);
-                if (component ? !isComponentName(name) : !isTemplateName(name))
-                    continue;
-                LibraryFile f = readLibraryFile(where, name, library, component);
-                if (!component && library == Library::Project)
-                    projectTemplates.insert(name);
-                f.hidden =
-                        !component && library == Library::User && projectTemplates.contains(name);
-                files << f;
+            const QStringList names = dir.isEmpty() ? QStringList() : libraryNames(dir, component);
+            for (const QString &name : names)
+                add(readLibraryFile(where, name, library, component));
+        }
+    }
+    for (const CompiledLibrary &library : compiledLibraries()) {
+        for (const bool component : { false, true }) {
+            for (const QString &name : libraryNames(library.root, component)) {
+                if (auto f = readCompiledFile(library, name, component))
+                    add(*f);
             }
         }
     }
     return files;
 }
 
+/// @brief @p f's settings as "name = default (description)" text, or empty.
+QString paramsText(const LibraryFile &f)
+{
+    if (!f.header || f.header->params.isEmpty())
+        return { };
+    QStringList params;
+    for (const ParamSlot &p : std::as_const(f.header->params)) {
+        params << (p.description.isEmpty()
+                           ? QStringLiteral("%1 = %2").arg(p.name, jsonText(p.defaultValue))
+                           : QStringLiteral("%1 = %2 (%3)")
+                                     .arg(p.name, jsonText(p.defaultValue), p.description));
+    }
+    return QStringLiteral(" Settings (params): ") + params.join(QStringLiteral("; ")) + u'.';
+}
+
 /// @brief One line describing @p f, for ui_template_list.
 QString listLine(const LibraryFile &f)
 {
-    QString line = QStringLiteral("- %1 (%2").arg(f.name, libraryName(f.library));
+    QString line = QStringLiteral("- %1 (%2").arg(f.name, f.libraryLabel());
     if (f.hidden)
-        return line + QStringLiteral(", hidden by the project's %1)").arg(f.name);
-    line += f.untrusted.isEmpty() ? QStringLiteral(", trusted here)")
-                                  : QStringLiteral(", not trusted here: %1)").arg(f.untrusted);
+        return line + QStringLiteral(", hidden by an earlier library's %1)").arg(f.name);
+    if (!f.compiled.isEmpty()) {
+        line += QStringLiteral(", compiled in)");
+    } else {
+        line += f.untrusted.isEmpty() ? QStringLiteral(", trusted here)")
+                                      : QStringLiteral(", not trusted here: %1)").arg(f.untrusted);
+    }
     if (f.component)
         return line;
     if (!f.header)
@@ -68,6 +115,7 @@ QString listLine(const LibraryFile &f)
     }
     if (!objects.isEmpty())
         line += QStringLiteral(" Objects: ") + objects.join(QStringLiteral("; ")) + u'.';
+    line += paramsText(f);
     if (!f.header->writtenFor.isEmpty())
         line += QStringLiteral(" Written for %1.").arg(f.header->writtenFor);
     return line;
@@ -77,8 +125,9 @@ QString listLine(const LibraryFile &f)
 QJsonObject listJson(const LibraryFile &f)
 {
     QJsonObject o{ { QStringLiteral("name"), f.name },
-                   { QStringLiteral("library"), libraryName(f.library) },
+                   { QStringLiteral("library"), f.libraryLabel() },
                    { QStringLiteral("path"), f.path },
+                   { QStringLiteral("compiledIn"), !f.compiled.isEmpty() },
                    { QStringLiteral("trusted"), f.untrusted.isEmpty() },
                    { QStringLiteral("hidden"), f.hidden } };
     if (!f.untrusted.isEmpty())
@@ -95,8 +144,15 @@ QJsonObject listJson(const LibraryFile &f)
                                     { QStringLiteral("spec"), s.spec },
                                     { QStringLiteral("optional"), s.optional } });
     }
+    QJsonArray params;
+    for (const ParamSlot &p : std::as_const(f.header->params)) {
+        params.append(QJsonObject{ { QStringLiteral("name"), p.name },
+                                   { QStringLiteral("default"), p.defaultValue },
+                                   { QStringLiteral("description"), p.description } });
+    }
     o.insert(QStringLiteral("description"), f.header->description);
     o.insert(QStringLiteral("objects"), objects);
+    o.insert(QStringLiteral("params"), params);
     if (!f.header->writtenFor.isEmpty())
         o.insert(QStringLiteral("writtenFor"), f.header->writtenFor);
     return o;
@@ -124,6 +180,15 @@ std::optional<Library> libraryArgument(const QJsonObject &args, QString *error)
         return Library::Project;
     if (name == QLatin1StringView("user"))
         return Library::User;
+    for (const CompiledLibrary &compiled : compiledLibraries()) {
+        if (compiled.name == name) {
+            *error = QStringLiteral("The %1 library is compiled into the application, and "
+                                    "read-only: save a changed copy, under another name, in "
+                                    "'project' or 'user'")
+                             .arg(name);
+            return std::nullopt;
+        }
+    }
     *error = QStringLiteral("'library' is 'project' or 'user', not '%1'").arg(name);
     return std::nullopt;
 }
@@ -133,24 +198,28 @@ ToolResult readTemplate(const QJsonObject &args, const Locations &where)
 {
     const QString name = args.value(QStringLiteral("name")).toString();
     const bool component = args.value(QStringLiteral("component")).toBool();
+    const QString wanted = args.value(QStringLiteral("library")).toString();
     QString error;
     if (!checkName(name, component, &error))
         return ToolResult::error(error);
-    QList<Library> libraries{ Library::Project, Library::User };
-    if (args.contains(QStringLiteral("library"))) {
-        const std::optional<Library> library = libraryArgument(args, &error);
-        if (!library)
-            return ToolResult::error(error);
-        libraries = { *library };
-    }
-    for (const Library library : libraries) {
-        const QString dir = where.directory(library);
-        if (dir.isEmpty() || !QFileInfo::exists(filePath(dir, name, component)))
-            continue;
-        const LibraryFile f = readLibraryFile(where, name, library, component);
+    const auto show = [](const LibraryFile &f) {
         return ToolResult::text(listLine(f) + QStringLiteral("\nFile: %1\n\n").arg(f.path)
                                 + QString::fromUtf8(f.data))
                 .setStructuredContent(listJson(f));
+    };
+    for (const Library library : { Library::Project, Library::User }) {
+        if (!wanted.isEmpty() && wanted != libraryName(library))
+            continue;
+        const QString dir = where.directory(library);
+        if (dir.isEmpty() || !QFileInfo::exists(filePath(dir, name, component)))
+            continue;
+        return show(readLibraryFile(where, name, library, component));
+    }
+    for (const CompiledLibrary &library : compiledLibraries()) {
+        if (!wanted.isEmpty() && wanted != library.name)
+            continue;
+        if (const auto f = readCompiledFile(library, name, component))
+            return show(*f);
     }
     return ToolResult::error(
             QStringLiteral("No %1 '%2' (see ui_template_list)")
@@ -177,6 +246,9 @@ ToolResult listTemplates(const QJsonObject &args)
     if (args.contains(QStringLiteral("name")))
         return readTemplate(args, where);
     const QList<LibraryFile> files = scanLibraries(where);
+    QStringList compiledNames;
+    for (const CompiledLibrary &library : compiledLibraries())
+        compiledNames << library.name;
     QStringList templates;
     QStringList components;
     QJsonArray templatesJson;
@@ -187,15 +259,19 @@ ToolResult listTemplates(const QJsonObject &args)
     }
     const QString none = QStringLiteral("- none");
     const QString text =
-            QStringLiteral("%1\nUser library: %2\nTrust file: %3\n\nTemplates (open one "
-                           "with ui_open {\"template\": \"<name>\"}):\n%4\n\nComponents "
-                           "(templates import them with `import \"components\"`):\n%5")
+            QStringLiteral("%1\nUser library: %2\nCompiled in (read-only, no trust needed): "
+                           "%6\nTrust file: %3\n\nTemplates (open one with ui_open "
+                           "{\"template\": \"<name>\"}, settings in params):\n%4\n\n"
+                           "Components (templates import them with `import \"components\"`):\n%5")
                     .arg(projectLibraryLine(where), where.user, where.trustFile,
                          templates.isEmpty() ? none : templates.join(u'\n'),
-                         components.isEmpty() ? none : components.join(u'\n'));
+                         components.isEmpty() ? none : components.join(u'\n'),
+                         compiledNames.join(QStringLiteral(", ")));
     const QJsonObject structured{ { QStringLiteral("projectLibrary"), where.project },
                                   { QStringLiteral("userLibrary"), where.user },
                                   { QStringLiteral("trustFile"), where.trustFile },
+                                  { QStringLiteral("compiledLibraries"),
+                                    QJsonArray::fromStringList(compiledNames) },
                                   { QStringLiteral("templates"), templatesJson },
                                   { QStringLiteral("components"), componentsJson } };
     return ToolResult::text(text).setStructuredContent(structured);
@@ -293,9 +369,9 @@ void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &en
     list.name = QStringLiteral("ui_template_list");
     list.title = QStringLiteral("List saved QML windows");
     list.description = QStringLiteral(
-            "The saved QML windows (templates) and components in the project and user "
-            "libraries: each template's description, the objects it expects, and whether it "
-            "is trusted here. With name, that file's source.");
+            "The saved QML windows (templates) and components: the project's, the user's, and "
+            "compiled-in ones such as Sonde's instruments. Each with its description, objects, "
+            "settings and trust. With name, its source.");
     list.inputSchema = Schema::object({ { QStringLiteral("name"), nameProperty },
                                         { QStringLiteral("component"), componentProperty },
                                         { QStringLiteral("library"), libraryProperty } });

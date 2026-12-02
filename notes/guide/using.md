@@ -491,7 +491,7 @@ property, and take the screenshot again.
 | Is this property still bound, or did an assignment break its binding? | `qml_binding`; `event_read` with `contains: "qt.qml.binding.removal"` for where it broke |
 | Did the UI freeze? | `event_read {"sources": ["stalls"]}` |
 | Where was the main thread stuck? | The stack samples in the `stalls` event; `app_stall_arm` before an action you expect to freeze |
-| How can I watch something live? | `ui_open`: a window of your own, bound to the objects |
+| How can I watch something live? | An [instrument](#instruments-windows-that-come-with-sonde) (`strip-chart`, `timeline`, `inspector`, `model-table`), or `ui_open` with a window of your own |
 | Is there a debugging window for this already? | `ui_template_list`, then `ui_open {"template": ...}` |
 
 | Tool | Purpose |
@@ -974,6 +974,10 @@ Window { ... }
   optional: null, and named in the reply, when the spec finds nothing. A
   required object that isn't found is an error that says the default may be
   out of date.
+- `param: <name> = <JSON default> <description>` declares a setting.
+  `ui_open`'s `params` replaces the defaults by name, and the QML reads
+  `sonde.params.<name>`. A name the header doesn't declare, or a value of
+  another type than the default's, is an error that lists the settings.
 - `written-for` names the application it was written for. Opened in another,
   the reply says so.
 
@@ -1040,6 +1044,82 @@ against the agent itself, which could run `sonde trust`, click "Trust" in
 your dialog, or pass any QML to `ui_open` as text. If you don't trust
 the agent, run it somewhere isolated, such as a devcontainer. Like the rest
 of the QML window tools, templates are for debug builds only.
+
+### Instruments: windows that come with Sonde
+
+Sonde comes with four windows of its own, compiled into `Sonde::Quick`, so
+every project has them, and they need no trust (design
+[0034](../design/0034-instruments.md)). Open one with `ui_open`, giving
+objects in `objects` and settings in `params`:
+
+| Instrument | Shows | Objects | Settings (defaults) |
+|------------|-------|---------|---------------------|
+| `strip-chart` | Values over time, as lines on a scrolling chart, with the current values | Any, named in `series` | `series` (`["target.value"]`): `object.path` for each line, such as `target.geometry.width`; `seconds` (10); `intervalMs` (100) |
+| `timeline` | Sonde's events on one lane per source (per category for the log), stalls as bars as long as the stall, starting with the recent past; point at one to read it | None | `sources` (all); `minLevel` (`"debug"`); `seconds` (30) |
+| `inspector` | Every property of `target`, grouped by the class that declares it, or the properties named; a change flashes its row, with a count and the time | `target` | `properties` (all of `target`'s): `name` or `object.name`; `intervalMs` (100) |
+| `model-table` | A model as a live table, with the chosen roles in each cell | `model`: a model, or a view that has one | `roles` (`["display"]`) |
+
+```bash
+sonde ui_open '{"template": "strip-chart", "objects": {"pump": "Pump#p2"},
+                "params": {"series": ["pump.pressure", "pump.flow"], "seconds": 30}}'
+sonde ui_open '{"template": "inspector", "objects": {"target": "exportDialog"}}'
+```
+
+`strip-chart` and `inspector` read the values every `intervalMs`, so
+properties without a NOTIFY signal work too. Each window also keeps what it
+has read in properties of its own (`latest`, `changeCounts`, `eventCount`,
+`rows`), which `object_inspect` on the window shows.
+
+**Value visualisers.** The `inspector` and `model-table` draw each value
+with a component named after its type, `components/values/<Type>.qml`, if a
+library has one: Sonde's own draw `QColor` as a swatch, `bool` as a tick,
+`QRect`, `QRectF`, `QSize` and `QSizeF` as a box to scale, and `QImage` as a
+small copy. Anything else is text, as `object_inspect` gives it. Write one
+for your own types: it gets `required property var value`,
+`required property string typeName` and `property var previous` (the value
+before the last change). Save it with `ui_template_save {"component": true,
+"name": "values/Waypoint", ...}`. A `Q_GADGET` value has its properties
+readable in QML (`value.altitude`); other types arrive as their text.
+
+**Copy and change.** `ui_template_list {"name": "strip-chart"}` gives an
+instrument's source. Sonde's library is read-only: save a changed copy in the
+project or user library, under another name, or under the same name to hide
+Sonde's.
+
+**What each window's `sonde` object gives**, for any window, an instrument
+or your own:
+
+| Member | What |
+|--------|------|
+| `onEvent(e)` | Each event as it happens |
+| `recentEvents(seconds)` | The events of the last `seconds` in the buffer, oldest first |
+| `params` | The window's settings |
+| `objects` | The objects it was given, by name (null for an optional one not found) |
+| `describe(object)` | Its class chain, the most derived first, and each class's own properties: name, type, whether writable and whether it notifies |
+| `read(object, names)` | Those properties' values, each as `{value, text, typeName}` |
+| `describeValue(value)` | One value as `{value, text, typeName}` |
+| `model(object)` | The model of a view, or the object if it is a model |
+| `visualiser(typeName)` | The value visualiser for a type, or an empty URL |
+
+**Your application's own library.** Instruments your team keeps stable,
+such as a track display for a simulator, can be compiled into the
+application and registered as a library of their own. They then work
+wherever the debug build runs, without a checkout, and need no trust:
+
+```cmake
+qt_add_resources(myapp myapp_instruments PREFIX /myapp/instruments BASE instruments
+    FILES instruments/track-display.qml instruments/components/values/Waypoint.qml)
+```
+
+```cpp
+Sonde::addTemplateLibrary(QStringLiteral("myapp"), QStringLiteral(":/myapp/instruments"));
+```
+
+Libraries are searched in order: the project's, the user's, the
+application's (in the order they were added), then Sonde's. A template hides
+one of the same name further down, and `ui_template_list` says so. Only a
+resource directory can be registered: a directory on disk would skip trust,
+and is what the project and user libraries are for.
 
 ### Object specs
 

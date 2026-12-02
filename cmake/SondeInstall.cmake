@@ -60,10 +60,20 @@ function(sonde_install)
     install(FILES "${PROJECT_BINARY_DIR}/src/core/sonde/version.h"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/sonde")
 
-    install(TARGETS ${libraries} EXPORT SondeTargets
+    # A static library's compiled-in resources are object libraries of their own (design
+    # 0034), which the package has to carry too.
+    set(resources)
+    foreach(library IN LISTS libraries)
+        get_target_property(extra ${library} SONDE_RESOURCE_TARGETS)
+        if(extra)
+            list(APPEND resources ${extra})
+        endif()
+    endforeach()
+    install(TARGETS ${libraries} ${resources} EXPORT SondeTargets
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        OBJECTS DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     if(TARGET sonde-bridge)
         # Keep the RPATH to Qt's library directory (see above).
         set_target_properties(sonde-bridge PROPERTIES INSTALL_RPATH_USE_LINK_PATH ON)

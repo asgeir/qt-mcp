@@ -9,7 +9,8 @@ a Release build to check that both configurations can share one, as on Windows. 
   * the prefix is moved, to check the install is relocatable
   * tests/package is configured and built against it, once per configuration installed,
     with find_package(Sonde <major.minor> REQUIRED COMPONENTS Widgets Quick)
-  * the application runs, and the installed sonde-bridge reaches it: app_info answers
+  * the application runs, and the installed sonde-bridge reaches it: app_info answers, and
+    ui_template_list has Sonde::Quick's compiled-in instruments (design 0034)
   * the installed sonde (a program, design 0030) runs, knows its version, and computes the
     same instance key as the application
   * a component that doesn't exist, and an older minor version, are refused
@@ -52,16 +53,19 @@ def project_version():
 
 
 def app_info_through_bridge(bridge, name):
-    """(app_info's structured result or None, what the bridge wrote to stderr), asked through
-    sonde-bridge on local socket name."""
+    """(app_info's structured result or None, ui_template_list's or None, what the bridge
+    wrote to stderr), asked through sonde-bridge on local socket name."""
     proc = subprocess.Popen([bridge, "--wait", "--wait-timeout", "20", name], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     info = None
+    templates = None
     try:
         for message in (initialize("package-test"),
                         {"jsonrpc": "2.0", "method": "notifications/initialized"},
                         {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                         "params": {"name": "app_info", "arguments": {}}}):
+                         "params": {"name": "app_info", "arguments": {}}},
+                        {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                         "params": {"name": "ui_template_list", "arguments": {}}}):
             proc.stdin.write(json.dumps(message) + "\n")
         proc.stdin.flush()
         next_line = line_reader(proc.stdout)
@@ -73,6 +77,8 @@ def app_info_through_bridge(bridge, name):
             reply = json.loads(line)
             if reply.get("id") == 2:
                 info = reply.get("result", {}).get("structuredContent")
+            elif reply.get("id") == 3:
+                templates = reply.get("result", {}).get("structuredContent")
                 break
     except BrokenPipeError:
         pass  # the bridge exited: its stderr says why
@@ -87,7 +93,7 @@ def app_info_through_bridge(bridge, name):
         except subprocess.TimeoutExpired:
             proc.kill()
             _, err = proc.communicate()
-    return info, (err or "").strip()
+    return info, templates, (err or "").strip()
 
 
 def refused(prefix, qt_dir, find_args):
@@ -150,12 +156,18 @@ def main():
         env.pop("SONDE_HTTP", None)
         app = subprocess.Popen([consumer], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            info, bridge_err = app_info_through_bridge(os.path.join(bindir, "sonde-bridge" + EXE), name)
+            info, templates, bridge_err = app_info_through_bridge(os.path.join(bindir, "sonde-bridge" + EXE), name)
             info = info or {}
             check(info.get("applicationName") == "package-consumer",
                   "the installed sonde-bridge reaches the application"
                   + ("" if info else f": no answer; the bridge said: {bridge_err[-1500:] or '(nothing)'}"
                      + ("" if app.poll() is None else f"; the application exited with {app.returncode}")))
+            # Sonde::Quick's compiled-in instruments (design 0034) come with the package, even
+            # from a static library, where its resources are targets of their own.
+            names = [t.get("name") for t in (templates or {}).get("templates", [])
+                     if t.get("library") == "sonde"]
+            check({"strip-chart", "timeline", "inspector", "model-table"} <= set(names),
+                  f"the installed Sonde::Quick has its instruments: {names}")
             key = info.get("instance", "")
 
             project = os.path.join(work, "project")

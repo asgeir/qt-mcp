@@ -4,6 +4,8 @@
 #include "instance_p.h"
 #include "qmltemplates_p.h"
 #include "quickintegration_p.h"
+#include "server_p.h"
+#include "threadcheck_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/guiintegration.h>
@@ -11,11 +13,16 @@
 #include <sonde/qmlwindowtools.h>
 #include <sonde/schema.h>
 
+#include <QtCore/QBuffer>
 #include <QtCore/QFileInfo>
+#include <QtCore/QHash>
+#include <QtCore/QMetaProperty>
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
+#include <QtGui/QImage>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
@@ -80,6 +87,156 @@ Q_SIGNALS:
 
 private:
     QSet<const QObject *> m_followed; ///< Sources already connected (compared by address only).
+};
+
+/// @brief A window's own `sonde` object: Sonde's events, the window's settings and objects,
+///        and what QML can't find out by itself about objects and values (design 0034).
+class QmlWindowApi : public QObject
+{
+    Q_OBJECT
+    /// @brief The window's settings: a template's defaults, with the call's params applied.
+    Q_PROPERTY(QVariantMap params READ params CONSTANT)
+    /// @brief The objects the window was given, by name (null for an optional one not found).
+    Q_PROPERTY(QVariantMap objects READ objects CONSTANT)
+public:
+    /// @brief The window's settings and objects; @p visualiser finds a value visualiser by type
+    ///        name. Re-emits @p bridge's events. A child of @p parent (the window's context).
+    QmlWindowApi(const QmlEventBridge *bridge, Server *server, QVariantMap params,
+                 QVariantMap objects, std::function<QUrl(const QString &)> visualiser,
+                 QObject *parent)
+        : QObject(parent),
+          m_server(server),
+          m_params(std::move(params)),
+          m_objects(std::move(objects)),
+          m_visualiser(std::move(visualiser))
+    {
+        // qOverload: `using QObject::event` makes both names overloaded.
+        connect(bridge, qOverload<const QVariantMap &>(&QmlEventBridge::event), this,
+                qOverload<const QVariantMap &>(&QmlWindowApi::event));
+    }
+
+    // The event() signal would otherwise hide QObject::event(QEvent *) (-Woverloaded-virtual).
+    using QObject::event;
+
+    /// @brief See the params property.
+    QVariantMap params() const { return m_params; }
+    /// @brief See the objects property.
+    QVariantMap objects() const { return m_objects; }
+
+    /// @brief The events of the last @p seconds in the buffer, oldest first, each as event()
+    ///        gives one.
+    Q_INVOKABLE QVariantList recentEvents(int seconds) const
+    {
+        constexpr int kMostEvents = 2000;
+        const QDateTime since = QDateTime::currentDateTime().addSecs(-qMax(0, seconds));
+        QVariantList out;
+        const QList<Event> events =
+                ServerPrivate::get(m_server)->queryEvents(EventFilter(), kMostEvents, true);
+        for (const Event &e : events) {
+            if (e.timestamp >= since)
+                out << e.toJson().toVariantMap();
+        }
+        return out;
+    }
+
+    /// @brief @p object's class chain, the most derived first, and each class's own
+    ///        properties: {className, classes: [{name, properties: [{name, type, writable,
+    ///        notifies}]}]}.
+    Q_INVOKABLE QVariantMap describe(QObject *object) const
+    {
+        if (!object)
+            return { };
+        QVariantList classes;
+        for (const QMetaObject *mo = object->metaObject(); mo; mo = mo->superClass()) {
+            QVariantList properties;
+            for (int i = mo->propertyOffset(); i < mo->propertyCount(); ++i) {
+                const QMetaProperty p = mo->property(i);
+                properties << QVariantMap{
+                    { QStringLiteral("name"), QString::fromLatin1(p.name()) },
+                    { QStringLiteral("type"), QString::fromLatin1(p.typeName()) },
+                    { QStringLiteral("writable"), p.isWritable() },
+                    { QStringLiteral("notifies"), p.hasNotifySignal() }
+                };
+            }
+            classes << QVariantMap{ { QStringLiteral("name"),
+                                      QString::fromLatin1(mo->className()) },
+                                    { QStringLiteral("properties"), properties } };
+        }
+        return { { QStringLiteral("className"),
+                   QString::fromLatin1(object->metaObject()->className()) },
+                 { QStringLiteral("classes"), classes } };
+    }
+
+    /// @brief The properties @p names of @p object: {name: {value, text, typeName}}, with
+    ///        text as object_inspect gives it. A name it hasn't is left out.
+    Q_INVOKABLE QVariantMap read(QObject *object, const QStringList &names) const
+    {
+        QVariantMap out;
+        if (!object)
+            return out;
+        const QMetaObject *mo = object->metaObject();
+        for (const QString &name : names) {
+            const int index = mo->indexOfProperty(name.toLatin1().constData());
+            if (index < 0)
+                continue;
+            out.insert(name, describeValue(mo->property(index).read(object)));
+        }
+        return out;
+    }
+
+    /// @brief What @p value is: {value, text, typeName}, and for an image a small "imageUrl".
+    Q_INVOKABLE QVariantMap describeValue(const QVariant &value) const
+    {
+        QVariantMap out{ { QStringLiteral("value"), value },
+                         { QStringLiteral("text"), jsonText(ObjectTree::variantToJson(value)) },
+                         { QStringLiteral("typeName"), QString::fromLatin1(value.typeName()) } };
+        if (value.metaType() == QMetaType::fromType<QImage>())
+            out.insert(QStringLiteral("imageUrl"), imageUrl(value.value<QImage>()));
+        return out;
+    }
+
+    /// @brief The model of @p object: itself if it is one, else the model of the view it is.
+    Q_INVOKABLE QObject *model(QObject *object) const { return Gui::modelFor(object); }
+
+    /// @brief The value visualiser for values of type @p typeName, or an empty URL: the first
+    ///        components/values/\<type\>.qml in the libraries, in their usual order.
+    Q_INVOKABLE QUrl visualiser(const QString &typeName) const
+    {
+        const auto cached = m_visualisers.constFind(typeName);
+        if (cached != m_visualisers.constEnd())
+            return *cached;
+        const QUrl url = m_visualiser(typeName);
+        m_visualisers.insert(typeName, url);
+        return url;
+    }
+
+Q_SIGNALS:
+    /// @brief An event happened: {source, level, category, message, data, time, ...}.
+    // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): moc names it _t1
+    void event(const QVariantMap &event);
+
+private:
+    /// @brief @p image, at most 128 pixels on a side, as a PNG data URL.
+    static QString imageUrl(const QImage &image)
+    {
+        constexpr int kEdge = 128;
+        if (image.isNull())
+            return { };
+        const QImage small = image.width() > kEdge || image.height() > kEdge
+                ? image.scaled(kEdge, kEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                : image;
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        small.save(&buffer, "PNG");
+        return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+    }
+
+    Server *m_server; ///< Whose event buffer recentEvents() reads.
+    QVariantMap m_params; ///< See the params property.
+    QVariantMap m_objects; ///< See the objects property.
+    std::function<QUrl(const QString &)> m_visualiser; ///< Finds a value visualiser.
+    mutable QHash<QString, QUrl> m_visualisers; ///< Visualisers found, by type name.
 };
 
 /// @brief One window opened by ui_open.
@@ -193,10 +350,14 @@ public:
         source.text = args.value(QStringLiteral("qml")).toString();
         source.url = QUrl(QStringLiteral("ui_open-%1.qml").arg(m_created + 1));
         source.defaultTitle = QStringLiteral("Sonde window %1").arg(m_created + 1);
+        const std::optional<QJsonObject> params =
+                windowParams(nullptr, args.value(QStringLiteral("params")).toObject(), &error);
         // Text can still load library files by path; those are checked like a template's.
         m_guard.begin(locate());
         QList<TrustFile> untrusted;
-        const ToolResult result = openWindow(args, source, *objects, &untrusted);
+        // Without a header, windowParams() gives the call's params as they are.
+        const ToolResult result =
+                openWindow(args, source, *objects, params.value_or(QJsonObject()), &untrusted);
         if (untrusted.isEmpty()) {
             call.finish(result);
         } else {
@@ -277,14 +438,7 @@ private:
             return;
         }
         const Locations where = locate();
-        std::optional<LibraryFile> found;
-        for (const Library library : { Library::Project, Library::User }) {
-            const QString dir = where.directory(library);
-            if (!dir.isEmpty() && QFileInfo::exists(filePath(dir, name, false))) {
-                found = readLibraryFile(where, name, library, false);
-                break;
-            }
-        }
+        const std::optional<LibraryFile> found = findTemplate(where, name);
         if (!found) {
             call.fail(QStringLiteral("No template '%1' (ui_template_list lists them)").arg(name));
             return;
@@ -300,11 +454,17 @@ private:
             call.fail(error);
             return;
         }
+        const std::optional<QJsonObject> params = windowParams(
+                &*found->header, args.value(QStringLiteral("params")).toObject(), &error);
+        if (!params) {
+            call.fail(error);
+            return;
+        }
         QmlSource source;
-        source.url = QUrl::fromLocalFile(found->path);
+        source.url = found->url();
         source.defaultTitle = name;
         source.notes << QStringLiteral("Template: %1 (%2 library, %3)")
-                                .arg(name, libraryName(found->library), found->path);
+                                .arg(name, found->libraryLabel(), found->path);
         if (round > 0)
             source.notes << QStringLiteral("The user trusted it when the application asked.");
         const QString writtenFor = found->header->writtenFor;
@@ -319,8 +479,9 @@ private:
         m_guard.begin(where);
         QList<TrustFile> untrusted;
         ToolResult result;
-        if (m_guard.check(found->path)) {
-            result = openWindow(args, source, *objects, &untrusted);
+        // A compiled-in template is trusted like the application's code (design 0034).
+        if (!found->compiled.isEmpty() || m_guard.check(found->path)) {
+            result = openWindow(args, source, *objects, *params, &untrusted);
         } else {
             untrusted = m_guard.untrusted();
         }
@@ -408,7 +569,7 @@ private:
     /// @brief Makes @p objects context properties of @p w; optional ones not found are null
     ///        and listed in @p missing. @return A failure if a required one isn't found.
     static Expected<void> addObjects(const QList<WindowObject> &objects, OpenWindow *w,
-                                     QStringList *missing)
+                                     QStringList *missing, QVariantMap *byName)
     {
         for (const WindowObject &o : objects) {
             const auto found = find(o.slot.spec);
@@ -422,6 +583,7 @@ private:
                 }
                 return failure(error);
             }
+            byName->insert(o.slot.name, QVariant::fromValue<QObject *>(found ? *found : nullptr));
             if (found) {
                 w->context->setContextProperty(o.slot.name, *found);
                 w->objects << QStringLiteral("%1 = %2").arg(o.slot.name, describe(*found));
@@ -437,7 +599,8 @@ private:
     /// @brief Creates and shows a window from @p source. If a library file it loads isn't
     ///        trusted, creates nothing and returns those files in @p untrusted.
     ToolResult openWindow(const QJsonObject &args, const QmlSource &source,
-                          const QList<WindowObject> &objects, QList<TrustFile> *untrusted)
+                          const QList<WindowObject> &objects, const QJsonObject &params,
+                          QList<TrustFile> *untrusted)
     {
         QString error;
         const qsizetype replaced = replacedIndex(args, &error);
@@ -451,13 +614,18 @@ private:
         OpenWindow w;
         w.context = new QQmlContext(engine()->rootContext(), this);
         QStringList missing;
-        if (const auto added = addObjects(objects, &w, &missing); !added) {
+        QVariantMap byName;
+        if (const auto added = addObjects(objects, &w, &missing, &byName); !added) {
             delete w.context;
             return ToolResult::error(added.error().message);
         }
         m_bridge->follow(m_server->eventSources());
         m_followTimer.start();
-        w.context->setContextProperty(QStringLiteral("sonde"), m_bridge);
+        // Each window its own `sonde`: the same events, its own settings and objects.
+        auto *api = new QmlWindowApi(
+                m_bridge, m_server, params.toVariantMap(), byName,
+                [this](const QString &typeName) { return findVisualiser(typeName); }, w.context);
+        w.context->setContextProperty(QStringLiteral("sonde"), api);
 
         QStringList warnings;
         const auto collect = connect(
@@ -513,6 +681,31 @@ private:
         if (!args.contains(QStringLiteral("replace")))
             return -1;
         return indexOf(args.value(QStringLiteral("replace")).toString(), error);
+    }
+
+    /// @brief The first components/values/\<type\>.qml for values of type @p typeName in the
+    ///        project, user and compiled-in libraries; a file on disk only if it is trusted.
+    ///        An empty URL if there is none (design 0034).
+    QUrl findVisualiser(const QString &typeName)
+    {
+        QString name = typeName;
+        name.replace(QStringLiteral("::"), QStringLiteral("_"));
+        static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        if (!valid.match(name).hasMatch())
+            return { };
+        const QString relative = QStringLiteral("/components/values/%1.qml").arg(name);
+        const Locations where = locate();
+        for (const Library library : { Library::Project, Library::User }) {
+            const QString dir = where.directory(library);
+            const QString path = dir + relative;
+            if (!dir.isEmpty() && QFileInfo::exists(path) && m_guard.isTrusted(path))
+                return QUrl::fromLocalFile(path);
+        }
+        for (const CompiledLibrary &library : compiledLibraries()) {
+            if (QFileInfo::exists(library.root + relative))
+                return QUrl{ QStringLiteral("qrc") + library.root + relative };
+        }
+        return { };
     }
 
     /// @brief Compiles and creates @p source in @p context. @return The root object, or nullptr with @p error set.
@@ -695,14 +888,13 @@ void addOpenTool(Server &server, QmlWindows *windows)
             QStringLiteral(
                     "Open a window of your own inside the application, written in QML: give qml, "
                     "or the name of a saved template (look in ui_template_list before writing "
-                    "one). The root is a Window or an Item. Pass application objects in objects, "
+                    "one). The root is a Window or an Item. Pass application objects in objects "
                     "{name: object spec}; the QML can bind to their properties, connect to their "
                     "signals and show their models (a destroyed object becomes null). `sonde` "
                     "gives the application's events: `Connections { target: sonde; function "
-                    "onEvent(e) {} }`, with e {source, level, category, message, data}. The window "
-                    "stays above the application's without taking focus, unless acceptFocus. QML "
-                    "errors come back with line and column. replace updates a window in place. At "
-                    "most %1 windows.")
+                    "onEvent(e) {} }`, with e {source, level, category, message, data}. It stays "
+                    "above the application's, without focus unless acceptFocus. Errors give line "
+                    "and column. replace updates a window in place. At most %1 windows.")
                     .arg(kMaxWindows);
     open.inputSchema = Schema::object({
             { QStringLiteral("qml"),
@@ -716,6 +908,9 @@ void addOpenTool(Server &server, QmlWindows *windows)
                                QStringLiteral("Application objects to pass in: {\"name\": \"object "
                                               "spec\"}, names in lower "
                                               "case. A template's header gives defaults.")) },
+            { QStringLiteral("params"),
+              Schema::property(JsonType::Object,
+                               QStringLiteral("Settings (ui_template_list), as sonde.params.")) },
             { QStringLiteral("title"),
               Schema::property(
                       JsonType::String,
@@ -740,6 +935,17 @@ void addOpenTool(Server &server, QmlWindows *windows)
 }
 
 } // namespace
+
+Expected<void> addTemplateLibrary(const QString &name, const QString &resourcePath)
+{
+    SONDE_CHECK_GUI_THREAD();
+    Expected<void> added = registerCompiledLibrary(name, resourcePath);
+    if (!added) {
+        qCritical(R"(Sonde: addTemplateLibrary("%s", "%s"): %s)", qPrintable(name),
+                  qPrintable(resourcePath), qPrintable(added.error().message));
+    }
+    return added;
+}
 
 QmlTemplateTrust *installQmlWindowTools(Server &server)
 {

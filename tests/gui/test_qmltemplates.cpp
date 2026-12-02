@@ -329,7 +329,7 @@ TEST_F(QmlTemplateTest, ProjectTemplatesHideUserOnes)
                     QStringLiteral("The project's version."));
     ASSERT_FALSE(isError(save(QStringLiteral("same"), project)));
     const QString text = resultText(call(QStringLiteral("ui_template_list")));
-    EXPECT_TRUE(text.contains(QStringLiteral("- same (user, hidden by the project's same)")))
+    EXPECT_TRUE(text.contains(QStringLiteral("- same (user, hidden by an earlier library's same)")))
             << text.toStdString();
     EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list"),
                                 { { QStringLiteral("name"), QStringLiteral("same") } }))

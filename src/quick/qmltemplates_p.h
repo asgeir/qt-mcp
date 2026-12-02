@@ -8,7 +8,12 @@
 #include <sonde/qmltemplatetrust.h>
 #include <sonde/server.h>
 
+#include <sonde/expected.h>
+
 #include <QtCore/QDateTime>
+#include <QtCore/QJsonObject>
+#include <QtCore/QJsonValue>
+#include <QtCore/QUrl>
 #include <QtCore/QList>
 #include <QtCore/QMutex>
 #include <QtCore/QString>
@@ -70,13 +75,43 @@ struct ObjectSlot
     bool optional = false; ///< Whether it may be missing (then it is null).
 };
 
+/// @brief A setting a template declares, from its header (design 0034).
+struct ParamSlot
+{
+    QString name; ///< The setting's name, as `sonde.params` has it.
+    QJsonValue defaultValue; ///< Its default; its JSON type is the setting's type.
+    QString description; ///< What it is for; may be empty.
+};
+
 /// @brief A template's header.
 struct Header
 {
     QString description; ///< One line, required.
     QList<ObjectSlot> objects; ///< The objects it expects.
+    QList<ParamSlot> params; ///< The settings it takes.
     QString writtenFor; ///< The application it was written for, if given.
 };
+
+/// @brief The settings for a window from @p header's defaults and the call's @p given:
+///        unknown names and values of another type are errors (design 0034). Without a
+///        header (QML text), @p given as it is.
+std::optional<QJsonObject> windowParams(const Header *header, const QJsonObject &given,
+                                        QString *error);
+
+/// @brief A library compiled into the application as Qt resources: read-only, and needing no
+///        trust (design 0034). `sonde` is Sonde's own, always last.
+struct CompiledLibrary
+{
+    QString name; ///< Its name, as ui_template_list shows it.
+    QString root; ///< Its resource directory, such as ":/sonde/instruments".
+};
+
+/// @brief The compiled-in libraries, in the order they are searched: the application's, in
+///        the order they were added, then Sonde's own.
+QList<CompiledLibrary> compiledLibraries();
+
+/// @brief Registers a compiled-in library (addTemplateLibrary()).
+Expected<void> registerCompiledLibrary(const QString &name, const QString &root);
 
 /// @brief Reads the header at the top of @p qml.
 /// @return The header, or nothing with @p error set.
@@ -104,13 +139,20 @@ public:
     /// @brief The untrusted files recorded since begin().
     QList<TrustFile> untrusted() const;
 
-    /// @brief Checks @p path now, as intercept() would. @return Whether it is trusted.
-    bool check(const QString &path);
+    /// @brief Checks @p path now, as intercept() would, recording it if it isn't trusted.
+    ///        @return Whether it is trusted.
+    bool check(const QString &path) { return check(path, true); }
+    /// @brief Whether @p path is trusted, without recording it (looking for a file that may be
+    ///        passed over, such as a value visualiser).
+    bool isTrusted(const QString &path) { return check(path, false); }
 
     /// @brief See QQmlAbstractUrlInterceptor.
     QUrl intercept(const QUrl &path, DataType type) override;
 
 private:
+    /// @brief Checks @p path; records it if it isn't trusted and @p record.
+    bool check(const QString &path, bool record);
+
     mutable QMutex m_mutex; ///< Guards everything below.
     bool m_active = false; ///< Whether files are checked.
     Locations m_where; ///< The libraries and store being checked against.
@@ -128,8 +170,23 @@ struct LibraryFile
     std::optional<Header> header; ///< A template's header, if it parses.
     QString headerError; ///< Why a template's header doesn't parse.
     QString untrusted; ///< Why it isn't trusted here; empty if it is.
-    bool hidden = false; ///< A user template hidden by a project one of the same name.
+    bool hidden = false; ///< A template hidden by one of the same name in an earlier library.
+    QString compiled; ///< The compiled-in library it is in, or empty for project and user.
+
+    /// @brief The name of its library: "project", "user", or a compiled-in one's.
+    QString libraryLabel() const { return compiled.isEmpty() ? libraryName(library) : compiled; }
+    /// @brief The URL the engine loads it from.
+    QUrl url() const;
 };
+
+/// @brief Reads template or component @p name of compiled-in library @p library, if it has
+///        one by that name.
+std::optional<LibraryFile> readCompiledFile(const CompiledLibrary &library, const QString &name,
+                                            bool component);
+
+/// @brief Finds template @p name: in the project library, the user library, then the
+///        compiled-in libraries, as ui_open does.
+std::optional<LibraryFile> findTemplate(const Locations &where, const QString &name);
 
 /// @brief Reads template or component @p name of @p library, with its header and trust.
 LibraryFile readLibraryFile(const Locations &where, const QString &name, Library library,
