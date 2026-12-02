@@ -413,6 +413,59 @@ the whole list within a budget. Tools were renamed in 0.5 (the
 [changelog](../../CHANGELOG.md#upgrading-from-04) has the old names). See
 [design 0027](../design/0027-tool-names-and-token-cost.md).
 
+### Source first, or the running application?
+
+Sonde answers "what is the application doing?", not "what does the code
+say?". For many bugs, reading the code is faster; for others, the running
+application tells you in a minute what reading would take an hour to work
+out. A rule of thumb: use Sonde when you can't tell from the code what the
+screen is doing.
+
+**Reach for the running application for:**
+- **State that comes from a sequence of actions,** or from outside: "after A
+  and then B, C is wrong", data from a server, a mode several steps deep.
+  The code says what *could* happen; the application shows what did.
+  `state_snapshot` and `state_diff` show what one action changed, and
+  `event_read` the log it wrote.
+- **Layout and looks:** clipped, overlapping or wrongly sized widgets, a
+  style that doesn't apply. `layout_explain`, `layout_overflow` and a
+  screenshot answer these directly.
+- **Which code path is live,** in heavy signal and slot wiring:
+  `signal_trace_start` shows what actually fires.
+- **Values you can't see in the code:** what a model holds, whether a
+  widget is enabled, which object has focus.
+- **Freezes and hangs:** the `stalls` events say how long the main thread
+  was blocked, and their [stack samples](#where-the-main-thread-was-stack-samples)
+  where; `app_status` says it during the freeze (in WorkerThread mode). Before
+  an action you expect to freeze, `app_stall_arm` samples it closely.
+- **Checking a fix:** repeat the steps that showed the bug, and look.
+- **Anything you would otherwise describe with screenshots.**
+
+**Start with the source for:**
+- **Logic with a clear place in the code and its own tests,** such as a
+  parser or a calculation: the tests are a faster loop than a GUI.
+- **A small bug in a widget or model the report names:** reading it is
+  cheaper than reproducing it.
+- **Crashes and memory errors:** use the debugger and the sanitizers. Sonde
+  can't pause the application or read local variables.
+
+**Costs to keep in mind:**
+- **Reproducing a bug that is already fixed** means building the old
+  commit. A second checkout (a git worktree) gets its own endpoint, so the
+  old build and the current one can run side by side.
+- **Getting to the right state** may take many steps each time. Write them
+  down once as a script of `sonde` calls, and run it again after each
+  change.
+- **The offscreen platform** renders as the real one does for most bugs,
+  but not for those that depend on the display (scaling, the compositor).
+  Sonde works the same on the real display.
+
+**On someone else's running copy,** such as the one a developer started
+from their IDE: look before you act, with read-only tools (`app_info`,
+`object_tree`, `window_screenshot`, `object_inspect`), and change nothing
+until they say so. When a screenshot and a property disagree, trust the
+property, and take the screenshot again.
+
 ### Which tool answers my question?
 
 | Question | Tool |

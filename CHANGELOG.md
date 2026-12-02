@@ -47,6 +47,14 @@ documents in [notes/design/](notes/design/README.md) say why.
   which `QT_LOGGING_DEBUG` turned on. The application it starts still gets
   the variable.
 
+### Documentation
+
+- **"Source first, or the running application?"** in
+  [using.md](notes/guide/using.md#source-first-or-the-running-application):
+  which bugs Sonde helps with and which it doesn't, what it costs, and how to
+  behave on a developer's own running copy. The agent-instructions template
+  has a short version, so an agent set up from it knows when to use Sonde.
+
 ## 1.0.0 (2026-12-02)
 
 0.9.0 without the one deprecated name it kept for old code, so that 1.0

@@ -57,11 +57,23 @@ How to check a change:
 5. Say what you verified and how. If something could not be checked, say so,
    and say which tool was missing.
 
+When to use it: reach for the running application when the code doesn't
+tell you what the screen is doing: state built up by a sequence of actions,
+layout problems, which signal and slot path is live, what a model holds, a
+freeze (the `stalls` events' stack samples say where the main thread was
+stuck; call `app_stall_arm` before an action you expect to freeze), and
+checking a fix. Start with the source for logic with its own
+tests, for a small bug in a widget the report names, and for crashes (use
+the debugger; Sonde can't pause the application).
+
 Each checkout (each git worktree) has its own socket and port, so agents in
 other worktrees don't get in your way. `app_info` gives the `executable` you
 are talking to: if it isn't in this checkout, stop and tell me.
 
 If `sonde` reports that something else is already listening, it says
 what. If it is this checkout's build, I am probably running it from my IDE,
-perhaps in the debugger. Don't stop it; ask me. If tool calls time out, the application may be paused at a
+perhaps in the debugger. Don't stop it; ask me. On my running copy, look
+first with read-only tools, and don't click or change anything until I say
+so. If a screenshot and a property disagree, trust the property and take the
+screenshot again. If tool calls time out, the application may be paused at a
 breakpoint.
