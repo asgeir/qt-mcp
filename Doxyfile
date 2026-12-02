@@ -12,9 +12,9 @@ PROJECT_NUMBER         = $(SONDE_DOCS_VERSION)
 PROJECT_BRIEF          = "Embeddable Model Context Protocol server for Qt applications"
 OUTPUT_DIRECTORY       = $(SONDE_DOCS_OUT)
 
-# The guides in notes/ are Markdown for GitHub, editors and agents, and are not
+# The guides in docs/ are Markdown for GitHub, editors and agents, and are not
 # processed (Doxygen cannot resolve their GitHub-style anchors).
-INPUT                  = notes/api-reference.md src tools examples tests
+INPUT                  = docs/api-reference.md src tools examples tests
 FILE_PATTERNS          = *.h *.h.in *.cpp *.md
 # sonde/version.h.in, which CMake turns into sonde/version.h.
 EXTENSION_MAPPING      = in=C++
@@ -24,7 +24,7 @@ EXCLUDE_PATTERNS       = */smoke_test.py */examples/*.md
 # not API; fixtures and helpers in the test files are still checked.
 EXCLUDE_SYMBOLS        = sonde_test_*
 RECURSIVE              = YES
-USE_MDFILE_AS_MAINPAGE = notes/api-reference.md
+USE_MDFILE_AS_MAINPAGE = docs/api-reference.md
 
 EXTRACT_ALL            = NO
 EXTRACT_PRIVATE        = YES

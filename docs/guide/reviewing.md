@@ -236,7 +236,7 @@ description, schema and results, so these are the user interface.
 - [ ] The code follows the surrounding style: `QStringLiteral` for literals,
       `m_` for members of classes with private data, a `d` pointer for public
       classes, west const (`const auto *x`).
-- [ ] Guides in `notes/` and the README are updated when behaviour they
+- [ ] Guides in `docs/` and the README are updated when behaviour they
       describe changes: tool tables, options, environment variables,
       commands.
 

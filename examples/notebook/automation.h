@@ -2,7 +2,7 @@
 
 /// @file automation.h
 /// @brief The notebook's automation interface, done the way a release build should
-///        (notes/guide/release.md): off until the user turns it on, visible while on,
+///        (docs/guide/release.md): off until the user turns it on, visible while on,
 ///        asking the user before a client gets in, and confirming what destroys data.
 
 #include <sonde/server.h>

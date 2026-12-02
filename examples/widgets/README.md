@@ -47,5 +47,5 @@ build/sonde object_inspect '{"object": "greetingLabel"}'
 build/sonde tools                  # every tool, with a line each
 ```
 
-[using.md](../../notes/guide/using.md) explains the tools, and the other ways
+[using.md](../../docs/guide/using.md) explains the tools, and the other ways
 to connect.

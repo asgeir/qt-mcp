@@ -495,7 +495,7 @@ cd examples/parts-bin && ../../build/sonde trust --all && cd ../..
 ```
 
 ```
-trusted /Users/you/sonde/examples/parts-bin/.sonde/qml/parts-bin.qml (project library, sha256 7c75495adb99)
+trusted /Users/you/sonde/examples/parts-bin/.sonde/qml/parts-bin.qml (project library, sha256 e4d16a402ea2)
 trusted /Users/you/sonde/examples/parts-bin/.sonde/qml/components/PartColumns.qml (project library, sha256 c97c9c2ea8bb)
 ```
 

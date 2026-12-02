@@ -3,7 +3,7 @@
 
     python3 tests/check_links.py
 
-Every [text](target) in README.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, notes/,
+Every [text](target) in README.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, docs/,
 templates/ and examples/ that is not a URL
 must name an existing file, and a #fragment must name a heading of that file
 (GitHub's anchor rules: lower case, punctuation removed, spaces as dashes).

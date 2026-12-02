@@ -6,7 +6,7 @@
 #
 # Qt itself (6.8 or later, with Qt Quick) and LLVM (clang-tidy, coverage,
 # sanitizers) come from your system: Homebrew, the Qt installer or your
-# distribution. See notes/guide/developing.md.
+# distribution. See docs/guide/developing.md.
 
 [tools]
 cmake = "4.4"

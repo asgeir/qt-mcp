@@ -8,7 +8,7 @@ Needs the sonde program built on the host, in build/ (or SONDE_TEST_SONDE names 
 
 Builds examples/docker/Dockerfile (which compiles Sonde against Debian's
 Qt 6.8 and runs the unit tests), then checks the workflows described in
-notes/guide/containers.md against real containers:
+docs/guide/containers.md against real containers:
 
   * stdio through `sonde bridge --docker` (docker exec + sonde-bridge),
     including a container that starts after the client

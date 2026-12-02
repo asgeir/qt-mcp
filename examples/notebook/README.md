@@ -1,7 +1,7 @@
 # Notebook: an automation interface for a release build
 
 A small note-taking application that lets AI assistants use it over MCP, done
-the way [release.md](../../notes/guide/release.md) says a shipped application
+the way [release.md](../../docs/guide/release.md) says a shipped application
 should. Copy from it. The other examples show Sonde in debug builds, with the
 built-in tools that let an agent do anything the application can; this one
 has none of that.
@@ -14,7 +14,7 @@ has none of that.
 | Confirm what destroys data | `note_delete` is asynchronous and waits for the user's answer |
 | Off by default, turned on by the user | Settings > Let AI Assistants Use This Notebook, remembered with `QSettings` ([main.cpp](main.cpp)) |
 | Visible while on | The status bar, and Settings > Connected Assistants..., with Disconnect |
-| Ask before a client gets in | `setSessionApproval()` in [automation.cpp](automation.cpp), and the dialog in [main.cpp](main.cpp) (design [0033](../../notes/design/0033-approving-clients.md)) |
+| Ask before a client gets in | `setSessionApproval()` in [automation.cpp](automation.cpp), and the dialog in [main.cpp](main.cpp) (design [0033](../../docs/design/0033-approving-clients.md)) |
 | A local socket only this user can open | `listenLocal()`, which restricts the socket to its user |
 | Limits chosen for the API | `limits()` in [automation.cpp](automation.cpp) |
 | Tests | [tests/notebook/test_notebook.cpp](../../tests/notebook/test_notebook.cpp): refused clients, declined and agreed deletions, undo, disconnecting |

@@ -14,7 +14,7 @@ ApplicationWindow {
 
     // Fewer than 5 pieces is low on stock: found by trying, since the rule is
     // C++ in the widgets code, not in the inventory. Copied here until it moves
-    // there; see notes/examples/widgets-to-qml.md.
+    // there; see docs/examples/widgets-to-qml.md.
     readonly property int reorderLevel: 5
 
     function money(dollars) { return "$" + dollars.toFixed(2) }

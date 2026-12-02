@@ -100,7 +100,7 @@ public:
     ///
     /// In WorkerThread mode tool handlers, resource readers and cancel callbacks still
     /// run on the server's thread, so tools need no changes; see
-    /// notes/design/0015-threaded-transport.md.
+    /// docs/design/0015-threaded-transport.md.
     explicit Server(ServerThreading threading, QObject *parent = nullptr);
     /// @brief Closes all listeners and ends all sessions (without emitting signals).
     ~Server() override;

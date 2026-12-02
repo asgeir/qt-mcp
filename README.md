@@ -8,7 +8,7 @@
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599c)
 
 <p align="center">
-  <img src="notes/images/sonde.svg" width="720"
+  <img src="docs/images/sonde.svg" width="720"
        alt="A cartoon sailor on a small ship lowers a sounding line into the sea; far below, a grinning mass of glowing eyes and tentacles waits for the weight.">
 </p>
 
@@ -17,7 +17,7 @@ server for Qt 6.8+ applications. Link it into your app, and an AI agent (or
 any MCP client) can work with the running program the way you would in a
 debugger: look at what is really there, poke at it, and check what happened.
 (A sonde is a probe sent into an environment to measure it. This project was
-called QtMcp until 0.5; see [design 0026](notes/design/0026-renaming-to-sonde.md).)
+called QtMcp until 0.5; see [design 0026](docs/design/0026-renaming-to-sonde.md).)
 
 ## Why
 
@@ -46,20 +46,20 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
 Each walkthrough is a real session against an example app in this repository,
 with real tool output:
 
-- [**The button that stopped working**](notes/examples/invisible-overlay.md):
+- [**The button that stopped working**](docs/examples/invisible-overlay.md):
   diagnosing a UI bug that is hard to find by reading code or looking at the
   screen, step by step.
-- [**The alarm that wouldn't clear**](notes/examples/packet-lag.md): the agent
+- [**The alarm that wouldn't clear**](docs/examples/packet-lag.md): the agent
   draws its own chart inside the app to find a network timing bug.
-- [**From widgets to QML**](notes/examples/widgets-to-qml.md): the agent ports
+- [**From widgets to QML**](docs/examples/widgets-to-qml.md): the agent ports
   a Qt Widgets window to Qt Quick while the app runs, hot-reloading as it goes.
-- [**The commit that broke Place order**](notes/examples/commit-that-broke.md):
+- [**The commit that broke Place order**](docs/examples/commit-that-broke.md):
   no agent this time. A bug report becomes a script that checks itself, and
   `git bisect run` finds the commit that broke it.
 
 And two to build on:
 
-- [**An agent that triages bug tickets**](notes/guide/ticket-triage.md): a loop
+- [**An agent that triages bug tickets**](docs/guide/ticket-triage.md): a loop
   that claims tickets over MCP, reproduces each in the running app, cuts the
   steps down to the ones that matter, records them with screenshots, and
   spends a set time trying a fix. In a disposable container, since tickets
@@ -68,12 +68,12 @@ And two to build on:
   note-taking app that lets the user's own AI assistant use it, without the
   debug tools. It has a few narrow tools of its own, is off until the user
   turns it on, asks before each client gets in, and confirms before deleting
-  anything ([release.md](notes/guide/release.md) says why).
+  anything ([release.md](docs/guide/release.md) says why).
 
 [examples/](examples/README.md) lists every example, including the smallest
 Widgets and Qt Quick apps with Sonde in them.
 
-![A bar chart the agent drew inside the running app, showing how old each network packet was when the app handled it](notes/examples/images/packet-lag-02-age.png)
+![A bar chart the agent drew inside the running app, showing how old each network packet was when the app handled it](docs/examples/images/packet-lag-02-age.png)
 
 *A window the agent wrote in QML during the packet-lag walkthrough: how old
 each packet was when the app handled it. Packets that should take a
@@ -107,7 +107,7 @@ mcp.listenFromEnvironment();            // does nothing unless SONDE_* variables
 | `SONDE_LOCAL` | local socket name, e.g. `myapp-mcp` |
 | `SONDE_TOKEN` | if set, HTTP requests need `Authorization: Bearer <token>` |
 
-The [guide](notes/guide/using.md#environment-variables) lists every variable Sonde reads.
+The [guide](docs/guide/using.md#environment-variables) lists every variable Sonde reads.
 
 You can also call `listenHttp()` / `listenLocal()` directly.
 
@@ -132,7 +132,7 @@ claude mcp add myapp -- /path/to/sonde-bridge --reconnect myapp-mcp
 To let an agent build, restart and check the app on its own, use `sonde`,
 a small program built with Sonde at the top of your build directory
 (`build/sonde restart`, `build/sonde bridge`): see
-[agent-loop.md](notes/guide/agent-loop.md).
+[agent-loop.md](docs/guide/agent-loop.md).
 
 ## Libraries
 
@@ -154,24 +154,24 @@ sit in separate libraries, so you link only what your app already uses.
 This README is a quick overview. What changed in each release is in
 [CHANGELOG.md](CHANGELOG.md); upgrading from 0.4 (QtMcp) is covered there (go
 through 0.5). From 1.0, code that builds with one 1.x release builds with
-every later one: [Stability](notes/guide/using.md#stability) says what stays
-the same. The full guides live in [notes/](notes/README.md):
+every later one: [Stability](docs/guide/using.md#stability) says what stays
+the same. The full guides live in [docs/](docs/README.md):
 
-- [Using the library](notes/guide/using.md)
-- [How it works](notes/guide/architecture.md)
-- [Letting an agent build, restart and check your app](notes/guide/agent-loop.md)
+- [Using the library](docs/guide/using.md)
+- [How it works](docs/guide/architecture.md)
+- [Letting an agent build, restart and check your app](docs/guide/agent-loop.md)
   (with VS Code and CLion templates)
-- [Applications in Docker containers](notes/guide/containers.md)
-- [An agent that triages bug tickets](notes/guide/ticket-triage.md)
-- [An MCP interface in release builds](notes/guide/release.md)
-- [Developing and testing](notes/guide/developing.md) and
-  [reviewing changes](notes/guide/reviewing.md), for working on Sonde itself
+- [Applications in Docker containers](docs/guide/containers.md)
+- [An agent that triages bug tickets](docs/guide/ticket-triage.md)
+- [An MCP interface in release builds](docs/guide/release.md)
+- [Developing and testing](docs/guide/developing.md) and
+  [reviewing changes](docs/guide/reviewing.md), for working on Sonde itself
 
 ## Built-in tools
 
 Tool names are `<group>_<verb>`. Each group comes from one install function, so
 an application can leave out what it doesn't use (see
-[design 0027](notes/design/0027-tool-names-and-token-cost.md)).
+[design 0027](docs/design/0027-tool-names-and-token-cost.md)).
 
 | Group | Tools | What they do |
 |-------|-------|--------------|
@@ -271,7 +271,7 @@ This is a remote-control port into your process: `object_set` and
 Don't ship the built-in tools in release builds: gate them behind a build
 option. If you want an MCP interface in a release, register only your own
 narrow tools on `Sonde::Core`, off by default. See
-[notes/guide/release.md](notes/guide/release.md) for what to do and what not
+[docs/guide/release.md](docs/guide/release.md) for what to do and what not
 to do.
 
 ## Caveats

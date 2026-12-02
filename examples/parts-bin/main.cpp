@@ -1,6 +1,6 @@
 /// @file main.cpp
 /// @brief "Parts Bin": a small Qt Widgets inventory, used by the walkthrough in
-///        notes/examples/widgets-to-qml.md, where an agent writes a matching
+///        docs/examples/widgets-to-qml.md, where an agent writes a matching
 ///        QML front end for it while it runs.
 
 // The application keeps its data in a model (Inventory) that knows nothing

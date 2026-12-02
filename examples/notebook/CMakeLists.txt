@@ -1,5 +1,5 @@
 # Notebook: an automation interface done the way a release build should
-# (notes/guide/release.md, design 0033). It links Sonde::Core only: none of the built-in
+# (docs/guide/release.md, design 0033). It links Sonde::Core only: none of the built-in
 # tools, which would let a client do anything the application can.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Widgets)
 

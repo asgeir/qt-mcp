@@ -146,7 +146,7 @@ TEST_F(GuiTest, DocsListEveryToolAndNoOther)
     };
     const QList<Table> tables{
         { QStringLiteral("README.md"), QStringLiteral("| Group | Tools | What they do |"), 1 },
-        { QStringLiteral("notes/guide/using.md"), QStringLiteral("| Tool | Purpose |"), 0 },
+        { QStringLiteral("docs/guide/using.md"), QStringLiteral("| Tool | Purpose |"), 0 },
     };
     for (const auto &table : tables) {
         const QSet<QString> documented = documentedTools(table.file, table.header, table.column);

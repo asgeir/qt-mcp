@@ -2,7 +2,7 @@
 
 A small Qt Widgets inventory: a filterable table of parts, buttons for the
 selected part, a form for a new one, and the totals. In the walkthrough
-[From widgets to QML](../../notes/examples/widgets-to-qml.md), an agent writes
+[From widgets to QML](../../docs/examples/widgets-to-qml.md), an agent writes
 a Qt Quick version of its window inside the running application, bound to the
 same objects, and reloads it until the two windows match.
 
@@ -25,7 +25,7 @@ same objects, and reloads it until the two windows match.
 ## Running it
 
 The folder has a [.sonde/config.json](.sonde/config.json), so `sonde` can
-build and start it ([agent-loop.md](../../notes/guide/agent-loop.md)):
+build and start it ([agent-loop.md](../../docs/guide/agent-loop.md)):
 
 ```bash
 cd examples/parts-bin && ../../build/sonde start && cd ../..

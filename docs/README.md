@@ -62,7 +62,7 @@ release; [guide/release.md](guide/release.md) explains how.
 ## Contents
 
 ```
-notes/
+docs/
 ├── README.md              this index
 ├── api-reference.md       map of the public API; front page of the Doxygen reference
 ├── guide/
@@ -91,7 +91,7 @@ notes/
 
 - When you change behaviour that a guide describes, update the guide in the
   same change. Reviewers check for this (see [reviewing.md](guide/reviewing.md)).
-- When you add a document under `notes/`, add it to the table and the contents
+- When you add a document under `docs/`, add it to the table and the contents
   tree above.
 - **Design changes get a design document** in `design/`, numbered and never
   deleted. Implementing one updates its status and its "Implementation

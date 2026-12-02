@@ -9,8 +9,8 @@ cmake --build build --target docs
 
 then open `build/docs/html/index.html`.
 
-The guides are in the `notes/` directory of the repository; start with
-`notes/README.md`. They are written to be read as Markdown and are not part of
+The guides are in the `docs/` directory of the repository; start with
+`docs/README.md`. They are written to be read as Markdown and are not part of
 the generated reference.
 
 ## Public headers

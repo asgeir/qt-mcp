@@ -2,10 +2,10 @@
 
 A repro script for the bug of [acme-orders](../acme-orders/): the steps
 from the report, then a check, in JavaScript, run by `sonde run` (design
-[0035](../../notes/design/0035-repro-scripts.md)). It exits 0 if the order
+[0035](../../docs/design/0035-repro-scripts.md)). It exits 0 if the order
 is placed and 4 if it isn't, so it works as a regression test, and with
 `git bisect run` it finds the commit that brought the bug in. The
-walkthrough [The commit that broke Place order](../../notes/examples/commit-that-broke.md)
+walkthrough [The commit that broke Place order](../../docs/examples/commit-that-broke.md)
 does both, with real output. No AI in this one.
 
 ## What is in it

@@ -25,7 +25,7 @@ release is supported; older ones aren't patched.
 The built-in tools are a debugger: once a client is connected to a debug
 build, `object_invoke`, `object_set`, `qml_eval`, `ui_open` and the input
 tools can do anything the application can, by design. They must not ship in
-release builds ([release.md](notes/guide/release.md)). So "a connected
+release builds ([release.md](docs/guide/release.md)). So "a connected
 client can run code in the application" is not a vulnerability.
 
 These are boundaries Sonde must hold, and a way around one is:
@@ -36,16 +36,16 @@ These are boundaries Sonde must hold, and a way around one is:
   constant time when one is set.
 - **Who is let in, in a release build.** An application's session approval
   (`Server::setSessionApproval()`, design
-  [0033](notes/design/0033-approving-clients.md)) decides whether a client
+  [0033](docs/design/0033-approving-clients.md)) decides whether a client
   gets anything more than `ping`.
 - **What runs without trust.** A QML template or component on disk runs only
   if the user trusts its content (design
-  [0023](notes/design/0023-qml-template-library.md)).
+  [0023](docs/design/0023-qml-template-library.md)).
 - **Robustness against what a client sends.** Malformed HTTP, JSON-RPC or
   tool arguments must not crash the application, corrupt it, or get past
   `ServerLimits`. The parser and dispatch are fuzzed (`tests/fuzz/`).
 - **What Sonde does on its own.** Taking stack samples during stalls (design
-  [0016](notes/design/0016-main-thread-stack-samples.md)) must never crash or
+  [0016](docs/design/0016-main-thread-stack-samples.md)) must never crash or
   deadlock the application.
 - **`sonde` and `sonde-bridge`**, which read project files and talk to
   sockets and containers, must not be made to run something their user

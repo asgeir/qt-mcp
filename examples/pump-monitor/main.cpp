@@ -1,6 +1,6 @@
 /// @file main.cpp
 /// @brief "Pump Monitor": a sensor dashboard with a deliberate bug, used by the
-///        walkthrough in notes/examples/packet-lag.md.
+///        walkthrough in docs/examples/packet-lag.md.
 
 // This application contains a deliberate bug: the pump-2 alarm sometimes stays
 // red long after the pressure is back to normal, and it gets worse the longer

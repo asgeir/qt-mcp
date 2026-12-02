@@ -194,7 +194,7 @@ TEST_F(ToolCallTest, ServerDestroyedBeforeCallFinishes)
     held.reportProgress(1);
 }
 
-// --- finishing from other threads (design: notes/design/0015-threaded-transport.md, phase 1) ---
+// --- finishing from other threads (design: docs/design/0015-threaded-transport.md, phase 1) ---
 
 TEST_F(ToolCallTest, ProgressAndFinishFromAnotherThread)
 {
@@ -301,7 +301,7 @@ TEST_F(ToolCallTest, LastHandleDroppedOnAnotherThreadStillAnswers)
             << QJsonDocument(r).toJson().toStdString();
 }
 
-// --- the catalog snapshot (design: notes/design/0015-threaded-transport.md, phase 2) ---
+// --- the catalog snapshot (design: docs/design/0015-threaded-transport.md, phase 2) ---
 
 TEST(Catalog, IsAnImmutableSnapshotReplacedOnEveryChange)
 {

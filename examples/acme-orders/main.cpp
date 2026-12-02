@@ -1,6 +1,6 @@
 /// @file main.cpp
 /// @brief "Acme Orders": an order form with a deliberate bug, used by the
-///        debugging walkthrough in notes/examples/invisible-overlay.md.
+///        debugging walkthrough in docs/examples/invisible-overlay.md.
 
 // This application contains a deliberate bug: after a coupon is applied,
 // clicking "Place order" stops working (the Ctrl+Return shortcut still works).

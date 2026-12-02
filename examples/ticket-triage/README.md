@@ -4,7 +4,7 @@ An example of what Sonde makes possible: a loop that takes bug tickets from a
 tracker, has an agent reproduce each one in the running application, cut the
 steps down to the ones that matter, record them on the ticket with
 screenshots and the environment, and then spend a fixed time trying to fix
-it. [notes/guide/ticket-triage.md](../../notes/guide/ticket-triage.md)
+it. [docs/guide/ticket-triage.md](../../docs/guide/ticket-triage.md)
 explains how it works, why it must run in a disposable container, and what a
 good result looks like.
 

@@ -267,4 +267,4 @@ All in "Add layout_overflow: what sticks out of a panel, and why"
 - `src/quick/quickintegration.cpp` (`clipJson`, `itemNotes`)
 - `src/widgets/widgetsintegration.cpp` (`layoutInfo`)
 - `tests/gui/test_overflow.cpp`
-- `notes/guide/using.md` ("What sticks out?")
+- `docs/guide/using.md` ("What sticks out?")

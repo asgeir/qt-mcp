@@ -211,7 +211,7 @@ deterministic):
   the total, coupons, the toast that brings the bug, then a few unrelated
   commits. Its own CMake project, built against the installed Sonde, so
   every commit really builds;
-- a walkthrough, *The commit that broke Place order*, in `notes/examples/`:
+- a walkthrough, *The commit that broke Place order*, in `docs/examples/`:
   writing the script from the bug report, running it as a test (exit 4,
   then 0 on a fixed build), then
   `git bisect run sonde run --bisect repro.js` finding the toast commit,

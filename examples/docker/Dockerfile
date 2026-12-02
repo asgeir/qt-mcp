@@ -3,7 +3,7 @@
 # It builds Sonde, its tests and the demo applications against the Qt that
 # Debian 13 packages (6.8, Sonde's minimum version), runs the unit tests, and
 # starts the acme-orders demo with the MCP server on a local socket. See
-# notes/guide/containers.md for how to connect an agent to it.
+# docs/guide/containers.md for how to connect an agent to it.
 #
 #   docker build -f examples/docker/Dockerfile -t sonde-dev .
 #   docker run -d --name acme --label sonde.app=acme-orders sonde-dev

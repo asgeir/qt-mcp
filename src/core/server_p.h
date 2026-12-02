@@ -379,7 +379,7 @@ class LocalTransport;
 /// The registries (tools, resources, instructions, server info) belong to the
 /// server's thread. Dispatch reads this snapshot instead, so that it never
 /// needs that thread: today they are the same thread, but with a worker thread
-/// for the transports (notes/design/0015-threaded-transport.md) dispatch must keep
+/// for the transports (docs/design/0015-threaded-transport.md) dispatch must keep
 /// answering tools/list or initialize while the server's thread is busy.
 /// ServerPrivate::publishCatalog() builds a new one after every change.
 struct Catalog
@@ -411,7 +411,7 @@ public:
     Server *q; ///< Public object.
     std::shared_ptr<HomeLink> homeLink; ///< To the server's thread; cleared in ~Server.
 
-    // --- threads (notes/design/0015-threaded-transport.md)
+    // --- threads (docs/design/0015-threaded-transport.md)
     ServerThreading threading = ServerThreading::ServerThread; ///< Chosen by the constructor.
     std::unique_ptr<QThread> ioThread; ///< The worker, in WorkerThread mode once started.
     QObject *ioContext = nullptr; ///< Lives on the worker: the target of ioLink, parent of timers.

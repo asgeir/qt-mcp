@@ -24,19 +24,19 @@ REPO = "https://github.com/asgeir/sonde"
 # Source file -> its path on the site.
 PAGES = {
     "README.md": "index.md",
-    "notes/README.md": "notes/index.md",
+    "docs/README.md": "docs/index.md",
     "CHANGELOG.md": "CHANGELOG.md",
     **{str(p.relative_to(ROOT)): str(p.relative_to(ROOT))
-       for p in sorted([*(ROOT / "notes/guide").glob("*.md"), *(ROOT / "notes/examples").glob("*.md")])},
+       for p in sorted([*(ROOT / "docs/guide").glob("*.md"), *(ROOT / "docs/examples").glob("*.md")])},
 }
 # Directories copied as they are (the pages' images).
-ASSETS = ["notes/images", "notes/examples/images"]
+ASSETS = ["docs/images", "docs/examples/images"]
 # Links to these go to the Doxygen reference instead.
-API = {"notes/api-reference.md": "api/index.html"}
+API = {"docs/api-reference.md": "api/index.html"}
 
 # The site's menu: (title, path on the site).
-NAV = [("Documentation", "notes/index.md"), ("Using Sonde", "notes/guide/using.md"),
-       ("Agent loop", "notes/guide/agent-loop.md"), ("Walkthrough", "notes/examples/invisible-overlay.md"),
+NAV = [("Documentation", "docs/index.md"), ("Using Sonde", "docs/guide/using.md"),
+       ("Agent loop", "docs/guide/agent-loop.md"), ("Walkthrough", "docs/examples/invisible-overlay.md"),
        ("Changelog", "CHANGELOG.md")]
 
 LINK = re.compile(r"(\]\()([^)\s]+)(\))")
@@ -100,6 +100,20 @@ def convert(source, ref):
     return front + "{% raw %}\n" + body + "\n{% endraw %}\n"
 
 
+def redirect(page):
+    """A page that sends a browser on to page (a site path, relative to where the redirect
+    is), with the #fragment it was opened with."""
+    target = pathlib.PurePosixPath(page).with_suffix(".html")
+    return f"""<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Moved</title>
+<link rel="canonical" href="{target}">
+<script>location.replace("{target}" + location.hash);</script>
+<meta http-equiv="refresh" content="0; url={target}">
+<p>This page has moved to <a href="{target}">{target}</a>.</p>
+"""
+
+
 def quote(text):
     """text as a YAML double-quoted string."""
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -137,6 +151,14 @@ def main():
         target = out / dest
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(convert(source, args.ref), encoding="utf-8")
+    # The guides were under notes/ until 1.2 (they are under docs/ now): keep old links working.
+    for dest in PAGES.values():
+        if dest.startswith("docs/"):
+            old = out / ("notes/" + dest[len("docs/"):])
+            old = old.with_suffix(".html")
+            old.parent.mkdir(parents=True, exist_ok=True)
+            depth = len(pathlib.PurePosixPath(dest).parent.parts)
+            old.write_text(redirect("/".join([".."] * depth + [dest])), encoding="utf-8")
     for asset in ASSETS:
         shutil.copytree(ROOT / asset, out / asset)
     # The menu titles: Jekyll takes them from each page's title, so set them to the short ones.

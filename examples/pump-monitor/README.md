@@ -2,7 +2,7 @@
 
 A sensor dashboard with a bug planted on purpose, and a pretend sensor hub
 ([hub.py](hub.py)) that feeds it. It is the application in the walkthrough
-[The alarm that wouldn't clear](../../notes/examples/packet-lag.md).
+[The alarm that wouldn't clear](../../docs/examples/packet-lag.md).
 
 > "The *Pump 2 pressure high* alarm on the monitor sometimes stays red after
 > the pressure is back to normal. It seems worse when the monitor has been
@@ -28,7 +28,7 @@ python3 examples/pump-monitor/hub.py > hub.log &
 
 Then the monitor. The folder has a [.sonde/config.json](.sonde/config.json),
 so `sonde` can build and start it, and restart it after a change
-([agent-loop.md](../../notes/guide/agent-loop.md)):
+([agent-loop.md](../../docs/guide/agent-loop.md)):
 
 ```bash
 cd examples/pump-monitor && ../../build/sonde start && cd ../..

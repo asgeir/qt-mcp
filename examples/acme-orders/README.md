@@ -1,7 +1,7 @@
 # Acme Orders: a bug to find
 
 An order form with a bug planted on purpose. It is the application in the
-walkthrough [The button that stopped working](../../notes/examples/invisible-overlay.md).
+walkthrough [The button that stopped working](../../docs/examples/invisible-overlay.md).
 
 > "Since the coupon feature went in, customers say 'Place order' sometimes
 > does nothing. Clicking does nothing, but Ctrl+Return works."
@@ -36,5 +36,5 @@ export SONDE_URL=http://127.0.0.1:8799/mcp
 build/sonde tools
 ```
 
-[containers.md](../../notes/guide/containers.md) runs the same application
+[containers.md](../../docs/guide/containers.md) runs the same application
 in a container, from [the docker example](../docker/README.md).

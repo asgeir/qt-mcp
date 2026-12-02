@@ -9,7 +9,7 @@
 
 ## Summary
 
-Sonde records its designs as numbered documents in `notes/design/`, in the
+Sonde records its designs as numbered documents in `docs/design/`, in the
 style of RFCs:
 - each one has a permanent number, a status and links to the documents it
   updates or replaces;
@@ -21,7 +21,7 @@ This document says how they work.
 
 ## Why
 
-The guides in `notes/guide/` describe how Sonde works *now*, and they change
+The guides in `docs/guide/` describe how Sonde works *now*, and they change
 with the code. That is right for someone using or changing the library. It
 loses the *why*:
 - the alternatives that were rejected;

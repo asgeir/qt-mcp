@@ -1,4 +1,4 @@
-# Sonde's continuous integration. See notes/design/0024-continuous-integration.md
+# Sonde's continuous integration. See docs/design/0024-continuous-integration.md
 # for what runs where, and why.
 #
 #   test    build, unit tests and the smoke test (also with SONDE_THREADED=1) on

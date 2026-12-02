@@ -663,9 +663,9 @@ int count = 0;  ///< Short description, for members.
 
 Each source file starts with a `/// @file` block saying what the file is for.
 
-The guides in `notes/` are not processed by Doxygen, because it cannot
+The guides in `docs/` are not processed by Doxygen, because it cannot
 resolve their GitHub-style section links. The reference's front page is
-[notes/api-reference.md](../api-reference.md), which avoids Markdown links
+[docs/api-reference.md](../api-reference.md), which avoids Markdown links
 for that reason.
 
 > **Known problem:** Doxygen 1.18.0 occasionally crashes with "Bus error"
@@ -673,7 +673,7 @@ for that reason.
 > bug, not a documentation problem. Run the target again. Real documentation
 > problems are reported as `warning:` or `error:` lines that name a file.
 
-Guides like this one live in `notes/`. If your change affects behaviour a guide
+Guides like this one live in `docs/`. If your change affects behaviour a guide
 describes, update the guide in the same change.
 
 ## Worked example: adding a tool

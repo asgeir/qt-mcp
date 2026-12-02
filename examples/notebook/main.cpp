@@ -1,6 +1,6 @@
 /// @file main.cpp
 /// @brief Notebook: a small note-taking application whose automation interface is done the
-///        way a release build should (notes/guide/release.md, design 0033).
+///        way a release build should (docs/guide/release.md, design 0033).
 ///
 /// - Off by default. Settings > "Let AI assistants use this notebook" turns it on, and the
 ///   choice is remembered; nothing in the environment turns it on.

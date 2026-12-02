@@ -15,7 +15,7 @@ claude mcp add acme -- docker exec -i acme sonde-bridge --wait acme-orders-mcp
 
 Build it from the repository root: it copies the whole checkout in.
 
-[containers.md](../../notes/guide/containers.md) explains the rest. It covers
+[containers.md](../../docs/guide/containers.md) explains the rest. It covers
 why the local socket works through `docker exec` and how to use your own
 application's image instead. It also covers screenshots without a display,
 and finding the container by its label.

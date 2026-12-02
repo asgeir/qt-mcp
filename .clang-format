@@ -1,7 +1,7 @@
 # The Qt project's C++ style: the settings of _clang-format in the qt5
 # repository (https://code.qt.io/cgit/qt/qt5.git/tree/_clang-format).
 # Format with `mise run format` (or `python3 tools/check.py format`); the pre-commit hook
-# checks staged files (see notes/guide/developing.md).
+# checks staged files (see docs/guide/developing.md).
 ---
 Language: Cpp
 BasedOnStyle: WebKit

@@ -1,14 +1,14 @@
 # Changelog
 
 What changed in each release of Sonde (called QtMcp before 0.5). The design
-documents in [notes/design/](notes/design/README.md) say why.
+documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
 ### Added
 
 - **Repro scripts: `sonde run`** (design
-  [0035](notes/design/0035-repro-scripts.md), phase 1). A bug report as a
+  [0035](docs/design/0035-repro-scripts.md), phase 1). A bug report as a
   script that checks itself: JavaScript, in which each tool is a function
   taking its arguments as an object and returning its result, and
   `check()` fails the script with exit status 4 when a wait's condition
@@ -17,7 +17,7 @@ documents in [notes/design/](notes/design/README.md) say why.
   `git bisect run sonde run --bisect repro.js` finds the commit that broke
   something. QuickJS (quickjs-ng) is built into `sonde`, fetched and pinned
   unless an installed one is found; `SONDE_BUILD_SCRIPTING=OFF` leaves it
-  out. [using.md](notes/guide/using.md#repro-scripts-sonde-run) has the
+  out. [using.md](docs/guide/using.md#repro-scripts-sonde-run) has the
   details.
 - **`sonde types`** writes TypeScript declarations of the running
   application's tools and the script helpers, so an editor completes and
@@ -26,7 +26,7 @@ documents in [notes/design/](notes/design/README.md) say why.
   `state_wait`'s has.
 - **The example [repro-scripts](examples/repro-scripts/)** and the
   walkthrough [The commit that broke Place
-  order](notes/examples/commit-that-broke.md): a repro script for
+  order](docs/examples/commit-that-broke.md): a repro script for
   acme-orders' bug, and `git bisect run` finding the commit, in a throwaway
   history. No agent.
 
@@ -51,14 +51,14 @@ interface may change between minor versions: change
 ### Added
 
 - **Where the main thread was stuck** (design
-  [0016](notes/design/0016-main-thread-stack-samples.md), phase 1). While the
+  [0016](docs/design/0016-main-thread-stack-samples.md), phase 1). While the
   server listens, a `stalls` event carries samples of the main thread's call
   stack, taken during the stall: once the threshold has passed, then once a
   second, up to 10. Identical samples are folded, so "stuck here" and "busy
   there" read differently. Frames are named only where the name can't be
   wrong, otherwise given as module and offset; the event's JSON has every
   frame and each module's build ID. It works in both threading modes, on
-  Linux, macOS and x64 Windows. [using.md](notes/guide/using.md#where-the-main-thread-was-stack-samples)
+  Linux, macOS and x64 Windows. [using.md](docs/guide/using.md#where-the-main-thread-was-stack-samples)
   explains it, and what it costs on Linux.
 - **`app_stall_arm`:** before an action you expect to freeze the
   application, samples the next stall closely: from 100 ms, every 100 ms, up
@@ -71,13 +71,13 @@ interface may change between minor versions: change
 - **`Server::setStackSampling()`** and `StackSampling` let an application
   turn samples off; `SONDE_STACK_SAMPLES=off` lets the user.
   `SONDE_STACK_SAMPLES_SIGNAL` chooses the signal used on Linux.
-- **Instruments** (design [0034](notes/design/0034-instruments.md)): four
+- **Instruments** (design [0034](docs/design/0034-instruments.md)): four
   windows that come with Sonde, opened with `ui_open {"template": ...}`:
   `strip-chart` (values over time), `timeline` (events on lanes, starting
   with the recent past), `inspector` (every property of an object, flashing
   on change) and `model-table` (a model, live). They are compiled into
   `Sonde::Quick`, so every project has them, and need no trust.
-  [using.md](notes/guide/using.md#instruments-windows-that-come-with-sonde)
+  [using.md](docs/guide/using.md#instruments-windows-that-come-with-sonde)
   shows them.
 - **Settings for templates:** `param:` lines in a template's header, and
   `ui_open`'s `params`. Each window's `sonde` object has `params`,
@@ -92,14 +92,14 @@ interface may change between minor versions: change
   debug build runs.
 
 - **Man pages and shell completions** (design
-  [0036](notes/design/0036-man-pages-and-completions.md)). The package
+  [0036](docs/design/0036-man-pages-and-completions.md)). The package
   installs `man sonde` and `man sonde-bridge`, and completions for bash and
   zsh: commands, options, files, the running application's tool names,
   templates to trust, and containers for `sonde bridge --docker`. Each waits
   at most a second for what it asks. `sonde completion bash|zsh` prints the
   script, for a `sonde` that isn't installed. `SONDE_INSTALL_SHELL_FILES=OFF`
   leaves them out. None on Windows or when cross-compiling.
-  [using.md](notes/guide/using.md#trying-it-by-hand) says how to use them
+  [using.md](docs/guide/using.md#trying-it-by-hand) says how to use them
   from a custom prefix.
 
 ### Changed
@@ -129,7 +129,7 @@ interface may change between minor versions: change
 ### Documentation
 
 - **"Source first, or the running application?"** in
-  [using.md](notes/guide/using.md#source-first-or-the-running-application):
+  [using.md](docs/guide/using.md#source-first-or-the-running-application):
   which bugs Sonde helps with and which it doesn't, what it costs, and how to
   behave on a developer's own running copy. The agent-instructions template
   has a short version, so an agent set up from it knows when to use Sonde.
@@ -138,9 +138,9 @@ interface may change between minor versions: change
 
 0.9.0 without the one deprecated name it kept for old code, so that 1.0
 starts with nothing deprecated (design
-[0031](notes/design/0031-public-api-for-1-0.md)). From 1.0 on, code that
+[0031](docs/design/0031-public-api-for-1-0.md)). From 1.0 on, code that
 builds with one 1.x release builds with every later one; what else stays the
-same is in [Stability](notes/guide/using.md#stability).
+same is in [Stability](docs/guide/using.md#stability).
 
 ### Upgrading from 0.9
 
@@ -162,11 +162,11 @@ The package finds only the minor version asked for, so change
 ## 0.9.0 (2026-12-02)
 
 The C++ API as 1.0 will have it (design
-[0031](notes/design/0031-public-api-for-1-0.md)). Code that uses Sonde beyond
+[0031](docs/design/0031-public-api-for-1-0.md)). Code that uses Sonde beyond
 `Server`, the tool installers and `ToolResult` needs changes: the table says
 what each was and is. 1.0 follows straight after, without the one name 0.9
 keeps for old code (`ServerThreading::GuiThread`). From 1.0 on, the API stays
-source compatible within a major version ([Stability](notes/guide/using.md#stability)).
+source compatible within a major version ([Stability](docs/guide/using.md#stability)).
 
 ### Upgrading from 0.8
 
@@ -203,9 +203,9 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
   `std::expected` interface code is likely to use, so that code written for
   them also compiles with `std::expected`.
 - **Stability:** what 1.x will keep the same, in
-  [using.md](notes/guide/using.md#stability).
+  [using.md](docs/guide/using.md#stability).
 - **Approving clients** (design
-  [0033](notes/design/0033-approving-clients.md)):
+  [0033](docs/design/0033-approving-clients.md)):
   `Server::setSessionApproval()` asks the application before each new client
   gets in, with what the client says it is and, on the local socket, which
   process it runs in (`SessionPeer`, with its parent, for a client behind
@@ -214,7 +214,7 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
 - **`Server::sessions()` and `endSession()`:** the connected clients, and a
   way to disconnect one.
 - **[examples/notebook/](examples/notebook/):** an automation interface done
-  the way [release.md](notes/guide/release.md) says a release build should,
+  the way [release.md](docs/guide/release.md) says a release build should,
   with its tests: `Sonde::Core` only, off by default, visible while on, asking
   before a client gets in, and confirming deletions.
 
@@ -249,7 +249,7 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
   the ticket with screenshots, and then spends a fixed time trying to fix it.
   It runs in a disposable container, with a stand-in tracker and a small
   application with three planted bugs.
-  [ticket-triage.md](notes/guide/ticket-triage.md) explains how it works, and
+  [ticket-triage.md](docs/guide/ticket-triage.md) explains how it works, and
   why it must run in a container. CI checks everything but the agent itself,
   which needs an API key: the tracker, the application's tests, and that each
   bug still reproduces.
@@ -257,7 +257,7 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
 ### Changed
 
 - **`sonde` is now a compiled program,** built with Sonde from QtCore and
-  QtNetwork (design [0030](notes/design/0030-sonde-command-in-cpp.md)). It
+  QtNetwork (design [0030](docs/design/0030-sonde-command-in-cpp.md)). It
   shares the library's code for instance keys, paths and the trust file, so
   the two can't disagree. Its commands, options, files and output are the
   same.
@@ -302,7 +302,7 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
   release, for that release.
 - **One list of every environment variable** Sonde reads, in the application,
   in the tools, and for developing Sonde:
-  [Environment variables](notes/guide/using.md#environment-variables).
+  [Environment variables](docs/guide/using.md#environment-variables).
 - **`sonde` on Windows accepts a `run` program without `.exe`**, so one
   `.sonde/config.json` serves every platform.
 
@@ -344,7 +344,7 @@ source compatible within a major version ([Stability](notes/guide/using.md#stabi
 
 ### Added
 
-- **The chaos test** ([0029](notes/design/0029-randomised-tests.md)), which
+- **The chaos test** ([0029](docs/design/0029-randomised-tests.md)), which
   found both: random changes to a running application while random tool
   calls, cancellations and disconnections hit its server, checked after every
   step. It runs only in a disposable, locked-down container, on every CI run,
@@ -408,12 +408,12 @@ variables you set. Then run the application once and read the notes it prints.
 
 ### Added
 
-- **Installing as a CMake package** ([0025](notes/design/0025-installing-as-a-package.md)):
+- **Installing as a CMake package** ([0025](docs/design/0025-installing-as-a-package.md)):
   `cmake --install` installs the libraries, headers, package files,
   `sonde-bridge`, `sonde` and the files they read, and an application uses
   `find_package(Sonde 0.5 REQUIRED COMPONENTS Widgets)`. Static and shared,
   Debug and Release (side by side on Windows), relocatable.
-- **The `sonde` command** ([0028](notes/design/0028-one-command-and-one-directory.md)):
+- **The `sonde` command** ([0028](docs/design/0028-one-command-and-one-directory.md)):
   everything `qtmcp-run`, `mcpcall.py` and `qtmcp-docker-bridge` did, as
   subcommands; `sonde TOOL` calls a tool; `sonde migrate`; `sonde --version`;
   `sonde-NAME` from `PATH` for commands it doesn't know.
@@ -421,14 +421,14 @@ variables you set. Then run the application once and read the notes it prints.
   machine-specific files.
 - **Continuous integration** on Linux (Qt 6.8, GCC), macOS (Qt 6.12) and
   Windows (Qt 6.8, MSVC), with lint, the Docker test, and an application
-  built against each install ([0024](notes/design/0024-continuous-integration.md)).
+  built against each install ([0024](docs/design/0024-continuous-integration.md)).
 - **`app_info`** reports `toolCatalogue` (2), `sondeVersion`, and `notes`
   for old names in use.
 
 ### Changed
 
 - **Tool names are `<group>_<verb>`,** in twelve groups that match the install
-  functions ([0027](notes/design/0027-tool-names-and-token-cost.md)).
+  functions ([0027](docs/design/0027-tool-names-and-token-cost.md)).
 - **The tool list costs 20% fewer tokens** (about 9,700 to 7,750 per
   session): ideas the tools share are explained once, in the server's
   instructions, and every description is shorter. A unit test keeps the list
@@ -463,17 +463,17 @@ variables you set. Then run the application once and read the notes it prints.
 
 - A library of QML templates for `ui_open_qml`, in the project and the user's
   configuration directory, opened by name once the user trusts their files
-  ([0023](notes/design/0023-qml-template-library.md)).
+  ([0023](docs/design/0023-qml-template-library.md)).
 - `signal_trace`: every signal a subtree emits while you act, without naming
-  them first ([0021](notes/design/0021-signal-traces.md)).
+  them first ([0021](docs/design/0021-signal-traces.md)).
 - `qml_binding`: which properties are bound now, to find a binding an
-  assignment broke ([0022](notes/design/0022-qml-binding-inspection.md)).
+  assignment broke ([0022](docs/design/0022-qml-binding-inspection.md)).
 
 ## 0.3.0 (2026-11-30)
 
 - Input tools wait for scrolling views to stop before replying, and
   `screenshot` names the popups it can't show
-  ([0020](notes/design/0020-scrolling-views-and-popup-windows.md)).
+  ([0020](docs/design/0020-scrolling-views-and-popup-windows.md)).
 
 ## 0.2.1 (2026-11-30)
 
@@ -484,7 +484,7 @@ variables you set. Then run the application once and read the notes it prints.
 
 - `{instance}` ports avoid clashes between checkouts, and two key mismatches
   between the application and `qtmcp-run` are fixed
-  ([0019](notes/design/0019-avoiding-port-clashes.md)).
+  ([0019](docs/design/0019-avoiding-port-clashes.md)).
 
 ## 0.1.0 (2026-11-30)
 
