@@ -296,8 +296,9 @@ The draft asked these questions before there was a design:
 
 ### What the spike found
 
-"Add a spike for design 0016: sampling the main thread's stack" (2026-12-02),
-on the branch `spike-0016`, is a small Qt program that blocks its main thread
+"Add a spike for design 0016: sampling the main thread's stack" (2026-12-02,
+commit f7504ae, on a branch `spike-0016` deleted once this design was
+accepted; what it found is all below) is a small Qt program that blocks its main thread
 in four ways: spinning in its own code, waiting for a `QMutex` inside Qt,
 in `QThread::msleep()`, and in a raw `poll()`. Another thread samples the
 main thread's stack with each platform's method. A stress mode samples every
