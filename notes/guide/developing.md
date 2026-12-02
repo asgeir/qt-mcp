@@ -196,6 +196,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
 | `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
+| `SONDE_BUILD_SCRIPTING` | ON | Build `sonde run`, with QuickJS: an installed `qjs` package if there is one, otherwise a pinned release, fetched (offline: set `FETCHCONTENT_SOURCE_DIR_QJS` to an unpacked copy) |
 | `SONDE_INSTALL_SHELL_FILES` | ON | Install the man pages and the bash and zsh completions (written at build time; never on Windows or when cross-compiling) |
 | `SONDE_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
 | `BUILD_SHARED_LIBS` | OFF | Build shared instead of static libraries |
@@ -792,14 +793,19 @@ Releases are made from `master`, once its CI is green:
    an example has been added or has grown, ask whether it belongs there,
    and what it would replace. Check that every folder in `examples/` has a
    README, and a row in [examples/README.md](../../examples/README.md).
-3. **Make the release commit**, "Release X.Y.Z", with:
+3. **Check the fetched dependencies:** a newer QuickJS release
+   ([quickjs-ng](https://github.com/quickjs-ng/quickjs/releases)) than the
+   one pinned in `cmake/SondeQuickJS.cmake`, and its changelog for security
+   fixes. Dependabot doesn't watch FetchContent. Update the URL and hash in
+   a change of their own, before the release commit.
+4. **Make the release commit**, "Release X.Y.Z", with:
    - the version in the top-level `CMakeLists.txt`;
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
    - the versions in the README's and [using.md](using.md)'s
      `find_package(Sonde X.Y ...)` and `GIT_TAG vX.Y.Z` lines.
-4. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
+5. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
    tag together.
-5. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
+6. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
    Use the changelog section as the notes, with its links made absolute to
    the tag (`https://github.com/asgeir/sonde/blob/vX.Y.Z/...`). Publishing
    puts the documentation of that version on the website.

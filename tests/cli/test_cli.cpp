@@ -9,6 +9,7 @@
 #include "describe.h"
 #include "endpoints.h"
 #include "manpage.h"
+#include "types.h"
 #include "instance_p.h"
 #include "migrate.h"
 #include "processes.h"
@@ -621,4 +622,41 @@ TEST(Catalogue, OnlyBashAndZshHaveScripts)
 {
     EXPECT_FALSE(Sonde::Cli::completionScript(QStringLiteral("fish")));
     EXPECT_FALSE(Sonde::Cli::manPage(QStringLiteral("other")));
+}
+
+// --- sonde types (design 0035) -------------------------------------------------------------
+
+TEST(ScriptTypes, DeclaresEachToolFromItsSchema)
+{
+    const QJsonArray tools = QJsonDocument::fromJson(R"([
+        {"name": "input_click", "description": "Click.\nTwo lines, and a */ inside.",
+         "inputSchema": {"type": "object", "required": ["object"], "properties": {
+            "object": {"type": "string", "description": "Object spec."},
+            "count": {"type": "integer"},
+            "button": {"type": "string", "enum": ["left", "right"]},
+            "modifiers": {"type": "array", "items": {"type": "string", "enum": ["shift", "ctrl"]}},
+            "parent": {"type": "array", "items": {"type": "integer"}},
+            "params": {"type": "object"},
+            "value": {}}}},
+        {"name": "app_info", "description": "Info.", "inputSchema": {"type": "object"}}
+    ])")
+                                     .array();
+    const QString d = Sonde::Cli::scriptDeclarations(tools);
+    EXPECT_TRUE(d.contains(QStringLiteral("interface InputClickArgs {\n")));
+    EXPECT_TRUE(d.contains(QStringLiteral("    /** Object spec. */\n    object: string;\n")));
+    EXPECT_TRUE(d.contains(QStringLiteral("    count?: number;\n")));
+    EXPECT_TRUE(d.contains(QStringLiteral("    button?: \"left\" | \"right\";\n")));
+    EXPECT_TRUE(d.contains(QStringLiteral("    modifiers?: (\"shift\" | \"ctrl\")[];\n")));
+    EXPECT_TRUE(d.contains(QStringLiteral("    parent?: number[];\n")));
+    EXPECT_TRUE(d.contains(QStringLiteral("    params?: { [key: string]: unknown };\n")));
+    EXPECT_TRUE(d.contains(QStringLiteral("    value?: unknown;\n")));
+    // A required argument makes the argument object required.
+    EXPECT_TRUE(d.contains(
+            QStringLiteral("declare function input_click(args: InputClickArgs): SondeResult;")));
+    EXPECT_TRUE(d.contains(
+            QStringLiteral("declare function app_info(args?: AppInfoArgs): SondeResult;")));
+    EXPECT_TRUE(
+            d.contains(QStringLiteral("/**\n * Click.\n * Two lines, and a *\\/ inside.\n */\n")));
+    EXPECT_TRUE(d.contains(
+            QStringLiteral("declare function check<T>(value: T, message?: string): T;")));
 }

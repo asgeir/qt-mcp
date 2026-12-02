@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Acme Developer <dev@acme.example>
+Date: Mon, 9 Mar 2026 11:05:00 +0000
+Subject: [PATCH 3/7] Add coupons: SAVE10 takes 10% off
+
+---
+ main.cpp | 31 ++++++++++++++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/main.cpp b/main.cpp
+index de305f6..32d73c2 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -8,7 +8,9 @@
+ #include <QtGui/QShortcut>
+ #include <QtWidgets/QApplication>
+ #include <QtWidgets/QFormLayout>
++#include <QtWidgets/QHBoxLayout>
+ #include <QtWidgets/QLabel>
++#include <QtWidgets/QLineEdit>
+ #include <QtWidgets/QMainWindow>
+ #include <QtWidgets/QPushButton>
+ #include <QtWidgets/QSpinBox>
+@@ -33,6 +35,16 @@ public:
+         m_quantity->setRange(1, 99);
+         form->addRow(QStringLiteral("Quantity:"), m_quantity);
+ 
++        m_coupon = new QLineEdit;
++        m_coupon->setObjectName(QStringLiteral("couponEdit"));
++        m_coupon->setPlaceholderText(QStringLiteral("Coupon code"));
++        auto *apply = new QPushButton(QStringLiteral("Apply"));
++        apply->setObjectName(QStringLiteral("applyCoupon"));
++        auto *couponRow = new QHBoxLayout;
++        couponRow->addWidget(m_coupon);
++        couponRow->addWidget(apply);
++        form->addRow(QStringLiteral("Coupon:"), couponRow);
++
+         m_total = new QLabel;
+         m_total->setObjectName(QStringLiteral("totalLabel"));
+         form->addRow(QStringLiteral("Total:"), m_total);
+@@ -48,6 +60,7 @@ public:
+         setCentralWidget(central);
+ 
+         connect(m_quantity, &QSpinBox::valueChanged, this, &OrderWindow::updateTotal);
++        connect(apply, &QPushButton::clicked, this, &OrderWindow::applyCoupon);
+         connect(m_placeOrder, &QPushButton::clicked, this, &OrderWindow::placeOrder);
+         auto *shortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Return")), this);
+         connect(shortcut, &QShortcut::activated, this, &OrderWindow::placeOrder);
+@@ -59,10 +72,24 @@ public:
+ private:
+     void updateTotal()
+     {
+-        const double total = m_quantity->value() * 12.50;
++        const double total = m_quantity->value() * 12.50 * (1.0 - m_discount);
+         m_total->setText(QStringLiteral("$%1").arg(total, 0, 'f', 2));
+     }
+ 
++    void applyCoupon()
++    {
++        const QString code = m_coupon->text().trimmed().toUpper();
++        if (code != QLatin1StringView("SAVE10")) {
++            qCWarning(lcOrder) << "Rejected coupon" << code;
++            statusBar()->showMessage(QStringLiteral("Unknown coupon"));
++            return;
++        }
++        m_discount = 0.10;
++        updateTotal();
++        qCInfo(lcOrder) << "Coupon applied:" << code;
++        statusBar()->showMessage(QStringLiteral("Coupon %1 applied").arg(code));
++    }
++
+     void placeOrder()
+     {
+         qCInfo(lcOrder) << "Order placed: quantity" << m_quantity->value() << "total"
+@@ -71,8 +98,10 @@ private:
+     }
+ 
+     QSpinBox *m_quantity = nullptr;
++    QLineEdit *m_coupon = nullptr;
+     QLabel *m_total = nullptr;
+     QPushButton *m_placeOrder = nullptr;
++    double m_discount = 0.0;
+ };
+ 
+ int main(int argc, char **argv)

@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Acme Developer <dev@acme.example>
+Date: Thu, 12 Mar 2026 16:22:00 +0000
+Subject: [PATCH 4/7] Confirm an applied coupon with a message over the form
+
+---
+ main.cpp | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/main.cpp b/main.cpp
+index 32d73c2..fd4ef71 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -5,6 +5,7 @@
+ #include <sonde/widgetsintegration.h>
+ 
+ #include <QtCore/QLoggingCategory>
++#include <QtCore/QTimer>
+ #include <QtGui/QShortcut>
+ #include <QtWidgets/QApplication>
+ #include <QtWidgets/QFormLayout>
+@@ -59,6 +60,13 @@ public:
+         layout->addWidget(m_placeOrder);
+         setCentralWidget(central);
+ 
++        // A confirmation that floats over the form for a moment.
++        m_toast = new QLabel(central);
++        m_toast->setObjectName(QStringLiteral("toast"));
++        m_toast->setAlignment(Qt::AlignCenter);
++        m_toast->setStyleSheet(QStringLiteral("color: #1b5e20; font-weight: bold; background: transparent;"));
++        m_toast->hide();
++
+         connect(m_quantity, &QSpinBox::valueChanged, this, &OrderWindow::updateTotal);
+         connect(apply, &QPushButton::clicked, this, &OrderWindow::applyCoupon);
+         connect(m_placeOrder, &QPushButton::clicked, this, &OrderWindow::placeOrder);
+@@ -87,7 +95,12 @@ private:
+         m_discount = 0.10;
+         updateTotal();
+         qCInfo(lcOrder) << "Coupon applied:" << code;
+-        statusBar()->showMessage(QStringLiteral("Coupon %1 applied").arg(code));
++
++        m_toast->setText(QStringLiteral("Coupon %1 applied!").arg(code));
++        m_toast->setGeometry(m_placeOrder->geometry().adjusted(-8, -8, 8, 8));
++        m_toast->raise();
++        m_toast->show();
++        QTimer::singleShot(1500, m_toast, [this] { m_toast->clear(); });
+     }
+ 
+     void placeOrder()
+@@ -101,6 +114,7 @@ private:
+     QLineEdit *m_coupon = nullptr;
+     QLabel *m_total = nullptr;
+     QPushButton *m_placeOrder = nullptr;
++    QLabel *m_toast = nullptr;
+     double m_discount = 0.0;
+ };
+ 

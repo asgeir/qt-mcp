@@ -15,6 +15,11 @@
 #include "run.h"
 #include "symbolize.h"
 #include "trustcommand.h"
+#include "types.h"
+
+#ifdef SONDE_SCRIPTING
+#  include "script.h"
+#endif
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QProcess>
@@ -129,6 +134,12 @@ int run(QStringList args)
         if (!page)
             fail(QStringLiteral("usage: sonde __man sonde|sonde-bridge"));
         write(*page);
+#ifdef SONDE_SCRIPTING
+    } else if (command == QLatin1StringView("run")) {
+        runScriptCommand(options, rest);
+#endif
+    } else if (command == QLatin1StringView("types")) {
+        typesCommand(options, rest);
     } else if (command == QLatin1StringView("completion")) {
         completionCommand(rest);
     } else if (command == QLatin1StringView("__complete")) {

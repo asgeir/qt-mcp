@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Acme Developer <dev@acme.example>
+Date: Mon, 23 Mar 2026 09:30:00 +0000
+Subject: [PATCH 7/7] Show the total in bold
+
+---
+ main.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/main.cpp b/main.cpp
+index f33c65d..a88e786 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -48,6 +48,7 @@ public:
+ 
+         m_total = new QLabel;
+         m_total->setObjectName(QStringLiteral("totalLabel"));
++        m_total->setStyleSheet(QStringLiteral("font-weight: bold;"));
+         form->addRow(QStringLiteral("Total:"), m_total);
+ 
+         m_placeOrder = new QPushButton(QStringLiteral("Place order"));

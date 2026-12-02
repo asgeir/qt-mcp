@@ -11,6 +11,7 @@ import tempfile
 import time
 
 from mcptest import EXE, ROOT, check, line_reader, local_listening, same_path, wait_for_port
+from smoke.scripts import check_scripts
 from smoke.common import BRIDGE, BUILD, DEMO, LOCAL, PORT, config_file, expect_sonde, program, tool_args
 
 KEY = r"[a-z]+-[a-z]+-[a-z]+"  # an instance key
@@ -160,6 +161,7 @@ def check_tool_commands(work, env, local, port):
                  and all(c in t for c in ("sonde restart", "sonde bridge --docker", "sonde trust --all",
                                           "sonde migrate", "--config PATH", "Another NAME runs sonde-NAME")))
     check_shell_files(work, env)
+    check_scripts(work, env)
     expect_sonde(work, env, "endpoint", what="endpoint, of a fixed name and port",
                  out=re.compile(rf"instance: {KEY}\nlocal: {re.escape(local)}\nurl: {re.escape(url)}\n"))
     check_endpoint_file(work, "of a fixed name and port", instance=re.compile(KEY), executable=program(DEMO),

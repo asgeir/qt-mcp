@@ -69,38 +69,66 @@ QString freeImagePath(const QString &ext)
     }
 }
 
-/// @brief Prints the content of tool result @p result: text as it is, images saved to
-///        files (the first one to @p image, if given, else each to a new name), with the
-///        time each was saved, so an image read later can be told from an older one.
-///        Exits with 1 if it is an error.
-void printResult(const QJsonObject &result, const QString &image)
+} // namespace
+
+ToolOutput saveToolOutput(const QJsonObject &result, const QString &image)
 {
-    int images = 0;
+    ToolOutput out;
+    QStringList texts;
     for (const auto &v : result.value(QStringLiteral("content")).toArray()) {
         const QJsonObject block = v.toObject();
         const QString type = block.value(QStringLiteral("type")).toString();
         if (type == QLatin1StringView("text")) {
-            print(block.value(QStringLiteral("text")).toString());
+            const QString text = block.value(QStringLiteral("text")).toString();
+            out.lines << text;
+            texts << text;
         } else if (type == QLatin1StringView("image")) {
-            ++images;
             const QString ext = block.value(QStringLiteral("mimeType")).toString()
                             == QLatin1StringView("image/jpeg")
                     ? QStringLiteral("jpg")
                     : QStringLiteral("png");
-            const QString path = !image.isEmpty() && images == 1 ? image : freeImagePath(ext);
+            const QString path =
+                    !image.isEmpty() && out.images.isEmpty() ? image : freeImagePath(ext);
             QFile f(path);
             if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
                 fail(QStringLiteral("cannot write %1: %2").arg(path, f.errorString()), 1);
             }
             f.write(QByteArray::fromBase64(
                     block.value(QStringLiteral("data")).toString().toLatin1()));
-            print(QStringLiteral("[image saved to %1 at %2]")
-                          .arg(path,
-                               QTime::currentTime().toString(QStringLiteral("HH:mm:ss.zzz"))));
+            out.images << path;
+            out.lines << QStringLiteral("[image saved to %1 at %2]")
+                                 .arg(path,
+                                      QTime::currentTime().toString(
+                                              QStringLiteral("HH:mm:ss.zzz")));
         }
     }
+    out.text = texts.join(u'\n');
+    return out;
+}
+
+bool notMet(const QJsonObject &result)
+{
+    const QJsonValue met = result.value(QStringLiteral("structuredContent"))
+                                   .toObject()
+                                   .value(QStringLiteral("met"));
+    return met.isBool() && !met.toBool();
+}
+
+namespace {
+
+/// @brief Prints the content of tool result @p result: text as it is, images saved to
+///        files (the first one to @p image, if given, else each to a new name), with the
+///        time each was saved, so an image read later can be told from an older one.
+///        Exits with 1 if it is an error, and with 4 if it says a condition was not met
+///        (design 0035).
+void printResult(const QJsonObject &result, const QString &image)
+{
+    for (const QString &line : saveToolOutput(result, image).lines)
+        print(line);
     if (result.value(QStringLiteral("isError")).toBool())
         exitWith(1);
+    if (notMet(result))
+        exitWith(4);
 }
 
 /// @brief `sonde describe`: each named tool (or every tool) in full.

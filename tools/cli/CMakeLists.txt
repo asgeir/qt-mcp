@@ -39,12 +39,22 @@ add_library(sonde_cli STATIC
     symbolize.cpp
     trustcommand.h
     trustcommand.cpp
+    types.h
+    types.cpp
 )
 target_include_directories(sonde_cli
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(sonde_cli PUBLIC Qt6::Core Qt6::Network Sonde::Core sonde_bridge_core)
 target_compile_definitions(sonde_cli PRIVATE SONDE_VERSION_STRING="${PROJECT_VERSION}")
+
+# `sonde run`: repro scripts in QuickJS (design 0035).
+if(SONDE_BUILD_SCRIPTING)
+    include(${PROJECT_SOURCE_DIR}/cmake/SondeQuickJS.cmake)
+    target_sources(sonde_cli PRIVATE script.h script.cpp)
+    target_link_libraries(sonde_cli PRIVATE qjs)
+    target_compile_definitions(sonde_cli PUBLIC SONDE_SCRIPTING=1)
+endif()
 
 # Named sonde-cli, so it can't clash with an application's own sonde target; the program is
 # sonde, at the top of the build directory, where templates find it (design 0030).

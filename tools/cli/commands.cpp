@@ -275,12 +275,54 @@ void addOtherCommands(QList<CommandDoc> &list)
           { } });
 }
 
+/// @brief The commands for repro scripts (design 0035), appended to @p list.
+void addScriptCommands(QList<CommandDoc> &list)
+{
+    const QString scripts = QStringLiteral("Repro scripts (design 0035)");
+    [[maybe_unused]] ArgumentSpec run = bare(QStringLiteral("run"));
+    run.flags.append({ QStringLiteral("--bisect"),
+                       QStringLiteral("exit as git bisect run expects: 0, 1 if a check failed, 125 "
+                                      "for anything else") });
+    run.positional = QStringLiteral("script");
+    run.positionalHelp = QStringLiteral("the script ('-': standard input), then its own arguments");
+    const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
+#ifdef SONDE_SCRIPTING
+    add({ QStringLiteral("run"),
+          scripts,
+          { { QStringLiteral("run [--bisect] SCRIPT [ARG ...]"),
+              QStringLiteral("run a JavaScript repro script against the application") } },
+          run,
+          Completion::Path,
+          { },
+          { },
+          QStringLiteral("Each tool is a function of the same name, taking its arguments as an "
+                         "object and returning its result; check(result) fails the script if "
+                         "result.met is false. Helpers: check, log, sleep, args, start, restart, "
+                         "stop. Exits with 0 when the script finishes, 1 if it threw, 2 if a "
+                         "build failed, 4 if a check failed. "
+                         "git bisect run sonde run --bisect repro.js finds the commit that broke "
+                         "something.") });
+#endif
+    const ArgumentSpec types = bare(QStringLiteral("types"));
+    add({ QStringLiteral("types"),
+          scripts,
+          { { QStringLiteral("types"),
+              QStringLiteral("TypeScript declarations of the tools and helpers, for an editor") } },
+          types,
+          Completion::None,
+          { },
+          { },
+          QStringLiteral("Save them next to the scripts as sonde.d.ts: an editor with a "
+                         "TypeScript service then completes and checks a plain .js script.") });
+}
+
 /// @brief The catalogue's commands.
 QList<CommandDoc> buildCommands()
 {
     QList<CommandDoc> list;
     addRunCommands(list);
     addToolCommands(list);
+    addScriptCommands(list);
     addOtherCommands(list);
     return list;
 }

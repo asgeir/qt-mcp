@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Acme Developer <dev@acme.example>
+Date: Mon, 2 Mar 2026 09:14:00 +0000
+Subject: [PATCH 1/7] Order form: quantity, total and Place order
+
+---
+ .gitignore         |  1 +
+ .sonde/.gitignore  |  3 ++
+ .sonde/config.json |  7 ++++
+ CMakeLists.txt     | 12 +++++++
+ main.cpp           | 88 ++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 111 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100644 .sonde/.gitignore
+ create mode 100644 .sonde/config.json
+ create mode 100644 CMakeLists.txt
+ create mode 100644 main.cpp
+
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..567609b
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1 @@
++build/
+diff --git a/.sonde/.gitignore b/.sonde/.gitignore
+new file mode 100644
+index 0000000..c25abce
+--- /dev/null
++++ b/.sonde/.gitignore
+@@ -0,0 +1,3 @@
++# Written by sonde (design 0028): this machine's files.
++local.json
++state/
+diff --git a/.sonde/config.json b/.sonde/config.json
+new file mode 100644
+index 0000000..09d57b3
+--- /dev/null
++++ b/.sonde/config.json
+@@ -0,0 +1,7 @@
++{
++  "build": ["sh", "-c", "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug >/dev/null && cmake --build build"],
++  "run": ["build/acme-orders"],
++  "env": {"QT_QPA_PLATFORM": "offscreen"},
++  "local": "acme-orders-{instance}",
++  "http": "{instance}"
++}
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+new file mode 100644
+index 0000000..a990175
+--- /dev/null
++++ b/CMakeLists.txt
+@@ -0,0 +1,12 @@
++cmake_minimum_required(VERSION 3.24)
++project(AcmeOrders LANGUAGES CXX)
++
++set(CMAKE_CXX_STANDARD 17)
++set(CMAKE_CXX_STANDARD_REQUIRED ON)
++find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
++find_package(Sonde REQUIRED COMPONENTS Widgets)
++qt_standard_project_setup()
++
++qt_add_executable(acme-orders main.cpp)
++target_link_libraries(acme-orders PRIVATE Qt6::Widgets Sonde::Widgets)
++set_target_properties(acme-orders PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+diff --git a/main.cpp b/main.cpp
+new file mode 100644
+index 0000000..a3e522b
+--- /dev/null
++++ b/main.cpp
+@@ -0,0 +1,88 @@
++// Acme Orders: an order form.
++
++#include <sonde/guitools.h>
++#include <sonde/server.h>
++#include <sonde/widgetsintegration.h>
++
++#include <QtCore/QLoggingCategory>
++#include <QtWidgets/QApplication>
++#include <QtWidgets/QFormLayout>
++#include <QtWidgets/QLabel>
++#include <QtWidgets/QMainWindow>
++#include <QtWidgets/QPushButton>
++#include <QtWidgets/QSpinBox>
++#include <QtWidgets/QStatusBar>
++#include <QtWidgets/QVBoxLayout>
++
++Q_LOGGING_CATEGORY(lcOrder, "acme.order")
++
++class OrderWindow : public QMainWindow
++{
++public:
++    OrderWindow()
++    {
++        setObjectName(QStringLiteral("orderWindow"));
++        setWindowTitle(QStringLiteral("Acme Orders"));
++
++        auto *central = new QWidget;
++        auto *form = new QFormLayout;
++
++        m_quantity = new QSpinBox;
++        m_quantity->setObjectName(QStringLiteral("quantity"));
++        m_quantity->setRange(1, 99);
++        form->addRow(QStringLiteral("Quantity:"), m_quantity);
++
++        m_total = new QLabel;
++        m_total->setObjectName(QStringLiteral("totalLabel"));
++        form->addRow(QStringLiteral("Total:"), m_total);
++
++        m_placeOrder = new QPushButton(QStringLiteral("Place order"));
++        m_placeOrder->setObjectName(QStringLiteral("placeOrder"));
++        m_placeOrder->setMinimumHeight(40);
++
++        auto *layout = new QVBoxLayout(central);
++        layout->addLayout(form);
++        layout->addStretch();
++        layout->addWidget(m_placeOrder);
++        setCentralWidget(central);
++
++        connect(m_quantity, &QSpinBox::valueChanged, this, &OrderWindow::updateTotal);
++        connect(m_placeOrder, &QPushButton::clicked, this, &OrderWindow::placeOrder);
++
++        updateTotal();
++        resize(360, 300);
++    }
++
++private:
++    void updateTotal()
++    {
++        const double total = m_quantity->value() * 12.50;
++        m_total->setText(QStringLiteral("$%1").arg(total, 0, 'f', 2));
++    }
++
++    void placeOrder()
++    {
++        qCInfo(lcOrder) << "Order placed: quantity" << m_quantity->value() << "total"
++                        << m_total->text();
++        statusBar()->showMessage(QStringLiteral("Order placed. Thank you!"));
++    }
++
++    QSpinBox *m_quantity = nullptr;
++    QLabel *m_total = nullptr;
++    QPushButton *m_placeOrder = nullptr;
++};
++
++int main(int argc, char **argv)
++{
++    QApplication app(argc, argv);
++    QApplication::setApplicationName(QStringLiteral("acme-orders"));
++
++    Sonde::Server mcp;
++    Sonde::installWidgetsIntegration();
++    Sonde::installStandardTools(mcp);
++    mcp.listenFromEnvironment();
++
++    OrderWindow window;
++    window.show();
++    return QApplication::exec();
++}

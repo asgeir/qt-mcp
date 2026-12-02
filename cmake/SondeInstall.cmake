@@ -110,6 +110,11 @@ function(sonde_install)
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
     install(FILES "${PROJECT_SOURCE_DIR}/src/core/wordlist/LICENSE"
         DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME LICENSE.wordlist)
+    # QuickJS, built into sonde for `sonde run` when it was fetched (design 0035).
+    if(SONDE_QUICKJS_LICENSE)
+        install(FILES "${SONDE_QUICKJS_LICENSE}"
+            DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME LICENSE.quickjs)
+    endif()
 
     install(EXPORT SondeTargets NAMESPACE Sonde:: DESTINATION "${SONDE_PACKAGE_DIR}")
 

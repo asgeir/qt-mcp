@@ -3,6 +3,39 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Repro scripts: `sonde run`** (design
+  [0035](notes/design/0035-repro-scripts.md), phase 1). A bug report as a
+  script that checks itself: JavaScript, in which each tool is a function
+  taking its arguments as an object and returning its result, and
+  `check()` fails the script with exit status 4 when a wait's condition
+  wasn't met. `start()`, `restart()` and `stop()` run the application;
+  `sonde run --bisect` exits as `git bisect run` expects, so
+  `git bisect run sonde run --bisect repro.js` finds the commit that broke
+  something. QuickJS (quickjs-ng) is built into `sonde`, fetched and pinned
+  unless an installed one is found; `SONDE_BUILD_SCRIPTING=OFF` leaves it
+  out. [using.md](notes/guide/using.md#repro-scripts-sonde-run) has the
+  details.
+- **`sonde types`** writes TypeScript declarations of the running
+  application's tools and the script helpers, so an editor completes and
+  checks a plain `.js` script.
+- **`event_wait`'s result has `met`,** the same as `matched`, as
+  `state_wait`'s has.
+- **The example [repro-scripts](examples/repro-scripts/)** and the
+  walkthrough [The commit that broke Place
+  order](notes/examples/commit-that-broke.md): a repro script for
+  acme-orders' bug, and `git bisect run` finding the commit, in a throwaway
+  history. No agent.
+
+### Changed
+
+- **`sonde TOOL` exits with 4 when a result says a condition was not met**
+  (`state_wait` or `event_wait` that timed out). It exited 0 before, printing
+  "Timed out"; a shell script can now check with them.
+
 ## 1.1.0 (2026-12-02)
 
 Where the main thread was stuck when the application froze, instruments that

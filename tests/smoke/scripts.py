@@ -1,0 +1,132 @@
+"""Repro scripts (design 0035): `sonde run`, its exit statuses and `--bisect`, `sonde types`,
+exit status 4 from `sonde TOOL`, and the repro-scripts example on acme-orders."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+from mcptest import EXE, ROOT, check
+from smoke.common import PORT, config_file, expect_sonde, program, sonde
+
+
+def scripting_built(work, env):
+    """Whether this sonde has `sonde run` (SONDE_BUILD_SCRIPTING)."""
+    _, out, _ = sonde(work, env, "--help")
+    return "sonde run" in out
+
+
+def run_script(work, env, text, *args, name="script.js"):
+    """Writes text to name in work and runs it with sonde run and args; returns (status,
+    stdout, stderr)."""
+    with open(os.path.join(work, name), "w", encoding="utf-8") as f:
+        f.write(text)
+    return sonde(work, env, "run", *args)
+
+
+def check_scripts(work, env):
+    """`sonde run` on the running widgets demo, and `sonde types`."""
+    if not scripting_built(work, env):
+        print("  (sonde run not built: SONDE_BUILD_SCRIPTING is OFF)")
+        return
+
+    status, out, err = run_script(work, env, """
+const info = app_info();
+check(typeof info.text === "string" && info.text.includes("sonde-widgets-demo"), "app_info");
+input_text({ object: "#nameEdit", text: "Ada" });
+input_click({ object: "#greetButton" });
+check(event_wait({ contains: "Greeted", sinceSequence: 0, timeoutMs: 5000 }), "greeted");
+const label = state_wait({ object: "#greetingLabel", property: "text", contains: "Ada", timeoutMs: 5000 });
+check(label.met && label.value.includes("Ada"), "the label");
+let caught = false;
+try { object_inspect({ object: "#noSuchObject" }); } catch (e) { caught = e instanceof ToolError; }
+check(caught, "a tool error is a ToolError");
+const my_own = (x) => x + 1;
+check(my_own(1) === 2, "a script's own name with an underscore");
+check(args.join(",") === "a,b", "args");
+log("done", { n: 1 });
+""", "script.js", "a", "b")
+    check(status == 0 and 'done {"n":1}' in err,
+          f"sonde run: tools as functions, results, ToolError, args, log (status {status}): {err.strip()[-600:]}")
+
+    failing = 'check(event_wait({ contains: "never logged", timeoutMs: 100 }), "the event");\n'
+    status, _, err = run_script(work, env, failing, "fail.js", name="fail.js")
+    check(status == 4 and "check failed: the event: Timed out" in err and "(fail.js:1:" in err,
+          f"a failed check exits with 4, saying what and where (status {status}): {err.strip()}")
+    status, _, _ = run_script(work, env, failing, "--bisect", "fail.js", name="fail.js")
+    check(status == 1, f"--bisect: a failed check is bad, 1 (status {status})")
+
+    status, _, err = run_script(work, env, 'try { check(false, "kept"); } catch (e) { }\n', "keep.js",
+                                name="keep.js")
+    check(status == 4, f"a failed check can't be caught (status {status}): {err.strip()}")
+
+    status, _, err = run_script(work, env, 'object_inspect({ object: "#noSuchObject" });\n', "throw.js",
+                                name="throw.js")
+    check(status == 1 and "ToolError: object_inspect: No object matches" in err and "<sonde>" not in err,
+          f"an uncaught tool error exits with 1, without the prelude's frames (status {status}): {err.strip()}")
+    status, _, _ = run_script(work, env, 'object_inspect({ object: "#noSuchObject" });\n', "--bisect",
+                              "throw.js", name="throw.js")
+    check(status == 125, f"--bisect: a script that couldn't do its steps is skipped, 125 (status {status})")
+    status, _, _ = sonde(work, env, "run", "--bisect", "no-such-script.js")
+    check(status == 125, f"--bisect: a script that can't be read is skipped, 125 (status {status})")
+
+    status, out, err = sonde(work, env, "state_wait",
+                             '{"object": "#greetingLabel", "property": "text", "equals": "never", "timeoutMs": 0}')
+    check(status == 4 and "Timed out" in out, f"sonde TOOL exits with 4 when a condition wasn't met (status {status})")
+
+    status, out, _ = sonde(work, env, "types")
+    check(status == 0 and "declare function window_resize(args?: WindowResizeArgs): SondeResult;" in out
+          and "declare function check<T>" in out and "interface InputClickArgs {" in out
+          and '    button?: "left" | "right" | "middle" | "back" | "forward";' in out,
+          f"sonde types declares the tools and helpers: {out[:300]}")
+
+
+def run_repro_example():
+    """The repro-scripts example: repro.js finds acme-orders' bug (exit 4), starts and stops
+    the application itself, and make-history.sh makes the history to bisect."""
+    print("the repro-scripts example")
+    example = os.path.join(ROOT, "examples", "repro-scripts")
+    env = dict(os.environ)
+    for name in ("SONDE_HTTP", "SONDE_LOCAL", "SONDE_URL"):
+        env.pop(name, None)
+    with tempfile.TemporaryDirectory() as work:
+        if not scripting_built(work, env):
+            print("  (sonde run not built)")
+            return
+        os.makedirs(os.path.join(work, ".sonde"))
+        with open(config_file(work), "w") as f:
+            json.dump({"run": [program("examples/acme-orders/acme-orders")],
+                       "env": {"QT_QPA_PLATFORM": "offscreen"},
+                       "local": f"repro-{os.getpid()}", "http": PORT + 7}, f)
+        shutil.copy(os.path.join(example, "repro.js"), work)
+        # The example's declarations are acme-orders' tools, as `sonde types` writes them now.
+        sonde(work, env, "start", timeout=120)
+        _, declared, _ = sonde(work, env, "types")
+        sonde(work, env, "stop")
+        with open(os.path.join(example, "sonde.d.ts"), encoding="utf-8") as f:
+            kept = f.read()
+        check(declared == kept, "examples/repro-scripts/sonde.d.ts is what `sonde types` writes for acme-orders "
+              "(run it again there)" + ("" if declared == kept else f": {len(declared)} vs {len(kept)} characters"))
+        status, out, err = sonde(work, env, "run", "repro.js", timeout=120)
+        check(status == 4 and "check failed: clicking Place order places the order" in err
+              and re.search(r"\(repro\.js:\d+:\d+\)", err) and "ready:" in out,
+              f"repro.js finds acme-orders' bug: exit status 4 (status {status}): {out.strip()} {err.strip()}")
+        expect_sonde(work, env, "status", what="the script stopped the application it started",
+                     out=lambda t: t.startswith("not running"))
+
+    if os.name == "nt" or not shutil.which("git") or not shutil.which("sh"):
+        return
+    with tempfile.TemporaryDirectory() as work:
+        history = os.path.join(work, "history")
+        p = subprocess.run(["sh", os.path.join(example, "make-history.sh"), history],
+                           capture_output=True, text=True, timeout=60)
+        lines = p.stdout.splitlines()
+        check(p.returncode == 0 and len(lines) == 8 and lines[0].startswith("51bf6ec Show the total in bold")
+              and lines[4].startswith("68345ef Add coupons"),
+              f"make-history.sh makes the same seven commits everywhere: {p.stdout} {p.stderr}")
+        p = subprocess.run(["sh", os.path.join(example, "make-history.sh"), history],
+                           capture_output=True, text=True, timeout=60)
+        check(p.returncode != 0 and "is a git repository already" in p.stderr,
+              "make-history.sh won't write into a repository")

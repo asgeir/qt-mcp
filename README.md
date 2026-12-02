@@ -53,6 +53,9 @@ with real tool output:
   draws its own chart inside the app to find a network timing bug.
 - [**From widgets to QML**](notes/examples/widgets-to-qml.md): the agent ports
   a Qt Widgets window to Qt Quick while the app runs, hot-reloading as it goes.
+- [**The commit that broke Place order**](notes/examples/commit-that-broke.md):
+  no agent this time. A bug report becomes a script that checks itself, and
+  `git bisect run` finds the commit that broke it.
 
 And two to build on:
 

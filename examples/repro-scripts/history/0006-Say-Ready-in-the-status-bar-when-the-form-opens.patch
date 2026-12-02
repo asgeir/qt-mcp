@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Acme Developer <dev@acme.example>
+Date: Wed, 18 Mar 2026 14:51:00 +0000
+Subject: [PATCH 6/7] Say Ready in the status bar when the form opens
+
+---
+ main.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/main.cpp b/main.cpp
+index 73162e9..f33c65d 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -75,6 +75,7 @@ public:
+         connect(shortcut, &QShortcut::activated, this, &OrderWindow::placeOrder);
+ 
+         updateTotal();
++        statusBar()->showMessage(QStringLiteral("Ready"));
+         resize(360, 300);
+     }
+ 

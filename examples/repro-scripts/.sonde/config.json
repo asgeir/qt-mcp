@@ -1,0 +1,7 @@
+{
+  "build": ["cmake", "--build", "../../build", "--target", "acme-orders"],
+  "run": ["../../build/examples/acme-orders/acme-orders"],
+  "env": {"QT_QPA_PLATFORM": "offscreen"},
+  "local": "repro-scripts-{instance}",
+  "http": "{instance}"
+}

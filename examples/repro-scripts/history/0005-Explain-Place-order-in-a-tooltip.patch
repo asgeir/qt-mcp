@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Acme Developer <dev@acme.example>
+Date: Mon, 16 Mar 2026 10:03:00 +0000
+Subject: [PATCH 5/7] Explain Place order in a tooltip
+
+---
+ main.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/main.cpp b/main.cpp
+index fd4ef71..73162e9 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -53,6 +53,7 @@ public:
+         m_placeOrder = new QPushButton(QStringLiteral("Place order"));
+         m_placeOrder->setObjectName(QStringLiteral("placeOrder"));
+         m_placeOrder->setMinimumHeight(40);
++        m_placeOrder->setToolTip(QStringLiteral("Send the order to Acme (Ctrl+Return)"));
+ 
+         auto *layout = new QVBoxLayout(central);
+         layout->addLayout(form);

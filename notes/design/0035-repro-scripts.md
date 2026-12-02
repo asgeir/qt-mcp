@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (phase 1 not yet implemented; phase 2 to decide) |
+| **Status** | Accepted (phase 1 implemented, not yet released; phase 2 to decide) |
 | **Created** | 2026-12-02 |
 | **Updated** | 2026-12-02 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) and [0030](0030-sonde-command-in-cpp.md) (`sonde`'s commands), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0036](0036-man-pages-and-completions.md) (the command catalogue, completions) |
@@ -272,6 +272,38 @@ script. The questions, for later:
 - **A failing tool result for unmet waits** (`isError` when `state_wait`
   times out): one rule, no `check()`, but it changes what agents see, and
   an error reads as "the call went wrong", not "the answer is no".
+
+## Implementation notes
+
+Phase 1, on the branch `repro-script`:
+
+- **Tool functions come from a Proxy, not the tool list.** The global
+  object's prototype is a Proxy that makes a function for any name with an
+  underscore the script hasn't defined itself. So nothing is asked of the
+  application before the script runs, which matters because a script
+  usually starts it first. A misspelt tool name is the server's "unknown
+  tool", a `ToolError`, at the line that called it.
+- **A prelude in JavaScript** makes the globals (`check`, `ToolError`,
+  `log`, ...) over six native functions; the C++ side only calls tools,
+  starts and stops, sleeps, prints and ends the script.
+- **Ending a script** (a failed check, a failed start) throws an error
+  marked uncatchable (`JS_SetUncatchableError`), so a `try` in the script
+  can't hide it; the status is kept on the C++ side. Its message names the
+  script's line: the first stack frame that isn't the prelude's or native.
+- **`sonde types`** needs no QuickJS, so it is there even with
+  `SONDE_BUILD_SCRIPTING=OFF`. Checked with a TypeScript checker (Deno):
+  the declarations type-check, and a misspelt argument is reported.
+- **QuickJS 0.18.0** (quickjs-ng, 2026-11-01): its header is marked as a
+  system header, so Sonde's strict warnings don't apply to it, and its
+  programs aren't built. Its license is installed as `LICENSE.quickjs` when
+  it was fetched.
+- **The history to bisect** is seven `git format-patch` files, replayed by
+  `make-history.sh` with `git am --committer-date-is-author-date` and a
+  fixed committer, so the hashes in the walkthrough are everyone's. Its
+  build configures and builds with CMake against an installed Sonde, so
+  each commit really builds. The bisect takes about ten seconds.
+- **Not done:** reading a script from a module (`import`), and a timeout
+  for a whole script; a tool call's own timeout applies.
 
 ## Decisions
 

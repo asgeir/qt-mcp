@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Acme Developer <dev@acme.example>
+Date: Wed, 4 Mar 2026 15:40:00 +0000
+Subject: [PATCH 2/7] Place an order with Ctrl+Return too
+
+---
+ main.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/main.cpp b/main.cpp
+index a3e522b..de305f6 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -5,6 +5,7 @@
+ #include <sonde/widgetsintegration.h>
+ 
+ #include <QtCore/QLoggingCategory>
++#include <QtGui/QShortcut>
+ #include <QtWidgets/QApplication>
+ #include <QtWidgets/QFormLayout>
+ #include <QtWidgets/QLabel>
+@@ -48,6 +49,8 @@ public:
+ 
+         connect(m_quantity, &QSpinBox::valueChanged, this, &OrderWindow::updateTotal);
+         connect(m_placeOrder, &QPushButton::clicked, this, &OrderWindow::placeOrder);
++        auto *shortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Return")), this);
++        connect(shortcut, &QShortcut::activated, this, &OrderWindow::placeOrder);
+ 
+         updateTotal();
+         resize(360, 300);

@@ -79,6 +79,22 @@ private:
 ///        endpoint.json, or the default.
 Client clientFrom(const Options &options);
 
+/// @brief What a tool result gave, once its images are saved.
+struct ToolOutput
+{
+    QStringList lines; ///< The text blocks and "[image saved to ...]" lines, in order.
+    QString text; ///< The text blocks, joined by newlines.
+    QStringList images; ///< The files the images were saved to.
+};
+
+/// @brief Saves the images of tool result @p result to files (the first to @p image, if
+///        given, else each to sonde-N with the lowest N not taken), and collects its text.
+ToolOutput saveToolOutput(const QJsonObject &result, const QString &image);
+
+/// @brief Whether tool result @p result says a condition was not met: `"met": false` in its
+///        structured content (design 0035).
+bool notMet(const QJsonObject &result);
+
 /// @brief `sonde tools`, `describe`, `call` and `session`, with the arguments after the
 ///        command in @p rest.
 void toolsCommand(const Options &options, const QString &command, const QStringList &rest);

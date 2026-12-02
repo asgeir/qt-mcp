@@ -207,6 +207,15 @@ def main():
                 check(page.startswith(".TH SONDE 1") and f"Sonde {major}.{minor}." in page,
                       "the installed man page has the version")
 
+        # Design 0035: sonde run, with QuickJS built in, and its license.
+        script = os.path.join(work, "check.js")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write('check(args[0] === "x", "args");\n')
+        status, out = run([sonde, "run", script, "x"], env=env)
+        check(status == 0, f"the installed sonde runs a script: {out.strip()}")
+        check(os.path.isfile(os.path.join(prefix, "share", "doc", "Sonde", "LICENSE.quickjs")),
+              "QuickJS's license is installed")
+
         print("refusals")
         is_refused, out = refused(prefix, qt_dir, "REQUIRED COMPONENTS Nope")
         check(is_refused and "no such component" in out, "an unknown component is refused, and named")

@@ -291,6 +291,8 @@ int limitArgument(const QJsonObject &args)
 }
 
 /// @brief The event_wait result for @p matched events (empty: timed out after @p timeoutMs).
+///        `met` is the same as `matched`, so `sonde` and scripts check it as state_wait's
+///        (design 0035).
 ToolResult waitResult(const QList<Event> &matched, quint64 lastSequence, int timeoutMs)
 {
     if (matched.isEmpty()) {
@@ -300,11 +302,13 @@ ToolResult waitResult(const QList<Event> &matched, quint64 lastSequence, int tim
                                .arg(lastSequence))
                 .setStructuredContent(QJsonObject{
                         { QStringLiteral("matched"), false },
+                        { QStringLiteral("met"), false },
                         { QStringLiteral("lastSequence"), static_cast<qint64>(lastSequence) } });
     }
     return ToolResult::text(ServerPrivate::formatEvents(matched))
             .setStructuredContent(
                     QJsonObject{ { QStringLiteral("matched"), true },
+                                 { QStringLiteral("met"), true },
                                  { QStringLiteral("lastSequence"),
                                    static_cast<qint64>(matched.constLast().sequence) } });
 }
