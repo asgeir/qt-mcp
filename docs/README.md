@@ -16,6 +16,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | I want to...                                               | Read |
 |------------------------------------------------------------|------|
 | Add Sonde to my application and connect a client to it     | [guide/using.md](guide/using.md) |
+| Have a coding agent add Sonde to my application (the page to give it) | [guide/for-agents.md](guide/for-agents.md) |
 | Find the right tool for a question ("what is in this table?", "did it finish?") | [guide/using.md, "Which tool answers my question?"](guide/using.md#which-tool-answers-my-question) |
 | Let an agent build, restart and check my application itself (VS Code, CLion templates) | [guide/agent-loop.md](guide/agent-loop.md) |
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
@@ -67,6 +68,7 @@ docs/
 ├── api-reference.md       map of the public API; front page of the Doxygen reference
 ├── guide/
 │   ├── using.md           using the library in an application
+│   ├── for-agents.md      adding Sonde to an application, condensed for a coding agent
 │   ├── architecture.md    how the library is put together
 │   ├── developing.md      building, testing, extending
 │   ├── reviewing.md       how to review changes

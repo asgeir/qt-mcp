@@ -961,12 +961,11 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
     installTemplateTools(server, windows->templateEngine());
     server.appendInstructions(QStringLiteral(
             "ui_open shows a window you write in QML inside the application, bound to live "
-            "objects. Saved windows are templates, in a library: 'project' (.sonde/qml/ in the "
-            "checkout, committed with the code) or 'user' (~/.config/sonde/qml/, for windows that "
-            "suit any application). A template's name is lower case, digits and '-'; a component "
-            "(in components/, imported with import \"components\") has a QML type name such as "
-            "'Plot'. A template opens only once the user trusts its files; the reply says what "
-            "they should run."));
+            "objects. Before writing one, look in ui_template_list: Sonde's own instruments "
+            "(strip-chart, timeline, inspector, model-table) chart, trace and tabulate any "
+            "object, and saved templates are in the 'project' (.sonde/qml/) and 'user' "
+            "libraries. A saved template opens only once the user trusts its files; the reply "
+            "says what they should run."));
 
     ToolDefinition close;
     close.name = QStringLiteral("ui_close");

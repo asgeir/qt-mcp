@@ -707,13 +707,10 @@ void Input::addTool(Server &server, const char *name, const char *title, const Q
 void installInputTools(Server &server)
 {
     server.appendInstructions(QStringLiteral(
-            "The input_* tools inject synthetic mouse and keyboard events. They target an object "
-            "(its center, or x/y from its top-left corner) or window coordinates. Modifier keys "
-            "are held during the action; 'ctrl' is Qt's ControlModifier (Command on macOS). "
-            "Afterwards they give the application settleMs to process it, then wait for scrolling "
-            "views to stop. Each reply says which objects received the event, in order, so a press "
-            "that went to an overlay or a disabled widget's parent shows. Check the result with "
-            "window_screenshot, object_inspect or event_read rather than assuming it worked."));
+            "The input_* tools inject synthetic mouse and keyboard events at an object or window "
+            "coordinates; 'ctrl' is Qt's ControlModifier (Command on macOS). Each reply says which "
+            "objects received the event, so a press an overlay caught shows. Check the result "
+            "(window_screenshot, object_inspect, event_wait) rather than assuming it worked."));
     installMouseTools(server);
     Input::installKeyboardTools(server);
 }

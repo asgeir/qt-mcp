@@ -1,0 +1,142 @@
+# Adding Sonde to an application: for coding agents
+
+You are a coding agent asked to add Sonde to a Qt application, so that you,
+or another agent, can look inside it and drive it while it runs. This page
+is the whole job, in order. [using.md](using.md) has the details behind each
+step; read it only where this page sends you.
+
+Sonde is an MCP server the application embeds. It needs Qt 6.8 or newer,
+CMake 3.24 or newer and C++17.
+
+## 1. Add it to the build
+
+Fetch a pinned release in the application's CMake:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(sonde
+    GIT_REPOSITORY https://github.com/asgeir/sonde.git
+    GIT_TAG        v1.1.0)          # pin a tag; never master
+FetchContent_MakeAvailable(sonde)
+```
+
+Then link the library that matches the application, in debug builds only:
+
+| The application uses | Link | Include |
+|---|---|---|
+| Qt Widgets | `Sonde::Widgets` | `<sonde/widgetsintegration.h>` |
+| Qt Quick / QML | `Sonde::Quick` | `<sonde/quickintegration.h>` |
+| QtGui only | `Sonde::Gui` | `<sonde/guitools.h>` |
+| No GUI | `Sonde::Core` | `<sonde/server.h>` |
+
+```cmake
+option(MYAPP_ENABLE_MCP "Embed the Sonde debug server" OFF)
+if(MYAPP_ENABLE_MCP)
+    target_link_libraries(myapp PRIVATE Sonde::Widgets)
+    target_compile_definitions(myapp PRIVATE MYAPP_ENABLE_MCP)
+endif()
+```
+
+Turn it on in the debug configuration the developer uses (a CMake preset,
+or `-DMYAPP_ENABLE_MCP=ON`). Don't put the debug tools in a release build:
+they let a client drive the application. An MCP interface for users is a
+different job ([release.md](release.md)).
+
+## 2. Start the server in `main()`
+
+After the `QApplication`, before the event loop, kept alive until it ends:
+
+```cpp
+#ifdef MYAPP_ENABLE_MCP
+#include <sonde/guitools.h>
+#include <sonde/server.h>
+#include <sonde/widgetsintegration.h>
+#endif
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+#ifdef MYAPP_ENABLE_MCP
+    Sonde::Server mcp;                    // outlives the event loop
+    Sonde::installWidgetsIntegration();   // Qt Quick: installQuickIntegration(), before the QML engine
+    Sonde::installStandardTools(mcp);
+    mcp.listenFromEnvironment();          // listens only if SONDE_HTTP or SONDE_LOCAL is set
+#endif
+    // ... the application's own start-up, unchanged
+    return app.exec();
+}
+```
+
+Nothing listens unless `SONDE_HTTP` (a port) or `SONDE_LOCAL` (a socket
+name) is set, so this is safe in every debug build.
+
+Give the widgets you'll need to find an `objectName`
+(`setObjectName("saveButton")`) where they have none; tools find objects by
+it (`#saveButton`), and by class and text where there is none
+([Object specs](using.md#object-specs)).
+
+## 3. Describe the application to `sonde`
+
+`sonde`, built with Sonde at the top of the build directory
+(`build/sonde`), builds, starts and restarts the application for you, and
+waits until it is ready. Create `.sonde/config.json` at the project's root:
+
+```json
+{
+  "build": ["cmake", "--build", "build", "--target", "myapp"],
+  "run": ["build/myapp"],
+  "local": "myapp-mcp-{instance}",
+  "http": "{instance}"
+}
+```
+
+Use the build directory the project really uses. `{instance}` gives each
+checkout its own socket and port. Then check it works:
+
+```bash
+build/sonde restart        # builds, starts, waits: "ready: local socket ..., http://127.0.0.1:.../mcp"
+build/sonde tools          # the tools, one line each
+build/sonde stop
+```
+
+## 4. Connect the agent
+
+Add the application to `.mcp.json` at the project's root, through `sonde
+bridge`, which keeps the connection across restarts:
+
+```json
+{
+  "mcpServers": {
+    "myapp": { "command": "build/sonde", "args": ["bridge"] }
+  }
+}
+```
+
+A client that takes a URL can use the `http` endpoint `sonde restart`
+printed instead. Other set-ups: [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects);
+an application in a container: [containers.md](containers.md).
+
+## 5. Tell the next agent how to use it
+
+Paste [templates/agent-instructions.md](../../templates/agent-instructions.md)
+into the project's `CLAUDE.md` or `AGENTS.md`, with the paths and names
+changed. It says to restart with `build/sonde restart` after each change,
+to check work in the running application before saying it works, and which
+tools answer which questions. The server also sends a short guide to every
+client when it connects.
+
+## Check your work
+
+- `build/sonde restart` prints `ready:`.
+- `build/sonde app_info` names the application.
+- `build/sonde window_screenshot` saves `sonde-1.png`; open it.
+- The release build still builds, without Sonde in it.
+
+## Where to read more
+
+- [using.md](using.md): every tool, object specs, events, threads, QML
+  windows, security, stability.
+- [agent-loop.md](agent-loop.md): IDE templates (VS Code, CLion), several
+  checkouts, what goes wrong.
+- [Repro scripts](using.md#repro-scripts-sonde-run): a bug report as a
+  script that checks itself, for `git bisect run`.

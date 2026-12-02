@@ -4,7 +4,7 @@
     python3 tools/site.py <out-dir> [--ref <git-ref>] [--baseurl /sonde]
 
 The site has the README (as the home page), the documentation index, the guides,
-the walkthroughs and the changelog; .github/workflows/docs.yml puts the Doxygen
+the walkthroughs, the changelog and an llms.txt for agents; .github/workflows/docs.yml puts the Doxygen
 reference under api/. The design documents stay on GitHub, as do source files:
 a link to anything not on the site goes to GitHub at --ref. Links between pages
 become links to their .html, with their #fragments, which Jekyll's GitHub-style
@@ -114,6 +114,52 @@ def redirect(page):
 """
 
 
+# llms.txt: the pages an agent should read, as plain Markdown, in order of need:
+# (section, [(path, title, what it is for)]).
+LLMS = [
+    ("For coding agents", [
+        ("docs/guide/for-agents.md", "Adding Sonde to an application",
+         "the whole job, one page in order"),
+        ("templates/agent-instructions.md", "Agent instructions",
+         "what to paste into the application's CLAUDE.md or AGENTS.md"),
+        ("AGENTS.md", "Working on Sonde", "for an agent changing Sonde itself"),
+    ]),
+    ("Guides", [
+        ("docs/guide/using.md", "Using Sonde in your application",
+         "every tool, object specs, events, threads, QML windows, repro scripts, security, stability"),
+        ("docs/guide/agent-loop.md", "The agent loop",
+         "letting an agent build, restart and check the application; IDE templates"),
+        ("docs/guide/containers.md", "Containers", "applications in Docker containers"),
+        ("docs/guide/release.md", "Release builds", "an MCP interface for users, done safely"),
+    ]),
+    ("Optional", [
+        ("docs/examples/invisible-overlay.md", "The button that stopped working",
+         "a walkthrough of the tools on a real bug"),
+        ("docs/examples/commit-that-broke.md", "The commit that broke Place order",
+         "a repro script, and git bisect run"),
+        ("CHANGELOG.md", "Changelog", "what changed in each release"),
+    ]),
+]
+
+
+def llms(ref):
+    """The site's llms.txt (llmstxt.org): what Sonde is, and links to the Markdown of the pages
+    an agent needs, at ref."""
+    out = ["# Sonde", "",
+           "> An embeddable Model Context Protocol server for Qt 6.8+ applications: linked into a "
+           "debug build, it lets an AI agent look inside the running application and drive it "
+           "(object trees, properties, input, screenshots, the Qt log, QML windows of its own).",
+           ""]
+    for section, pages in LLMS:
+        out += [f"## {section}", ""]
+        for path, title, what in pages:
+            if not (ROOT / path).is_file():
+                sys.exit(f"site.py: llms.txt names {path}, which doesn't exist")
+            out.append(f"- [{title}](https://raw.githubusercontent.com/asgeir/sonde/{ref}/{path}): {what}")
+        out.append("")
+    return "\n".join(out)
+
+
 def quote(text):
     """text as a YAML double-quoted string."""
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -167,6 +213,7 @@ def main():
         page.write_text(re.sub(r"^title: .*$", f"title: {quote(title)}", page.read_text(encoding="utf-8"),
                                count=1, flags=re.M), encoding="utf-8")
     (out / "_config.yml").write_text(config(args.baseurl), encoding="utf-8")
+    (out / "llms.txt").write_text(llms(args.ref), encoding="utf-8")
     print(f"site.py: {len(PAGES)} pages in {out}")
     return 0
 

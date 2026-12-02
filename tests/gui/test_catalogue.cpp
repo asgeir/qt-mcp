@@ -20,8 +20,9 @@ namespace {
 constexpr qsizetype kMaxListBytes = 29000;
 /// @brief No one tool larger than this.
 constexpr qsizetype kMaxToolBytes = 1700;
-/// @brief The server's instructions, at most this many bytes.
-constexpr qsizetype kMaxInstructionsBytes = 3500;
+/// @brief The server's instructions, at most this many bytes (about 600 tokens): every
+///        session pays for them, so they say only what no single tool's description can.
+constexpr qsizetype kMaxInstructionsBytes = 2600;
 
 /// @brief Compact JSON size of @p value.
 qsizetype bytes(const QJsonValue &value)
@@ -97,7 +98,8 @@ TEST_F(GuiTest, ToolCatalogueStaysWithinItsBudget)
                 << t.toObject().value(QStringLiteral("name")).toString().toStdString() << " is "
                 << bytes(t) << " bytes";
     }
-    EXPECT_LE(server.instructions().size(), kMaxInstructionsBytes);
+    EXPECT_LE(server.instructions().toUtf8().size(), kMaxInstructionsBytes)
+            << "the instructions are " << server.instructions().toUtf8().size() << " bytes";
 }
 
 TEST_F(GuiTest, ToolNamesFollowTheRule)

@@ -32,6 +32,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **The instructions a client gets on connecting are shorter** (2,356 bytes,
+  from 2,782), leaving out what the tool descriptions and replies already
+  say, and they point to the instruments that come with Sonde before an
+  agent writes a window of its own.
 - **`sonde TOOL` exits with 4 when a result says a condition was not met**
   (`state_wait` or `event_wait` that timed out). It exited 0 before, printing
   "Timed out"; a shell script can now check with them.

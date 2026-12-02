@@ -701,8 +701,7 @@ void installWindowTools(Server &server)
             "Use window_list to see the application's windows and window_screenshot to look at "
             "them. Tools that take a window accept a window id from window_list, a title or an "
             "objectName, and default to the focused window (else the main one). Coordinates are "
-            "window coordinates: logical pixels from the top-left corner of the window's content. "
-            "window_screenshot's reply says how its image pixels map to them."));
+            "logical pixels from the top-left corner of the window's content."));
     installAppInfo(server);
     installListWindows(server);
     installWindowResize(server);

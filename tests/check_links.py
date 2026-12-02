@@ -3,7 +3,7 @@
 
     python3 tests/check_links.py
 
-Every [text](target) in README.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, docs/,
+Every [text](target) in README.md, AGENTS.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, docs/,
 templates/ and examples/ that is not a URL
 must name an existing file, and a #fragment must name a heading of that file
 (GitHub's anchor rules: lower case, punctuation removed, spaces as dashes).
@@ -31,7 +31,7 @@ def anchors(text):
 
 
 def main():
-    files = [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md"]
+    files = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "CHANGELOG.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md"]
     for folder in ("notes", "templates", "examples"):
         files += sorted((ROOT / folder).rglob("*.md"))
     broken = 0

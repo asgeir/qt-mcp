@@ -801,8 +801,9 @@ Releases are made from `master`, once its CI is green:
 4. **Make the release commit**, "Release X.Y.Z", with:
    - the version in the top-level `CMakeLists.txt`;
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
-   - the versions in the README's and [using.md](using.md)'s
-     `find_package(Sonde X.Y ...)` and `GIT_TAG vX.Y.Z` lines.
+   - the versions in the README's, [using.md](using.md)'s and
+     [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and
+     `GIT_TAG vX.Y.Z` lines.
 5. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
    tag together.
 6. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".

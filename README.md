@@ -19,6 +19,10 @@ debugger: look at what is really there, poke at it, and check what happened.
 (A sonde is a probe sent into an environment to measure it. This project was
 called QtMcp until 0.5; see [design 0026](docs/design/0026-renaming-to-sonde.md).)
 
+> **Coding agents:** to add Sonde to an application, follow
+> [docs/guide/for-agents.md](docs/guide/for-agents.md), one page in order. To
+> work on Sonde itself, read [AGENTS.md](AGENTS.md).
+
 ## Why
 
 Without it, an agent working on a Qt app can read the source and look at
