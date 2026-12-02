@@ -3,7 +3,7 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
-## Unreleased, for 0.9.0
+## 0.9.0 (2026-12-02)
 
 The C++ API as 1.0 will have it (design
 [0031](notes/design/0031-public-api-for-1-0.md)). Code that uses Sonde beyond
