@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (implemented, not yet released) |
+| **Status** | Implemented (released in 1.1.0) |
 | **Created** | 2026-12-02 |
 | **Updated** | 2026-12-02 |
 | **Updates** | [0023](0023-qml-template-library.md) (libraries compiled in, and settings for templates) |

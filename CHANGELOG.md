@@ -3,7 +3,17 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [notes/design/](notes/design/README.md) say why.
 
-## Unreleased
+## 1.1.0 (2026-12-02)
+
+Where the main thread was stuck when the application froze, instruments that
+come with Sonde, and man pages and shell completions for `sonde`. Nothing is
+removed or renamed: code that builds with 1.0 builds with 1.1.
+
+### Upgrading from 1.0
+
+The package finds only the minor version asked for, because the binary
+interface may change between minor versions: change
+`find_package(Sonde 1.0 ...)` to `find_package(Sonde 1.1 ...)` and rebuild.
 
 ### Added
 

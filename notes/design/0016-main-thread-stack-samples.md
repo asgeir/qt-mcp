@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (phase 1 implemented, not yet released; phase 2 to do) |
+| **Status** | Accepted (phase 1 implemented, released in 1.1.0; phase 2 to do) |
 | **Created** | 2026-11-29 |
 | **Updated** | 2026-12-02 |
 | **Updates** | [0015](0015-threaded-transport.md) (takes over its phase 6) |

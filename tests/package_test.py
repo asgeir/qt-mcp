@@ -212,7 +212,7 @@ def main():
         check(is_refused and "no such component" in out, "an unknown component is refused, and named")
         if minor > 0:
             is_refused, out = refused(prefix, qt_dir, f"{major}.{minor - 1} REQUIRED")
-            check(is_refused, f"{major}.{minor - 1} is refused: 0.x minor releases may change the API")
+            check(is_refused, f"{major}.{minor - 1} is refused: the ABI may change between minor versions")
 
     return mcptest.report()
 

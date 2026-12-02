@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (implemented, not yet released) |
+| **Status** | Implemented (released in 1.1.0) |
 | **Created** | 2026-12-02 |
 | **Updated** | 2026-12-02 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) (`sonde`'s commands), [0030](0030-sonde-command-in-cpp.md) (`sonde` in C++), [0025](0025-installing-as-a-package.md) (the package), [0031](0031-public-api-for-1-0.md) (what 1.x promises) |
