@@ -279,6 +279,26 @@ QStringList errorLines(const QList<QQmlError> &errors)
     return lines;
 }
 
+/// @brief A note for QML errors that may name an application object, or an empty string.
+///
+/// ui_open's windows have an engine of their own (design 0023), so the application's context
+/// properties are not defined there, and a singleton registered with
+/// qmlRegisterSingletonInstance() is an empty type whose properties are undefined.
+QString objectsHint(const QStringList &errors)
+{
+    for (const QString &e : errors) {
+        if (e.contains(QLatin1String("is not defined"))
+            || (e.contains(QLatin1String("Cannot read property"))
+                && (e.contains(QLatin1String("of undefined"))
+                    || e.contains(QLatin1String("of null"))))) {
+            return QStringLiteral(
+                    "If that is an application object (a context property or singleton): "
+                    "these windows have an engine of their own, so pass it in 'objects'.");
+        }
+    }
+    return { };
+}
+
 /// @brief The windows ui_open opened, their engine, and the tools' logic.
 class QmlWindows : public QObject
 {
@@ -727,8 +747,10 @@ private:
         }
         QObject *root = component.isReady() ? component.create(context) : nullptr;
         if (!root) {
-            *error = QStringLiteral("The QML has errors:\n")
-                    + errorLines(component.errors()).join(QLatin1Char('\n'));
+            const QStringList errors = errorLines(component.errors());
+            *error = QStringLiteral("The QML has errors:\n") + errors.join(QLatin1Char('\n'));
+            if (const QString hint = objectsHint(errors); !hint.isEmpty())
+                *error += u'\n' + hint;
             return nullptr;
         }
         if (!qobject_cast<QQuickWindow *>(root) && !qobject_cast<QQuickItem *>(root)) {
@@ -839,6 +861,8 @@ private:
         if (!warnings.isEmpty()) {
             text += QStringLiteral("\nWarnings while creating it:\n")
                     + warnings.join(QLatin1Char('\n'));
+            if (const QString hint = objectsHint(warnings); !hint.isEmpty())
+                text += u'\n' + hint;
         }
         return ToolResult::structured(
                        { { QStringLiteral("window"), id },
@@ -888,7 +912,8 @@ void addOpenTool(Server &server, QmlWindows *windows)
     open.description = QStringLiteral(
             "Open a window of your own inside the application, written in QML: give qml, "
             "or the name of a saved template (look in ui_template_list before writing "
-            "one).");
+            "one). It has an engine of its own: pass the application's objects in "
+            "'objects'.");
     open.inputSchema = Schema::object({
             { QStringLiteral("qml"),
               Schema::property(JsonType::String, QStringLiteral("QML document.")) },
