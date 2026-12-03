@@ -152,6 +152,17 @@ TEST_F(QmlWindowTest, ErrorsComeBackWithLines)
     EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("undefinedThing")))
             << resultText(r).toStdString();
+    // A name that isn't defined may be the application's: the reply says how to pass it in.
+    const QString hint = QStringLiteral("engine of their own, so pass it in 'objects'");
+    EXPECT_TRUE(resultText(r).contains(hint)) << resultText(r).toStdString();
+    r = open(QStringLiteral("import QtQuick\nItem { property var settings: ({})\n"
+                            "  width: settings.window.width }"));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Cannot read property")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(hint)) << resultText(r).toStdString();
+    r = open(QStringLiteral("import QtQuick\nItem { Component.onCompleted: "
+                            "console.warn('careful') }"));
+    EXPECT_FALSE(resultText(r).contains(hint)) << resultText(r).toStdString();
 }
 
 TEST_F(QmlWindowTest, ReplaceAndClose)
