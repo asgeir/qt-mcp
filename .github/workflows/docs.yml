@@ -38,7 +38,7 @@ jobs:
       # What the site documents: the release's tag, or the branch or tag run by hand.
       REF: ${{ github.event.release.tag_name || github.ref_name }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - id: pages
         uses: actions/configure-pages@v6

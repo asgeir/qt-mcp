@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # The runner's kernel randomises addresses with 32 bits, which TSan can't map its
       # shadow memory around, and Docker's seccomp profile stops it turning that off itself.

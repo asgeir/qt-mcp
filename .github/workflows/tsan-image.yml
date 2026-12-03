@@ -35,7 +35,7 @@ jobs:
       tag: ${{ steps.names.outputs.tag }}
       cache: ${{ steps.names.outputs.cache }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Name the image
         id: names
@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Free disk space
         run: |
