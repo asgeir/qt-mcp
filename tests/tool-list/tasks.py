@@ -59,6 +59,16 @@ def state(tool, arguments, *needles):
     return check
 
 
+def windows(at_least):
+    """A check that the application has at least that many windows open."""
+    def check(answer, app):
+        found = json.loads(app.call("window_list", {}))["windows"]
+        if len(found) < at_least:
+            return False, f"{len(found)} window(s) open, not {at_least}"
+        return True, ""
+    return check
+
+
 def both(*checks):
     def check(answer, app):
         for c in checks:
@@ -216,7 +226,8 @@ TASKS = [
          tools=["ui_open"],
          route=[("ui_open", {"template": "strip-chart",
                              "objects": {"target": "#volumeSlider"}})],
-         check=state("window_list", {}, "Strip chart"),
+         # Any title will do: agents name the window themselves.
+         check=windows(2),
          args=["--port", "0"]),
 ]
 

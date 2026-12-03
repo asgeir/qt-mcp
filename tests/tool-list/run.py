@@ -35,6 +35,10 @@ PREAMBLE = ("A Qt application is running, and your tools reach into it. Use them
             "following. When you are done, give your answer in your final message.\n\n")
 
 
+class ClaudeFailed(Exception):
+    """Claude Code itself failed (signed out, say): every later run would fail too."""
+
+
 class App:
     """An example application started for one run, and a client of the runner's own."""
 
@@ -127,7 +131,7 @@ def run_agent(app, task, args, transcript_path):
 def score_transcript(lines):
     """What the agent did: its answer, the Sonde tools it called, failed calls, turns, tokens."""
     calls, failed, pending = [], [], {}
-    answer, usage, turns = "", {}, 0
+    answer, usage, turns, error = "", {}, 0, False
     for m in lines:
         content = m.get("message", {}).get("content", [])
         if m.get("type") == "assistant" and isinstance(content, list):
@@ -148,7 +152,10 @@ def score_transcript(lines):
             answer = m.get("result") or ""
             usage = m.get("usage") or {}
             turns = m.get("num_turns") or 0
-    return {"answer": answer, "calls": calls, "failed": failed, "turns": turns,
+            error = bool(m.get("is_error"))
+    if not lines or not any(m.get("type") == "result" for m in lines):
+        error = True
+    return {"answer": answer, "error": error, "calls": calls, "failed": failed, "turns": turns,
             "tokens": {k: usage.get(k, 0) for k in ("input_tokens", "output_tokens",
                                                      "cache_creation_input_tokens",
                                                      "cache_read_input_tokens")}}
@@ -232,7 +239,13 @@ def main():
                 else:
                     run = score_transcript(run_agent(app, task, args,
                                                      os.path.join(out_dir, tag + ".jsonl")))
+                    if run["error"] and not run["calls"]:
+                        raise ClaudeFailed(run["answer"] or "no result; see the transcript")
                 passed, why = task.check(run["answer"], app)
+            except ClaudeFailed as e:
+                print(f"claude failed, so the run stops here: {e}")
+                task_list.remove_created_files()
+                return 2
             except Exception as e:  # a broken task or harness: say so, and go on
                 run = {"answer": "", "calls": [], "failed": [], "turns": 0, "tokens": {}}
                 passed, why = False, f"harness error: {e}"
