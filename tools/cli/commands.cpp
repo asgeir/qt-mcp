@@ -102,6 +102,8 @@ void addToolCommands(QList<CommandDoc> &list)
         QStringLiteral("socket"),
         { { QStringLiteral("--hold"), QStringLiteral("HOLD"),
             QStringLiteral("passed on to sonde-bridge --hold"), false },
+          { QStringLiteral("--answer-after"), QStringLiteral("SECONDS"),
+            QStringLiteral("passed on to sonde-bridge --answer-after"), false },
           { QStringLiteral("--docker"), QStringLiteral("CONTAINER"), QString(), false },
           { QStringLiteral("--user"), QStringLiteral("USER"),
             QStringLiteral("with --docker: the user the application runs as"), false },

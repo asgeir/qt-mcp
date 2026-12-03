@@ -22,6 +22,11 @@
 // resource subscriptions) with ids of its own, swallows the answers, and tells
 // the client the tool and resource lists may have changed. So the MCP client
 // keeps one working connection across any number of restarts.
+//
+// A bridge that waits (--wait, --reconnect) and still has no application when the client
+// has waited --answer-after seconds (2) for its initialize answers the client itself, with
+// no tools (design 0038). When the application comes, it replays the handshake as after a
+// restart, and the client fetches the application's tools on tools/list_changed.
 
 #include "bridge.h"
 
@@ -54,6 +59,14 @@ constexpr int kDrainTimeoutMs = 30000;
 constexpr int kNotConnectedCode = -32000;
 /// @brief Prefix of the ids the bridge uses for its own (replayed) requests.
 constexpr QLatin1StringView kOwnIdPrefix("sonde-bridge:");
+
+/// @brief What the bridge tells the client while it answers for an application that isn't
+///        running yet (design 0038, decision 4).
+constexpr QLatin1StringView kWaitingInstructions(
+        "The application isn't running yet, so this server has no tools. Start it (with "
+        "`sonde start`, or as your project does); its tools appear here once it is up. Then "
+        "`sonde describe` prints the application's full instructions: read them before using "
+        "the tools.");
 
 /// @brief The messages in a JSON-RPC line: one object, or the elements of a batch.
 QList<QJsonObject> messagesIn(const QByteArray &line)
@@ -144,6 +157,7 @@ public:
                               { QStringLiteral("params"), params } });
         };
         request(QStringLiteral("initialize"), m_initialize);
+        m_initializeKey = idKey(kOwnIdPrefix + QString::number(m_nextId));
         if (m_initialized) {
             out += jsonLine(
                     { { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
@@ -156,7 +170,17 @@ public:
         return out;
     }
 
+    /// @brief The key of the replayed initialize's id (see idKey()), once replay() has run.
+    QString initializeKey() const { return m_initializeKey; }
+
+    /// @brief The protocol version the client asked for in its initialize.
+    QString requestedVersion() const
+    {
+        return m_initialize.value(QStringLiteral("protocolVersion")).toString();
+    }
+
 private:
+    QString m_initializeKey; ///< idKey() of the last replayed initialize.
     QJsonObject m_initialize; ///< Params of the client's initialize.
     bool m_initialized = false; ///< Whether it sent notifications/initialized.
     QJsonObject m_logLevel; ///< Params of its last logging/setLevel.
@@ -181,6 +205,8 @@ public:
         connect(&m_holdCheck, &QTimer::timeout, this, &Bridge::expireHeld);
         connect(&m_socket, &QLocalSocket::readyRead, this, &Bridge::onReadyRead);
         connect(&m_socket, &QLocalSocket::bytesWritten, this, &Bridge::finishIfDone);
+        m_answerTimer.setSingleShot(true);
+        connect(&m_answerTimer, &QTimer::timeout, this, &Bridge::answerEarly);
     }
 
     /// @brief Starts connecting once the event loop runs (so an immediate failure can exit() it).
@@ -196,15 +222,24 @@ public:
         const QHash<QString, QJsonValue> ids = messageIds(line, true);
         for (auto it = ids.begin(); it != ids.end(); ++it)
             m_outstanding.insert(it.key(), it.value());
-        for (const QJsonObject &m : messagesIn(line))
+        bool initialize = false;
+        for (const QJsonObject &m : messagesIn(line)) {
             m_handshake.observe(m);
+            initialize = initialize
+                    || m.value(QStringLiteral("method")).toString()
+                            == QLatin1StringView("initialize");
+        }
         if (m_socket.state() == QLocalSocket::ConnectedState) {
             m_socket.write(line);
+        } else if (m_answeredEarly) {
+            answerLocally(line); // the application isn't there yet (design 0038)
         } else if (m_everConnected) {
             m_held.append({ line, ids,
                             QDeadlineTimer(qint64{ m_policy.holdSeconds } * 1000) }); // restarting
         } else {
             m_pending += line;
+            if (initialize && m_policy.retry && !m_answerTimer.isActive())
+                m_answerTimer.start(m_policy.answerAfterSeconds * 1000);
         }
     }
 
@@ -212,6 +247,10 @@ public:
     void onStdinClosed()
     {
         m_stdinClosed = true;
+        if (m_answeredEarly) {
+            QCoreApplication::exit(0); // everything was answered here; the application never came
+            return;
+        }
         if (m_everConnected && m_socket.state() != QLocalSocket::ConnectedState) {
             // Reconnecting, and the client has gone: answer what is held, then stop.
             for (Held &h : m_held)
@@ -239,8 +278,11 @@ private:
         (void)std::fprintf(stderr, "sonde-bridge: %s %s\n",
                            m_everConnected ? "reconnected to" : "connected to",
                            qPrintable(m_socket.fullServerName()));
-        const bool reconnected = m_everConnected;
+        // After answering the client itself, the application is set up as after a restart.
+        const bool reconnected = m_everConnected || m_answeredEarly;
         m_everConnected = true;
+        m_answeredEarly = false;
+        m_answerTimer.stop();
         m_waited.invalidate();
         if (reconnected) {
             m_holdCheck.stop();
@@ -260,6 +302,102 @@ private:
         if (!m_pending.isEmpty())
             m_socket.write(std::exchange(m_pending, { }));
         finishIfDone();
+    }
+
+    /// @brief The application didn't come in time for the client's initialize: answer the
+    ///        client here, and go on answering it until the application connects (design 0038).
+    void answerEarly()
+    {
+        if (m_socket.state() == QLocalSocket::ConnectedState)
+            return;
+        (void)std::fprintf(stderr,
+                           "sonde-bridge: answering the client until the application is there\n");
+        m_answeredEarly = true;
+        answerLocally(std::exchange(m_pending, { }));
+        if (m_stdinClosed)
+            QCoreApplication::exit(0);
+    }
+
+    /// @brief Answers the requests in @p lines as a server with no tools would.
+    void answerLocally(const QByteArray &lines)
+    {
+        QByteArray out;
+        for (const QByteArray &line : lines.split('\n')) {
+            for (const QJsonObject &m : messagesIn(line)) {
+                if (!m.contains(QStringLiteral("method")) || !m.contains(QStringLiteral("id")))
+                    continue; // a notification, or the client's answer to a request
+                m_outstanding.remove(idKey(m.value(QStringLiteral("id"))));
+                out += localAnswer(m);
+            }
+        }
+        writeStdout(out);
+    }
+
+    /// @brief The answer to request @p m from a server with no tools, no resources, and
+    ///        instructions saying why.
+    QByteArray localAnswer(const QJsonObject &m)
+    {
+        const QJsonValue id = m.value(QStringLiteral("id"));
+        const QString method = m.value(QStringLiteral("method")).toString();
+        QJsonObject result;
+        if (method == QLatin1StringView("initialize")) {
+            const QStringList versions = protocolVersions();
+            const QString asked = m_handshake.requestedVersion();
+            m_answeredVersion = versions.contains(asked) ? asked : versions.constFirst();
+            result = {
+                { QStringLiteral("protocolVersion"), m_answeredVersion },
+                { QStringLiteral("capabilities"),
+                  QJsonObject{ { QStringLiteral("tools"),
+                                 QJsonObject{ { QStringLiteral("listChanged"), true } } },
+                               { QStringLiteral("resources"),
+                                 QJsonObject{ { QStringLiteral("subscribe"), true },
+                                              { QStringLiteral("listChanged"), true } } },
+                               { QStringLiteral("logging"), QJsonObject() } } },
+                { QStringLiteral("serverInfo"),
+                  QJsonObject{
+                          { QStringLiteral("name"), QStringLiteral("sonde-bridge") },
+                          { QStringLiteral("version"), QStringLiteral(SONDE_BRIDGE_VERSION) } } },
+                { QStringLiteral("instructions"), QString(kWaitingInstructions) },
+            };
+        } else if (method == QLatin1StringView("tools/list")) {
+            result = { { QStringLiteral("tools"), QJsonArray() } };
+        } else if (method == QLatin1StringView("resources/list")) {
+            result = { { QStringLiteral("resources"), QJsonArray() } };
+        } else if (method == QLatin1StringView("resources/templates/list")) {
+            result = { { QStringLiteral("resourceTemplates"), QJsonArray() } };
+        } else if (method != QLatin1StringView("ping")
+                   && method != QLatin1StringView("logging/setLevel")
+                   && method != QLatin1StringView("resources/subscribe")
+                   && method != QLatin1StringView("resources/unsubscribe")) {
+            return notConnectedError(id,
+                                     QStringLiteral("The application isn't running yet; start "
+                                                    "it, and its tools appear in this server's "
+                                                    "list."));
+        }
+        return jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                          { QStringLiteral("id"), id },
+                          { QStringLiteral("result"), result } });
+    }
+
+    /// @brief Says on stderr if the application answered the replayed initialize, @p line,
+    ///        with another protocol version than the bridge gave the client.
+    void checkVersion(const QByteArray &line)
+    {
+        if (m_answeredVersion.isEmpty())
+            return;
+        const QString version = QJsonDocument::fromJson(line)
+                                        .object()
+                                        .value(QStringLiteral("result"))
+                                        .toObject()
+                                        .value(QStringLiteral("protocolVersion"))
+                                        .toString();
+        if (!version.isEmpty() && version != m_answeredVersion) {
+            (void)std::fprintf(stderr,
+                               "sonde-bridge: the application speaks protocol %s; the client "
+                               "was told %s\n",
+                               qPrintable(version), qPrintable(m_answeredVersion));
+        }
+        m_answeredVersion.clear();
     }
 
     /// @brief The server closed the connection: exit, or (with --reconnect) answer what was
@@ -364,8 +502,11 @@ private:
             if (line.isEmpty())
                 continue;
             const QHash<QString, QJsonValue> ids = messageIds(line, false);
-            if (ids.size() == 1 && m_ownIds.remove(ids.begin().key()))
+            if (ids.size() == 1 && m_ownIds.remove(ids.begin().key())) {
+                if (ids.begin().key() == m_handshake.initializeKey())
+                    checkVersion(line);
                 continue; // the answer to a replayed request: the client never asked
+            }
             for (auto it = ids.cbegin(); it != ids.cend(); ++it)
                 m_outstanding.remove(it.key());
             out += line + '\n';
@@ -412,6 +553,11 @@ private:
     bool m_everConnected = false; ///< Whether the first connection succeeded.
     bool m_stdinClosed = false; ///< Whether stdin reached end of file.
     bool m_announcedWait = false; ///< Whether "waiting for ..." was printed.
+    bool m_answeredEarly = false; ///< Whether the bridge answers the client itself, until the
+    ///< application connects (design 0038).
+    QString m_answeredVersion; ///< The protocol version the bridge gave the client, until the
+    ///< application's answer to the replayed initialize is checked.
+    QTimer m_answerTimer; ///< Fires when the client has waited long enough for initialize.
     QTimer m_retry; ///< Delays connection retries.
     QTimer m_holdCheck; ///< Expires held lines while reconnecting.
     QElapsedTimer m_waited; ///< Time spent trying to connect.
@@ -431,6 +577,10 @@ QList<OptionDoc> commandLineOptions()
           { },
           QStringLiteral("Keep running when the application exits, and reconnect when it is back "
                          "(implies --wait).") },
+        { QStringLiteral("answer-after"), QStringLiteral("seconds"),
+          QStringLiteral("When waiting: answer the client's initialize after <seconds>, with no "
+                         "tools until the application is there (default %1).")
+                  .arg(kDefaultAnswerAfterSeconds) },
         { QStringLiteral("hold"), QStringLiteral("seconds"),
           QStringLiteral("With --reconnect: how long to hold requests while the application is "
                          "away (default %1).")
@@ -446,6 +596,13 @@ QString commandLineDescription()
 std::pair<QString, QString> commandLineArgument()
 {
     return { QStringLiteral("name"), QStringLiteral("Local server name or socket path.") };
+}
+
+QStringList protocolVersions()
+{
+    // Every Sonde 1.x server speaks these (tests/cli checks the server still does).
+    return { QStringLiteral("2025-11-25"), QStringLiteral("2025-06-18"),
+             QStringLiteral("2025-03-26"), QStringLiteral("2024-11-05") };
 }
 
 std::optional<int> holdSeconds(const QString &text)

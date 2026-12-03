@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
+| **Implemented in** | "Implement design 0038: a bridge started before the application" (2026-12-03) |
 | **Updates** | [0010](0010-agent-loop.md) (the bridge's `--reconnect`) |
 | **Related** | [0006](0006-containers.md) (bridging into containers), [0030](0030-sonde-command-in-cpp.md) (`sonde bridge`) |
 
@@ -128,6 +129,30 @@ bridge would choose.
    would mean `sonde bridge` relaying to `docker exec` as a child process,
    answering early itself and replaying the handshake into the container:
    a second transport for the bridge, for a rarer case.
+
+## Implementation notes
+
+All in "Implement design 0038: a bridge started before the application"
+(2026-12-03).
+
+- **The timer starts when the client's `initialize` arrives,** not when the
+  bridge starts, and only in a bridge that retries (`--wait`,
+  `--wait-timeout` above 0, `--reconnect`). When it fires and the
+  application still isn't connected, the bridge answers what it was sent,
+  and from then on answers every line itself until the application
+  connects. That connection takes the reconnection path: `onConnected()`
+  treats "answered early" as "was connected before".
+- **`--answer-after` takes 0 to 3,600 seconds,** as `--hold` does, and is on
+  `sonde bridge` too, passed on to the bridge (`sonde bridge` has to say it
+  in its usage line, so the smoke test's copy of that line changed).
+- **The version in `serverInfo`** is Sonde's, compiled into the bridge
+  library, which has no other way to know it.
+- **The protocol versions** the bridge may answer with are a list in the
+  bridge (it doesn't link Sonde::Core). A unit test,
+  `Bridge.ServersSpeakEveryProtocolVersionTheBridgeAnswersWith`, checks
+  that a server answers each of them with the same version.
+- **Stdin closing after an early answer** ends the bridge with status 0: it
+  has answered everything it was sent.
 
 ## Decisions
 

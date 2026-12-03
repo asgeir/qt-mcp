@@ -37,6 +37,7 @@ int main(int argc, char **argv)
     const QCommandLineOption waitTimeoutOption = *options.constFind(QStringLiteral("wait-timeout"));
     const QCommandLineOption reconnectOption = *options.constFind(QStringLiteral("reconnect"));
     const QCommandLineOption holdOption = *options.constFind(QStringLiteral("hold"));
+    const QCommandLineOption answerAfterOption = *options.constFind(QStringLiteral("answer-after"));
     const auto [argument, argumentHelp] = commandLineArgument();
     parser.addPositionalArgument(argument, argumentHelp);
     parser.process(app);
@@ -63,6 +64,15 @@ int main(int argc, char **argv)
             return 2;
         }
         policy.holdSeconds = *hold;
+    }
+    if (parser.isSet(answerAfterOption)) {
+        const std::optional<int> after = holdSeconds(parser.value(answerAfterOption));
+        if (!after) {
+            (void)std::fprintf(
+                    stderr, "sonde-bridge: --answer-after needs a number of seconds (0 to 3600)\n");
+            return 2;
+        }
+        policy.answerAfterSeconds = *after;
     }
     if (policy.reconnect && !parser.isSet(waitTimeoutOption))
         policy.retry = true;

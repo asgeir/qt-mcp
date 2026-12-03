@@ -277,7 +277,9 @@ claude mcp add myapp -- /path/to/build/tools/bridge/sonde-bridge --reconnect mya
 
 `--reconnect` waits until the application is running, keeps running when it
 exits, and reconnects when it is back, so starting the client first or
-restarting the application doesn't break the connection. Requests sent
+restarting the application doesn't break the connection. A client started
+first gets an answer with no tools after 2 seconds, and the application's
+tools when it is up. Requests sent
 meanwhile wait up to 15 seconds (`--hold`). Without it, the bridge exits when
 the application does, which ends the client's connection; `--wait` alone
 only waits for the first start (`--wait-timeout 30` for at most 30 seconds).

@@ -130,9 +130,17 @@ directory (or in `bin/` if you installed Sonde): change `build/` to yours.
 `sonde bridge --docker` waits until a
 running container matches the label, then hands over to
 `docker exec -i <container> sonde-bridge --wait myapp-mcp`. Inside the
-container, `--wait` then waits for the application to start listening. The
-result is that it doesn't matter what starts first: the agent, the container,
-or the application.
+container, `--wait` then waits for the application to start listening, and
+answers the client's `initialize` itself meanwhile, so the agent's MCP
+client doesn't time out (see
+[agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects)). The
+application can start after the agent.
+
+The container should be running before the agent's session starts. While
+`sonde bridge --docker` waits for it, nothing answers the client yet, and
+the client may give up (Claude Code then needs Reconnect in `/mcp`). A
+container is usually started once, and the application in it many times,
+so this rarely matters.
 
 Claude Code asks you to approve servers from a project's `.mcp.json` the
 first time you start `claude` there. Until you do, `claude mcp list` shows the

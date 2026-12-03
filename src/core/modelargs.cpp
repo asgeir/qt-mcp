@@ -51,9 +51,10 @@ std::optional<Expected<QVariant>> cellArgument(QObject *object, const QJsonValue
     const QAbstractItemModel *model = qobject_cast<QAbstractItemModel *>(object);
     if (!model && resolver())
         model = resolver()(object);
-    if (!model)
+    if (!model) {
         return failure(
                 QStringLiteral("A cell needs a view or a model, and this object shows none"));
+    }
 
     const QJsonObject cell = json.toObject();
     int row = 0;

@@ -117,31 +117,42 @@ QStringList findContainers(const QString &target, const QString &socket)
     replaceProcess(QStringLiteral("docker"), args);
 }
 
+/// @brief The seconds in option @p name's value @p text (see Bridge::holdSeconds()); exits
+///        with status 2 if it isn't a number from 0 to 3600.
+int secondsOption(const QString &name, const QString &text)
+{
+    const std::optional<int> seconds = Bridge::holdSeconds(text);
+    if (!seconds) {
+        printError(
+                QStringLiteral("sonde-bridge: %1 needs a number of seconds (0 to 3600)").arg(name));
+        exitWith(2);
+    }
+    return *seconds;
+}
+
 /// @brief Runs the bridge on this checkout's socket, @p local, holding requests @p hold
-///        seconds (empty: the default) while the application is away: the program in
-///        "bridge", if set, otherwise in this process.
+///        seconds (empty: the default) while the application is away, and answering
+///        initialize itself after @p answerAfter seconds (empty: the default) while it
+///        isn't there yet: the program in "bridge", if set, otherwise in this process.
 [[noreturn]] void runBridge(const QJsonObject &config, const Project &project, const QString &local,
-                            const QString &hold)
+                            const QString &hold, const QString &answerAfter)
 {
     const QJsonValue program = config.value(QStringLiteral("bridge"));
     if (program.isString() && !program.toString().isEmpty()) {
         QStringList args{ QStringLiteral("--reconnect") };
         if (!hold.isEmpty())
             args << QStringLiteral("--hold") << hold;
+        if (!answerAfter.isEmpty())
+            args << QStringLiteral("--answer-after") << answerAfter;
         replaceProcess(QDir(project.root).filePath(program.toString()), args << local);
     }
     Bridge::RetryPolicy policy;
     policy.retry = true;
     policy.reconnect = true;
-    if (!hold.isEmpty()) {
-        const std::optional<int> seconds = Bridge::holdSeconds(hold);
-        if (!seconds) {
-            printError(
-                    QStringLiteral("sonde-bridge: --hold needs a number of seconds (0 to 3600)"));
-            exitWith(2);
-        }
-        policy.holdSeconds = *seconds;
-    }
+    if (!hold.isEmpty())
+        policy.holdSeconds = secondsOption(QStringLiteral("--hold"), hold);
+    if (!answerAfter.isEmpty())
+        policy.answerAfterSeconds = secondsOption(QStringLiteral("--answer-after"), answerAfter);
     const int status = Bridge::run(local, policy);
     static_cast<void>(std::fflush(stdout));
     std::_Exit(status); // the thread reading stdin may still be blocked
@@ -178,7 +189,8 @@ void bridgeCommand(const Options &options, const QStringList &rest)
         ends.learnPort(); // if a copy is running, endpoint.json gets its port
     project.makeState();
     ends.write(project.endpointFile());
-    runBridge(config, project, ends.local(), arguments.values.value(QStringLiteral("--hold")));
+    runBridge(config, project, ends.local(), arguments.values.value(QStringLiteral("--hold")),
+              arguments.values.value(QStringLiteral("--answer-after")));
 }
 
 } // namespace Sonde::Cli

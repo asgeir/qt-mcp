@@ -278,3 +278,76 @@ def run_reconnect(env, project=False):
     check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
     if work:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def run_answer_early(env, project=False):
+    """A client that starts before the application (design 0038): a waiting bridge answers
+    initialize itself, with no tools, and the application's tools come with
+    tools/list_changed once it is up. With project, through `sonde bridge`."""
+    print("sonde bridge before the application" if project
+          else "sonde-bridge --reconnect before the application")
+    local = LOCAL + "-early"
+    work = tempfile.mkdtemp() if project else None
+    if project:
+        os.makedirs(os.path.join(work, ".sonde"))
+        with open(os.path.join(work, ".sonde", "config.json"), "w") as f:
+            json.dump({"run": [program(DEMO)], "local": local}, f)
+    command = ([program("sonde"), "bridge", "--answer-after", "0"] if project
+               else [program(BRIDGE), "--reconnect", "--answer-after", "0", local])
+    bridge = StdioClient(command, stderr=subprocess.DEVNULL, cwd=work)
+    send, receive = bridge.send, bridge.receive
+    demo = None
+    try:
+        send(initialize("smoke", protocol="2025-06-18"))
+        r, _ = receive(lambda m: m.get("id") == 1)
+        result = (r or {}).get("result", {})
+        check(result.get("serverInfo", {}).get("name") == "sonde-bridge"
+              and "isn't running yet" in result.get("instructions", "")
+              and result.get("protocolVersion") == "2025-06-18"
+              and result.get("capabilities", {}).get("tools", {}).get("listChanged") is True,
+              f"with no application, the bridge answers initialize itself ({r})")
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        r, _ = receive(lambda m: m.get("id") == 2)
+        check(r is not None and r.get("result", {}).get("tools") == [],
+              f"its tool list is empty while the application isn't there ({r})")
+        send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+              "params": {"name": "window_list", "arguments": {}}})
+        r, _ = receive(lambda m: m.get("id") == 3)
+        check(r is not None and "isn't running yet" in r.get("error", {}).get("message", ""),
+              f"a tool call says the application isn't running yet ({r})")
+
+        demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        r, seen = receive(lambda m: m.get("method") == "notifications/tools/list_changed",
+                          timeout=30)
+        check(r is not None, "the client is told the tool list changed when the application is up")
+        check(not any(str(m.get("id", "")).startswith("sonde-bridge:") for m in seen),
+              "answers to the replayed handshake are not passed to the client")
+        send({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})
+        r, _ = receive(lambda m: m.get("id") == 4)
+        names = {t.get("name") for t in (r or {}).get("result", {}).get("tools", [])}
+        check("window_list" in names, f"then the tool list is the application's ({len(names)} tools)")
+        send({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+              "params": {"name": "window_list", "arguments": {}}})
+        r, _ = receive(lambda m: m.get("id") == 5)
+        check(r is not None and "Sonde Widgets Demo" in json.dumps(r),
+              "and its tools work through the same connection")
+    finally:
+        status = bridge.close()
+        if demo:
+            demo.terminate()
+            demo.wait(5)
+    check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
+
+    # Only initialize, then stdin closes, and no application ever comes: answered, status 0.
+    if not project:
+        piped = subprocess.run([program(BRIDGE), "--wait", "--answer-after", "0", local + "-never"],
+                               input=(json.dumps(initialize("smoke")) + "\n").encode(),
+                               capture_output=True, timeout=30)
+        answered = [json.loads(l) for l in piped.stdout.decode().splitlines() if l.strip()]
+        check(piped.returncode == 0 and len(answered) == 1 and "result" in answered[0],
+              f"a client that leaves before the application comes gets its answer "
+              f"(status {piped.returncode}, {len(answered)} answer(s))")
+    if work:
+        shutil.rmtree(work, ignore_errors=True)

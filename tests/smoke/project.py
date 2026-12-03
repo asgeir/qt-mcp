@@ -685,8 +685,8 @@ def check_start_failures():
 def check_bridge_commands():
     """`sonde bridge`'s arguments and errors, and `--docker` with a stand-in docker (POSIX)."""
     print("sonde bridge's arguments")
-    usage = ("usage: sonde bridge [-h] [--hold HOLD] [--docker CONTAINER] [--user USER]\n"
-             "                    [--timeout TIMEOUT]\n"
+    usage = ("usage: sonde bridge [-h] [--hold HOLD] [--answer-after SECONDS]\n"
+             "                    [--docker CONTAINER] [--user USER] [--timeout TIMEOUT]\n"
              "                    [socket]\n")
     with tempfile.TemporaryDirectory() as work:
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
@@ -694,14 +694,16 @@ def check_bridge_commands():
             json.dump({"run": ["app"], "http": 1234}, f)
         expect_sonde(work, env, "bridge", "-h", out=usage + """
 positional arguments:
-  socket              with --docker: the socket name
+  socket                with --docker: the socket name
 
 options:
-  -h, --help          show this help message and exit
-  --hold HOLD         passed on to sonde-bridge --hold
+  -h, --help            show this help message and exit
+  --hold HOLD           passed on to sonde-bridge --hold
+  --answer-after SECONDS
+                        passed on to sonde-bridge --answer-after
   --docker CONTAINER
-  --user USER         with --docker: the user the application runs as
-  --timeout TIMEOUT   with --docker: seconds to wait
+  --user USER           with --docker: the user the application runs as
+  --timeout TIMEOUT     with --docker: seconds to wait
 """)
         expect_sonde(work, env, "bridge", "a", "b", status=2,
                      err=usage + "sonde bridge: error: unrecognized arguments: b\n")

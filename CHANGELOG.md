@@ -7,11 +7,18 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 Fixes from the [Wireshark field test](docs/field-tests/wireshark.md), and design
 [0037](docs/design/0037-reading-big-applications.md): reading and targeting in big
-applications. Nothing is removed or renamed. One thing behaves differently: a spec that
+applications, and design [0038](docs/design/0038-bridge-before-the-application.md): an
+agent started before the application. Nothing is removed or renamed. One thing behaves differently: a spec that
 matches several objects now picks a visible one first (see "Changed").
 
 ### Added
 
+- **An agent can start before the application** (design 0038). A bridge that waits
+  (`sonde-bridge --wait` or `--reconnect`, `sonde bridge`) answers the client's
+  `initialize` itself when the application isn't there after 2 seconds
+  (`--answer-after SECONDS`), with no tools, and sends `tools/list_changed` when the
+  application starts. Before, it held `initialize` until the client gave up: Claude Code
+  then marked the server failed and didn't try again.
 - `model_read` reads only the `columns` you name, by number or header text, and says
   whether each row of a tree view is expanded (`[+12 child rows, expanded]`, and
   `expanded` in its JSON).
@@ -63,6 +70,8 @@ matches several objects now picks a visible one first (see "Changed").
   Wireshark, with eight agent runs fixing planted bugs with and without Sonde, what it
   showed and didn't, and what Sonde should change.
 - tools.md: the new arguments, the spec rules and the note, and clicking headers.
+- agent-loop.md, containers.md, using.md: a client started before the application; start
+  a container before the agent's session.
 
 ### Development
 

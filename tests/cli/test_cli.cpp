@@ -22,6 +22,9 @@
 #include "trustcommand.h"
 
 #include <sonde/instance.h>
+#include <sonde/server.h>
+
+#include "testsupport.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
@@ -747,4 +750,23 @@ TEST(RecordedScript, WithoutARestartOrLogLines)
     EXPECT_FALSE(script.contains(QStringLiteral("start();")));
     EXPECT_TRUE(
             script.contains(QStringLiteral("// TODO: check what should be true now, for example")));
+}
+
+TEST(Bridge, ServersSpeakEveryProtocolVersionTheBridgeAnswersWith)
+{
+    // A bridge that answers initialize itself (design 0038) promises the client a version
+    // the application must then speak too.
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("bridge-versions"));
+    ASSERT_TRUE(server.listenLocal(name));
+    for (const QString &version : Sonde::Bridge::protocolVersions()) {
+        SondeTest::LocalClient client(name);
+        const QJsonObject r = client.initialize(version);
+        EXPECT_EQ(r.value(QStringLiteral("result"))
+                          .toObject()
+                          .value(QStringLiteral("protocolVersion"))
+                          .toString()
+                          .toStdString(),
+                  version.toStdString());
+    }
 }

@@ -253,6 +253,14 @@ the server disconnects, unless it was started with `--reconnect`:
   being copied to stdout. Then the held lines are written, and the client
   gets `tools/list_changed` and `resources/list_changed`. Sonde declares
   `listChanged` for both, so it is allowed to send those.
+- Before the first connection, a bridge that waits starts a timer when the
+  client's `initialize` arrives (`--answer-after`, 2 s). If it fires first,
+  the bridge answers what it has been sent itself (design 0038): an
+  `initialize` result with no tools and its own instructions, empty lists,
+  and an error for anything else. The first connection is then handled as a
+  reconnection: the handshake is replayed and the client gets
+  `list_changed`. The answer to the replayed `initialize` is checked for the
+  protocol version the bridge chose.
 - Retrying after a disconnection ignores `--wait-timeout`: the bridge waits
   for as long as the client is connected.
 

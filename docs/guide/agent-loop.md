@@ -196,6 +196,24 @@ Without `--reconnect` (just `--wait`), the bridge exits when the application
 does, and someone has to reconnect the MCP server (in Claude Code, `/mcp`).
 Agents usually can't do that themselves.
 
+**If the agent starts first,** as it usually does in an agent loop, the
+application isn't there to answer the client's `initialize`. A client
+waits only so long for that answer: Claude Code then marks the server
+failed, and doesn't try again by itself. So a bridge that waits (`--wait`,
+`--reconnect`, `sonde bridge`) gives the application 2 seconds
+(`--answer-after SECONDS` to change it), then answers `initialize` itself
+(design [0038](../design/0038-bridge-before-the-application.md)):
+
+- with no tools, and instructions saying the application isn't running yet;
+- a tool call gets an error saying the same;
+- when the application starts, the bridge sets it up as after a restart
+  (above) and sends `tools/list_changed`. The client fetches the list, and
+  the application's tools are there, on the same connection.
+
+The client reads a server's instructions only when it connects, so in this
+case the agent doesn't get the application's own. `sonde describe` prints
+them; the bridge's instructions say so.
+
 **From its shell with `sonde`,** for agents that can't add an MCP
 server, or whose MCP client refuses it. The agent runs
 `sonde` like any other command:
@@ -393,6 +411,12 @@ instead. `sonde` starts local processes only.
   - the client gets `list_changed`, but not the replayed handshake's answers;
   - `--hold` expires held requests;
   - closing stdin while reconnecting answers what is held, then exits.
+- **A client before the application** is covered by the end-to-end test
+  too, with `sonde-bridge --reconnect` and with `sonde bridge`: the bridge
+  answers `initialize` with no tools, a tool call gets an error, and when
+  the application starts the client gets `tools/list_changed` and then the
+  application's tools. A unit test checks that a Sonde server speaks every
+  protocol version the bridge may answer with.
 - **`sonde`** is covered by the end-to-end test (`tests/smoke_test.py`).
   The test checks:
   - start;
