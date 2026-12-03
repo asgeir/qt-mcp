@@ -2,6 +2,8 @@
 
 #include "guifixture.h"
 
+#include <QtCore/QTimer>
+
 #include "quickintegration_p.h"
 
 #include <sonde/guiintegration.h>
@@ -303,6 +305,37 @@ TEST_F(GuiTest, QmlEvalSeesTheImportsOfATypesOwnFile)
             << resultText(leaf).toStdString();
     EXPECT_TRUE(resultText(leaf).contains(QStringLiteral("ui_open")))
             << resultText(leaf).toStdString();
+}
+
+TEST_F(GuiTest, StateRecordFollowsAPathThroughItems)
+{
+    // Design 0042: a path that starts at a label and goes up to the item that moves
+    // (label.parent.x) changes when x does, not when the label's parent does: the change is
+    // heard at every step, not only the first.
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nItem { objectName: 'mover'; width: 100; height: 20\n"
+                      "  Text { objectName: 'moverLabel'; text: 'A320 4' } }",
+                      QUrl());
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    auto *mover = qobject_cast<QQuickItem *>(root.get());
+    mover->setParentItem(quick->contentItem());
+    QTimer step;
+    QObject::connect(&step, &QTimer::timeout, mover, [mover] { mover->setX(mover->x() + 1); });
+    step.start(20);
+    const QJsonObject r =
+            call(QStringLiteral("state_record"),
+                 { { QStringLiteral("objects"),
+                     QJsonObject{ { QStringLiteral("l"), QStringLiteral("moverLabel") } } },
+                   { QStringLiteral("series"), QJsonArray{ QStringLiteral("l.parent.x") } },
+                   { QStringLiteral("durationMs"), 500 } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    step.stop();
+    const QJsonObject series = r.value(QStringLiteral("series")).toArray().at(0).toObject();
+    EXPECT_GE(series.value(QStringLiteral("changes")).toInt(), 10)
+            << QJsonDocument(r).toJson().toStdString();
+    EXPECT_EQ(series.value(QStringLiteral("medianStep")).toDouble(), 1.0);
 }
 
 TEST_F(GuiTest, JavaScriptValuesReadAsWhatTheyHold)

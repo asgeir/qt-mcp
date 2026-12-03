@@ -188,6 +188,18 @@ On branch focused-tools (2026-12-03), in parts merged together.
   its ancestors show, and candidates to theirs.
 - **The budget:** the merged list came to 22,889 bytes; `state_record`'s
   description was shortened to bring it under 22,800.
+- **Checked against the private test application**, it found a bug in
+  `state_record`: it listened to the change signal of a path's first
+  property only, so a path from a label up to the item that moves
+  (`label.parent.….coordinate`) saw one change in a minute. It now listens
+  at every step of the path (`GuiTest.StateRecordFollowsAPathThroughItems`).
+  Then one call per item found the hitch at a replan that had taken a
+  hand-written probe. The same check showed `layout_overflow`'s overlaps
+  finding four pairs where one had been seen, `app_status` seeing the
+  thread pool busy during a plan, and the trace keeping the rare signals.
+  It also showed that the test application's `qml_eval` failures had been
+  on objects declared in other files (Qt's own among them), where the names
+  rightly aren't in scope; the new error message says what is.
 - **Found on the way:** `state_wait`'s `contains` had been cut to "Until
   the property." by the short descriptions (repaired), and a recorder test
   refused any tool named with "record" (narrowed to the recorder's own

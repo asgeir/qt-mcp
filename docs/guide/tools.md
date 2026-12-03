@@ -415,9 +415,9 @@ by default, at most 60) and reports how they changed:
 - A path is an object you name in `objects`, then a property, and further
   properties of what that holds (a gadget such as a coordinate, an object,
   a map), as the instruments' `series` take them.
-- It records each change of the path's first property where that has a
-  change signal, else it reads every 10 ms; `intervalMs` reads at an
-  interval of your own instead.
+- It records each change anywhere along the path (each step's change
+  signal, as connected when it starts), else, where a step has none, it
+  reads every 10 ms; `intervalMs` reads at an interval of your own instead.
 - For each series it gives the number of changes, the median interval and
   step, and flags **hitches** (an interval over three times the median: the
   thing stood still) and **jumps** (a step over four times the median step:

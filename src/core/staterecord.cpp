@@ -285,24 +285,37 @@ std::shared_ptr<Recording> parseRecording(const QJsonObject &args, QString *erro
     return rec;
 }
 
-/// @brief Makes @p listener hear each change of the first property of @p rec's paths, where
-///        it has a change signal. @return Whether some path has none, and must be polled.
+/// @brief Connects @p listener to the change signal of each object-level property along
+///        @p path ("name.p1.p2..."), so a change anywhere on the way is heard: the item an
+///        intermediate property holds may change too. @return Whether some step has no change
+///        signal, so the path must be read at an interval instead.
+bool listenAlong(const QObject *root, const QString &path, const ChangeListener *listener, int slot)
+{
+    const QStringList parts = path.split(QLatin1Char('.'));
+    const QObject *o = root;
+    for (qsizetype i = 1; o && i < parts.size(); ++i) {
+        const int index = o->metaObject()->indexOfProperty(parts.at(i).toUtf8().constData());
+        const QMetaMethod notify =
+                index < 0 ? QMetaMethod() : o->metaObject()->property(index).notifySignal();
+        if (!notify.isValid())
+            return true; // a dynamic property, or one without NOTIFY: read at an interval
+        QMetaObject::connect(o, notify.methodIndex(), listener, slot);
+        // Further steps into a gadget or a map change with this property's signal.
+        o = o->metaObject()->property(index).read(o).value<QObject *>();
+    }
+    return false;
+}
+
+/// @brief Makes @p listener hear each change along @p rec's paths. @return Whether some path
+///        has a step without a change signal, and must be read at an interval.
 bool listenForChanges(const Recording &rec, const ChangeListener *listener)
 {
     bool polled = false;
     const int slot = listener->metaObject()->indexOfSlot("changed()");
     for (const Series &s : rec.series) {
         for (const QString &path : s.paths) {
-            const QObject *o = rec.objects.value(path.section(QLatin1Char('.'), 0, 0));
-            const QByteArray name = path.section(QLatin1Char('.'), 1, 1).toUtf8();
-            const int index = o->metaObject()->indexOfProperty(name.constData());
-            const QMetaMethod notify =
-                    index < 0 ? QMetaMethod() : o->metaObject()->property(index).notifySignal();
-            if (notify.isValid()) {
-                QMetaObject::connect(o, notify.methodIndex(), listener, slot);
-            } else {
-                polled = true;
-            }
+            const QObject *root = rec.objects.value(path.section(QLatin1Char('.'), 0, 0));
+            polled = listenAlong(root, path, listener, slot) || polled;
         }
     }
     return polled;
@@ -324,7 +337,7 @@ void record(const ToolCall &call)
     rec->clock.start();
     rec->read();
 
-    // On each change of a path's first property, where it has a change signal; else, or with
+    // On each change along a path, where every step has a change signal; else, or with
     // intervalMs, by reading at an interval.
     const auto *listener = new ChangeListener([rec] { rec->read(); }, call.context());
     const bool polled = interval > 0 || listenForChanges(*rec, listener);
