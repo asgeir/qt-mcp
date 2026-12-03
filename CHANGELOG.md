@@ -3,6 +3,14 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Documentation
+
+- [docs/field-tests/wireshark.md](docs/field-tests/wireshark.md): a field test of Sonde on
+  Wireshark, with eight agent runs fixing planted bugs with and without Sonde, what it
+  showed and didn't, and what Sonde should change.
+
 ## 1.3.0 (2026-12-03)
 
 Recording repro scripts: `sonde record` writes what a person does in the
