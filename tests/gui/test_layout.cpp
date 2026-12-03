@@ -58,7 +58,7 @@ TEST_F(GuiTest, WidgetLayoutFacts)
                         .first()
                         .toString()
                         .contains(QStringLiteral("#overlay")));
-    EXPECT_TRUE(notesOf(covered).contains(QStringLiteral("overlapped by siblings")))
+    EXPECT_TRUE(notesOf(covered).contains(QStringLiteral("overlapped by widgets")))
             << notesOf(covered).toStdString();
     EXPECT_TRUE(layoutOf(client.get(), QStringLiteral("overlay"))
                         .value(QStringLiteral("inLayout"))
@@ -89,6 +89,45 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     EXPECT_TRUE(text(QStringLiteral("layout_explain"),
                      { { QStringLiteral("object"), QStringLiteral("QShortcut") } })
                         .contains(QStringLiteral("is not a widget or Qt Quick item")));
+}
+
+TEST_F(GuiTest, WidgetsDrawnOverFromAnotherSubtreeAreListed)
+{
+    // A form with a panel laid over part of it: the panel is a later child of the form's
+    // parent, not a sibling of the fields, but it covers one of them.
+    QWidget window;
+    window.resize(300, 200);
+    auto *sheet = new QWidget(&window);
+    sheet->setGeometry(0, 0, 300, 200);
+    auto *name = new QLineEdit(sheet);
+    name->setObjectName(QStringLiteral("nameField"));
+    name->setGeometry(10, 10, 120, 24);
+    auto *city = new QLineEdit(sheet);
+    city->setObjectName(QStringLiteral("cityField"));
+    city->setGeometry(10, 100, 120, 24);
+    auto *overlay = new QFrame(&window);
+    overlay->setObjectName(QStringLiteral("busyPanel"));
+    overlay->setGeometry(0, 0, 300, 50);
+    auto *spinner = new QLabel(QStringLiteral("Loading..."), overlay);
+    spinner->setObjectName(QStringLiteral("busyText"));
+    spinner->setGeometry(5, 5, 100, 30);
+    // Below the panel's bounds, so clipped away: it covers nothing.
+    auto *clipped = new QLabel(QStringLiteral("cut off"), overlay);
+    clipped->setObjectName(QStringLiteral("clippedText"));
+    clipped->setGeometry(5, 95, 100, 30);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    const QJsonObject covered = layoutOf(client.get(), QStringLiteral("nameField"));
+    const QStringList above =
+            covered.value(QStringLiteral("siblingsAbove")).toVariant().toStringList();
+    ASSERT_EQ(above.size(), 2) << QJsonDocument(covered).toJson().toStdString();
+    EXPECT_TRUE(above.at(0).contains(QStringLiteral("#busyPanel")));
+    EXPECT_TRUE(above.at(1).contains(QStringLiteral("#busyText")));
+    EXPECT_TRUE(notesOf(covered).contains(QStringLiteral("overlapped by widgets")));
+    const QJsonObject clear = layoutOf(client.get(), QStringLiteral("cityField"));
+    EXPECT_TRUE(clear.value(QStringLiteral("siblingsAbove")).toArray().isEmpty())
+            << QJsonDocument(clear).toJson().toStdString();
 }
 
 TEST_F(GuiTest, QuickItemsDrawnOverFromAnotherSubtreeAreListed)

@@ -9,6 +9,8 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     inputtools.cpp
     clickpoint_p.h
     clickpoint.cpp
+    showntext_p.h
+    showntext.cpp
     recorder.cpp
     keyboardtools.cpp
     actiontools.cpp

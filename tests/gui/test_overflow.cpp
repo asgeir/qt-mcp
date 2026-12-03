@@ -230,3 +230,112 @@ TEST_F(GuiTest, WidgetOverflowIsClippedAndScrollAreasScroll)
             << withPopup.toStdString();
     popup->hide();
 }
+
+namespace {
+
+/// @brief The pairs in a layout_overflow result with overlaps, each as "a|b" of the object
+///        names, in the order listed.
+QStringList overlapPairs(const QJsonObject &result)
+{
+    QStringList pairs;
+    const QJsonArray list = result.value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("overlaps"))
+                                    .toArray();
+    for (const auto &p : list) {
+        QStringList names;
+        for (const auto &o : p.toObject().value(QStringLiteral("objects")).toArray()) {
+            const QString d = o.toString();
+            names << d.mid(d.indexOf(QLatin1Char('#')) + 1).section(QLatin1Char(' '), 0, 0);
+        }
+        pairs << names.join(QLatin1Char('|'));
+    }
+    return pairs;
+}
+
+} // namespace
+
+TEST_F(GuiTest, QuickTextsDrawnOverEachOtherAreOverlaps)
+{
+    // Two labels in markers of their own, over each other; one clear of them; one over a
+    // background; one clipped away by its parent, over another; one transparent.
+    QQmlComponent component(&engine);
+    component.setData(
+            "import QtQuick\nimport QtQuick.Controls\n"
+            "Item { objectName: 'markers'; width: 400; height: 200\n"
+            "  Item { x: 10; y: 10\n"
+            "    Text { objectName: 'first'; text: 'DH8D 1 waiting' } }\n"
+            "  Item { x: 30; y: 12\n"
+            "    Item { Label { objectName: 'second'; text: 'A320 2 waiting' } } }\n"
+            "  Text { objectName: 'apart'; x: 250; y: 10; text: 'B77W 1' }\n"
+            "  Rectangle { x: 10; y: 100; width: 200; height: 40; color: 'navy'\n"
+            "    Text { objectName: 'onBackground'; text: 'Departures'; color: 'white' } }\n"
+            "  Item { x: 250; y: 100; width: 10; height: 10; clip: true\n"
+            "    Text { objectName: 'clippedAway'; y: 30; text: 'hidden by clip' } }\n"
+            "  Text { objectName: 'underClipped'; x: 250; y: 130; text: 'under the clipped' }\n"
+            "  Text { objectName: 'ghost'; x: 10; y: 105; opacity: 0; text: 'Arrivals' } }",
+            QUrl());
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    qobject_cast<QQuickItem *>(root.get())->setParentItem(quick->contentItem());
+
+    const QJsonObject result = call(QStringLiteral("layout_overflow"),
+                                    { { QStringLiteral("object"), QStringLiteral("markers") },
+                                      { QStringLiteral("overlaps"), true } });
+    const std::string json = QJsonDocument(result).toJson().toStdString();
+    EXPECT_EQ(overlapPairs(result), QStringList{ QStringLiteral("first|second") }) << json;
+    const QJsonObject content = result.value(QStringLiteral("structuredContent")).toObject();
+    const QJsonObject pair = content.value(QStringLiteral("overlaps")).toArray().first().toObject();
+    EXPECT_GT(pair.value(QStringLiteral("share")).toDouble(), 0.0) << json;
+    EXPECT_LE(pair.value(QStringLiteral("share")).toDouble(), 1.0) << json;
+    EXPECT_GT(pair.value(QStringLiteral("rect")).toObject().value(QStringLiteral("width")).toInt(),
+              0)
+            << json;
+    EXPECT_TRUE(content.value(QStringLiteral("$message"))
+                        .toString()
+                        .contains(QStringLiteral("1 pair(s) of texts")))
+            << json;
+
+    // Without the option, the reply is as before.
+    const QString plain = text(QStringLiteral("layout_overflow"),
+                               { { QStringLiteral("object"), QStringLiteral("markers") } });
+    EXPECT_FALSE(plain.contains(QStringLiteral("overlaps"))) << plain.toStdString();
+}
+
+TEST_F(GuiTest, WidgetTextsDrawnOverEachOtherAreOverlaps)
+{
+    QWidget panel;
+    panel.setObjectName(QStringLiteral("labelPanel"));
+    panel.resize(400, 200);
+    const auto labelIn = [](QWidget *parent, const char *name, const char *text,
+                            const QRect &where) {
+        auto *label = new QLabel(QString::fromLatin1(text), parent);
+        label->setObjectName(QString::fromLatin1(name));
+        label->setGeometry(where);
+        return label;
+    };
+    auto *left = new QWidget(&panel);
+    left->setGeometry(10, 10, 150, 30);
+    labelIn(left, "first", "DH8D 1 waiting", { 0, 0, 150, 30 });
+    auto *right = new QWidget(&panel);
+    right->setGeometry(30, 12, 150, 30);
+    labelIn(right, "second", "A320 2 waiting", { 0, 0, 150, 30 });
+    labelIn(&panel, "apart", "B77W 1", { 250, 10, 100, 30 });
+    auto *background = new QFrame(&panel);
+    background->setAutoFillBackground(true);
+    background->setGeometry(10, 100, 200, 40);
+    labelIn(background, "onBackground", "Departures", { 0, 0, 200, 40 });
+    // Placed outside its small parent, over another label, so clipped away.
+    auto *small = new QWidget(&panel);
+    small->setGeometry(250, 100, 10, 10);
+    labelIn(small, "clippedAway", "hidden by clip", { 0, 30, 120, 30 });
+    labelIn(&panel, "underClipped", "under the clipped", { 250, 130, 120, 30 });
+    panel.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&panel));
+
+    const QJsonObject result = call(QStringLiteral("layout_overflow"),
+                                    { { QStringLiteral("object"), QStringLiteral("labelPanel") },
+                                      { QStringLiteral("overlaps"), true } });
+    EXPECT_EQ(overlapPairs(result), QStringList{ QStringLiteral("first|second") })
+            << QJsonDocument(result).toJson().toStdString();
+}

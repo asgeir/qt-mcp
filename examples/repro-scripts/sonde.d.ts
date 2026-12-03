@@ -393,6 +393,8 @@ interface LayoutOverflowArgs {
     maxItems?: number;
     /** Object spec of the panel or window to check. */
     object: string;
+    /** Also list texts drawn over each other: where, and the share of the smaller. */
+    overlaps?: boolean;
     /** Include overflow that scrolling can reach. */
     scrollable?: boolean;
     /** Ignore up to this many pixels. */

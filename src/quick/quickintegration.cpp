@@ -10,6 +10,7 @@
 #include "qmldebugclient_p.h"
 #include "quickintegration_p.h"
 #include "qmltemplates_p.h"
+#include "showntext_p.h"
 
 #include <algorithm>
 #include <utility>
@@ -545,12 +546,40 @@ QStringList qmlSourceLines(const QObject *object)
     return { line };
 }
 
+/// @brief Where a Text, TextEdit or TextInput (and the Controls built on them, Label,
+///        TextField, TextArea) draws its text, in scene coordinates: its bounding rectangle,
+///        which follows the text's alignment, cut to the item if it clips. None if it is
+///        empty, hidden or transparent.
+std::optional<QRectF> quickText(QObject *object)
+{
+    const auto *item = qobject_cast<const QQuickItem *>(object);
+    if (!item || !item->isVisible()
+        || !(item->inherits("QQuickText") || item->inherits("QQuickTextEdit")
+             || item->inherits("QQuickTextInput"))
+        || item->property("text").toString().isEmpty()) {
+        return std::nullopt;
+    }
+    for (const QQuickItem *i = item; i; i = i->parentItem()) {
+        if (i->opacity() <= 0)
+            return std::nullopt;
+    }
+    QRectF r = item->boundingRect();
+    if (item->clip())
+        r &= QRectF(0, 0, item->width(), item->height());
+    return item->mapRectToScene(r);
+}
+
 } // namespace
 
 void installQuickGuiIntegration()
 {
     Gui::registerIntegration(std::make_unique<QuickIntegration>());
     ObjectTree::addInspectProvider(QStringLiteral("quick"), qmlSourceLines);
+    static const bool once = [] {
+        ShownText::addResolver(quickText);
+        return true;
+    }();
+    Q_UNUSED(once);
 }
 
 bool qmlEngineExists()
