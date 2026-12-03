@@ -91,6 +91,43 @@ TEST_F(GuiTest, WidgetLayoutFacts)
                         .contains(QStringLiteral("is not a widget or Qt Quick item")));
 }
 
+TEST_F(GuiTest, QuickItemsDrawnOverFromAnotherSubtreeAreListed)
+{
+    // Two labels, each in a marker of its own (as map items or delegates are), drawn over
+    // each other: not siblings, but the later one still covers the first.
+    QQmlComponent component(&engine);
+    component.setData(
+            "import QtQuick\nItem { width: 300; height: 100\n"
+            "  Item { x: 10; y: 10\n"
+            "    Text { objectName: 'first'; text: 'DH8D 1 waiting'; width: 100; height: 20 } }\n"
+            "  Item { x: 60; y: 10\n"
+            "    Item { Text { objectName: 'second'; text: 'A320 2 waiting'; width: 100;"
+            " height: 20 } } }\n"
+            "  Item { x: 200; y: 10\n"
+            "    Text { objectName: 'apart'; text: 'B77W 1'; width: 60; height: 20 } }\n"
+            "  Item { x: 10; y: 10; width: 100; height: 20 } }",
+            QUrl());
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    qobject_cast<QQuickItem *>(root.get())->setParentItem(quick->contentItem());
+
+    const QJsonObject first = layoutOf(client.get(), QStringLiteral("first"));
+    const QJsonArray above = first.value(QStringLiteral("itemsAbove")).toArray();
+    ASSERT_EQ(above.size(), 1) << QJsonDocument(first).toJson().toStdString();
+    EXPECT_TRUE(above.at(0).toString().contains(QStringLiteral("#second")));
+    EXPECT_TRUE(notesOf(first).contains(QStringLiteral("overlapped by items")));
+    // The later one is drawn on top, so nothing covers it; an empty Item over the first (no
+    // contents) doesn't count, and a label clear of both isn't covered.
+    EXPECT_TRUE(layoutOf(client.get(), QStringLiteral("second"))
+                        .value(QStringLiteral("itemsAbove"))
+                        .toArray()
+                        .isEmpty());
+    EXPECT_TRUE(layoutOf(client.get(), QStringLiteral("apart"))
+                        .value(QStringLiteral("itemsAbove"))
+                        .toArray()
+                        .isEmpty());
+}
+
 TEST_F(GuiTest, QuickLayoutFacts)
 {
     QQmlComponent component(&engine);

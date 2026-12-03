@@ -132,27 +132,70 @@ QJsonObject anchorsJson(const QQuickItem *item)
     return out;
 }
 
-/// @brief Visible items stacked above @p item (later siblings, or higher z) that overlap it.
+/// @brief The most items itemsAbove() lists.
+constexpr qsizetype kMaxItemsAbove = 10;
+
+/// @brief The rectangle of @p item in scene coordinates.
+QRectF sceneRect(const QQuickItem *item)
+{
+    return item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+}
+
+/// @brief Items drawn over an item, without repeats, at most kMaxItemsAbove.
+struct DrawnOver
+{
+    QRectF mine; ///< The item's rectangle in the scene.
+    QStringList found; ///< The items, described, in the order found.
+
+    /// @brief Adds @p item; @return whether there is room for more.
+    bool add(const QQuickItem *item)
+    {
+        const QString described = ObjectTree::describe(item);
+        if (!found.contains(described))
+            found.append(described);
+        return found.size() < kMaxItemsAbove;
+    }
+    /// @brief Adds the items in @p subtree that draw something over the item: visible, not
+    ///        transparent, with contents of their own. A hidden or transparent item hides its
+    ///        whole subtree. @return whether there is room for more.
+    bool addSubtree(const QQuickItem *subtree)
+    {
+        if (!subtree->isVisible() || subtree->opacity() <= 0)
+            return true;
+        if (subtree->flags().testFlag(QQuickItem::ItemHasContents)
+            && sceneRect(subtree).intersects(mine) && !add(subtree))
+            return false;
+        const auto kids = paintOrder(subtree);
+        return std::all_of(kids.begin(), kids.end(),
+                           [this](const QQuickItem *child) { return addSubtree(child); });
+    }
+};
+
+/// @brief Visible items drawn over @p item that overlap it: its later siblings (in paint
+///        order, by z), and anything drawn in the subtrees painted after it or after any of
+///        its ancestors, such as a label in another delegate or map item (at most
+///        kMaxItemsAbove).
 QJsonArray itemsAbove(const QQuickItem *item)
 {
-    QJsonArray above;
-    const QQuickItem *parent = item->parentItem();
-    if (!parent)
-        return above;
-    const QRectF mine = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-    const auto siblings = paintOrder(parent);
-    bool after = false;
-    for (const QQuickItem *s : siblings) {
-        if (s == item) {
-            after = true;
-            continue;
-        }
-        if (after && s->isVisible() && s->opacity() > 0
-            && s->mapRectToScene(QRectF(0, 0, s->width(), s->height())).intersects(mine)) {
-            above.append(ObjectTree::describe(s));
+    DrawnOver over{ sceneRect(item), { } };
+    for (const QQuickItem *node = item; node->parentItem(); node = node->parentItem()) {
+        bool after = false;
+        for (const QQuickItem *s : paintOrder(node->parentItem())) {
+            if (s == node) {
+                after = true;
+                continue;
+            }
+            if (!after || !s->isVisible() || s->opacity() <= 0)
+                continue;
+            // A later sibling of the item itself counts even with no contents of its own (an
+            // empty MouseArea over a button takes its clicks); further out, only what draws.
+            if (node == item && sceneRect(s).intersects(over.mine) && !over.add(s))
+                return QJsonArray::fromStringList(over.found);
+            if (!over.addSubtree(s))
+                return QJsonArray::fromStringList(over.found);
         }
     }
-    return above;
+    return QJsonArray::fromStringList(over.found);
 }
 
 /// @brief The nearest ancestor with clip set, and how much of @p item it cuts off.
