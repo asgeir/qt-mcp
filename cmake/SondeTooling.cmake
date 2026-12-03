@@ -69,10 +69,22 @@ function(sonde_add_tooling_targets)
         if(APPLE AND CMAKE_OSX_SYSROOT)
             list(APPEND extra_args -extra-arg=-isysroot${CMAKE_OSX_SYSROOT})
         endif()
+        # A file whose last check was clean and whose input hasn't changed is skipped
+        # (tools/tidy_cache.py); the cache is build/tidy-cache, which CI keeps between runs.
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(SONDE_CLANG_TIDY_CACHE AND Python3_Interpreter_FOUND AND NOT WIN32)
+            set(tidy_binary ${PROJECT_SOURCE_DIR}/tools/tidy_cache.py)
+            set(tidy_env ${CMAKE_COMMAND} -E env
+                SONDE_TIDY_CACHE_CLANG_TIDY=${SONDE_CLANG_TIDY}
+                SONDE_TIDY_CACHE_DIR=${CMAKE_BINARY_DIR}/tidy-cache)
+        else()
+            set(tidy_binary ${SONDE_CLANG_TIDY})
+            set(tidy_env)
+        endif()
         # Only our own sources; generated (moc, autogen) and third-party code is skipped.
         add_custom_target(clang-tidy
-            COMMAND ${SONDE_RUN_CLANG_TIDY}
-                -clang-tidy-binary ${SONDE_CLANG_TIDY}
+            COMMAND ${tidy_env} ${SONDE_RUN_CLANG_TIDY}
+                -clang-tidy-binary ${tidy_binary}
                 -p ${CMAKE_BINARY_DIR}
                 -quiet
                 ${extra_args}

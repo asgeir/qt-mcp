@@ -98,6 +98,22 @@ jobs:
             }
           }
 
+      # ccache keeps compiled objects between runs (not on Windows, where its MSVC support is
+      # partial). CMake takes the launcher from these variables.
+      - name: Set up ccache
+        if: runner.os != 'Windows'
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: test-${{ matrix.os }}-qt${{ matrix.qt }}
+          max-size: 500M
+
+      - name: Build through ccache
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+
       - name: Build, unit tests and smoke test
         run: python tools/check.py test
 
@@ -173,10 +189,26 @@ jobs:
           version: ${{ env.QT_LATEST }}
           cache: true
 
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: lint-llvm${{ env.LLVM_VERSION }}
+          max-size: 500M
+
+      # The files whose last clang-tidy check was clean, by a hash of their input
+      # (tools/tidy_cache.py): only the changed ones are checked again.
+      - name: Restore clang-tidy's cache
+        uses: actions/cache/restore@v6
+        with:
+          path: build/tidy-cache
+          key: clang-tidy-llvm${{ env.LLVM_VERSION }}-${{ github.sha }}
+          restore-keys: clang-tidy-llvm${{ env.LLVM_VERSION }}-
+
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DSONDE_CLANG_TIDY=/usr/bin/clang-tidy-$LLVM_VERSION
           -DSONDE_RUN_CLANG_TIDY=/usr/bin/run-clang-tidy-$LLVM_VERSION
           -DDOXYGEN_EXECUTABLE="$DOXYGEN_EXECUTABLE"
@@ -187,6 +219,18 @@ jobs:
 
       - name: clang-tidy, Doxygen and links
         run: python tools/check.py lint
+
+      # Saved even when lint fails, so the clean files found so far count next time. Entries
+      # not used for a month go.
+      - name: Save clang-tidy's cache
+        if: always()
+        run: find build/tidy-cache -type f -mtime +30 -delete 2>/dev/null || true
+
+      - if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: build/tidy-cache
+          key: clang-tidy-llvm${{ env.LLVM_VERSION }}-${{ github.sha }}
 
   chaos:
     # Design 0029: random actions, only in disposable, locked-down containers.

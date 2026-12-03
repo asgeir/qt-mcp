@@ -123,6 +123,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `.clang-format` | The Qt project's clang-format settings |
 | `mise.toml` | The development environment (pinned CMake, Ninja, Python for the tests, clang-format) and its tasks |
 | `.githooks/`, `tools/check.py` | The pre-commit and pre-push hooks, and the checks they run |
+| `tools/tidy_cache.py` | The cache in front of clang-tidy: skips a file whose last check was clean and whose preprocessed input is unchanged |
 | `tests/check_links.py` | Checks the relative links in the Markdown documentation |
 
 ## The life of a request

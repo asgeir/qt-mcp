@@ -95,6 +95,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
 | `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
 | `SONDE_BUILD_SCRIPTING` | ON | Build `sonde run`, with QuickJS: an installed `qjs` package if there is one, otherwise a pinned release, fetched (offline: set `FETCHCONTENT_SOURCE_DIR_QJS` to an unpacked copy) |
+| `SONDE_CLANG_TIDY_CACHE` | ON | Skip clang-tidy for a file whose last check was clean and whose input is unchanged ([clang-tidy](#static-analysis-with-clang-tidy)) |
 | `SONDE_INSTALL_SHELL_FILES` | ON | Install the man pages and the bash and zsh completions (written at build time; never on Windows or when cross-compiling) |
 | `SONDE_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
 | `BUILD_SHARED_LIBS` | OFF | Build shared instead of static libraries |
@@ -368,6 +369,17 @@ configuration enables the `bugprone`, `cert`, `clang-analyzer`, `concurrency`,
 lists the checks that are switched off, with the reason for each. Most clash
 with ordinary Qt code (parent-owned `new`, `QStringLiteral`, implicit
 `QPointer` to bool).
+
+**A clean file isn't checked twice.** `tools/tidy_cache.py` sits between
+`run-clang-tidy` and clang-tidy, and skips a file whose last check found
+nothing and whose input hasn't changed: the file preprocessed with its
+compile command (so every header it includes, with comments, so a `NOLINT`
+counts too), the compile command itself, every `.clang-tidy` above it, and
+clang-tidy's version. A file with findings is checked every time. A full run
+takes about a minute here and several in CI; after a small change, a few
+seconds. The cache is `build/tidy-cache`; delete it to check everything
+again, or configure with `-DSONDE_CLANG_TIDY_CACHE=OFF` to do without it. CI
+keeps it between runs.
 
 Two limits keep functions readable:
 - **Cognitive complexity of at most 25** (`readability-function-cognitive-complexity`).
@@ -755,6 +767,10 @@ hooks.
   documents stay on GitHub. A push that changes the docs builds the site
   without publishing it, as a check. Both can also
   be run by hand from the Actions tab.
+- **Caches:** the Linux and macOS jobs compile through ccache, and lint keeps
+  clang-tidy's cache of clean files (`build/tidy-cache`) between runs, so a
+  push that changes a few files checks only those. Both are keyed so a new
+  compiler or LLVM starts afresh.
 - **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
   Doxygen when CMake didn't find them, and the Docker test skips without
   Docker. CI sets `SONDE_REQUIRE_TOOLS=1`, which turns those skips into
