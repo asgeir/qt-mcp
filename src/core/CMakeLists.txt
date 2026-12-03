@@ -73,6 +73,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     signaltools.cpp
     signaltrace.cpp
     statetools.cpp
+    staterecord_p.h
+    staterecord.cpp
     stalleventsource_p.h
     stalleventsource.cpp
     stackcapture_p.h

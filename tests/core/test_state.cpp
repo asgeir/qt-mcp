@@ -7,6 +7,7 @@
 #include "testobject.h"
 #include "testsupport.h"
 
+#include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 
@@ -61,6 +62,99 @@ protected:
 };
 
 } // namespace
+
+namespace {
+
+/// @brief @p o as text, for a failed expectation.
+std::string dump(const QJsonObject &o)
+{
+    return QJsonDocument(o).toJson().toStdString();
+}
+
+} // namespace
+
+TEST_F(StateTest, RecordFlagsAHitchAndAJump)
+{
+    // Design 0042: a number that steps by 1 every 20 ms, with one pause and one jump. The
+    // number has no change signal, so it is read every 10 ms: a busy machine can merge a few
+    // steps into one, so the test looks for the planted jump, the largest, not for one only.
+    auto *ticker = new QTimer(target);
+    int ticks = 0;
+    QObject::connect(ticker, &QTimer::timeout, target, [this, &ticks, ticker] {
+        ++ticks;
+        if (ticks == 10) {
+            ticker->setInterval(150); // one late change: a hitch
+            return;
+        }
+        ticker->setInterval(20);
+        target->m_number += ticks == 20 ? 100 : 1; // one large step: a jump
+    });
+    ticker->start(20);
+    const QJsonObject r =
+            structured(QStringLiteral("state_record"),
+                       { { QStringLiteral("objects"),
+                           QJsonObject{ { QStringLiteral("t"), QStringLiteral("stateTarget") } } },
+                         { QStringLiteral("series"), QJsonArray{ QStringLiteral("t.number") } },
+                         { QStringLiteral("durationMs"), 900 } });
+    ticker->stop();
+    const QJsonObject series = r.value(QStringLiteral("series")).toArray().at(0).toObject();
+    EXPECT_GT(series.value(QStringLiteral("changes")).toInt(), 20) << dump(r);
+    double largest = 0;
+    for (const auto &j : series.value(QStringLiteral("jumps")).toArray())
+        largest = qMax(largest, j.toObject().value(QStringLiteral("step")).toDouble());
+    EXPECT_GE(largest, 100) << dump(r);
+    EXPECT_GE(series.value(QStringLiteral("hitches")).toArray().size(), 1) << dump(r);
+    EXPECT_TRUE(r.value(QStringLiteral("$message")).toString().contains(QStringLiteral("t.number")))
+            << dump(r);
+}
+
+TEST_F(StateTest, RecordJoinsALatitudeAndLongitudeIntoMetres)
+{
+    // A coordinate gadget moving about 1.2 m each change, once about 110 m: the largest jump,
+    // in metres (read every 10 ms, as the number above).
+    SondeTest::Coordinate where{ 64.0, -22.0 };
+    target->setProperty("where", QVariant::fromValue(where));
+    auto *mover = new QTimer(target);
+    int moves = 0;
+    QObject::connect(mover, &QTimer::timeout, target, [this, &moves, &where] {
+        ++moves;
+        where.latitude += moves == 15 ? 0.001 : 0.00001;
+        where.longitude += 0.00001;
+        target->setProperty("where", QVariant::fromValue(where));
+    });
+    mover->start(20);
+    const QJsonObject r =
+            structured(QStringLiteral("state_record"),
+                       { { QStringLiteral("objects"),
+                           QJsonObject{ { QStringLiteral("t"), QStringLiteral("stateTarget") } } },
+                         { QStringLiteral("join"),
+                           QJsonArray{ QJsonArray{ QStringLiteral("t.where.latitude"),
+                                                   QStringLiteral("t.where.longitude") } } },
+                         { QStringLiteral("durationMs"), 700 } });
+    mover->stop();
+    const QJsonObject series = r.value(QStringLiteral("series")).toArray().at(0).toObject();
+    EXPECT_EQ(series.value(QStringLiteral("series")).toString(),
+              QStringLiteral("t.where.latitude+t.where.longitude"));
+    EXPECT_EQ(series.value(QStringLiteral("stepUnit")).toString(), QStringLiteral("metres"));
+    EXPECT_NEAR(series.value(QStringLiteral("medianStep")).toDouble(), 1.24, 0.1) << dump(r);
+    double largest = 0;
+    for (const auto &j : series.value(QStringLiteral("jumps")).toArray())
+        largest = qMax(largest, j.toObject().value(QStringLiteral("step")).toDouble());
+    EXPECT_GT(largest, 100) << dump(r);
+}
+
+TEST_F(StateTest, RecordRefusesWhatItCantRead)
+{
+    const auto fails = [this](const QJsonObject &args) {
+        return call(QStringLiteral("state_record"), args).value(QStringLiteral("isError")).toBool();
+    };
+    const QJsonObject t{ { QStringLiteral("t"), QStringLiteral("stateTarget") } };
+    EXPECT_TRUE(fails({ { QStringLiteral("objects"), t },
+                        { QStringLiteral("series"), QJsonArray{ QStringLiteral("u.number") } } }));
+    EXPECT_TRUE(fails({ { QStringLiteral("objects"), t },
+                        { QStringLiteral("series"), QJsonArray{ QStringLiteral("t.nothing") } } }));
+    EXPECT_TRUE(fails({ { QStringLiteral("objects"), t } }));
+}
 
 TEST_F(StateTest, WaitsForAPropertyValue)
 {

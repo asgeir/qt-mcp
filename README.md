@@ -155,7 +155,7 @@ an application can leave out what it doesn't use (see
 | `model` | `model_read`, `model_locate` | the data in tables, lists, trees and combo boxes (item models), by column, with trees' expanded rows; where a cell or header section is on screen |
 | `action` | `action_list` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
 | `input` | `input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text` | pointer and keyboard input at coordinates or on an object (`QKeySequence` syntax, shortcuts fire); each reports which objects actually received the event |
-| `state` | `state_wait`, `state_snapshot`, `state_diff` | wait for a property value or an object to appear or go; what an action changed |
+| `state` | `state_wait`, `state_snapshot`, `state_diff`, `state_record` | wait for a property value or an object to appear or go; what an action changed; how values changed over time |
 | `signal` | `signal_watch`, `signal_unwatch`, `signal_trace_start`, `signal_trace_stop` | record each emission of one signal as an event; record every signal a subtree emits while you act, and summarize what fired |
 | `event` | `event_read`, `event_wait` | read the event buffer (log, stalls, signals, your own sources), or wait for a matching event |
 | `qml` | `qml_eval`, `qml_binding` | evaluate JavaScript in a QML object's context; which properties are bound now, to find a binding an assignment broke (Sonde::Quick) |

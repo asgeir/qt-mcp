@@ -34,7 +34,7 @@ tokens in all:
 | `input` | 6 | `installInputTools()` | 1,050 |
 | `ui` | 5 | `installQmlTools()` (Sonde::Quick) | 700 |
 | `object` | 5 | `installIntrospectionTools()`, `installWindowTools()` (`object_at`) | 600 |
-| `state` | 3 | `installStateTools()` | 500 |
+| `state` | 4 | `installStateTools()` | 700 |
 | `event` | 2 | added by the server with its first event source | 450 |
 | `signal` | 4 | `installSignalTools()` | 450 |
 | `model` | 2 | `installModelTools()` | 350 |
@@ -165,6 +165,7 @@ Every tool, in one line each:
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
+| `state_record` | How properties changed over a while, with hitches and jumps flagged: stutter, animations |
 | `qml_eval` | Evaluate a JavaScript expression in a QML object's context (Sonde::Quick) |
 | `qml_binding` | Which properties of an object are bound now, and where it is declared (Sonde::Quick) |
 | `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |

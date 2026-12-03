@@ -530,6 +530,7 @@ static const QStringList &sondeToolOrder()
         // What changed
         QStringLiteral("state_snapshot"),
         QStringLiteral("state_diff"),
+        QStringLiteral("state_record"),
         // Layout
         QStringLiteral("layout_explain"),
         QStringLiteral("layout_overflow"),

@@ -219,7 +219,7 @@ interface InputMoveArgs {
 declare function input_move(args?: InputMoveArgs): SondeResult;
 
 interface StateWaitArgs {
-    /** Until the property. */
+    /** Until the property contains this. */
     contains?: unknown;
     /** Until the property equals this plain JSON value. */
     equals?: unknown;
@@ -363,6 +363,21 @@ interface StateDiffArgs {
 }
 /** Show what changed between a snapshot and now (or another snapshot): objects created (+), destroyed (-), and properties whose value changed (~ object: property old -> new). */
 declare function state_diff(args: StateDiffArgs): SondeResult;
+
+interface StateRecordArgs {
+    /** How long. */
+    durationMs?: number;
+    /** Sample at this interval. */
+    intervalMs?: number;
+    /** Paths measured as one distance. */
+    join?: string[][];
+    /** Names for object specs. */
+    objects: { [key: string]: unknown };
+    /** Paths, e.g. 'item.x'. */
+    series?: string[];
+}
+/** Watch property paths for a while and report how they changed, with hitches (a change much later than usual) and jumps (a step much larger than usual) first: for stutter, animations and values that should change smoothly. */
+declare function state_record(args: StateRecordArgs): SondeResult;
 
 interface LayoutExplainArgs {
     /** Object spec. */

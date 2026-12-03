@@ -2,6 +2,7 @@
 /// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
 
 #include "server_p.h"
+#include "staterecord_p.h"
 
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
@@ -557,7 +558,7 @@ void installWaitUntil(Server &server)
             { QStringLiteral("notEquals"),
               Schema::anyProperty(QStringLiteral("Until the property differs from this value.")) },
             { QStringLiteral("contains"),
-              Schema::anyProperty(QStringLiteral("Until the property.")) },
+              Schema::anyProperty(QStringLiteral("Until the property contains this.")) },
             { QStringLiteral("exists"),
               Schema::property(JsonType::String,
                                QStringLiteral("Until an object matches this spec.")) },
@@ -636,6 +637,7 @@ void installStateTools(Server &server)
                            "an action changed, take a "
                            "state_snapshot before it and call state_diff after it."));
     installWaitUntil(server);
+    installStateRecord(server);
     installSnapshots(server);
     installAppStatus(server);
     installStallArm(server);
