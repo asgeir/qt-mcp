@@ -260,7 +260,7 @@ void ServerPrivate::armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call
 
 void ServerPrivate::addThreadSafeTool(const ToolDefinition &definition, AsyncToolHandler handler)
 {
-    tools.insert(definition.name, { definition, std::move(handler), true });
+    insertTool({ definition, std::move(handler), true });
     publishCatalog();
     scheduleListChanged(QStringLiteral("notifications/tools/list_changed"));
 }
@@ -701,7 +701,7 @@ void Server::addAsyncTool(const ToolDefinition &definition, AsyncToolHandler han
 {
     SONDE_CHECK_THREAD(this);
     Q_ASSERT(!definition.name.isEmpty());
-    d->tools.insert(definition.name, { definition, std::move(handler) });
+    d->insertTool({ definition, std::move(handler) });
     d->publishCatalog();
     d->scheduleListChanged(QStringLiteral("notifications/tools/list_changed"));
 }

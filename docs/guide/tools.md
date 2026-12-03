@@ -52,7 +52,11 @@ signal and state tools.
 Ideas several tools share, such as object specs and how input targets an
 object, are explained once, in the server's MCP instructions (about 600
 tokens), not in every tool. A unit test (`tests/gui/test_catalogue.cpp`) keeps
-the whole list within a budget. The descriptions are short on purpose: a
+the whole list within a budget. The list starts with the application's own
+tools, then Sonde's in the order of a typical session, below (design
+[0041](../design/0041-the-order-of-the-tool-list.md)); Claude Code shows the
+model a server's tools sorted by name instead. The descriptions are
+short on purpose: a
 [test with agents](../field-tests/tool-list.md) found that the first sentence
 of each did as well as the full text. Tools were renamed in 0.5 (the
 [changelog](../../CHANGELOG.md#upgrading-from-04) has the old names). See

@@ -7,6 +7,7 @@
 
 #include <QtCore/QJsonDocument>
 
+#include <algorithm>
 #include <cmath>
 
 namespace Sonde {
@@ -497,15 +498,90 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
     handler(ToolCall(call));
 }
 
+/// @brief Sonde's own tools, in the order agents see them: as a typical session goes, from
+///        looking at the application to acting, checking and diagnosing (design 0041).
+///        A tool not on this list is an application's, and is listed before these.
+static const QStringList &sondeToolOrder()
+{
+    static const QStringList order{
+        // Look
+        QStringLiteral("window_list"),
+        QStringLiteral("window_screenshot"),
+        QStringLiteral("object_tree"),
+        QStringLiteral("object_inspect"),
+        QStringLiteral("object_at"),
+        // Act
+        QStringLiteral("input_click"),
+        QStringLiteral("input_text"),
+        QStringLiteral("input_keys"),
+        QStringLiteral("input_scroll"),
+        QStringLiteral("input_drag"),
+        QStringLiteral("input_move"),
+        // Wait and check
+        QStringLiteral("state_wait"),
+        QStringLiteral("event_read"),
+        QStringLiteral("event_wait"),
+        // Data and commands
+        QStringLiteral("model_read"),
+        QStringLiteral("model_locate"),
+        QStringLiteral("action_list"),
+        QStringLiteral("object_invoke"),
+        QStringLiteral("object_set"),
+        // What changed
+        QStringLiteral("state_snapshot"),
+        QStringLiteral("state_diff"),
+        // Layout
+        QStringLiteral("layout_explain"),
+        QStringLiteral("layout_overflow"),
+        // Signals
+        QStringLiteral("signal_watch"),
+        QStringLiteral("signal_unwatch"),
+        QStringLiteral("signal_trace_start"),
+        QStringLiteral("signal_trace_stop"),
+        // The application
+        QStringLiteral("app_info"),
+        QStringLiteral("app_status"),
+        QStringLiteral("app_stall_arm"),
+        QStringLiteral("window_resize"),
+        // QML
+        QStringLiteral("qml_eval"),
+        QStringLiteral("qml_binding"),
+        // Windows of the agent's own
+        QStringLiteral("ui_template_list"),
+        QStringLiteral("ui_open"),
+        QStringLiteral("ui_close"),
+        QStringLiteral("ui_template_save"),
+        QStringLiteral("ui_template_delete"),
+    };
+    return order;
+}
+
+void ServerPrivate::insertTool(ToolEntry entry)
+{
+    const auto existing = tools.constFind(entry.definition.name);
+    entry.added = existing != tools.cend() ? existing->added : ++toolsAdded;
+    tools.insert(entry.definition.name, entry);
+}
+
 void ServerPrivate::publishCatalog()
 {
     auto c = std::make_shared<Catalog>();
     c->name = name;
     c->version = version;
     c->instructions = instructions;
+    // An application's tools first, in the order added; then Sonde's, in their order.
+    QList<const ToolEntry *> listed;
+    for (const auto &t : std::as_const(tools))
+        listed.append(&t);
+    const QStringList &order = sondeToolOrder();
+    const auto rank = [&order](const ToolEntry *t) {
+        return std::pair{ order.indexOf(t->definition.name), t->added };
+    };
+    std::sort(listed.begin(), listed.end(),
+              [&rank](const ToolEntry *a, const ToolEntry *b) { return rank(a) < rank(b); });
+    for (const ToolEntry *t : std::as_const(listed))
+        c->toolsList.append(t->definition.toJson());
     for (const auto &t : std::as_const(tools)) {
-        const QJsonObject tool = t.definition.toJson();
-        c->toolsList.append(tool);
         c->tools.insert(t.definition.name, t.definition);
         if (t.threadSafe)
             c->threadSafeHandlers.insert(t.definition.name, t.handler);

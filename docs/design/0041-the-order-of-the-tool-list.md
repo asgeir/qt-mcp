@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Implement design 0041: the order of the tool list" (2026-12-03) |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the tool-list test), [0040](0040-what-the-model-sees.md) (the message first in a result), [0027](0027-tool-names-and-token-cost.md) (names and groups) |
@@ -97,6 +98,34 @@ list is ordered.
 - Every tool `installStandardTools()` and `installQmlTools()` add is on the
   list: a new Sonde tool that isn't would be taken for an application's and
   placed first, so the test fails until it is ranked.
+
+## Implementation notes
+
+In "Implement design 0041: the order of the tool list" (2026-12-03).
+
+- **`sondeToolOrder()`** in `dispatch.cpp` holds the ranks;
+  `publishCatalog()` sorts by rank, an application's tools (rank -1) first,
+  then by when each was first added. `ToolEntry::added` records that, and
+  `ServerPrivate::insertTool()` keeps a replaced tool's place.
+- **The test,** `GuiTest.ToolsAreListedAsATypicalSessionGoes`, checks the
+  whole published order, so a standard tool left off the ranks fails it; and
+  that two application tools come first, in the order added, after one of
+  them is replaced.
+- **Claude Code sorts the tools itself.** The single-task run of decision 4
+  found the session's tool list alphabetical although the server sent the
+  new order. A second run asked the agent for its first and last five tools
+  as presented: alphabetical, "with no exceptions" (Claude Code 2.1.311,
+  2026-12-03). So the Motivation's "Claude Code keeps the server's order"
+  was wrong. In Claude Code the order changes nothing an agent sees,
+  application tools first included: a tool's place comes from its name.
+  It still holds for `sonde tools`, `sonde describe` and `sonde types`, and
+  for clients that keep the server's order. What does reach a Claude Code
+  agent in Sonde's order is the server's instructions, each description and
+  each result (`$message` first, design 0040). The maintainer's idea of
+  comparing the list against Sonde's part reversed was dropped for this
+  reason: both orders reach the agent alike.
+- **extending.md** tells application authors their tools come first, and to
+  add the most useful one first.
 
 ## Decisions as proposed
 

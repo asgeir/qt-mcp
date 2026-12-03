@@ -104,6 +104,58 @@ TEST_F(GuiTest, ToolCatalogueStaysWithinItsBudget)
             << "the instructions are " << server.instructions().toUtf8().size() << " bytes";
 }
 
+namespace {
+
+/// @brief The tools' names, in the order tools/list gives them.
+QStringList listedNames(LocalClient &client)
+{
+    QStringList names;
+    for (const auto &t : client.request(QStringLiteral("tools/list"))
+                                 .value(QStringLiteral("result"))
+                                 .toObject()
+                                 .value(QStringLiteral("tools"))
+                                 .toArray())
+        names << t.toObject().value(QStringLiteral("name")).toString();
+    return names;
+}
+
+} // namespace
+
+TEST_F(GuiTest, ToolsAreListedAsATypicalSessionGoes)
+{
+    // Design 0041. A new tool of Sonde's must be placed here too: one it doesn't rank is
+    // taken for an application's and listed first, which this test catches.
+    const QStringList expected{
+        "window_list",      "window_screenshot",  "object_tree",       "object_inspect",
+        "object_at",        "input_click",        "input_text",        "input_keys",
+        "input_scroll",     "input_drag",         "input_move",        "state_wait",
+        "event_read",       "event_wait",         "model_read",        "model_locate",
+        "action_list",      "object_invoke",      "object_set",        "state_snapshot",
+        "state_diff",       "layout_explain",     "layout_overflow",   "signal_watch",
+        "signal_unwatch",   "signal_trace_start", "signal_trace_stop", "app_info",
+        "app_status",       "app_stall_arm",      "window_resize",     "qml_eval",
+        "qml_binding",      "ui_template_list",   "ui_open",           "ui_close",
+        "ui_template_save", "ui_template_delete",
+    };
+    EXPECT_EQ(listedNames(*client), expected);
+
+    // An application's own tools come first, in the order it adds them; one it replaces
+    // keeps its place.
+    ToolDefinition zeta;
+    zeta.name = QStringLiteral("zeta_report");
+    ToolDefinition alpha;
+    alpha.name = QStringLiteral("alpha_export");
+    const auto none = [](const QJsonObject &) { return ToolResult::text(QString()); };
+    server.addTool(zeta, none);
+    server.addTool(alpha, none);
+    zeta.description = QStringLiteral("Replaced.");
+    server.addTool(zeta, none);
+    const QStringList names = listedNames(*client);
+    ASSERT_GE(names.size(), 2);
+    EXPECT_EQ(names.mid(0, 2), (QStringList{ "zeta_report", "alpha_export" }));
+    EXPECT_EQ(names.mid(2), expected);
+}
+
 TEST_F(GuiTest, ToolNamesFollowTheRule)
 {
     // <group>_<verb>, in the groups of design 0027.

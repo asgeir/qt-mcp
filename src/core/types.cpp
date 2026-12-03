@@ -102,7 +102,7 @@ QString messageFirst(const QJsonObject &structured)
 {
     QJsonObject rest = structured;
     const QJsonValue message = rest.take(kMessageKey);
-    const QString data = QString::fromUtf8(QJsonDocument(rest).toJson(QJsonDocument::Compact));
+    QString data = QString::fromUtf8(QJsonDocument(rest).toJson(QJsonDocument::Compact));
     if (message.isUndefined())
         return data;
     const QString head = QStringLiteral("{\"$message\":")

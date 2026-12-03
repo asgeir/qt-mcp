@@ -476,6 +476,7 @@ public:
         ToolDefinition definition; ///< Advertised definition.
         AsyncToolHandler handler; ///< Handler (synchronous tools are wrapped).
         bool threadSafe = false; ///< Runs on the sessions' thread (internal; design 0015).
+        quint64 added = 0; ///< When it was first added: an application's tools are listed so.
     };
     /// @brief A registered resource.
     struct ResourceEntry
@@ -485,6 +486,9 @@ public:
         bool threadSafe = false; ///< Read on the sessions' thread (internal; design 0015).
     };
     QMap<QString, ToolEntry> tools; ///< Tools by name.
+    quint64 toolsAdded = 0; ///< Tools added so far, for ToolEntry::added.
+    /// @brief Adds or replaces the tool @p entry; a replaced tool keeps its place in the list.
+    void insertTool(ToolEntry entry);
     QMap<QString, ResourceEntry> resources; ///< Resources by URI.
     QHash<QString, MethodHandler> ownMethods; ///< Sonde's own methods by name (see addMethod()).
 

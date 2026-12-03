@@ -45,37 +45,199 @@ declare function restart(): void;
 /** Stops the application, as `sonde stop` does. */
 declare function stop(): void;
 
-interface ActionListArgs {
-    /** Only actions whose text contains this. */
-    text?: string;
-    /** Only this window's actions. */
+interface WindowListArgs {
+    /** Include hidden windows. */
+    includeHidden?: boolean;
+}
+/** Top-level windows: id, class, title, type, geometry, visibility and focus. */
+declare function window_list(args?: WindowListArgs): SondeResult;
+
+interface WindowScreenshotArgs {
+    /** Image format. */
+    format?: "png" | "jpeg";
+    /** Longest edge. */
+    maxSize?: number;
+    /** Object spec to crop to. */
+    object?: string;
+    /** JPEG quality 1-100. */
+    quality?: number;
+    /** Window. */
     window?: string;
 }
-/** List the application's commands: every QAction and Qt Quick Controls Action, closed menus included, with its id, text, shortcut, menu path (location) and state. Read the text before triggering anything that deletes, quits or overwrites. */
-declare function action_list(args?: ActionListArgs): SondeResult;
+/** Capture a window, or one object in it, as an image. */
+declare function window_screenshot(args?: WindowScreenshotArgs): SondeResult;
 
-interface AppInfoArgs {
+interface ObjectTreeArgs {
+    /** Only objects of this class or a subclass, e.g. 'QAction', or of a type written in QML, e.g. 'ControlPanel'. */
+    className?: string;
+    /** Most levels. */
+    depth?: number;
+    /** Most lines. */
+    maxNodes?: number;
+    /** Object spec to start from. */
+    root?: string;
+    /** Skip hidden objects and what is below them. */
+    visibleOnly?: boolean;
 }
-/** Application name/version, process id, Qt version, platform, screens, focus window and focused object. */
-declare function app_info(args?: AppInfoArgs): SondeResult;
+/** The QObject tree, as indented lines '@id Class#objectName text="..."', from the top-level windows and the application object, or from root. */
+declare function object_tree(args?: ObjectTreeArgs): SondeResult;
 
-interface AppStallArmArgs {
-    /** Give up after. */
-    forMs?: number;
-    /** Between samples. */
-    intervalMs?: number;
-    /** Default 50, at most 100. */
-    maxSamples?: number;
-    /** From this long. */
-    thresholdMs?: number;
+interface ObjectInspectArgs {
+    /** Only names containing this, any case. */
+    filter?: string;
+    /** Include signals, slots and invokables. */
+    methods?: boolean;
+    /** Object spec. */
+    object: string;
 }
-/** Before an action expected to freeze the main thread: sample its stack often, and from shorter stalls, during the next stall. */
-declare function app_stall_arm(args?: AppStallArmArgs): SondeResult;
+/** An object's class hierarchy, properties with their values, signals, slots and invokable methods. */
+declare function object_inspect(args: ObjectInspectArgs): SondeResult;
 
-interface AppStatusArgs {
+interface ObjectAtArgs {
+    /** Window. */
+    window?: string;
+    /** X in window coordinates. */
+    x: number;
+    /** Y in window coordinates. */
+    y: number;
 }
-/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
-declare function app_status(args?: AppStatusArgs): SondeResult;
+/** The deepest widget or Qt Quick item at a window coordinate, with its ancestors. */
+declare function object_at(args: ObjectAtArgs): SondeResult;
+
+interface InputClickArgs {
+    /** Mouse button. */
+    button?: "left" | "right" | "middle" | "back" | "forward";
+    /** 1 click, 2 double-click, 3 triple-click. */
+    count?: number;
+    /** Modifier keys held during it. */
+    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
+    /** Object spec to target. */
+    object?: string;
+    /** Settle time in ms. */
+    settleMs?: number;
+    /** Window. */
+    window?: string;
+    /** X in window coordinates. */
+    x?: number;
+    /** Y in window coordinates. */
+    y?: number;
+}
+/** Click (or double-click) at a window coordinate or on an object. */
+declare function input_click(args?: InputClickArgs): SondeResult;
+
+interface InputTextArgs {
+    /** Object spec to focus first. */
+    object?: string;
+    /** Settle time in ms. */
+    settleMs?: number;
+    /** Text to type. */
+    text: string;
+    /** Window. */
+    window?: string;
+}
+/** Type text into the focused object as key events ('\n' presses Return, '\t' Tab). */
+declare function input_text(args: InputTextArgs): SondeResult;
+
+interface InputKeysArgs {
+    /** Key sequence. */
+    keys: string;
+    /** Object spec to focus first. */
+    object?: string;
+    /** Times to press it. */
+    repeat?: number;
+    /** Settle time in ms. */
+    settleMs?: number;
+    /** Window. */
+    window?: string;
+}
+/** Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', 'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, Ctrl+C'. */
+declare function input_keys(args: InputKeysArgs): SondeResult;
+
+interface InputScrollArgs {
+    /** Notches. */
+    deltaX?: number;
+    /** Notches. */
+    deltaY?: number;
+    /** Modifier keys held during it. */
+    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
+    /** Object spec to target. */
+    object?: string;
+    /** Settle time in ms. */
+    settleMs?: number;
+    /** Window. */
+    window?: string;
+    /** X in window coordinates. */
+    x?: number;
+    /** Y in window coordinates. */
+    y?: number;
+}
+/** Turn the mouse wheel over a window coordinate or an object. */
+declare function input_scroll(args?: InputScrollArgs): SondeResult;
+
+interface InputDragArgs {
+    /** Mouse button. */
+    button?: "left" | "right" | "middle";
+    /** Modifier keys held during it. */
+    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
+    /** Object spec to target. */
+    object?: string;
+    /** Settle time in ms. */
+    settleMs?: number;
+    /** Intermediate moves. */
+    steps?: number;
+    /** Object spec of the drop target. */
+    toObject?: string;
+    /** End X in window coordinates. */
+    toX?: number;
+    /** End Y in window coordinates. */
+    toY?: number;
+    /** Window. */
+    window?: string;
+    /** X in window coordinates. */
+    x?: number;
+    /** Y in window coordinates. */
+    y?: number;
+}
+/** Press at a point, move to another in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. */
+declare function input_drag(args?: InputDragArgs): SondeResult;
+
+interface InputMoveArgs {
+    /** Modifier keys held during it. */
+    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
+    /** Object spec to target. */
+    object?: string;
+    /** Settle time in ms. */
+    settleMs?: number;
+    /** Window. */
+    window?: string;
+    /** X in window coordinates. */
+    x?: number;
+    /** Y in window coordinates. */
+    y?: number;
+}
+/** Move the pointer (hover) to a window coordinate or an object. */
+declare function input_move(args?: InputMoveArgs): SondeResult;
+
+interface StateWaitArgs {
+    /** Until the property. */
+    contains?: unknown;
+    /** Until the property equals this plain JSON value. */
+    equals?: unknown;
+    /** Until an object matches this spec. */
+    exists?: string;
+    /** Until no object matches this spec. */
+    gone?: string;
+    /** Until the property differs from this value. */
+    notEquals?: unknown;
+    /** Object spec whose property to watch. */
+    object?: string;
+    /** Property name, e.g. 'enabled' or 'text'. */
+    property?: string;
+    /** Longest wait. */
+    timeoutMs?: number;
+}
+/** Wait until a condition holds, instead of sleeping: a property has a value (object and property, with equals, notEquals or contains; with none of them, until it is true, non-zero or non-empty), an object exists (exists), or none is left (gone). */
+declare function state_wait(args?: StateWaitArgs): SondeResult;
 
 interface EventReadArgs {
     /** Substring of the message or category. */
@@ -113,159 +275,6 @@ interface EventWaitArgs {
 /** Wait until an event matching the filter occurs, and return the matching events: note lastSequence (from event_read or another tool's reply), act, then give it as sinceSequence. */
 declare function event_wait(args?: EventWaitArgs): SondeResult;
 
-interface InputClickArgs {
-    /** Mouse button. */
-    button?: "left" | "right" | "middle" | "back" | "forward";
-    /** 1 click, 2 double-click, 3 triple-click. */
-    count?: number;
-    /** Modifier keys held during it. */
-    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
-    object?: string;
-    /** Settle time in ms. */
-    settleMs?: number;
-    /** Window. */
-    window?: string;
-    /** X in window coordinates. */
-    x?: number;
-    /** Y in window coordinates. */
-    y?: number;
-}
-/** Click (or double-click) at a window coordinate or on an object. */
-declare function input_click(args?: InputClickArgs): SondeResult;
-
-interface InputDragArgs {
-    /** Mouse button. */
-    button?: "left" | "right" | "middle";
-    /** Modifier keys held during it. */
-    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
-    object?: string;
-    /** Settle time in ms. */
-    settleMs?: number;
-    /** Intermediate moves. */
-    steps?: number;
-    /** Object spec of the drop target. */
-    toObject?: string;
-    /** End X in window coordinates. */
-    toX?: number;
-    /** End Y in window coordinates. */
-    toY?: number;
-    /** Window. */
-    window?: string;
-    /** X in window coordinates. */
-    x?: number;
-    /** Y in window coordinates. */
-    y?: number;
-}
-/** Press at a point, move to another in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. */
-declare function input_drag(args?: InputDragArgs): SondeResult;
-
-interface InputKeysArgs {
-    /** Key sequence. */
-    keys: string;
-    /** Object spec to focus first. */
-    object?: string;
-    /** Times to press it. */
-    repeat?: number;
-    /** Settle time in ms. */
-    settleMs?: number;
-    /** Window. */
-    window?: string;
-}
-/** Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', 'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, Ctrl+C'. */
-declare function input_keys(args: InputKeysArgs): SondeResult;
-
-interface InputMoveArgs {
-    /** Modifier keys held during it. */
-    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
-    object?: string;
-    /** Settle time in ms. */
-    settleMs?: number;
-    /** Window. */
-    window?: string;
-    /** X in window coordinates. */
-    x?: number;
-    /** Y in window coordinates. */
-    y?: number;
-}
-/** Move the pointer (hover) to a window coordinate or an object. */
-declare function input_move(args?: InputMoveArgs): SondeResult;
-
-interface InputScrollArgs {
-    /** Notches. */
-    deltaX?: number;
-    /** Notches. */
-    deltaY?: number;
-    /** Modifier keys held during it. */
-    modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
-    object?: string;
-    /** Settle time in ms. */
-    settleMs?: number;
-    /** Window. */
-    window?: string;
-    /** X in window coordinates. */
-    x?: number;
-    /** Y in window coordinates. */
-    y?: number;
-}
-/** Turn the mouse wheel over a window coordinate or an object. */
-declare function input_scroll(args?: InputScrollArgs): SondeResult;
-
-interface InputTextArgs {
-    /** Object spec to focus first. */
-    object?: string;
-    /** Settle time in ms. */
-    settleMs?: number;
-    /** Text to type. */
-    text: string;
-    /** Window. */
-    window?: string;
-}
-/** Type text into the focused object as key events ('\n' presses Return, '\t' Tab). */
-declare function input_text(args: InputTextArgs): SondeResult;
-
-interface LayoutExplainArgs {
-    /** Object spec. */
-    object: string;
-}
-/** Why a widget or Qt Quick item has its size and place: why it is too small, cut off, hidden or overlapped. */
-declare function layout_explain(args: LayoutExplainArgs): SondeResult;
-
-interface LayoutOverflowArgs {
-    /** Levels to search. */
-    depth?: number;
-    /** Most items listed. */
-    maxItems?: number;
-    /** Object spec of the panel or window to check. */
-    object: string;
-    /** Include overflow that scrolling can reach. */
-    scrollable?: boolean;
-    /** Ignore up to this many pixels. */
-    tolerance?: number;
-}
-/** Which widgets or Qt Quick items below an object stick out of it: the side, how far, why (a negative position or margin, larger than the parent) and whether they are clipped. */
-declare function layout_overflow(args: LayoutOverflowArgs): SondeResult;
-
-interface ModelLocateArgs {
-    /** Column. */
-    column?: number;
-    /** A header section instead. */
-    header?: "horizontal" | "vertical";
-    /** Object spec of a view. */
-    object: string;
-    /** For trees. */
-    parent?: number[];
-    /** Row. */
-    row?: number;
-    /** Scroll it into view first. */
-    scroll?: boolean;
-}
-/** Where a cell of a view is on screen, in window coordinates, for input_click and input_drag. */
-declare function model_locate(args: ModelLocateArgs): SondeResult;
-
 interface ModelReadArgs {
     /** Only these columns, by number or header text. */
     columns?: unknown[];
@@ -285,27 +294,31 @@ interface ModelReadArgs {
 /** Read an item model, through the view that shows it or directly: row and column counts, headers, and a range of rows. */
 declare function model_read(args: ModelReadArgs): SondeResult;
 
-interface ObjectAtArgs {
-    /** Window. */
-    window?: string;
-    /** X in window coordinates. */
-    x: number;
-    /** Y in window coordinates. */
-    y: number;
-}
-/** The deepest widget or Qt Quick item at a window coordinate, with its ancestors. */
-declare function object_at(args: ObjectAtArgs): SondeResult;
-
-interface ObjectInspectArgs {
-    /** Only names containing this, any case. */
-    filter?: string;
-    /** Include signals, slots and invokables. */
-    methods?: boolean;
-    /** Object spec. */
+interface ModelLocateArgs {
+    /** Column. */
+    column?: number;
+    /** A header section instead. */
+    header?: "horizontal" | "vertical";
+    /** Object spec of a view. */
     object: string;
+    /** For trees. */
+    parent?: number[];
+    /** Row. */
+    row?: number;
+    /** Scroll it into view first. */
+    scroll?: boolean;
 }
-/** An object's class hierarchy, properties with their values, signals, slots and invokable methods. */
-declare function object_inspect(args: ObjectInspectArgs): SondeResult;
+/** Where a cell of a view is on screen, in window coordinates, for input_click and input_drag. */
+declare function model_locate(args: ModelLocateArgs): SondeResult;
+
+interface ActionListArgs {
+    /** Only actions whose text contains this. */
+    text?: string;
+    /** Only this window's actions. */
+    window?: string;
+}
+/** List the application's commands: every QAction and Qt Quick Controls Action, closed menus included, with its id, text, shortcut, menu path (location) and state. Read the text before triggering anything that deletes, quits or overwrites. */
+declare function action_list(args?: ActionListArgs): SondeResult;
 
 interface ObjectInvokeArgs {
     /** Arguments. */
@@ -329,20 +342,67 @@ interface ObjectSetArgs {
 /** Set a property of an object. */
 declare function object_set(args: ObjectSetArgs): SondeResult;
 
-interface ObjectTreeArgs {
-    /** Only objects of this class or a subclass, e.g. 'QAction', or of a type written in QML, e.g. 'ControlPanel'. */
-    className?: string;
-    /** Most levels. */
-    depth?: number;
-    /** Most lines. */
-    maxNodes?: number;
+interface StateSnapshotArgs {
+    /** Most objects to record. */
+    maxObjects?: number;
     /** Object spec to start from. */
     root?: string;
-    /** Skip hidden objects and what is below them. */
-    visibleOnly?: boolean;
 }
-/** The QObject tree, as indented lines '@id Class#objectName text="..."', from the top-level windows and the application object, or from root. */
-declare function object_tree(args?: ObjectTreeArgs): SondeResult;
+/** Record every object in the tree (or under 'root') and its readable properties, so state_diff can show what an action changed. */
+declare function state_snapshot(args?: StateSnapshotArgs): SondeResult;
+
+interface StateDiffArgs {
+    /** Snapshot name, e.g. 's1'. */
+    from: string;
+    /** Property names to leave out, e.g. ['geometry']. */
+    ignore?: string[];
+    /** Most changes to list. */
+    maxChanges?: number;
+    /** Later snapshot to compare with. */
+    to?: string;
+}
+/** Show what changed between a snapshot and now (or another snapshot): objects created (+), destroyed (-), and properties whose value changed (~ object: property old -> new). */
+declare function state_diff(args: StateDiffArgs): SondeResult;
+
+interface LayoutExplainArgs {
+    /** Object spec. */
+    object: string;
+}
+/** Why a widget or Qt Quick item has its size and place: why it is too small, cut off, hidden or overlapped. */
+declare function layout_explain(args: LayoutExplainArgs): SondeResult;
+
+interface LayoutOverflowArgs {
+    /** Levels to search. */
+    depth?: number;
+    /** Most items listed. */
+    maxItems?: number;
+    /** Object spec of the panel or window to check. */
+    object: string;
+    /** Include overflow that scrolling can reach. */
+    scrollable?: boolean;
+    /** Ignore up to this many pixels. */
+    tolerance?: number;
+}
+/** Which widgets or Qt Quick items below an object stick out of it: the side, how far, why (a negative position or margin, larger than the parent) and whether they are clipped. */
+declare function layout_overflow(args: LayoutOverflowArgs): SondeResult;
+
+interface SignalWatchArgs {
+    /** Object spec. */
+    object: string;
+    /** Signal name. */
+    signal: string;
+}
+/** Record each emission of one signal as an event (source 'signals'), with its arguments, e.g. to check that a click emits clicked(). */
+declare function signal_watch(args: SignalWatchArgs): SondeResult;
+
+interface SignalUnwatchArgs {
+    /** End every watch. */
+    all?: boolean;
+    /** Watch id from signal_watch. */
+    watch?: number;
+}
+/** End a watch started with signal_watch, or all of them. */
+declare function signal_unwatch(args?: SignalUnwatchArgs): SondeResult;
 
 interface SignalTraceStartArgs {
     /** How many levels below the root. */
@@ -366,73 +426,28 @@ interface SignalTraceStopArgs {
 /** End a trace and return its summary: each signal that fired, by object, with its count and its first and last emission, in order. */
 declare function signal_trace_stop(args: SignalTraceStopArgs): SondeResult;
 
-interface SignalUnwatchArgs {
-    /** End every watch. */
-    all?: boolean;
-    /** Watch id from signal_watch. */
-    watch?: number;
+interface AppInfoArgs {
 }
-/** End a watch started with signal_watch, or all of them. */
-declare function signal_unwatch(args?: SignalUnwatchArgs): SondeResult;
+/** Application name/version, process id, Qt version, platform, screens, focus window and focused object. */
+declare function app_info(args?: AppInfoArgs): SondeResult;
 
-interface SignalWatchArgs {
-    /** Object spec. */
-    object: string;
-    /** Signal name. */
-    signal: string;
+interface AppStatusArgs {
 }
-/** Record each emission of one signal as an event (source 'signals'), with its arguments, e.g. to check that a click emits clicked(). */
-declare function signal_watch(args: SignalWatchArgs): SondeResult;
+/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
+declare function app_status(args?: AppStatusArgs): SondeResult;
 
-interface StateDiffArgs {
-    /** Snapshot name, e.g. 's1'. */
-    from: string;
-    /** Property names to leave out, e.g. ['geometry']. */
-    ignore?: string[];
-    /** Most changes to list. */
-    maxChanges?: number;
-    /** Later snapshot to compare with. */
-    to?: string;
+interface AppStallArmArgs {
+    /** Give up after. */
+    forMs?: number;
+    /** Between samples. */
+    intervalMs?: number;
+    /** Default 50, at most 100. */
+    maxSamples?: number;
+    /** From this long. */
+    thresholdMs?: number;
 }
-/** Show what changed between a snapshot and now (or another snapshot): objects created (+), destroyed (-), and properties whose value changed (~ object: property old -> new). */
-declare function state_diff(args: StateDiffArgs): SondeResult;
-
-interface StateSnapshotArgs {
-    /** Most objects to record. */
-    maxObjects?: number;
-    /** Object spec to start from. */
-    root?: string;
-}
-/** Record every object in the tree (or under 'root') and its readable properties, so state_diff can show what an action changed. */
-declare function state_snapshot(args?: StateSnapshotArgs): SondeResult;
-
-interface StateWaitArgs {
-    /** Until the property. */
-    contains?: unknown;
-    /** Until the property equals this plain JSON value. */
-    equals?: unknown;
-    /** Until an object matches this spec. */
-    exists?: string;
-    /** Until no object matches this spec. */
-    gone?: string;
-    /** Until the property differs from this value. */
-    notEquals?: unknown;
-    /** Object spec whose property to watch. */
-    object?: string;
-    /** Property name, e.g. 'enabled' or 'text'. */
-    property?: string;
-    /** Longest wait. */
-    timeoutMs?: number;
-}
-/** Wait until a condition holds, instead of sleeping: a property has a value (object and property, with equals, notEquals or contains; with none of them, until it is true, non-zero or non-empty), an object exists (exists), or none is left (gone). */
-declare function state_wait(args?: StateWaitArgs): SondeResult;
-
-interface WindowListArgs {
-    /** Include hidden windows. */
-    includeHidden?: boolean;
-}
-/** Top-level windows: id, class, title, type, geometry, visibility and focus. */
-declare function window_list(args?: WindowListArgs): SondeResult;
+/** Before an action expected to freeze the main thread: sample its stack often, and from shorter stalls, during the next stall. */
+declare function app_stall_arm(args?: AppStallArmArgs): SondeResult;
 
 interface WindowResizeArgs {
     /** New height. */
@@ -446,18 +461,3 @@ interface WindowResizeArgs {
 }
 /** Resize a top-level window, wait for its layouts to settle, and reply with the size before and after: to check the UI at other sizes (then layout_explain, window_screenshot, or state_snapshot before and state_diff after). */
 declare function window_resize(args?: WindowResizeArgs): SondeResult;
-
-interface WindowScreenshotArgs {
-    /** Image format. */
-    format?: "png" | "jpeg";
-    /** Longest edge. */
-    maxSize?: number;
-    /** Object spec to crop to. */
-    object?: string;
-    /** JPEG quality 1-100. */
-    quality?: number;
-    /** Window. */
-    window?: string;
-}
-/** Capture a window, or one object in it, as an image. */
-declare function window_screenshot(args?: WindowScreenshotArgs): SondeResult;

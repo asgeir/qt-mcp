@@ -50,6 +50,12 @@ Things to know:
   a schema); a schema with no `properties` accepts anything.
   If they don't match, the client gets an error result and your handler is not
   called. Deeper rules (ranges, string formats) are your handler's job.
+- **Where it is listed.** Sonde lists an application's own tools first, in
+  the order you add them, before its own. But Claude Code sorts a server's
+  tools by name before the model sees them, so there the name decides: give
+  the tool a name and a first sentence that say plainly what it does, so an
+  agent picks `document_stats` before it reads the object tree to count
+  words.
 - **Errors.** Return `ToolResult::error("...")` for problems the AI should see
   and react to ("No document is open"). Don't throw exceptions: nothing in the
   Qt event loop catches them.

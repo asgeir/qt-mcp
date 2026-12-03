@@ -71,6 +71,12 @@ its text (see "Changed").
 
 ### Changed
 
+- **The tool list is in a useful order** (design
+  [0041](docs/design/0041-the-order-of-the-tool-list.md)): an application's own tools
+  first, in the order it adds them, then Sonde's as a typical session goes (look, act,
+  wait and check, then diagnose). Before, it was alphabetical. `sonde tools`, `sonde
+  describe` and `sonde types` show this order. Claude Code sorts a server's tools by name
+  before the model sees them, so there it changes nothing.
 - **Shorter tool descriptions** (design 0039): each of Sonde's tools now has the first
   sentence of its old description, each argument a few words, and the tool list is a
   quarter smaller (21,785 bytes, about 5,450 tokens, from 29,357). In the tool-list test
