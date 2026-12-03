@@ -50,6 +50,10 @@ its text (see "Changed").
 
 ### Fixed
 
+- `input_click` (and the other pointer tools) given only a `QCheckBox` or `QRadioButton`
+  clicks its box and label, not its centre. A box wider than its label ignores a click past
+  the label's end, so the click did nothing; in the tool-list test both agents greeting with
+  the Shout box fell into it.
 - **An agent using Claude Code saw only part of many tools' answers** (design 0040,
   found by the tool-list test). Claude Code shows the model a result's structured content
   instead of its text, and 18 tools put the answer only in the text: `event_read` showed

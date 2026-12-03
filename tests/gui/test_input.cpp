@@ -4,6 +4,11 @@
 
 #include <sonde/objecttree.h>
 
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtQuick/QQuickItem>
+#include <QtWidgets/QLayout>
+#include <QtWidgets/QRadioButton>
 #include <QtWidgets/QScrollBar>
 
 using namespace Sonde;
@@ -48,6 +53,63 @@ TEST_F(GuiTest, ClickByObjectAndCoordinates)
            { QStringLiteral("x"), 8 },
            { QStringLiteral("y"), check->height() / 2 } });
     EXPECT_TRUE(check->isChecked());
+}
+
+TEST_F(GuiTest, ACheckBoxClickedByObjectIsToggled)
+{
+    // A QCheckBox wider than its label ignores a click past the label's end, where its
+    // centre is; given only the object, input_click clicks its box and label instead.
+    check->setMinimumWidth(400);
+    auto *radio = new QRadioButton(QStringLiteral("Loud"), form.get());
+    radio->setObjectName(QStringLiteral("radio"));
+    radio->setMinimumWidth(400);
+    form->layout()->addWidget(radio);
+    radio->show();
+    QCoreApplication::processEvents();
+    ASSERT_GT(check->width(), 300);
+    ASSERT_FALSE(check->isChecked());
+
+    const QString t = text(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("check") },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(check->isChecked()) << t.toStdString();
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("object"), QStringLiteral("check") },
+           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_FALSE(check->isChecked());
+
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("object"), QStringLiteral("radio") },
+           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(radio->isChecked());
+
+    // Given coordinates, they are used as they are: past the label, nothing happens.
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("object"), QStringLiteral("check") },
+           { QStringLiteral("x"), check->width() - 5 },
+           { QStringLiteral("y"), check->height() / 2 },
+           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_FALSE(check->isChecked());
+}
+
+TEST_F(GuiTest, AQuickCheckBoxClickedByObjectIsToggled)
+{
+    // Qt Quick Controls take a click anywhere on the control: the centre works as it is.
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick.Controls\n"
+                      "CheckBox { objectName: 'quickCheck'; text: 'Shout'; width: 400 }",
+                      QUrl());
+    const std::unique_ptr<QObject> item(component.create());
+    if (!item) {
+        GTEST_SKIP() << "QtQuick.Controls is not installed: "
+                     << component.errorString().toStdString();
+    }
+    qobject_cast<QQuickItem *>(item.get())->setParentItem(quick->contentItem());
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("object"), QStringLiteral("quickCheck") },
+           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(item->property("checked").toBool());
 }
 
 TEST_F(GuiTest, DoubleTripleRightAndModifierClicks)

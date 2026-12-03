@@ -136,9 +136,7 @@ TASKS = [
          "Greet Ada in the application, with shouting turned on.",
          tools=["input_text", "input_click"],
          route=[("input_text", {"object": "#nameEdit", "text": "Ada"}),
-                # The box's middle is past the end of its label, where a click is
-                # ignored: click the box itself, near its left edge.
-                ("input_click", {"object": "#shoutCheck", "x": 8, "y": 8}),
+                ("input_click", {"object": "#shoutCheck"}),
                 ("input_click", {"object": "#greetButton"})],
          check=state("object_inspect", {"object": "#greetingLabel", "filter": "text"},
                      "HELLO, ADA!"),

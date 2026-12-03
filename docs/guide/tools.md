@@ -228,7 +228,9 @@ rather than a crash.
   top-left corner of the window's content area, which is the same coordinate
   system as `QWidget::mapTo(window(), ...)`. Pass `object` instead of `x`/`y`
   to target the centre of an object; pass both to target a point relative to
-  the object's top-left corner.
+  the object's top-left corner. A `QCheckBox` or `QRadioButton` wider than its
+  label ignores a click past the label's end, so for those, `object` alone
+  clicks the box and label instead of the centre.
 - `window_screenshot` returns the image at logical resolution, so on a high-DPI
   screen a pixel in the image is a pixel in window coordinates. If the window
   is larger than `maxSize` (default 1568 pixels on the long edge), the image is

@@ -102,7 +102,8 @@ starts; on these tasks it changed nothing it achieved.
   overwrites", `ui_template_save`'s "trusted in this checkout only" and "save when the
   user asks for something reusable", and when to use `app_status`. An application's own
   tools are not shortened. The list's budget came down from 29,500 bytes to 22,000.
-- **Still open:** clicking a check box by object.
+- **Clicking a check box by object** now clicks its box and label (fixed after
+  the runs).
 
 ## Limits
 

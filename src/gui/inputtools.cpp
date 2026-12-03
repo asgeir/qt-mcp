@@ -10,6 +10,7 @@
 // them, which keeps them stable across Qt 6 releases.
 
 #include "inputtools_p.h"
+#include "clickpoint_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
@@ -229,8 +230,9 @@ bool checkTarget(const Target &t, QString *error)
 
 /// @brief Resolves {window, object, x, y} (or the keys in @p keys) to a window and a point inside it.
 ///
-/// With an object, x/y are relative to its top-left corner, and its center is
-/// used without them. Without an object, x/y are window coordinates in the
+/// With an object, x/y are relative to its top-left corner, and without them its
+/// center is used, or the point an integration says a click must hit (a QCheckBox's
+/// box and label, see clickpoint_p.h). Without an object, x/y are window coordinates in the
 /// "window" argument's window.
 std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
                                     const TargetKeys &keys = { })
@@ -248,7 +250,13 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
         t.window = objectWindow(args.value(keys.object).toString(), &rect, &t, error);
         if (!t.window)
             return std::nullopt;
-        t.pos = hasX ? rect.topLeft() + xy : rect.center();
+        if (hasX) {
+            t.pos = rect.topLeft() + xy;
+        } else if (const auto point = ClickPoint::forObject(t.object)) {
+            t.pos = rect.topLeft() + *point;
+        } else {
+            t.pos = rect.center();
+        }
     } else {
         if (!hasX) {
             *error = QStringLiteral("Give '%1' or '%2'/'%3'").arg(keys.object, keys.x, keys.y);

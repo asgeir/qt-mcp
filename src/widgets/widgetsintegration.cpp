@@ -6,12 +6,18 @@
 
 #include <sonde/objecttree.h>
 
+#include "clickpoint_p.h"
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaEnum>
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QCheckBox>
+#include <QtWidgets/QRadioButton>
+#include <QtWidgets/QStyle>
+#include <QtWidgets/QStyleOptionButton>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLayout>
@@ -370,9 +376,40 @@ public:
 
 } // namespace
 
+namespace {
+
+/// @brief Where a click activates a QCheckBox or QRadioButton, if not at its centre: the
+///        style's click area, its box and label. A box wider than its label ignores a click
+///        past the label's end, and its centre is often there.
+std::optional<QPointF> checkableClickPoint(QObject *object)
+{
+    const auto *button = qobject_cast<const QAbstractButton *>(object);
+    const bool checkBox = qobject_cast<const QCheckBox *>(object) != nullptr;
+    if (!button || (!checkBox && !qobject_cast<const QRadioButton *>(object)))
+        return std::nullopt;
+    QStyleOptionButton option;
+    option.initFrom(button);
+    option.text = button->text();
+    option.icon = button->icon();
+    option.iconSize = button->iconSize();
+    const QRect area = button->style()->subElementRect(checkBox ? QStyle::SE_CheckBoxClickRect
+                                                                : QStyle::SE_RadioButtonClickRect,
+                                                       &option, button);
+    if (area.isEmpty() || area.contains(button->rect().center()))
+        return std::nullopt;
+    return QRectF(area).center();
+}
+
+} // namespace
+
 void installWidgetsIntegration()
 {
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
+    static const bool once = [] {
+        ClickPoint::addResolver(checkableClickPoint);
+        return true;
+    }();
+    Q_UNUSED(once);
 }
 
 } // namespace Sonde

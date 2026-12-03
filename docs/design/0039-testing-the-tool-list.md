@@ -182,7 +182,9 @@ The harness, in "Build the tool-list test" (2026-12-03):
   the box stays unticked. The delivery report shows it (the press is passed
   on to the parent), but an agent may not read it that way. The `greet`
   task's route clicks near the box's left edge; whether agents fall into
-  this is one thing the runs will show.
+  this is one thing the runs will show. They did, both of them, so
+  "Click a check box's box and label, not its centre" (2026-12-03) fixed it,
+  and the route clicks by object again.
 
 - **The runs** (2026-12-03), reported in
   [docs/field-tests/tool-list.md](../field-tests/tool-list.md). The first found
