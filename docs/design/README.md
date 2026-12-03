@@ -49,6 +49,7 @@ supersedes it.
 | [0034](0034-instruments.md) | Instruments that come with Sonde | Implemented | 2026-12-02 |
 | [0035](0035-repro-scripts.md) | Repro scripts: running and recording | Implemented | 2026-12-02 |
 | [0036](0036-man-pages-and-completions.md) | Man pages and shell completions | Implemented | 2026-12-02 |
+| [0037](0037-reading-big-applications.md) | Reading and targeting in big applications | Accepted | 2026-12-03 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
