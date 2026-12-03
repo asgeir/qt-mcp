@@ -15,14 +15,15 @@ problem goes through [SECURITY.md](SECURITY.md) instead, not a public issue.
 tests, and work with the git hooks; [architecture.md](docs/guide/architecture.md)
 says how it fits together. A few rules matter most:
 
-- **A design document comes first** for a change to the architecture or to
-  the public API, and for anything a reviewer would otherwise ask "why this
-  way?" about: a numbered document in [docs/design/](docs/design/README.md),
+- **A design document comes first** for a change to the architecture, the
+  public API, the tools or the `sonde` command, threads or processes, and
+  for anything a reviewer would otherwise ask "why this way?" about: a
+  numbered document in [docs/design/](docs/design/README.md),
   agreed before the code. [0001](docs/design/0001-design-documents.md)
   explains how.
-- **From 1.0, the API stays source compatible within a major version**
-  ([Stability](docs/guide/using.md#stability)): add and deprecate, don't
-  rename or remove.
+- **1.x stays source compatible** ([Stability](docs/guide/reference.md#stability)):
+  in the C++ API, the tools and their arguments, and the `sonde` command's
+  commands and options, add and deprecate; don't rename or remove.
 - **Run the checks** before asking for review: `mise run check` (or
   `python3 tools/check.py pre-push`), which the pre-push hook runs too, and
   the [sanitizers](docs/guide/developing.md#sanitizers) if you touched

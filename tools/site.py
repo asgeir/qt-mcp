@@ -35,7 +35,7 @@ ASSETS = ["docs/images", "docs/examples/images"]
 API = {"docs/api-reference.md": "api/index.html"}
 
 # The site's menu: (title, path on the site).
-NAV = [("Documentation", "docs/index.md"), ("Using Sonde", "docs/guide/using.md"),
+NAV = [("Documentation", "docs/index.md"), ("Using Sonde", "docs/guide/using.md"), ("Tools", "docs/guide/tools.md"),
        ("Agent loop", "docs/guide/agent-loop.md"), ("Walkthrough", "docs/examples/invisible-overlay.md"),
        ("Changelog", "CHANGELOG.md")]
 
@@ -126,7 +126,15 @@ LLMS = [
     ]),
     ("Guides", [
         ("docs/guide/using.md", "Using Sonde in your application",
-         "every tool, object specs, events, threads, QML windows, repro scripts, security, stability"),
+         "adding it to the build and the code, switching it on, connecting a client"),
+        ("docs/guide/tools.md", "The built-in tools",
+         "which tool answers which question, object specs, waiting, events, stack samples"),
+        ("docs/guide/qml-windows.md", "QML windows and instruments",
+         "windows an agent writes in QML, saved templates and trust, Sonde's instruments"),
+        ("docs/guide/repro-scripts.md", "Repro scripts", "sonde run: a bug report as a script that checks itself"),
+        ("docs/guide/extending.md", "Extending Sonde", "tools, resources and event sources of your own"),
+        ("docs/guide/reference.md", "Reference",
+         "environment variables, stability, security, troubleshooting, limitations"),
         ("docs/guide/agent-loop.md", "The agent loop",
          "letting an agent build, restart and check the application; IDE templates"),
         ("docs/guide/containers.md", "Containers", "applications in Docker containers"),

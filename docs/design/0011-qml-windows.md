@@ -81,6 +81,6 @@ at a glance, and the agent can screenshot its own visualization. The
 ## References
 
 - `src/quick/qmlwindowtools.cpp`, `sonde/qmlwindowtools.h`, `sonde/qmltools.h`
-- [using.md, "Windows the agent writes in QML"](../guide/using.md#windows-the-agent-writes-in-qml),
+- [using.md, "Windows the agent writes in QML"](../guide/qml-windows.md#windows-the-agent-writes-in-qml),
   [packet-lag.md](../examples/packet-lag.md)
 - `tests/gui/test_qmlwindows.cpp`, `examples/pump-monitor/`

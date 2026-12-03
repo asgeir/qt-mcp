@@ -137,7 +137,7 @@ often do.
 
 ### What 1.x promises
 
-The CLI's promise ([Stability](../guide/using.md#stability)) covers
+The CLI's promise ([Stability](../guide/reference.md#stability)) covers
 `sonde completion <shell>` and its two shells: neither is renamed or
 removed in 1.x, since people put `source <(sonde completion bash)` in their
 shell's configuration. `SONDE_INSTALL_SHELL_FILES` falls under the promise

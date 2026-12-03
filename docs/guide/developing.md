@@ -6,9 +6,9 @@ checks every change must pass, and two worked examples. Read
 [architecture.md](architecture.md) first for how the code fits together.
 
 - [Set up](#set-up)
-- [Code style and git hooks](#code-style-and-git-hooks)
 - [Build](#build)
 - [Run the demos](#run-the-demos)
+- [Code style and git hooks](#code-style-and-git-hooks)
 - [Tests](#tests)
 - [Writing tests](#writing-tests)
 - [Coverage](#coverage)
@@ -21,6 +21,8 @@ checks every change must pass, and two worked examples. Read
 - [Worked example: fixing a bug](#worked-example-fixing-a-bug)
 - [Debugging tips](#debugging-tips)
 - [Before you ask for review](#before-you-ask-for-review)
+- [Continuous integration](#continuous-integration)
+- [Making a release](#making-a-release)
 
 ## Set up
 
@@ -71,111 +73,6 @@ GoogleTest does not need to be installed. If CMake can't find an installed
 copy, it downloads v1.17.0 during configuration, so the first configure needs
 network access.
 
-## Code style and git hooks
-
-The code follows the Qt project's style: [.clang-format](../../.clang-format)
-holds the settings of Qt's own `_clang-format` (4-space indents, 100
-columns, the brace and line-break rules Qt's sources use). Don't format by
-hand:
-
-```bash
-mise run format          # or: python3 tools/check.py format
-```
-
-The git hooks in [.githooks/](../../.githooks/) check every commit and push.
-`mise run setup` installs them, or run `python3 tools/check.py hooks`, which
-sets `git config core.hooksPath .githooks`.
-
-| Hook | Checks | Typical time |
-|------|--------|--------------|
-| pre-commit | The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve. If code or build files are staged: build, unit tests and smoke test. | about 20 s; a few seconds for documentation-only commits |
-| pre-push | Every C++ file is formatted, then build, unit tests, smoke test, clang-tidy, Doxygen and the link check. | about 1 minute |
-
-Both hooks run [tools/check.py](../../tools/check.py), which also runs the
-checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,
-`mise run check` (everything the pre-push hook runs).
-
-Things to know:
-
-- **The build and the tests run on your working tree,** including changes
-  you haven't staged; the hook says so when there are any. The format check
-  looks at exactly what you're committing.
-- **The build directory** is `build`, or `SONDE_BUILD_DIR`. If it doesn't
-  exist, it is configured as a Debug build with Ninja.
-- **Inside a mise environment** the hooks use mise's Python and the pinned
-  clang-format. Outside one, they use `clang-format` from your PATH (or
-  Homebrew's LLVM) and warn if its version isn't the pinned one.
-- **Skip the hooks once** with `git commit --no-verify` or
-  `git push --no-verify`, for example for a work-in-progress commit on a
-  branch. Run the checks before you ask for review anyway.
-- **Doxygen 1.18 on macOS sometimes crashes** with no output. The Doxygen
-  step retries up to twice when that happens, and says so. A failure that
-  prints a warning fails at once.
-- **Long single-statement `if`s need braces.** clang-tidy allows leaving
-  them out only for one-line bodies, as Qt's coding style does. When
-  clang-format wraps a statement onto two lines, add braces.
-- **Put `NOLINT` comments on their own line,** as `// NOLINTNEXTLINE(check): reason`
-  above the statement. clang-format can move a trailing `// NOLINT(...)` onto
-  a continuation line, where it no longer suppresses anything.
-
-The slower checks are not in the hooks, so run them yourself when they
-apply: coverage, the [sanitizers](#sanitizers), the [fuzzers](#fuzzing)
-(`mise run fuzz`) and the Docker test (`mise run docker-test`).
-
-### Continuous integration
-
-[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every push
-to any branch and every pull request. It catches what the hooks can't: other
-platforms, other Qt versions, and pushes or pull requests made without the
-hooks.
-
-| Job | Runs | Where |
-|-----|------|-------|
-| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
-| lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.18) | Linux with Qt 6.12 and Clang 23 |
-| chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([below](#the-chaos-test)) | Linux |
-| docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
-
-- **More workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
-  runs longer chaos tests under AddressSanitizer every night;
-  [tsan.yml](../../.github/workflows/tsan.yml) runs the unit tests and the
-  smoke test under ThreadSanitizer every week, against a Qt built with it
-  ([below](#threadsanitizer-weekly)); and
-  [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
-  website, <https://asgeir.github.io/sonde/>, when a release is published: the
-  README, the guides, the walkthroughs and the changelog (laid out for Jekyll
-  by `tools/site.py`), and the API reference under `api/`. The design
-  documents stay on GitHub. A push that changes the docs builds the site
-  without publishing it, as a check. Both can also
-  be run by hand from the Actions tab.
-- **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
-  Doxygen when CMake didn't find them, and the Docker test skips without
-  Docker. CI sets `SONDE_REQUIRE_TOOLS=1`, which turns those skips into
-  failures, so a broken install can't pass as green.
-- **Why a job failed** is on the run's summary page: `check.py` also prints a
-  failing step's output as an error annotation there. The full logs need a
-  GitHub sign-in.
-- **A test that fails now and then is a bug, not noise.** When unit tests
-  fail, `check.py` shows each failed test's own output, then runs the failed
-  ones again on their own. The step fails either way. If they pass the second
-  time, it says so: look for a timing assumption, in the test or in the
-  code. So far each has been one:
-  - a fixed wait (`QTest::qWait(50)`) for something that takes longer on a
-    busy machine. Wait for the condition with `waitUntil()` instead, or
-    better, make the code under test not need the wait;
-  - a port or file that a test running at the same time also uses. ctest
-    runs each test and its `SONDE_THREADED` copy in parallel;
-  - a callback that runs on another thread, or later, than the test assumed.
-- **The smoke test has a time limit** of 5 minutes, after which it is ended
-  with everything it started. In CI its output goes to the log as it runs.
-- **Not in CI:** coverage, UndefinedBehaviorSanitizer and AddressSanitizer
-  on the unit tests (the chaos test runs under both nightly), and the
-  fuzzers. Run them yourself when they apply, as below.
-- **Changing a tool version:** update `mise.toml` and the `env` block at the
-  top of `ci.yml` together.
-
-Design: [0024](../design/0024-continuous-integration.md).
-
 ## Build
 
 ```bash
@@ -183,7 +80,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ```
 
-This builds the libraries, `sonde-bridge`, both demos and both test programs.
+This builds the libraries, the `sonde` command (`build/sonde`), `sonde-bridge`,
+the examples and the test programs.
 
 Build options (pass as `-D<option>=ON|OFF`):
 
@@ -243,13 +141,61 @@ QT_QPA_PLATFORM=offscreen build/examples/widgets/sonde-widgets-demo
 Then connect a client as described in [using.md](using.md#step-4-connect-a-client).
 The demos are the quickest way to try a change by hand.
 
+## Code style and git hooks
+
+The code follows the Qt project's style: [.clang-format](../../.clang-format)
+holds the settings of Qt's own `_clang-format` (4-space indents, 100
+columns, the brace and line-break rules Qt's sources use). Don't format by
+hand:
+
+```bash
+mise run format          # or: python3 tools/check.py format
+```
+
+The git hooks in [.githooks/](../../.githooks/) check every commit and push.
+`mise run setup` installs them, or run `python3 tools/check.py hooks`, which
+sets `git config core.hooksPath .githooks`.
+
+| Hook | Checks | Typical time |
+|------|--------|--------------|
+| pre-commit | The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve. If code or build files are staged: build, unit tests and smoke test. | about 20 s; a few seconds for documentation-only commits |
+| pre-push | Every C++ file is formatted, then build, unit tests, smoke test, clang-tidy, Doxygen and the link check. | about 3 minutes |
+
+Both hooks run [tools/check.py](../../tools/check.py), which also runs the
+checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,
+`mise run check` (everything the pre-push hook runs).
+
+Things to know:
+
+- **The build and the tests run on your working tree,** including changes
+  you haven't staged; the hook says so when there are any. The format check
+  looks at exactly what you're committing.
+- **The build directory** is `build`, or `SONDE_BUILD_DIR`. If it doesn't
+  exist, it is configured as a Debug build with Ninja.
+- **Inside a mise environment** the hooks use mise's Python and the pinned
+  clang-format. Outside one, they use `clang-format` from your PATH (or
+  Homebrew's LLVM) and warn if its version isn't the pinned one.
+- **Skip the hooks once** with `git commit --no-verify` or
+  `git push --no-verify`, for example for a work-in-progress commit on a
+  branch. Run the checks before you ask for review anyway.
+- **Long single-statement `if`s need braces.** clang-tidy allows leaving
+  them out only for one-line bodies, as Qt's coding style does. When
+  clang-format wraps a statement onto two lines, add braces.
+- **Put `NOLINT` comments on their own line,** as `// NOLINTNEXTLINE(check): reason`
+  above the statement. clang-format can move a trailing `// NOLINT(...)` onto
+  a continuation line, where it no longer suppresses anything.
+
+The slower checks are not in the hooks, so run them yourself when they
+apply: coverage, the [sanitizers](#sanitizers), the [fuzzers](#fuzzing)
+(`mise run fuzz`) and the Docker test (`mise run docker-test`).
+
 ## Tests
 
-There are two kinds:
+There are several kinds:
 
 | Kind | Where | What it covers | How to run |
 |------|-------|----------------|------------|
-| Unit tests (GoogleTest) | `tests/core/`, `tests/gui/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
+| Unit tests (GoogleTest) | `tests/core/`, `tests/gui/`, `tests/cli/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
 | The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
 | End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project) | The demo application, `sonde-bridge` and the `sonde` command (`build/sonde`) as separate processes | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
@@ -272,7 +218,7 @@ The unit tests are built into three programs:
   Qt's `offscreen` platform. Its files include `test_windows.cpp`,
   `test_input.cpp`, `test_widgets.cpp`, `test_quick.cpp`, and
   `test_catalogue.cpp`, which keeps the tool list within its size budget and
-  checks that the tool tables in `README.md` and `using.md` name every tool and
+  checks that the tool tables in `README.md` and `tools.md` name every tool and
   no other.
 - `sonde_cli_tests` (`tests/cli/test_cli.cpp`) tests the parts of the `sonde`
   command that start no processes, from `tools/cli/`.
@@ -668,13 +614,14 @@ resolve their GitHub-style section links. The reference's front page is
 [docs/api-reference.md](../api-reference.md), which avoids Markdown links
 for that reason.
 
-> **Known problem:** Doxygen 1.18.0 occasionally crashes with "Bus error"
-> (exit status 138) on this project, about one run in six. This is a Doxygen
-> bug, not a documentation problem. Run the target again. Real documentation
-> problems are reported as `warning:` or `error:` lines that name a file.
+> **Known problem:** Doxygen 1.18 sometimes crashes with "Bus error" (exit
+> status 138), about one run in six. It is a Doxygen bug, not a documentation
+> problem. The hooks retry up to twice; when you run the `docs` target by
+> hand, run it again. Real problems are `warning:` or `error:` lines that
+> name a file.
 
-Guides like this one live in `docs/`. If your change affects behaviour a guide
-describes, update the guide in the same change.
+Update the guides your change touches, in the same change
+([docs/README.md](../README.md#keeping-the-documentation-up-to-date)).
 
 ## Worked example: adding a tool
 
@@ -713,7 +660,7 @@ TEST_F(GuiTest, ClipboardText)
 ```
 
 **3. Document it.** Add the tool to the table in
-[using.md](using.md#the-built-in-tools) and in the repository README.
+[tools.md](tools.md#the-built-in-tools) and in the repository README.
 
 **4. Check everything** with the list in [Before you ask for review](#before-you-ask-for-review).
 
@@ -781,6 +728,61 @@ conversion, run the [fuzzers](#fuzzing) for a few minutes too.
 
 Then check your change against [reviewing.md](reviewing.md). The reviewer
 will.
+
+## Continuous integration
+
+[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every push
+to any branch and every pull request. It catches what the hooks can't: other
+platforms, other Qt versions, and pushes or pull requests made without the
+hooks.
+
+| Job | Runs | Where |
+|-----|------|-------|
+| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.18) | Linux with Qt 6.12 and Clang 23 |
+| chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
+| docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
+
+- **More workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
+  runs longer chaos tests under AddressSanitizer every night;
+  [tsan.yml](../../.github/workflows/tsan.yml) runs the unit tests and the
+  smoke test under ThreadSanitizer every week, against a Qt built with it
+  ([ThreadSanitizer, weekly](#threadsanitizer-weekly)); and
+  [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
+  website, <https://asgeir.github.io/sonde/>, when a release is published: the
+  README, the guides, the walkthroughs and the changelog (laid out for Jekyll
+  by `tools/site.py`), and the API reference under `api/`. The design
+  documents stay on GitHub. A push that changes the docs builds the site
+  without publishing it, as a check. Both can also
+  be run by hand from the Actions tab.
+- **Missing tools fail in CI.** Locally, `check.py lint` skips clang-tidy or
+  Doxygen when CMake didn't find them, and the Docker test skips without
+  Docker. CI sets `SONDE_REQUIRE_TOOLS=1`, which turns those skips into
+  failures, so a broken install can't pass as green.
+- **Why a job failed** is on the run's summary page: `check.py` also prints a
+  failing step's output as an error annotation there. The full logs need a
+  GitHub sign-in.
+- **A test that fails now and then is a bug, not noise.** When unit tests
+  fail, `check.py` shows each failed test's own output, then runs the failed
+  ones again on their own. The step fails either way. If they pass the second
+  time, it says so: look for a timing assumption, in the test or in the
+  code. So far each has been one:
+  - a fixed wait (`QTest::qWait(50)`) for something that takes longer on a
+    busy machine. Wait for the condition with `waitUntil()` instead, or
+    better, make the code under test not need the wait;
+  - a port or file that a test running at the same time also uses. ctest
+    runs each test and its `SONDE_THREADED` copy in parallel;
+  - a callback that runs on another thread, or later, than the test assumed.
+- **The smoke test has a time limit** of 5 minutes, after which it is ended
+  with everything it started. In CI its output goes to the log as it runs.
+- **Not in CI:** coverage, UndefinedBehaviorSanitizer and AddressSanitizer
+  on the unit tests (the chaos test runs under both nightly), and the
+  fuzzers. Run them yourself when they apply ([Coverage](#coverage),
+  [Sanitizers](#sanitizers), [Fuzzing](#fuzzing)).
+- **Changing a tool version:** update `mise.toml` and the `env` block at the
+  top of `ci.yml` together.
+
+Design: [0024](../design/0024-continuous-integration.md).
 
 ## Making a release
 

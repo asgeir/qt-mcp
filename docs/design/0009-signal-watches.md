@@ -68,5 +68,5 @@ lines and rebuilding.
 ## References
 
 - `src/core/signaltools.cpp`
-- [using.md, "Did the signal fire?"](../guide/using.md#did-the-signal-fire)
+- [using.md, "Did the signal fire?"](../guide/tools.md#did-the-signal-fire)
 - `tests/core/test_signals.cpp`

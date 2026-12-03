@@ -38,25 +38,27 @@ are errors, in the compiler, clang-tidy and Doxygen alike.
 ## Rules
 
 - **A design document comes first** for a change to the architecture, the
-  public API, the tools, or the `sonde` command's interface. The maintainer
+  public API, the tools or the `sonde` command, threads or processes, and for
+  anything a reviewer would otherwise ask "why this way?" about. The maintainer
   discusses it decision by decision, with your recommendation first; code
   waits until it is accepted. [0001](docs/design/0001-design-documents.md)
   says how.
 - **1.x stays source compatible:** add and deprecate, never rename or
   remove, in the C++ API, the tools and their arguments, and `sonde`'s
-  commands and options ([Stability](docs/guide/using.md#stability)).
+  commands and options ([Stability](docs/guide/reference.md#stability)).
 - **A flaky test is a timing bug.** Find what it races with and fix that.
   Never add a retry, a longer sleep or a looser check.
 - **The chaos test runs only in its disposable Docker container**
   (`tests/chaos/run.py`), never on the host.
 - **Don't fix the planted bugs** in `examples/acme-orders`,
-  `examples/pump-monitor` and the ticket-triage application: the
-  walkthroughs and tests need them.
+  `examples/pump-monitor`, `examples/repro-scripts/history/` and the
+  ticket-triage application, and leave parts-bin's low-stock rule in its
+  widgets: the walkthroughs and tests need them.
 - **Walkthroughs show real output.** When a tool's output changes, run the
   walkthrough again; don't edit its output by hand.
 - **The tool list has a token budget**, checked by
   `tests/gui/test_catalogue.cpp`, which also checks that the tool tables in
-  `README.md` and `docs/guide/using.md` name every tool. A new tool, or a
+  `README.md` and `docs/guide/tools.md` name every tool. A new tool, or a
   longer description, may need words cut elsewhere.
 - **Say what changed:** the changelog's "Unreleased" section, the guides
   the change touches, and a design document's "Implementation notes" when

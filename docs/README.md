@@ -17,7 +17,11 @@ release; [guide/release.md](guide/release.md) explains how.
 |------------------------------------------------------------|------|
 | Add Sonde to my application and connect a client to it     | [guide/using.md](guide/using.md) |
 | Have a coding agent add Sonde to my application (the page to give it) | [guide/for-agents.md](guide/for-agents.md) |
-| Find the right tool for a question ("what is in this table?", "did it finish?") | [guide/using.md, "Which tool answers my question?"](guide/using.md#which-tool-answers-my-question) |
+| Find the right tool for a question ("what is in this table?", "did it finish?") | [guide/tools.md, "Which tool answers my question?"](guide/tools.md#which-tool-answers-my-question) |
+| Let an agent open windows of its own in the application, or use Sonde's instruments | [guide/qml-windows.md](guide/qml-windows.md) |
+| Turn a bug report into a script that checks itself (`sonde run`) | [guide/repro-scripts.md](guide/repro-scripts.md) |
+| Add tools, resources or event sources of my own | [guide/extending.md](guide/extending.md) |
+| Look up an environment variable, what stays stable, security, or what to do when it doesn't work | [guide/reference.md](guide/reference.md) |
 | Let an agent build, restart and check my application itself (VS Code, CLion templates) | [guide/agent-loop.md](guide/agent-loop.md) |
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
 | Have an agent reproduce, minimise and try to fix bug tickets on its own | [guide/ticket-triage.md](guide/ticket-triage.md), with the code in [examples/ticket-triage/](../examples/ticket-triage/) |
@@ -27,7 +31,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
 | Find out *why* something is designed the way it is, or propose a change | [design/README.md](design/README.md): numbered design documents, RFC style |
 | See what Sonde can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
-| See an agent visualize live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
+| See an agent visualise live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
 | See an agent port a Qt Widgets window to QML, against the running application | [examples/widgets-to-qml.md](examples/widgets-to-qml.md) |
 | Turn a bug report into a script that checks itself, and find the commit that broke it | [examples/commit-that-broke.md](examples/commit-that-broke.md) |
 | Find an example application to try or copy from            | [../examples/README.md](../examples/README.md): every example, what it shows, and how to run it |
@@ -40,24 +44,25 @@ release; [guide/release.md](guide/release.md) explains how.
   [examples/invisible-overlay.md](examples/invisible-overlay.md). It shows
   the tools solving a real bug, with real output.
 - **Library user (application developer):** [using.md](guide/using.md), then
-  [agent-loop.md](guide/agent-loop.md) to let your coding agent run and check
-  the application itself. Read
-  the "Security" section before enabling the server anywhere other than your
-  own machine, and [release.md](guide/release.md) before shipping any MCP
+  [tools.md](guide/tools.md), then [agent-loop.md](guide/agent-loop.md) to
+  let your coding agent run and check the application itself. Read
+  [Security](guide/reference.md#security) before enabling the server
+  anywhere other than your own machine, and [release.md](guide/release.md) before shipping any MCP
   interface to users.
 - **Contributor (bug fixes, features):** [architecture.md](guide/architecture.md),
   then [developing.md](guide/developing.md). Skim [reviewing.md](guide/reviewing.md)
   so you know what reviewers will check.
 - **Reviewer:** [reviewing.md](guide/reviewing.md), with
   [architecture.md](guide/architecture.md) open for reference.
-- **AI agent working on the code:** [architecture.md](guide/architecture.md)
-  first; it has a file-by-file map and the rules the code relies on. Then
+- **AI agent working on the code:** [AGENTS.md](../AGENTS.md), then
+  [architecture.md](guide/architecture.md); it has a file-by-file map and the
+  rules the code relies on. Then
   [developing.md](guide/developing.md) for the commands that build and verify
   your changes. The doc comments in the headers under `src/*/sonde/` are the
   detailed reference.
 - **AI agent using a running application through Sonde:** the server sends
   usage instructions in its `initialize` response, and every tool describes
-  itself. [using.md, "The built-in tools"](guide/using.md#the-built-in-tools)
+  itself. [tools.md](guide/tools.md)
   explains the same material for humans.
 
 ## Contents
@@ -67,10 +72,15 @@ docs/
 ├── README.md              this index
 ├── api-reference.md       map of the public API; front page of the Doxygen reference
 ├── guide/
-│   ├── using.md           using the library in an application
-│   ├── for-agents.md      adding Sonde to an application, condensed for a coding agent
+│   ├── using.md           adding Sonde to an application and connecting a client
+│   ├── for-agents.md      the same, condensed for a coding agent
+│   ├── tools.md           the built-in tools: which answers which question, object specs, events
+│   ├── qml-windows.md     windows an agent writes in QML, templates, Sonde's instruments
+│   ├── repro-scripts.md   sonde run: bug reports as scripts that check themselves
+│   ├── extending.md       tools, resources and event sources of your own
+│   ├── reference.md       environment variables, stability, security, troubleshooting, limitations
 │   ├── architecture.md    how the library is put together
-│   ├── developing.md      building, testing, extending
+│   ├── developing.md      building, testing, adding a tool, making a release
 │   ├── reviewing.md       how to review changes
 │   ├── agent-loop.md      letting an agent build, run and restart the application; IDE templates
 │   ├── containers.md      applications in Docker containers, launched from an IDE
@@ -80,7 +90,7 @@ docs/
 ├── design/                numbered design documents (RFC style): why things are the way they are
 │   ├── README.md          the roster, with status
 │   ├── 0001-design-documents.md   how design documents work
-│   └── 0002-...md to 0015-...md   one per design
+│   └── 0002-...md onwards         one per design
 └── examples/
     ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working
     ├── packet-lag.md          walkthrough: a network timing bug, found with an agent-made QML window

@@ -81,5 +81,5 @@ the model, and they can't be read back later or waited for.
 ## References
 
 - `src/core/events.cpp`, `eventsource.cpp`, `logeventsource.cpp`
-- [using.md, "The application log and other events"](../guide/using.md#the-application-log-and-other-events)
+- [using.md, "The application log and other events"](../guide/tools.md#the-application-log-and-other-events)
 - `tests/core/test_events.cpp`

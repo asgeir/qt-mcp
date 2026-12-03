@@ -72,5 +72,5 @@ Once found, actions are easy to use: `object_invoke` with `trigger`, or
 ## References
 
 - `src/gui/actiontools.cpp`, `src/core/introspectiontools.cpp` (`TreePrinter`)
-- [using.md, "Menus, toolbars and shortcuts"](../guide/using.md#menus-toolbars-and-shortcuts)
+- [using.md, "Menus, toolbars and shortcuts"](../guide/tools.md#menus-toolbars-and-shortcuts)
 - `tests/gui/test_actions.cpp`

@@ -67,13 +67,13 @@ int main(int argc, char **argv)
 }
 ```
 
-Nothing listens unless `SONDE_HTTP` (a port) or `SONDE_LOCAL` (a socket
-name) is set, so this is safe in every debug build.
+This is safe in every debug build: nothing listens until `SONDE_HTTP` (a
+port) or `SONDE_LOCAL` (a socket name) is set.
 
 Give the widgets you'll need to find an `objectName`
 (`setObjectName("saveButton")`) where they have none; tools find objects by
 it (`#saveButton`), and by class and text where there is none
-([Object specs](using.md#object-specs)).
+([Object specs](tools.md#object-specs)).
 
 ## 3. Describe the application to `sonde`
 
@@ -134,9 +134,13 @@ client when it connects.
 
 ## Where to read more
 
-- [using.md](using.md): every tool, object specs, events, threads, QML
-  windows, security, stability.
+- [tools.md](tools.md): every tool, which answers which question, object
+  specs, events; [qml-windows.md](qml-windows.md): windows of your own and
+  Sonde's instruments; [reference.md](reference.md): environment variables,
+  security, stability.
+- [extending.md](extending.md): tools and event sources of the
+  application's own.
 - [agent-loop.md](agent-loop.md): IDE templates (VS Code, CLion), several
   checkouts, what goes wrong.
-- [Repro scripts](using.md#repro-scripts-sonde-run): a bug report as a
+- [Repro scripts](repro-scripts.md): a bug report as a
   script that checks itself, for `git bisect run`.

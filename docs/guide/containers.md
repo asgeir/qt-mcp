@@ -107,7 +107,7 @@ docker run --label sonde.app=myapp ...
 - **Docker Compose:** add `labels: ["sonde.app=myapp"]` to the service.
 - **VS Code dev containers:** add `"runArgs": ["--label", "sonde.app=myapp"]`
   to `devcontainer.json`. This is the documented way to pass `docker run`
-  options, but I haven't tested it with an IDE here.
+  options, but it hasn't been tested with an IDE.
 
 ### 4. Commit an MCP config for the project
 
@@ -141,7 +141,7 @@ server as "Pending approval".
 Other forms of the first argument: a container name or id instead of
 `label=...`. Options: `--user USER` if the application doesn't run as the
 image's default user, and `--timeout SECONDS` to give up instead of waiting
-forever. Without the script, a fixed container name works directly:
+forever. Without `sonde`, a fixed container name works directly:
 
 ```bash
 claude mcp add myapp -- docker exec -i myapp-container sonde-bridge --wait myapp-mcp
@@ -155,7 +155,8 @@ claude mcp add myapp -- docker exec -i myapp-container sonde-bridge --wait myapp
    application's GUI thread, so while the process is stopped, every tool call
    just waits; tested: a request sent while the process was stopped was
    answered as soon as it continued. The agent will see this as tools that
-   hang or time out. A modal dialog is fine, because its event loop keeps
+   hang or time out. (In WorkerThread mode, calls fail after 5 s instead,
+   and `app_status` still answers.) A modal dialog is fine, because its event loop keeps
    running.
 3. **Start the agent in the project and describe what you saw.** For example:
    "the order total is wrong after I changed the quantity twice; the app is
@@ -226,8 +227,8 @@ docker run -e SONDE_HTTP=0.0.0.0:8765 -e SONDE_TOKEN=$(openssl rand -hex 16) \
 On a Linux host you can put the socket in a directory shared with the host,
 with `SONDE_LOCAL=/run/sonde/app.sock` and `-v /tmp/sonde:/run/sonde`. Then
 run `sonde-bridge /tmp/sonde/app.sock` on the host. The host user must be the
-application's user, e.g. with `docker run --user $(id -u):$(id -g)`. I haven't
-been able to test this on native Linux.
+application's user, e.g. with `docker run --user $(id -u):$(id -g)`. This
+hasn't been tested on native Linux.
 
 **This does not work with Docker Desktop on macOS.** The application can't
 even create the socket: listening fails with
@@ -238,7 +239,7 @@ Windows is likely the same, but wasn't tested.
 ## Saved QML windows
 
 The application in the container looks for its QML template libraries
-(see [using.md](using.md#saved-windows-templates)) and its trust file
+(see [Saved windows](qml-windows.md#saved-windows-templates)) and its trust file
 inside the container. To share them with the host:
 
 - mount the checkout's `.sonde/qml/` (it usually comes with the source mount)

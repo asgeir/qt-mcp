@@ -31,25 +31,16 @@ Style preferences matter much less than these. Raise them as nits, if at all.
 
 Check out the change and run `mise run check` (formatting, build, unit
 tests, smoke test, clang-tidy, Doxygen and links: the same as the pre-push
-hook), or the commands one by one:
-
-```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build                          # must build with no warnings
-ctest --test-dir build                       # all unit tests pass
-python3 tests/smoke_test.py build            # end-to-end test passes
-cmake --build build --target clang-tidy      # no findings
-cmake --build build --target docs            # no Doxygen warnings
-python3 tools/check.py format-check          # Qt style (.clang-format)
-python3 tests/check_links.py                 # documentation links
-```
-
-and, if the change touches library code:
+hook; [developing.md](developing.md#before-you-ask-for-review) has the
+commands one by one). If the change touches library code, also:
 
 ```bash
 cmake -S . -B build-cov -G Ninja -DSONDE_COVERAGE=ON -DSONDE_BUILD_EXAMPLES=OFF
 cmake --build build-cov --target coverage    # line coverage must stay at least 80%
 ```
+
+Open `build-cov/coverage/html/index.html` and look at the files the change
+touched. New lines shown in red are untested.
 
 If the change touches the HTTP parser (`httpparser.cpp`), JSON-RPC dispatch,
 argument validation or JSON conversion, also run the fuzzers (needs Docker):
@@ -57,9 +48,6 @@ argument validation or JSON conversion, also run the fuzzers (needs Docker):
 ```bash
 python3 tests/fuzz/run.py --seconds 300
 ```
-
-Open `build-cov/coverage/html/index.html` and look at the files the change
-touched. New lines shown in red are untested.
 
 **Passing checks are necessary, not sufficient.** They tell you the code
 compiles cleanly, the existing tests still pass, and everything has *a* doc
@@ -127,9 +115,15 @@ These are the most common source of crashes in asynchronous Qt code.
 
 ### Threads
 
-- [ ] All server, transport, registry and GUI code runs on the server's thread.
-      If a change does work on another thread, it sends results back with
-      `QMetaObject::invokeMethod` rather than touching server state directly.
+- [ ] Data that crosses threads goes through `HomeLink::run()` (or is an
+      atomic or behind a mutex), and the change was run under
+      [ThreadSanitizer](developing.md#sanitizers). Code that changes a
+      registry calls `publishCatalog()`.
+- [ ] Code runs on the thread that owns what it touches
+      ([architecture.md](architecture.md), rule 1): handlers and registries on
+      the server's thread, transports and sessions on the sessions' thread.
+      Anything handed between threads goes through `HomeLink::run()`, not a
+      bare `QMetaObject::invokeMethod`.
 - [ ] No blocking calls on the server thread: `waitForReadyRead`,
       `waitForConnected` (except the existing 200 ms probe in
       `LocalTransport::listen`), `QThread::sleep`, long loops. They freeze the
@@ -153,14 +147,6 @@ These are the most common source of crashes in asynchronous Qt code.
       `ServerLimits` field, and the limit has a test in `test_limits.cpp`.
 - [ ] Secrets are compared with `Http::bearerTokenMatches` (constant time),
       not `==`.
-- [ ] A change of design (architecture, public API, threads or processes) has
-      a [design document](../design/README.md), or updates one: its status,
-      "Implemented in" and implementation notes, including what changed
-      while implementing it.
-- [ ] Data that crosses threads goes through `HomeLink::run()` (or is an
-      atomic or behind a mutex), and the change was run under
-      [ThreadSanitizer](developing.md#sanitizers). Code that changes a
-      registry calls `publishCatalog()`.
 - [ ] A change to a `GuiIntegration` hook (`model`, `cellGeometry`,
       `layoutInfo`, ...) covers both Qt Widgets and Qt Quick, or says why
       not, and is tested with both. A hook returns `notHandled()` only for
@@ -181,9 +167,9 @@ These are the most common source of crashes in asynchronous Qt code.
 
 ### Qt and build compatibility
 
-- [ ] Only Qt **6.8** APIs. Check the "since Qt 6.x" note in the Qt docs for
-      any function you don't recognise. Nothing here is built against 6.8 in
-      CI, so the reviewer is the check.
+- [ ] Only Qt **6.8** APIs. CI builds with 6.8 on Linux and Windows, but
+      behaviour that differs between versions still needs a reviewer's eye:
+      check the "since Qt 6.x" note for any function you don't recognise.
 - [ ] No private Qt headers (`<QtGui/private/...>`). The one exception is
       the documented use of `qt_handleMouseEvent` / `qt_handleKeyEvent` in
       `inputtools.cpp`.
@@ -203,7 +189,7 @@ The client of a tool is usually an AI model. It sees only the name,
 description, schema and results, so these are the user interface.
 
 - [ ] The name is `snake_case` and fits the existing families (`object_*`,
-      `mouse_*`, `events_*`).
+      `input_*`, `event_*`, `window_*`, `ui_*`).
 - [ ] The description says what the tool does, what it returns, the units and
       coordinate system, the defaults, and the main limitations.
 - [ ] The schema has a `type` and a `description` for every property, a
@@ -228,6 +214,11 @@ description, schema and results, so these are the user interface.
 
 ### Code quality and documentation
 
+- [ ] A change of design (the architecture, the public API, the tools or the
+      `sonde` command, threads or processes) has a
+      [design document](../design/README.md), or updates one: its status,
+      "Implemented in" and implementation notes, including what changed
+      while implementing it.
 - [ ] Each `NOLINT` names the check and gives a reason. Changes to
       `.clang-tidy` are justified in its header comment.
 - [ ] Doc comments are **true and useful**. "Returns the name" on `name()` is

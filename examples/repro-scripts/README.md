@@ -1,6 +1,6 @@
 # Repro scripts: a bug report that runs
 
-A repro script for the bug of [acme-orders](../acme-orders/): the steps
+A repro script for [acme-orders](../acme-orders/)' bug: the steps
 from the report, then a check, in JavaScript, run by `sonde run` (design
 [0035](../../docs/design/0035-repro-scripts.md)). It exits 0 if the order
 is placed and 4 if it isn't, so it works as a regression test, and with
@@ -35,12 +35,12 @@ failed; the exit status is 4. acme-orders keeps its bug on purpose, for the
 walkthroughs, so this script fails here.
 
 To bisect, make the history and run it there, against an installed Sonde
-(`cmake --install build --prefix /path/to/sonde-install`):
+(`cmake --install build --prefix ~/sonde-install`, its `bin/` on your `PATH`):
 
 ```bash
 ./make-history.sh ~/acme-history
 cd ~/acme-history
-export CMAKE_PREFIX_PATH=/path/to/sonde-install
+export CMAKE_PREFIX_PATH=~/sonde-install
 git bisect start HEAD 68345ef
 git bisect run sonde run --bisect /path/to/examples/repro-scripts/repro.js
 git bisect reset

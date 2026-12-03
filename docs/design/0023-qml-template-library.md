@@ -389,6 +389,6 @@ accepted the same day:
 
 - `src/quick/qmlwindowtools.cpp`, `sonde/qmlwindowtools.h` (to be changed)
 - `tools/sonde` (the `trust` command)
-- [using.md, "Windows the agent writes in QML"](../guide/using.md#windows-the-agent-writes-in-qml),
+- [using.md, "Windows the agent writes in QML"](../guide/qml-windows.md#windows-the-agent-writes-in-qml),
   [release.md](../guide/release.md), `templates/agent-instructions.md`
 - `tests/gui/test_qmlwindows.cpp`

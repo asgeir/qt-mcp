@@ -129,7 +129,7 @@ TEST_F(GuiTest, AppInfoSaysWhichCatalogueThisIs)
 
 TEST_F(GuiTest, DocsListEveryToolAndNoOther)
 {
-    // The tool tables in README.md and using.md, against what the server registers.
+    // The tool tables in README.md and tools.md, against what the server registers.
     const QJsonArray tools = client->request(QStringLiteral("tools/list"))
                                      .value(QStringLiteral("result"))
                                      .toObject()
@@ -148,7 +148,7 @@ TEST_F(GuiTest, DocsListEveryToolAndNoOther)
     };
     const QList<Table> tables{
         { QStringLiteral("README.md"), QStringLiteral("| Group | Tools | What they do |"), 1 },
-        { QStringLiteral("docs/guide/using.md"), QStringLiteral("| Tool | Purpose |"), 0 },
+        { QStringLiteral("docs/guide/tools.md"), QStringLiteral("| Tool | Purpose |"), 0 },
     };
     for (const auto &table : tables) {
         const QSet<QString> documented = documentedTools(table.file, table.header, table.column);

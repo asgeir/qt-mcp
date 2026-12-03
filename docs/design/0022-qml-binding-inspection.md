@@ -360,6 +360,6 @@ Settled on 2026-11-30, after the proof of concept.
 - `tests/gui/test_bindings.cpp`, `tests/core/test_events.cpp`
   (`CapturesCategoriesForItselfOnly`), `tests/core/test_introspection.cpp`
   (`InspectMarksBindings`)
-- [using.md, "Is it still bound?"](../guide/using.md#is-it-still-bound-qml_binding),
+- [using.md, "Is it still bound?"](../guide/tools.md#is-it-still-bound-qml_binding),
   [architecture.md, "The QML debug client"](../guide/architecture.md#the-qml-debug-client-qmldebugclientcpp)
-- [using.md, "QML state: `qml_eval`"](../guide/using.md#qml-state-qml_eval)
+- [using.md, "QML state: `qml_eval`"](../guide/tools.md#qml-state-qml_eval)

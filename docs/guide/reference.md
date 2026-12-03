@@ -1,0 +1,331 @@
+# Reference
+
+Environment variables, WorkerThread mode, the `sonde` command's man pages
+and completions, what stays the same between releases, security,
+troubleshooting, the protocol, and limitations.
+
+## Environment variables
+
+Every environment variable Sonde reads, in one place. All of them are
+optional.
+
+**In the application** (read by the library):
+
+| Variable | Read by | Effect |
+|----------|---------|--------|
+| `SONDE_HTTP` | `listenFromEnvironment()` | Listen for HTTP on a port, or `host:port`; `{instance}` picks a port for this build ([Step 3](using.md#step-3-switch-it-on)) |
+| `SONDE_LOCAL` | `listenFromEnvironment()` | Listen on a local socket with this name; may contain `{instance}` ([Step 3](using.md#step-3-switch-it-on)) |
+| `SONDE_TOKEN` | `listenFromEnvironment()` | Require `Authorization: Bearer <token>` on HTTP requests ([Security](#security)) |
+| `SONDE_THREADED` | every `Server` created without a threading argument | `1`: start in WorkerThread mode, as `Server(ServerThreading::WorkerThread)` does ([Step 3](using.md#step-3-switch-it-on)) |
+| `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](tools.md#native-dialogs)) |
+| `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](tools.md#where-the-main-thread-was-stack-samples)) |
+| `SONDE_STACK_SAMPLES_SIGNAL` | `Server` (Linux) | The signal to sample the main thread with, instead of `SIGRTMIN + 3` |
+| `SONDE_QML_DEBUG` | `Sonde::Quick` | `0`, `off`, `false` or `no`: don't start the QML debug service `qml_binding` uses ([qml_binding](tools.md#is-it-still-bound-qml_binding)) |
+| `SONDE_QML_LIBRARY` | `Sonde::Quick` | The project's QML template library, instead of the `.sonde/qml/` found above the executable or working directory ([templates](qml-windows.md#saved-windows-templates)) |
+| `SONDE_TRUST_FILE` | `Sonde::Quick` | The trust file, instead of `~/.config/sonde/trust.json` ([templates](qml-windows.md#saved-windows-templates)) |
+
+**In the tools** (`sonde`, `sonde-bridge`):
+
+| Variable | Read by | Effect |
+|----------|---------|--------|
+| `SONDE_URL` | `sonde` calling tools (`call`, `tools`, `describe`) | The HTTP endpoint to call, instead of the one `.sonde/config.json` gives ([Trying it by hand](using.md#trying-it-by-hand)) |
+| `SONDE_TOKEN` | `sonde` calling tools | The bearer token to send; `--token` takes precedence |
+| `SONDE_QML_LIBRARY`, `SONDE_TRUST_FILE` | `sonde trust` (and the trust file, `sonde migrate`) | As in the application, so `sonde` reads and writes where the application does |
+
+`sonde start` sets `SONDE_HTTP` and `SONDE_LOCAL` for the application from
+`.sonde/config.json` ([agent-loop.md](agent-loop.md)). `sonde-bridge` reads
+none: it takes the socket name as an argument.
+
+**Developing Sonde itself** (see [developing.md](developing.md)):
+
+| Variable | Read by | Effect |
+|----------|---------|--------|
+| `SONDE_BUILD_DIR` | `tools/check.py` | The build directory, instead of `build` |
+| `SONDE_REQUIRE_TOOLS` | `tools/check.py`, `tests/docker_test.py` | `1`: fail instead of skipping when clang-tidy, Doxygen or Docker is missing (CI sets it) |
+| `SONDE_SMOKE_TIMEOUT` | `tools/check.py` | How long the smoke test may take, in seconds |
+| `SONDE_TEST_SONDE` | `tests/docker_test.py` | The `sonde` program to test, instead of the one in `build/` |
+| `SONDE_THREADED` | the unit and smoke tests | `1`: run them in WorkerThread mode, as the `*.worker` tests do |
+| `SONDE_CHAOS_SEED`, `SONDE_CHAOS_STEPS` | the chaos test | The seed, and how many steps a run takes ([the chaos test](developing.md#the-chaos-test)) |
+| `SONDE_CHAOS_CONTAINER`, `SONDE_CHAOS_OUT` | the chaos test | Set by its image: the marker that it runs in its container, and where failure logs go |
+
+## If the main thread blocks: WorkerThread mode
+
+By default, Sonde runs on the thread that owns the `Server`. So
+when that thread is blocked (a long computation, a synchronous call, a
+deadlock), clients get no answer at all. Create the server with
+`Sonde::Server mcp(Sonde::ServerThreading::WorkerThread)`, or set
+`SONDE_THREADED=1`, and the transports and the protocol move to a worker
+thread called "sonde-io":
+- `ping`, `initialize` and `tools/list` keep answering while your thread is
+  blocked.
+- Tool handlers, resource readers and cancel callbacks still run on the
+  `Server`'s thread, so your tools need no changes.
+- A tool call made during a block waits. If your thread doesn't start it
+  within 5 s (`ServerLimits::guiResponseTimeout`), the call fails with an
+  error that says the main thread seems blocked, and the handler never runs.
+  A call that started in time may take as long as it needs. Resource reads
+  work the same way.
+- The `app_status` tool answers on the worker thread, even during a block:
+  whether the main thread is responding, how long it has been blocked, how
+  many calls are waiting for it, where the main thread is now
+  ([stack samples](tools.md#where-the-main-thread-was-stack-samples)), and the last
+  few stalls.
+- `event_read`, `event_wait` and the `events://` resources also answer
+  during a block. Events from other threads, such as log messages from a
+  network thread, arrive in the meantime, so an agent can watch what the
+  rest of the application does while the main thread is stuck.
+
+[Design 0015](../design/0015-threaded-transport.md) describes it.
+
+## The sonde command: man pages and completions
+
+`man sonde` describes every command, and `man sonde-bridge` the bridge. The
+package installs both, with completions for bash and zsh that complete
+commands, options, files, and tool names from the running application.
+Windows and cross-compiled builds have no man pages or completions; use
+`sonde --help`, which says the same.
+
+If you installed Sonde under a prefix the system doesn't search, such as
+`~/opt/sonde`, tell the shell where they are:
+
+```bash
+export MANPATH="$HOME/opt/sonde/share/man:$MANPATH"
+```
+
+For bash, source `share/bash-completion/completions/sonde` from `~/.bashrc`;
+for zsh, add `share/zsh/site-functions` to `fpath` before `compinit` in
+`~/.zshrc`. Or, for a `sonde` that isn't installed, such as `build/sonde`,
+load the script from `sonde` itself, in `~/.bashrc` or after `compinit` in
+`~/.zshrc`:
+
+```bash
+eval "$(build/sonde completion bash)"   # or: completion zsh
+```
+
+(`eval` works with macOS's bash 3.2, where `source <(...)` reads nothing.)
+
+## Stability
+
+From 1.0, Sonde keeps these promises within a major version (design
+[0031](../design/0031-public-api-for-1-0.md)). Before 1.0, a minor release
+could change anything; the changelog says how to move from each to the next.
+
+- **Your C++ code keeps building.** Code that builds with 1.0 builds with
+  every 1.x, without new warnings unless it uses something deprecated. A
+  minor release may deprecate something, with `[[deprecated]]` and a note that
+  says what to use instead; it is removed only in the next major version.
+  Define `SONDE_DISABLE_DEPRECATED_BEFORE` (for example to
+  `SONDE_VERSION_CHECK(1, 2, 0)`) to remove what was deprecated up to that
+  version from the headers, and check that your code doesn't use it.
+- **Rebuild for a new minor version.** The binary interface stays the same
+  only within a minor version (1.2.0 to 1.2.5, not 1.2 to 1.3), so the
+  package only finds the minor version you ask for.
+- **Structs only grow at the end.** `ToolDefinition`, `ServerLimits`,
+  `Event` and the other plain structs may get new fields after the existing
+  ones, with defaults that keep the old behaviour, so code that fills them
+  in by position keeps working.
+- **`GuiIntegration` may get new hooks,** always with a "not handled"
+  default, so an integration written for 1.0 still builds.
+- **The tools:** no tool or argument is renamed or removed. New tools,
+  optional arguments and `structuredContent` fields may be added. Tool
+  descriptions and text output are written for models, and may change in any
+  release.
+- **The `sonde` command, the files in `.sonde/`, the environment variables
+  and the CMake package:** no command, option, file, key, variable or target
+  is renamed or removed, and a file written by 1.0 is read by every 1.x.
+  Text output and error messages may change; scripts should use exit
+  statuses, and `--json` where there is one.
+- **Not promised:** the wording of human-readable text (such as
+  `ObjectTree::describe()` and `Event::toLine()`), anything in a `_p.h`
+  header or a `*Private` class, and the wire protocol beyond what MCP
+  specifies.
+
+`<sonde/version.h>` has the version the headers are: `SONDE_VERSION_STR`,
+and `SONDE_VERSION`, to compare with `SONDE_VERSION_CHECK(major, minor,
+patch)` in an `#if`. `Sonde::version()` is the version linked.
+
+## Security
+
+Sonde is a remote control for your process. `object_set` and
+`object_invoke` can do anything your code can do, and the input tools can do
+anything a user can do. Treat an enabled server like an open debugger port.
+
+What Sonde does to protect you:
+
+- HTTP listens on `127.0.0.1` unless you choose another address.
+- HTTP requests from a web browser on another origin are refused (status 403).
+  This stops a malicious web page from reaching your local server through DNS
+  rebinding. Requests from `localhost` pages are allowed.
+- The local socket can only be opened by the user who started the application.
+- `SONDE_TOKEN` or `setHttpAuthToken()` adds a bearer token to HTTP.
+- Object ids are checked against the live object tree before use, so a client
+  cannot make Sonde dereference an arbitrary address.
+- `ServerLimits` caps sessions, connections, request size, request time and
+  concurrent tool calls, so a misbehaving client gets an error instead of
+  exhausting the application. Change them with `setLimits()`:
+
+  | Field | Default |
+  |-------|---------|
+  | `maxSessions` | 32 |
+  | `maxHttpConnections` | 32 |
+  | `maxRequestBytes` | 4 MiB |
+  | `requestTimeout` | 30 s, to send a whole HTTP request |
+  | `maxConcurrentToolCalls` | 16 per session |
+  | `sessionIdleTimeout` | 30 min |
+  | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
+
+  The times are `std::chrono::milliseconds`: `limits.requestTimeout = 10s;`
+  with `using namespace std::chrono_literals;`.
+
+What you should do:
+
+- Do not ship the standard tools in release builds (see [Only in debug
+  builds](using.md#only-in-debug-builds)). For a release API, follow
+  [release.md](release.md).
+- Do not bind HTTP to a public address (`QHostAddress::Any`) unless you have to.
+  If you do, set a token, and remember that the traffic is not encrypted.
+- Remember that screenshots and `object_inspect` can expose whatever data is in
+  the application.
+- `installQuickIntegration()` turns on Qt's QML debugging with only the
+  engine debug service, connected to a local socket that only your user can
+  open and that Sonde closes once Qt has connected. It gives nothing beyond
+  what `qml_eval` already gives; set `SONDE_QML_DEBUG=0` to turn it off.
+- Saved QML templates open only once you trust their content (see [Trusting
+  templates](qml-windows.md#trusting-templates)). Read a template before you trust it,
+  especially one that arrived with a pull.
+
+## Troubleshooting
+
+**The client can't connect.**
+Check that the application printed no Sonde warning at startup. If you used
+`listenFromEnvironment()`, check that the variable is set in the application's
+environment, not just in your shell. Test the endpoint with the curl commands
+in [Trying it by hand](using.md#trying-it-by-hand).
+
+**`listenLocal()` fails with "in use by another process".**
+Another running application is listening on that name. Choose a different
+name, or stop the other process. A stale socket file left by a crash is
+replaced automatically.
+
+**HTTP requests get 400 "Missing Mcp-Session-Id header" or 404 "Session not found".**
+The client must call `initialize` first and send the `Mcp-Session-Id` it gets
+back on every later request. Sessions end on `DELETE /mcp`, when the server
+closes, or after 30 minutes without activity (unless the client has a
+notification stream open; change the time with
+`ServerLimits::sessionIdleTimeout`).
+
+**Requests fail with 503 "Too many sessions" or "Too many connections", or a
+tool says "Too many tool calls in progress".**
+A `ServerLimits` limit was reached. Clients that never send `DELETE` leave
+their sessions open until they time out. Raise the limit with `setLimits()`
+if you really need more.
+
+**A tool says "The application's main thread has not responded for 5.0 s".**
+The server runs in WorkerThread mode and your GUI thread didn't start the
+call in time: it is busy or blocked. Call `app_status` to see how long it has
+been blocked, and read the `stalls` events once it recovers to see how long
+the block lasted. If the application does long work on its GUI thread on
+purpose, raise `ServerLimits::guiResponseTimeout`, or set it to 0 to wait
+forever.
+
+**Clicks or keys seem to do nothing.**
+Take a `window_screenshot` to check the target is visible and not covered by a dialog.
+Events to a window that is blocked by a modal dialog are ignored, just as for
+a real user. Use `object_at` to see what is under the point you clicked.
+For `QCheckBox` and `QRadioButton`, only the box and label react, so click
+near the left edge rather than the centre of a wide widget.
+
+**Keyboard input goes to the wrong place.**
+Keys go to the focused object of the target window. Pass `object` to
+`input_keys` or `input_text` to focus a specific field first.
+
+**Screenshots fail for a plain `QWindow`.**
+Without a Widgets or Quick integration, Sonde falls back to
+`QScreen::grabWindow()`. That needs screen-recording permission on macOS and
+cannot capture covered windows on some platforms.
+
+**No log messages appear in `event_read`.**
+Only one `LogEventSource` can be active per process. If something else (a
+second server, or your own code) installed one first, the second is inactive
+and the call to install it prints a warning. Also check your Qt logging rules.
+
+**`model_read` says "is not an item model and shows none".**
+Give the view (`QTableView`, `QListWidget`, `QComboBox`, a Qt Quick
+`ListView`...), or the model itself. A QML `ListModel` is fine: it is a
+`QAbstractItemModel`. But a Qt Quick view whose `model` is a JavaScript
+array, a number, or a list of QObjects has no model to read; use `qml_eval`
+on the view instead, for example `"model.length"` or `"model[3].name"`.
+
+**`model_locate` says a cell "is not shown".**
+The row is in a collapsed tree item, filtered out by a proxy model, or the
+view is hidden. In Qt Quick, the view must be visible for its delegates to
+exist.
+
+**`state_wait` timed out.**
+That is a normal result, not an error: read its `state`, which says what it
+saw last. A property without a NOTIFY signal is still checked every 50 ms.
+If the object itself was never found, check the spec with `object_tree`.
+
+**`qml_eval` says "Interrupted after ... ms".**
+The expression ran longer than `timeoutMs` (2 s by default), usually a loop
+that never ends. The engine works normally afterwards.
+
+**`state_diff` lists far too much.**
+Pass `ignore` for properties that change on their own (`geometry`,
+`cursorPosition`), or take the snapshot with `root` set to the part you
+care about.
+
+**Piping a script into `sonde-bridge`.**
+This works: `sonde-bridge myapp-mcp < requests.jsonl`. When stdin closes, the
+bridge delivers every request, waits for their responses (at most 30
+seconds), then exits.
+
+## Protocol
+
+- Negotiates MCP `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
+  The HTTP transport follows the 2025-03-26 and later "Streamable HTTP"
+  rules; clients of the older `2024-11-05` HTTP+SSE transport use the local
+  socket through the bridge instead.
+- HTTP: `POST /mcp` returns `application/json`. `GET /mcp` with
+  `Accept: text/event-stream` opens the notification stream. `DELETE /mcp`
+  ends the session. Sessions use `Mcp-Session-Id` and expire after 30 minutes
+  idle without a stream.
+- The local socket carries newline-delimited JSON-RPC.
+- Supports tool `listChanged`, resource `subscribe`/`listChanged`,
+  `logging/setLevel`, progress notifications and cancellation. Each event
+  source's events also go out as MCP log notifications and as a resource,
+  `events://<source>`.
+- Input that fails a tool's schema check (unknown arguments, required
+  fields, types, enums) comes back as a tool error, so the model can correct
+  itself. Unlike plain JSON Schema, an argument the schema's `properties`
+  doesn't list is refused unless `additionalProperties` allows it, so a
+  misspelt argument isn't silently dropped.
+
+## Limitations
+
+- Native drag and drop (`QDrag::exec()`) can't be driven: it runs a platform
+  event loop that waits for the real mouse.
+- In Qt Quick, `object_at` returns the topmost visible item, which can be a
+  decoration such as a focus frame. Target by object spec when that matters.
+- Keyboard input to a Qt Quick window first activates that window (Qt Quick
+  only delivers keys to an active window). On a desktop this may bring the
+  window to the front.
+- Input goes through `qt_handleMouseEvent` and `qt_handleKeyEvent`, the
+  QtGui entry points QtTest uses, so it gets real `QGuiApplication`
+  processing (double-clicks, enter and leave, popups, modality, shortcuts).
+  They are exported but not documented API. Wheel events are plain
+  `QWheelEvent`s.
+- For a window no integration handles, screenshots fall back to
+  `QScreen::grabWindow()`, which may need screen-recording permission on
+  macOS.
+- Prompts and completions (other parts of MCP) are not implemented.
+- `action_list`, `object_tree` and the other tools see only objects
+  reachable from the windows and the application object. An action or model
+  owned by nothing (created with no parent, held only by a pointer in your
+  code) can't be found. Give such objects a parent.
+- `model_read` reads only `QAbstractItemModel`s (see
+  [Troubleshooting](#model_read-says-is-not-an-item-model-and-shows-none)).
+- Snapshots stop at 2000 objects by default (10 000 at most); use `root` in
+  big applications.
+- Without `SONDE_NON_NATIVE_DIALOGS=1`, native file and colour dialogs can't
+  be seen or driven ([Native dialogs](tools.md#native-dialogs)).

@@ -91,5 +91,5 @@ Non-goals:
 
 - `src/gui/sonde/guiintegration.h`, `guiintegration.cpp`,
   `windowtools.cpp`, `inputtools.cpp`, `src/widgets/`, `src/quick/`
-- [using.md, "Coordinates and screenshots"](../guide/using.md#coordinates-and-screenshots)
+- [using.md, "Coordinates and screenshots"](../guide/tools.md#coordinates-and-screenshots)
 - `tests/gui/`

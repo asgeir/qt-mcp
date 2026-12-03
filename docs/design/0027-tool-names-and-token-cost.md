@@ -245,7 +245,7 @@ budget" (2026-12-01). Where it differs from the design above:
   description,** so array items (which said "A modifier.", "A row.") have
   none.
 - **`app_info` reports `toolCatalogue` (2) and `sondeVersion`.**
-- **The groups' cost** is in [using.md](../guide/using.md#groups-and-what-they-cost),
+- **The groups' cost** is in [using.md](../guide/tools.md#groups-and-what-they-cost),
   for applications that install only some.
 
 - **0.6 removed the old tool names:** a call by one is an unknown tool, as

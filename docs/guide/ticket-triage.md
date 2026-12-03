@@ -49,7 +49,7 @@ especially for triage:
 - **Each worktree gets its own copy.** `sonde` gives every checkout its own
   socket and port ([design 0018](../design/0018-endpoints-per-checkout.md)),
   so the agent's fix in a worktree never talks to another copy by mistake.
-- **The application's log is there.** Chores logs each chore it adds, removes
+- **The application's log is there.** The example application, Chores, logs each chore it adds, removes
   and loads; `event_read` shows the agent that a new chore got the same id as
   an old one.
 - **Screenshots are files when needed.** `sonde --image shots/CH-1-1.png

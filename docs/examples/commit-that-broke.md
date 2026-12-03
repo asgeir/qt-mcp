@@ -14,8 +14,10 @@ in this one: a person, a text editor and `sonde`.
 - keeping the script as the bug's regression test.
 
 **Who it's for:** anyone who fixes bugs in a Qt application and has wished a
-bug report would just run. You need Sonde built and installed (see
-[developing.md](../guide/developing.md#build)), git, and about ten minutes.
+bug report would just run. You need Sonde built and installed
+(`cmake --install build --prefix ~/sonde-install`), with the install's `bin`
+directory on your `PATH`, so that `sonde` runs the installed command. You
+also need git, and about ten minutes.
 
 All outputs below are real. Process ids, ports, instance keys and timings
 will be different when you run it.
@@ -74,7 +76,8 @@ its own included.
 
 ## Run it
 
-Against today's build of the form:
+From `examples/repro-scripts`, whose `.sonde/config.json` builds this
+checkout's acme-orders:
 
 ```
 $ sonde run repro.js
@@ -90,8 +93,8 @@ $ echo $?
 Exit status 4: the script ran every step, and the check failed. The bug is
 there, and the script can tell.
 
-Is the check itself right? The report says Ctrl+Return still works. With
-that line in place of the click:
+Is the check itself right? The report says Ctrl+Return still works. In a
+copy of the script, `shortcut.js`, put this line in place of the last click:
 
 ```js
 input_keys({ keys: "Ctrl+Return" });
@@ -130,11 +133,12 @@ tell CMake where that is:
 
 ```bash
 cd ~/acme-history
-export CMAKE_PREFIX_PATH=/path/to/sonde-install
+export CMAKE_PREFIX_PATH=~/sonde-install
 ```
 
-The newest commit is bad. Coupons worked when they went in, at `68345ef`.
-So:
+The newest commit is bad. The report says the bug came after coupons, so
+take the coupon commit, `68345ef`, as good. (If you aren't sure, check out
+that commit and run the script there first.) So:
 
 ```
 $ git bisect start HEAD 68345ef
@@ -189,8 +193,8 @@ $ echo $?
 125
 ```
 
-A step that can't be done throws, and the script ends with status 1, which
-`--bisect` turns into 125. A build that fails does the same, with status 2.
+A step that can't be done throws, which ends the script with status 1; a
+build that fails ends it with status 2. `--bisect` turns both into 125.
 
 ## What the commit did
 
@@ -226,7 +230,7 @@ knows at once whether the bug is still there on their build.
 
 ## What next
 
-- [using.md](../guide/using.md#repro-scripts-sonde-run) has everything a
+- [repro-scripts.md](../guide/repro-scripts.md) has everything a
   script can do: the helpers, what a call returns, and the exit statuses.
 - [The button that stopped working](invisible-overlay.md) finds the cause of
   this bug, with Sonde's tools, step by step.

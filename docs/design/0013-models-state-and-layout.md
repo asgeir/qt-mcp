@@ -116,6 +116,6 @@ below).
 - `src/gui/modeltools.cpp`, `src/core/statetools.cpp`,
   `src/quick/qmltools.cpp`, `src/core/stalleventsource.cpp`,
   `src/gui/windowtools.cpp` (`layout_explain`), `src/widgets/`, `src/quick/`
-- [using.md, "Which tool answers my question?"](../guide/using.md#which-tool-answers-my-question)
+- [using.md, "Which tool answers my question?"](../guide/tools.md#which-tool-answers-my-question)
 - `tests/gui/test_models.cpp`, `test_layout.cpp`, `tests/core/test_state.cpp`,
   `test_stalls.cpp`

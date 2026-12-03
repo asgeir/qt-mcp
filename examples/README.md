@@ -1,6 +1,6 @@
 # Examples
 
-Every example builds with Sonde (`cmake --build build`), into
+The example applications build with Sonde (`cmake --build build`), into
 `build/examples/<name>/`. Each folder has a README that says what the example
 shows, how to run it and where to read more.
 
@@ -16,5 +16,7 @@ shows, how to run it and where to read more.
 | [notebook](notebook/) | An MCP interface in a release build, done safely: its own narrow tools, off by default, asking before a client gets in | [README](notebook/README.md), [release.md](../docs/guide/release.md) |
 | [docker](docker/) | A development container with a Sonde application in it, and an agent outside connecting to it | [containers.md](../docs/guide/containers.md) |
 
-acme-orders, pump-monitor and ticket-triage's application have bugs planted
-on purpose. Don't fix them: the walkthroughs and the triage agent need them.
+acme-orders, pump-monitor, repro-scripts' history and ticket-triage's
+application have bugs planted on purpose, and parts-bin keeps its low-stock
+rule in its widgets on purpose. Don't fix them: the walkthroughs, the tests
+and the triage agent need them.

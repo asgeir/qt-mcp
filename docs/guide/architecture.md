@@ -74,14 +74,10 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp`, `stalleventsource_p.h` | `StallEventSource`: a 100 ms timer that reports how late it fires, with stack samples of the stall; its private part is where the server starts and stops them |
 | `src/core/stacksampler_p.h`, `stacksampler.cpp` | `StackSampler`: a thread that watches the stall source's tick and samples the stalled thread's stack; arming (design 0016) |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal and `backtrace()` on Linux; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
-| `tools/cli/commands.h`, `commands.cpp` | The command catalogue (design 0036): each command's forms, options, what completes its arguments, and the help's topics. `--help`, the parsing, the man pages and the completions all come from it |
-| `tools/cli/manpage.h`, `manpage.cpp` | The man pages, in roff, written by the hidden `sonde __man` at build time |
-| `tools/cli/script.h`, `script.cpp` | `sonde run` (design 0035): runs a JavaScript repro script in QuickJS. A prelude in JavaScript makes the globals over a few native functions; a Proxy on the global object's prototype turns any name with an underscore into a tool call; a failed check or start ends the script with an uncatchable error |
-| `tools/cli/types.h`, `types.cpp` | `sonde types`: TypeScript declarations of the tools (from their input schemas) and the helpers, for editors |
-| `cmake/SondeQuickJS.cmake` | QuickJS (quickjs-ng) for `sonde run`: `find_package(qjs)`, or a pinned release fetched, built as a static library with its header as a system header |
-| `tools/cli/completion.h`, `completion.cpp` | `sonde completion bash\|zsh`, and the hidden `sonde __complete`, which the scripts ask for tool, template and container names |
-| `cmake/SondeShellFiles.cmake` | Runs `sonde` at build time to write a man page or a completion script into `build/share/` |
-| `tools/cli/symbolize.h`, `symbolize.cpp` | `sonde symbolize`: names frames with `addr2line`, `llvm-symbolizer` or `atos`, after checking build IDs |
+| `src/core/sessions.cpp` | Letting clients in (design 0033): `initialize`, the application's approval, and ending sessions |
+| `src/core/peer_p.h`, `peer.cpp` | Which process is at the other end of a local socket, for each platform |
+| `src/core/threadcheck_p.h`, `threadcheck.cpp` | The checks that a method is called on the thread that owns its object |
+| `src/core/sonde/global.h`, `global.cpp` | `Sonde::version()`, the export macros, and what `Sonde::Expected` does when it is misused |
 | `src/core/sonde/instance.h`, `instance.cpp`, `instance_p.h` | `instanceKey()`, three words from a hash of the executable's path, and the `{instance}` placeholder in `listenFromEnvironment()` (design 0018) |
 | `src/core/wordlist/` | The BIP39 English word list for the key, with its MIT License. CMake embeds it as `sonde_wordlist_p.h`, for the library and the `sonde` command |
 | `src/core/trust_p.h`, `trust.cpp` | `Sonde::Trust`: the configuration directory, where the project and user QML libraries are, and the trust store (design 0023). In Core, without QtQml, so that the `sonde` command shares them (design 0030) |
@@ -95,7 +91,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/inputtools_p.h` | `Sonde::Input`: what the mouse and keyboard tools share, including `DeliveryRecorder`, which reports where their events went |
 | `src/gui/inputtools.cpp` | The mouse tools, the shared parts (targets, schemas, waiting for the application to settle), and `installInputTools()` |
 | `src/gui/keyboardtools.cpp` | `input_keys` and `input_text` |
-| `src/widgets/…`, `src/quick/…` | The Qt Widgets and Qt Quick integrations |
+| `src/widgets/widgetsintegration.cpp`, `src/quick/quickintegration.cpp` (and their public headers) | The Qt Widgets and Qt Quick integrations |
 | `src/quick/sonde/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
 | `src/quick/qmlbindingtools.cpp` | `qml_binding` (design 0022) |
 | `src/quick/qmldebugclient_p.h`, `qmldebugclient.cpp` | `QmlDebug`: Sonde's own client of Qt's QML engine debug service, in the same process (design 0022) |
@@ -103,6 +99,19 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/quick/qmltemplatetools.cpp` | `ui_template_list`, `ui_template_save`, `ui_template_delete` (design 0023) |
 | `src/quick/qmltemplates_p.h`, `qmltemplates.cpp`, `sonde/qmltemplatetrust.h` | The template libraries (project, user, and the compiled-in ones) and their headers, settings included, on top of `Sonde::Trust`; `LibraryGuard` (the URL interceptor that checks every library file the engine loads), and `QmlTemplateTrust` / `TrustRequest` |
 | `src/quick/instruments/` | Sonde's own template library, compiled in as resources under `:/sonde/instruments`: the four instruments, `components/` they share, and `components/values/`, the value visualisers (design 0034) |
+| `tools/cli/commands.h`, `commands.cpp` | The command catalogue (design 0036): each command's forms, options, what completes its arguments, and the help's topics. `--help`, the parsing, the man pages and the completions all come from it |
+| `tools/cli/manpage.h`, `manpage.cpp` | The man pages, in roff, written by the hidden `sonde __man` at build time |
+| `tools/cli/script.h`, `script.cpp` | `sonde run` (design 0035): runs a JavaScript repro script in QuickJS. A prelude in JavaScript makes the globals over a few native functions; a Proxy on the global object's prototype turns any name with an underscore into a tool call; a failed check or start ends the script with an uncatchable error |
+| `tools/cli/types.h`, `types.cpp` | `sonde types`: TypeScript declarations of the tools (from their input schemas) and the helpers, for editors |
+| `cmake/SondeQuickJS.cmake` | QuickJS (quickjs-ng) for `sonde run`: `find_package(qjs)`, or a pinned release fetched, built as a static library with its header as a system header |
+| `tools/cli/completion.h`, `completion.cpp` | `sonde completion bash\|zsh`, and the hidden `sonde __complete`, which the scripts ask for tool, template and container names |
+| `cmake/SondeShellFiles.cmake` | Runs `sonde` at build time to write a man page or a completion script into `build/share/` |
+| `tools/cli/symbolize.h`, `symbolize.cpp` | `sonde symbolize`: names frames with `addr2line`, `llvm-symbolizer` or `atos`, after checking build IDs |
+| `tools/cli/arguments.h`, `arguments.cpp` | Each command's options, read as argparse read them in the Python `sonde`: abbreviations, `-h`, `--`, and the same messages |
+| `tools/cli/project.h`, `project.cpp`, `endpoints.h`, `endpoints.cpp` | A project's `.sonde/` files and configuration, and this checkout's endpoints with `{instance}` resolved (designs 0018, 0019, 0028) |
+| `tools/cli/run.h`, `run.cpp`, `processes.h`, `processinfo.cpp`, `processstart.cpp`, `processstop.cpp`, `replaceprocess.h`, `replaceprocess.cpp` | `sonde start`, `restart`, `stop`, `status` and `log`, with the platform code that starts, recognises and stops the application, and hands the terminal to another program |
+| `tools/cli/client.h`, `client.cpp`, `http.h`, `http.cpp`, `describe.h`, `describe.cpp` | Calling tools over HTTP (`sonde TOOL`, `tools`, `describe`, `session`), one request at a time |
+| `tools/cli/migrate.h`, `migrate.cpp`, `trustcommand.h`, `trustcommand.cpp`, `common.h`, `common.cpp` | `sonde migrate`, `sonde trust`, and what every command shares: stopping with an exit status, printing |
 | `tools/bridge/` | The bridge between stdio and a local socket (`bridge.h`, `bridge.cpp`), and `sonde-bridge` (`main.cpp`), which runs it on its own: QtCore and QtNetwork only, for containers (designs 0010, 0030) |
 | `tools/cli/` | The `sonde` command (C++ with QtCore and QtNetwork, linking Sonde::Core for its private code; designs 0028, 0030), built at the top of the build directory as `sonde`. It builds, (re)starts and stops an application for an agent and waits until Sonde listens (`run.cpp`, with the platform code in `process*.cpp`); runs the bridge for this checkout, in its own process, or into a container (`bridgecommand.cpp`); calls tools by hand (`client.cpp`, `describe.cpp`); trusts templates (`trustcommand.cpp`); and runs `migrate`. See [agent-loop.md](agent-loop.md) |
 | `templates/` | Files for users to copy: `sonde-config.json` (for `.sonde/config.json`), VS Code tasks and launch configurations, CLion run configurations, agent instructions |
@@ -255,7 +264,7 @@ messages are dropped. Sessions are held in `ServerPrivate::sessions` as
 `std::shared_ptr` and referred to by `std::weak_ptr` from tool calls, so a call
 that outlives its session can detect that.
 
-### `handleMessage` (`server.cpp`)
+### `handleMessage` (`dispatch.cpp`)
 
 The first question is `JsonRpc::expectsResponse`, the same test the
 transports use to decide whether to pass a reply function at all. Messages
@@ -593,6 +602,52 @@ title, and finally any object spec, using that object's window.
 `Gui::grabWindow()` asks the integrations, then falls back to
 `QScreen::grabWindow()`.
 
+Besides grabbing, geometry, children and hit-testing, an integration can
+answer seven more questions. Each one has a "not handled" default:
+- **`model(view)`:** the item model a view shows.
+  - Widgets: `QAbstractItemView::model()` and `QComboBox::model()`.
+  - Quick: the view's `model` property, if it holds a C++ model.
+- **`cellGeometry(view, index, scroll)`:** where a cell is; `scroll` is
+  `ScrollToCell::Yes` to scroll the view to it first.
+  - Widgets: `scrollTo()` and `visualRect()`, mapped from the viewport to the
+    window.
+  - Quick: `positionViewAtIndex()` and `itemAtIndex()`, called by name. A
+    `TableView` takes a `QModelIndex`; `ListView` and `GridView` take a row.
+- **`layoutInfo(object)`:** the facts behind `layout_explain`, as JSON with a
+  `notes` array.
+- **`overflowFacts(object)`:** for `layout_overflow`, whether the object
+  clips its children, the child it scrolls (if it is a scrolling view), how
+  far it may stick out of its parent by design, and what placed it.
+  - Widgets: every widget clips; a `QScrollArea`'s viewport scrolls its
+    widget.
+  - Quick: `clip`, a `Flickable`'s `contentItem`, a Control background's
+    negative insets, negative anchor margins, and whether the item looks like
+    a decoration.
+- **`openPopups(root)`:** the open popups that belong to `root` or below it,
+  with the bounds they must stay inside. Unlike the others, every
+  integration is asked and the lists are joined.
+  - Widgets: visible `Qt::Popup` and `Qt::ToolTip` windows whose parent
+    widget is below the root; bounds: the screen's available area.
+  - Quick: visible `Popup`s whose `parent` item is below the root; bounds:
+    the window, or the screen for a popup in a window of its own.
+  - `OpenPopup::window` is the popup's own window, if it has one;
+    `window_screenshot` names those, since its image doesn't show them.
+- **`movingViews(window)`:** the views still scrolling on their own, which
+  the input tools wait for. Every integration is asked.
+  - Widgets: active `QScroller`s.
+  - Quick: visible `Flickable`s whose `moving` is true.
+- **`appInfo()`:** fields an integration adds to `app_info`'s answer. Every
+  integration is asked.
+  - Quick: `qmlBindingInspection`, whether `qml_binding` can see QML
+    bindings, and why not.
+
+A new toolkit integration should implement them where it can.
+
+`object_inspect` also has an extension point,
+`ObjectTree::addInspectProvider()`: providers add lines to its output. The
+Quick integration uses it to say which QML file, and which id, an object
+comes from.
+
 ### Screenshots (`windowtools.cpp`)
 
 Grab the window in device pixels, crop to the object's rectangle if one was
@@ -700,53 +755,6 @@ the windows made with it.
   forgotten and deleted later. `replace` creates the new window first, and
   only then destroys the old one.
 
-
-Besides grabbing, geometry, children and hit-testing, an integration can
-answer seven more questions. Each one has a "not handled" default:
-- **`model(view)`:** the item model a view shows.
-  - Widgets: `QAbstractItemView::model()` and `QComboBox::model()`.
-  - Quick: the view's `model` property, if it holds a C++ model.
-- **`cellGeometry(view, index, scroll)`:** where a cell is; `scroll` is
-  `ScrollToCell::Yes` to scroll the view to it first.
-  - Widgets: `scrollTo()` and `visualRect()`, mapped from the viewport to the
-    window.
-  - Quick: `positionViewAtIndex()` and `itemAtIndex()`, called by name. A
-    `TableView` takes a `QModelIndex`; `ListView` and `GridView` take a row.
-- **`layoutInfo(object)`:** the facts behind `layout_explain`, as JSON with a
-  `notes` array.
-- **`overflowFacts(object)`:** for `layout_overflow`, whether the object
-  clips its children, the child it scrolls (if it is a scrolling view), how
-  far it may stick out of its parent by design, and what placed it.
-  - Widgets: every widget clips; a `QScrollArea`'s viewport scrolls its
-    widget.
-  - Quick: `clip`, a `Flickable`'s `contentItem`, a Control background's
-    negative insets, negative anchor margins, and whether the item looks like
-    a decoration.
-- **`openPopups(root)`:** the open popups that belong to `root` or below it,
-  with the bounds they must stay inside. Unlike the others, every
-  integration is asked and the lists are joined.
-  - Widgets: visible `Qt::Popup` and `Qt::ToolTip` windows whose parent
-    widget is below the root; bounds: the screen's available area.
-  - Quick: visible `Popup`s whose `parent` item is below the root; bounds:
-    the window, or the screen for a popup in a window of its own.
-  - `OpenPopup::window` is the popup's own window, if it has one;
-    `window_screenshot` names those, since its image doesn't show them.
-- **`movingViews(window)`:** the views still scrolling on their own, which
-  the input tools wait for. Every integration is asked.
-  - Widgets: active `QScroller`s.
-  - Quick: visible `Flickable`s whose `moving` is true.
-- **`appInfo()`:** fields an integration adds to `app_info`'s answer. Every
-  integration is asked.
-  - Quick: `qmlBindingInspection`, whether `qml_binding` can see QML
-    bindings, and why not.
-
-A new toolkit integration should implement them where it can.
-
-`object_inspect` also has an extension point,
-`ObjectTree::addInspectProvider()`: providers add lines to its output. The
-Quick integration uses it to say which QML file, and which id, an object
-comes from.
-
 ### The QML debug client (`qmldebugclient.cpp`)
 
 `qml_binding` needs to know which properties declared in QML are bound, and
@@ -779,6 +787,7 @@ engine debug service, the one Qt Creator's QML inspector uses (design 0022):
   found; the error says so.
 - Everything runs on the main thread. The service answers on the main
   thread too, so the tool is asynchronous.
+
 ## Rules the code relies on
 
 Keep these true when you change the code. Reviewers check them
@@ -847,7 +856,7 @@ Keep these true when you change the code. Reviewers check them
 
 | You are adding... | Put it in |
 |-------------------|-----------|
-| A protocol feature (a new MCP method) | `ServerPrivate::handleMessage` in `server.cpp`, plus a capability in `handleInitialize` if MCP requires one |
+| A protocol feature (a new MCP method) | `ServerPrivate::handleMessage` in `dispatch.cpp`, plus a capability in `handleInitialize` if MCP requires one |
 | A tool that needs only QtCore | A new `src/core/<name>tools.cpp` with an `install<Name>Tools(Server&)` function declared in a public header in `src/core/sonde/` |
 | A tool that needs QtGui | `src/gui/`, following `windowtools.cpp` |
 | Support for another UI toolkit | A new `GuiIntegration` subclass in its own library, following `src/widgets/` |

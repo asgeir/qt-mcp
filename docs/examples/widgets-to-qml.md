@@ -60,10 +60,9 @@ finds. To follow along from scratch, move the port out of the way first:
 mv examples/parts-bin/.sonde/qml /tmp/parts-bin-qml
 ```
 
-Parts Bin calls `installQmlTools()`, like a Qt Quick application would. A Qt
-Widgets application has no QML engine of its own, so it links `Sonde::Quick`
-for `ui_open`; that is the only change a port like this needs in the
-application.
+Parts Bin is a Qt Widgets application, but it links `Sonde::Quick` and calls
+`installQmlTools()`, so `ui_open` works. That is all a port like this needs
+from the application.
 
 ## Step 1: read the original
 
@@ -260,7 +259,10 @@ ApplicationWindow {
 </details>
 
 Then it opens the window, with the two objects passed in by name.
-`acceptFocus` is there because the window has text fields:
+`acceptFocus` is there because the window has text fields. `qml` below is a
+small shell helper: it reads a QML file into `ui_open`'s JSON arguments, with
+the objects, title and `acceptFocus`, and merges in any extra arguments you
+give it:
 
 ```bash
 qml() { python3 -c 'import json, sys; print(json.dumps({"qml": open(sys.argv[1]).read(), "objects": {"inventory": "inventory", "parts": "inventoryFilter"}, "title": "Parts Bin (QML)", "acceptFocus": True} | json.loads(sys.argv[2])))' "$@"; }
@@ -278,7 +280,7 @@ mcp window_screenshot '{"window": "Parts Bin (QML)"}'
 
 ![The first draft: the same rows, no header, no red rows, no status bar](images/widgets-to-qml-02-draft.png)
 
-Close, from the first try. Next to the original, four things differ:
+Close, for a first try. Next to the original, four things differ:
 
 1. There is no header row and there are no lines between rows.
 2. No row is red.
@@ -288,7 +290,7 @@ Close, from the first try. Next to the original, four things differ:
 
 ## Step 3: reload until it matches
 
-1, 3 and 4 are plain QML: a `header` for the `ListView`, a `footer` for the
+Differences 1, 3 and 4 need only QML (2, the red rows, is Step 4): a `header` for the `ListView`, a `footer` for the
 window, `textFromValue` for the price box. The agent edits the file and
 opens it again, with `replace` naming the window to swap out:
 
@@ -413,6 +415,8 @@ needs:
 mcp ui_template_save '{"name": "PartColumns", "component": true, "library": "project", "qml": "..."}'
 mcp ui_template_save '{"name": "parts-bin", "library": "project", "qml": "// sonde-template\n// description: ...\n..."}'
 ```
+
+(The full files are the ones you moved to `/tmp/parts-bin-qml` in Set up.)
 
 ```
 Saved PartColumns to /Users/you/sonde/examples/parts-bin/.sonde/qml/components/PartColumns.qml. It is trusted in this checkout only. Templates in the same library use it after `import "components"`.

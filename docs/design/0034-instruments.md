@@ -230,7 +230,7 @@ mustn't break, and `sonde` is reserved already.
 ### What 1.x promises
 
 From the release that adds them, the parts that code and calls depend on
-are promised like the tools ([Stability](../guide/using.md#stability)):
+are promised like the tools ([Stability](../guide/reference.md#stability)):
 renamed or removed only in 2.0, while new ones may be added.
 
 - **The instruments' names,** their objects, and their settings' names and

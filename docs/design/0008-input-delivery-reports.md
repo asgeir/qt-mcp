@@ -73,5 +73,5 @@ input event" among the most valuable small additions.
 ## References
 
 - `src/gui/inputtools.cpp` (`DeliveryRecorder`)
-- [using.md, "Where did the input go?"](../guide/using.md#where-did-the-input-go)
+- [using.md, "Where did the input go?"](../guide/tools.md#where-did-the-input-go)
 - `tests/gui/test_input.cpp`, `test_quick.cpp`

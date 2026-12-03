@@ -47,5 +47,6 @@ build/sonde object_inspect '{"object": "greetingLabel"}'
 build/sonde tools                  # every tool, with a line each
 ```
 
-[using.md](../../docs/guide/using.md) explains the tools, and the other ways
+[tools.md](../../docs/guide/tools.md) explains the tools, and
+[using.md](../../docs/guide/using.md#step-4-connect-a-client) the other ways
 to connect.

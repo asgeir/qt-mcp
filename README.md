@@ -42,6 +42,8 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
 - **It can build its own tools inside your app.** `ui_open` opens a QML
   window bound to live objects (a plot, a probe, a draft of a new screen),
   and hot-reloads it as the agent edits.
+- **It works without an agent too.** A bug report becomes a script that
+  checks itself (`sonde run`), for a regression test or `git bisect run`.
 - **It takes a few lines to add.** It stays switched off unless a `SONDE_*`
   environment variable is set, and the core needs only QtCore and QtNetwork.
 
@@ -111,7 +113,7 @@ mcp.listenFromEnvironment();            // does nothing unless SONDE_* variables
 | `SONDE_LOCAL` | local socket name, e.g. `myapp-mcp` |
 | `SONDE_TOKEN` | if set, HTTP requests need `Authorization: Bearer <token>` |
 
-The [guide](docs/guide/using.md#environment-variables) lists every variable Sonde reads.
+[Environment variables](docs/guide/reference.md#environment-variables) lists every variable Sonde reads.
 
 You can also call `listenHttp()` / `listenLocal()` directly.
 
@@ -124,9 +126,8 @@ SONDE_HTTP=8765 ./myapp &
 claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ```
 
-Any stdio client, over the local socket (`--wait` lets the client start before the app;
-`--wait-timeout <seconds>` gives up after a while; `--reconnect` also keeps the
-connection working when the app restarts):
+Any stdio client, over the local socket. `--reconnect` lets the client start
+before the app, and keeps the connection working when the app restarts:
 
 ```bash
 SONDE_LOCAL=myapp-mcp ./myapp &
@@ -137,39 +138,6 @@ To let an agent build, restart and check the app on its own, use `sonde`,
 a small program built with Sonde at the top of your build directory
 (`build/sonde restart`, `build/sonde bridge`): see
 [agent-loop.md](docs/guide/agent-loop.md).
-
-## Libraries
-
-The core speaks JSON-RPC through `QJsonDocument` over `QTcpServer` (MCP
-Streamable HTTP) and `QLocalServer` (newline-delimited JSON). The GUI tools
-sit in separate libraries, so you link only what your app already uses.
-
-| Target           | Depends on        | Provides |
-|------------------|-------------------|----------|
-| `Sonde::Core`    | Core, Network     | `Server`, transports, tool/resource API, event sources, `LogEventSource`, QObject introspection tools |
-| `Sonde::Gui`     | + Gui             | window listing, screenshots, mouse/keyboard injection |
-| `Sonde::Widgets` | + Widgets         | `QWidget::grab()` screenshots, widget geometry and hit-testing |
-| `Sonde::Quick`   | + Quick           | `QQuickWindow::grabWindow()`, item geometry, the visual item tree |
-| `sonde-bridge`   | Core, Network     | stdio ⇄ `QLocalSocket`, for stdio-only MCP clients |
-| `sonde`          | Core, Network     | the command for agents and you: build, restart and stop the app, connect to it, call tools, trust QML templates. Built at `<build>/sonde` |
-
-## Documentation
-
-This README is a quick overview. What changed in each release is in
-[CHANGELOG.md](CHANGELOG.md); upgrading from 0.4 (QtMcp) is covered there (go
-through 0.5). From 1.0, code that builds with one 1.x release builds with
-every later one: [Stability](docs/guide/using.md#stability) says what stays
-the same. The full guides live in [docs/](docs/README.md):
-
-- [Using the library](docs/guide/using.md)
-- [How it works](docs/guide/architecture.md)
-- [Letting an agent build, restart and check your app](docs/guide/agent-loop.md)
-  (with VS Code and CLion templates)
-- [Applications in Docker containers](docs/guide/containers.md)
-- [An agent that triages bug tickets](docs/guide/ticket-triage.md)
-- [An MCP interface in release builds](docs/guide/release.md)
-- [Developing and testing](docs/guide/developing.md) and
-  [reviewing changes](docs/guide/reviewing.md), for working on Sonde itself
 
 ## Built-in tools
 
@@ -195,136 +163,57 @@ an application can leave out what it doesn't use (see
 The ideas the tools share (object specs, windows and coordinates, input
 targeting) are explained once, in the server's MCP instructions, rather than in
 every tool. All of it together costs an agent about 7,800 tokens per session.
+[tools.md](docs/guide/tools.md) says which tool answers which question.
 
-Objects are addressed by *specs*: an `@0x…` id from `object_tree`, an
-objectName or class name, `Class#name`, `Class[prop=value]` (for example
-`QPushButton[text=Save]`; mnemonic `&` is ignored), or a `/`-separated path of
-these.
-
-Events from each `EventSource` also go out as MCP log notifications (filtered
-by `logging/setLevel`) and as a subscribable resource, `events://<source>`.
-`LogEventSource` installs a Qt message handler, chains to the previous one, and
-follows your `QLoggingCategory` rules.
-
-## Extending
-
-```cpp
-// Synchronous tool
-Sonde::ToolDefinition def;
-def.name = "document_stats";
-def.description = "Word and page count of the open document";
-def.inputSchema = Sonde::Schema::object({});   // <sonde/schema.h>; no arguments
-mcp.addTool(def, [&](const QJsonObject &args) {
-    return Sonde::ToolResult::structured({{"words", doc.wordCount()}, {"pages", doc.pageCount()}});
-});
-
-// Asynchronous tool: answer whenever you like; call.context() lives until then.
-mcp.addAsyncTool(renderDef, [&](const Sonde::ToolCall &call) {
-    connect(&renderer, &Renderer::finished, call.context(), [call](const QImage &img) {
-        call.finish(Sonde::ToolResult::image(toPng(img), "image/png"));
-    });
-    call.reportProgress(0, 100);
-    renderer.start(call.arguments());
-});
-
-// Your own event stream (emitEvent is thread-safe)
-auto *net = new Sonde::EventSource("network", "requests to the API server");
-mcp.addEventSource(net);
-net->emitEvent(Sonde::LogLevel::Warning, "Request timed out", "api", {{"url", url}});
-
-// Resources
-mcp.addResource({"app://config", "config", {}, "Current settings", "application/json"},
-                [&](const QString &) { return Sonde::ResourceContents::fromText(configJson(), "application/json"); });
-```
-
-To support another UI toolkit built on QtGui (for example a custom scene
-graph), implement `Sonde::GuiIntegration` and pass it to
-`Gui::registerIntegration()`. To show non-QObject children in the object
-tree, use `ObjectTree::addChildrenProvider()`.
-
-## Protocol notes
-
-- Negotiates MCP `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
-  The HTTP transport follows the 2025-03-26+ Streamable HTTP spec; older
-  clients can use the local socket.
-- HTTP: `POST /mcp` returns `application/json`. `GET /mcp` with
-  `Accept: text/event-stream` opens the notification stream. `DELETE /mcp`
-  ends the session. Sessions use `Mcp-Session-Id` and expire after 30 minutes
-  idle without a stream.
-- Supports tool `listChanged`, resource `subscribe`/`listChanged`,
-  `logging/setLevel`, progress notifications and cancellation. Input that
-  fails the tool's schema check (unknown arguments, required fields, types,
-  enums) comes back as a tool error, so the model can correct itself. Unlike
-  plain JSON Schema, an argument a schema's `properties` doesn't list is
-  refused unless `additionalProperties` is `true` or a schema, so a misspelt
-  argument isn't silently dropped.
+Your own tools, resources and event sources go in next to these:
+[extending.md](docs/guide/extending.md).
 
 ## Security
 
 This is a remote-control port into your process: `object_set` and
-`object_invoke` can do anything your app can do. By default:
-
-- HTTP binds to `127.0.0.1`. Requests whose `Origin` is not localhost are
-  rejected, which guards against DNS rebinding from web pages.
-- The local socket only accepts the current user (`QLocalServer::UserAccessOption`).
-- `SONDE_TOKEN` adds bearer-token auth, checked in constant time.
-- `ServerLimits` (`setLimits()`) caps sessions, connections, request size,
-  request time and concurrent tool calls.
-- The HTTP parser and JSON-RPC dispatch are fuzzed (`tests/fuzz/run.py`).
+`object_invoke` can do anything your app can do. By default HTTP binds to
+`127.0.0.1` and refuses requests from web pages, the local socket accepts only
+the current user, and `SONDE_TOKEN` adds a bearer token.
 
 Don't ship the built-in tools in release builds: gate them behind a build
-option. If you want an MCP interface in a release, register only your own
-narrow tools on `Sonde::Core`, off by default. See
-[docs/guide/release.md](docs/guide/release.md) for what to do and what not
-to do.
+option. For an MCP interface in a release, register only narrow tools of your
+own, off by default: [release.md](docs/guide/release.md) says what to do and
+what not to. [Security](docs/guide/reference.md#security) has the rest.
 
-## Caveats
+## Documentation
 
-- Input goes through `qt_handleMouseEvent` / `qt_handleKeyEvent`, the QtGui
-  entry points QtTest uses. That gives real QGuiApplication processing:
-  double-clicks, enter/leave, popups, modality, shortcuts. These functions
-  are exported but not documented API. Wheel events use a plain `QWheelEvent`.
-- Native drag-and-drop (`QDrag::exec`) blocks in a platform loop and can't
-  be driven by synthetic events.
-- Hit-testing in Qt Quick returns the topmost visible item, which can be a
-  decoration such as a focus frame. Target by object spec when that matters.
-- The screenshot fallback for windows no integration handles is
-  `QScreen::grabWindow()`, which may need screen-recording permission on
-  macOS.
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md); upgrading
+from 0.4 (QtMcp) is covered there (go through 0.5). From 1.0, code that builds
+with one 1.x release builds with every later one:
+[Stability](docs/guide/reference.md#stability) says what stays the same. The
+guides live in [docs/](docs/README.md):
 
-## Development
+- [Using the library](docs/guide/using.md): adding Sonde and connecting a
+  client; then [the tools](docs/guide/tools.md),
+  [QML windows and instruments](docs/guide/qml-windows.md),
+  [repro scripts](docs/guide/repro-scripts.md),
+  [extending it](docs/guide/extending.md) and the
+  [reference](docs/guide/reference.md)
+- [Letting an agent build, restart and check your app](docs/guide/agent-loop.md)
+  (with VS Code and CLion templates)
+- [Applications in Docker containers](docs/guide/containers.md)
+- [An agent that triages bug tickets](docs/guide/ticket-triage.md)
+- [An MCP interface in release builds](docs/guide/release.md)
+- [How it works](docs/guide/architecture.md),
+  [developing and testing](docs/guide/developing.md) and
+  [reviewing changes](docs/guide/reviewing.md), for working on Sonde itself
+
+## Working on Sonde
 
 ```bash
 mise install && mise run setup             # pinned tools, configure build/, install the git hooks
-mise run test                              # build, GoogleTest unit tests, end-to-end smoke test
+mise run test                              # build, unit tests, end-to-end smoke test
 mise run check                             # + formatting, clang-tidy, Doxygen, link check (= pre-push hook)
-mise run format                            # Qt-style formatting (.clang-format)
 ```
 
-Without mise: `cmake -S . -B build -G Ninja`, `cmake --build build`,
-`ctest --test-dir build`, `python3 tests/smoke_test.py build`, and
-`python3 tools/check.py pre-push`. The git hooks (`.githooks/`, installed by
-`mise run setup` or `python3 tools/check.py hooks`) check formatting and run
-the tests before each commit, and run everything before each push.
-
-- **Libraries** are static by default so the server drops into an
-  application without extra files to ship. Set `BUILD_SHARED_LIBS=ON` for
-  shared libraries.
-- **Unit tests** live in `tests/`: `sonde_core_tests` (QtCore/QtNetwork only),
-  `sonde_gui_tests` (Widgets and Quick, on the `offscreen` platform) and
-  `sonde_cli_tests` (the `sonde` command). They
-  use GoogleTest, which is taken from an installed package if one is found and
-  otherwise fetched (v1.17.0) with FetchContent, plus QtTest helpers. The
-  tests drive the real transports in-process.
-- **Coverage**: configure with `-DSONDE_COVERAGE=ON` (Clang) and run
-  `cmake --build <dir> --target coverage`. It prints a per-file report for the
-  libraries and writes an HTML report to `<dir>/coverage/html`.
-- **clang-tidy** uses `.clang-tidy`: the bugprone, cert, clang-analyzer,
-  concurrency, cppcoreguidelines, misc, modernize, performance, portability
-  and readability groups. The few exclusions are documented there; most are
-  checks that conflict with Qt idioms.
-- **Doxygen** uses `Doxyfile`. Private and internal declarations are checked
-  too. GoogleTest case bodies are exempt; test fixtures and helpers are not.
+[developing.md](docs/guide/developing.md) has the rest, including the
+commands without mise; [CONTRIBUTING.md](CONTRIBUTING.md) the rules, and
+[AGENTS.md](AGENTS.md) the short version for coding agents.
 
 ## License
 

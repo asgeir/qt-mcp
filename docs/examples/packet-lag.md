@@ -12,8 +12,8 @@ old each network packet is when the application handles it.
 - correlating an application's behaviour with what a server sent;
 - testing a theory in the running process (`object_invoke`, `signal_watch`)
   before changing any code;
-- `sonde` for building and restarting, and checking the fix with
-  the same visualization.
+- building and restarting with `sonde`, and checking the fix with the same
+  picture.
 
 **Who it's for:** anyone curious what the QML window tools are for. It reads
 best after [the first walkthrough](invisible-overlay.md), which introduces
@@ -79,8 +79,8 @@ mcp --image monitor.png window_screenshot
 
 ![The monitor, with the alarm red and pump-2 at 9.6 bar](images/packet-lag-01-stuck.png)
 
-Caught at a bad moment: the alarm is red and pump-2 reads 9.6. But the hub's
-log says otherwise:
+Caught at a bad moment: the alarm is red and pump-2 reads 9.6. But `tail hub.log`
+says otherwise:
 
 ```
 sent #74 pump-2 9.6
@@ -96,8 +96,8 @@ showing old news. How old?
 ## Step 2: what has the monitor handled?
 
 The window's code isn't the place to start. The data arrives somewhere, so
-look for the object that receives it. In `object_tree`, under the
-application, there is a `HubConnection#hub`:
+look for the object that receives it. `mcp object_tree '{"depth": 1}'` shows
+a `HubConnection#hub` under the application:
 
 ```bash
 mcp object_inspect '{"object": "hub"}'
@@ -123,7 +123,7 @@ slots:
   void readPending()
 ```
 
-At that moment the hub had sent packet #29, and the monitor had handled 25.
+At that moment `hub.log` ended at packet #29, and the monitor had handled 25.
 It is **four packets behind**, after only 40 seconds. Check again a minute
 later, and it's further behind still.
 
@@ -233,6 +233,8 @@ running. Restarting clears the backlog, "for a bit".
 If that's right, there are packets sitting in the socket buffer right now,
 and calling the read slot by hand, with no new data from the network, will
 hand them over one by one. `signal_watch` records each one:
+
+Use the `sinceSequence` that `signal_watch`'s reply gives (98 in this run):
 
 ```bash
 mcp signal_watch '{"object": "hub", "signal": "packetReceived"}'
@@ -346,8 +348,8 @@ sent #31 pump-2 4.1
   data as arguments. That is what makes them easy to plot.
 - Put a timestamp in the data, if the protocol allows it. "How old is this
   when we handle it?" answers a lot of questions.
-- Install `installQmlWindowTools()` in debug builds. A Widgets application
-  needs `Sonde::Quick` linked, as this one does.
+- Call `installQmlTools()` in debug builds. A Widgets application needs
+  `Sonde::Quick` linked for it, as this one has.
 
 ## Cleaning up
 

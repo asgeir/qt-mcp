@@ -44,12 +44,12 @@ SONDE_HTTP=8799 build/examples/acme-orders/acme-orders &
 Add `QT_QPA_PLATFORM=offscreen` in front to run it without a window on screen.
 Everything in this walkthrough still works, screenshots included.
 
-We'll talk to it with `sonde`, a small command-line MCP client that is
-built with Sonde, at `build/sonde`, and keeps one session between calls:
+We'll talk to it with `sonde`, the command-line client built along with
+Sonde (`build/sonde`). It keeps one session between calls:
 
 ```bash
 export SONDE_URL=http://127.0.0.1:8799/mcp
-alias mcp=build/sonde
+mcp() { build/sonde "$@"; }
 mcp tools
 ```
 
@@ -62,10 +62,8 @@ input_keys              Press keys
 input_text              Type text
 ```
 
-You could do the same with an AI agent instead. In Claude Code:
-`claude mcp add --transport http acme http://127.0.0.1:8799/mcp`, then paste
-the report above and ask it to investigate; it has the same tools available.
-See [Doing this with an AI agent](#doing-this-with-an-ai-agent).
+You could hand all of this to an AI agent instead; see [Doing this with an
+AI agent](#doing-this-with-an-ai-agent).
 
 ## Step 1: look at the application
 
@@ -74,8 +72,8 @@ mcp window_screenshot
 ```
 
 ```
-[image saved to sonde-1.png at 10:42:07.311]
-@0x7d8c96460 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
+[image saved to sonde-1.png at 23:58:06.641]
+@0x8f6e2c4e0 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
 ```
 
 ![The order form at startup](images/01-start.png)
@@ -88,23 +86,24 @@ mcp object_tree '{"root": "orderWindow", "className": "QWidget"}'
 ```
 
 ```
-@0x16f6adcb8 QMainWindow#orderWindow windowTitle="Acme Orders"
-  @0x7d8c1cbd0 QWidget
-    @0x7d909ed90 QLabel text="Quantity:"
-    @0x7d9050330 QSpinBox#quantity text="1"
-      @0x7d9050120 QLineEdit#qt_spinbox_lineedit text="1"
-    @0x7d93689c0 QLabel text="Coupon:"
-    @0x7d8db2820 QLineEdit#couponEdit placeholderText="Coupon code"
-    @0x7d8db2880 QPushButton#applyCoupon text="Apply"
-    @0x7d909edc0 QLabel text="Total:"
-    @0x7d8db28b0 QLabel#totalLabel text="$12.50"
-    @0x7d9347c00 QPushButton#placeOrder text="Place order"
-  @0x7d9369bf0 QStatusBar
-    @0x7d9369c20 QSizeGrip
-(1 hidden subtree(s) omitted; pass visibleOnly=false to include)
+@0x16f321c48 QMainWindow#orderWindow windowTitle="Acme Orders"
+  @0x8f6fbbcf0 QWidget
+    @0x8f6fccc60 QLabel text="Quantity:"
+    @0x8f70306c0 QSpinBox#quantity text="1"
+      @0x8f6c61740 QLineEdit#qt_spinbox_lineedit text="1"
+    @0x8f6fbbf30 QLabel text="Coupon:"
+    @0x8f6fbbc90 QLineEdit#couponEdit placeholderText="Coupon code"
+    @0x8f72dc420 QPushButton#applyCoupon text="Apply"
+    @0x8f6fccea0 QLabel text="Total:"
+    @0x8f72dc210 QLabel#totalLabel text="$12.50"
+    @0x8f72ad7d0 QPushButton#placeOrder text="Place order"
+    @0x8f6fccf00 QLabel#toast (hidden)
+  @0x8f72dc480 QStatusBar
+    @0x8f72ad980 QSizeGrip
 ```
 
-Keep that last line in mind. Something hidden exists in this window.
+Keep `QLabel#toast (hidden)` in mind: a label nobody sees on screen, right
+after the button.
 
 ## Step 2: get a baseline
 
@@ -120,7 +119,7 @@ mcp event_read '{"limit": 1}'
 
 ```
 1 event(s); lastSequence=2; buffer holds #1..#2; ...
-#2 03:32:28.840 warning log: This plugin does not support propagateSizeHints()
+#2 23:58:04.695 warning log: This plugin does not support propagateSizeHints()
 ```
 
 Then click the button, and wait for the log line the click should produce.
@@ -132,14 +131,17 @@ mcp event_wait '{"sinceSequence": 2, "contains": "Order placed", "timeoutMs": 20
 ```
 
 ```
-Clicked at (180, 249) in @0x7d8c96460 QMainWindow "Acme Orders" on @0x7d9347c00 QPushButton#placeOrder text="Place order"
-#3 03:32:39.318 info log[acme.order]: Order placed: quantity 1 total "$12.50" {"file":".../examples/acme-orders/main.cpp","function":"void OrderWindow::placeOrder()","line":124}
+Clicked at (180, 249) in @0x8f6e2c4e0 QMainWindow "Acme Orders" on @0x8f72ad7d0 QPushButton#placeOrder text="Place order"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0x8f72ad7d0 QPushButton#placeOrder
+#3 23:58:06.714 info log[acme.order]: Order placed: quantity 1 total "$12.50" {"file":".../examples/acme-orders/main.cpp","function":"void OrderWindow::placeOrder()","line":122}
 ```
 
 Two things to notice:
 
 - `input_click` targeted the button **by its label**, not by pixel position,
-  and its reply says what it actually hit.
+  and its reply says what was under the pointer, and which objects the press
+  was delivered to: here, the button itself.
 - In a debug build, the log event includes the **source location** of the
   `qCInfo` that produced it. That is a free pointer into the code.
 
@@ -154,8 +156,12 @@ mcp --image toast.png window_screenshot
 ```
 
 ```
-Typed 6 character(s) in @0x7d8c96460 QMainWindow "Acme Orders". Focus: @0x7d8db2820 QLineEdit#couponEdit text="save10"
-Clicked at (311, 53.5) in @0x7d8c96460 QMainWindow "Acme Orders" on @0x7d8db2880 QPushButton#applyCoupon text="Apply"
+Typed 6 character(s) in @0x8f6e2c4e0 QMainWindow "Acme Orders". Focus: @0x8f6fbbc90 QLineEdit#couponEdit text="save10"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  key x6: @0x8f6fbbc90 QLineEdit#couponEdit
+Clicked at (311, 53.5) in @0x8f6e2c4e0 QMainWindow "Acme Orders" on @0x8f72dc420 QPushButton#applyCoupon text="Apply"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0x8f72dc420 QPushButton#applyCoupon
 ```
 
 ![A "Coupon SAVE10 applied!" message is drawn over the Place order button](images/02-toast.png)
@@ -171,44 +177,23 @@ mcp event_wait '{"sinceSequence": 3, "contains": "Order placed", "timeoutMs": 30
 ```
 
 ```
-Clicked at (180, 249) in @0x7d8c96460 QMainWindow "Acme Orders" on @0x7d9347cc0 QLabel#toast
+Clicked at (180, 249) in @0x8f6e2c4e0 QMainWindow "Acme Orders" on @0x8f6fccf00 QLabel#toast
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0x8f6fccf00 QLabel#toast -> @0x8f6fbbcf0 QWidget -> @0x16f321c48 QMainWindow#orderWindow
+Note: the press did not reach @0x8f72ad7d0 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
 Timed out after 3000 ms; no matching events. lastSequence=4
 ```
 
-**Reproduced:** no order was placed. And the click reply already gives the
-answer away. We asked for `placeOrder`, the click landed at the centre of
-the button, and what was under the pointer there was **`QLabel#toast`**.
+**Reproduced:** no order was placed. And the click's reply says where the
+press went. We asked for `placeOrder`, the click landed at the centre of the
+button, and what was under the pointer there was **`QLabel#toast`**, the
+label that was hidden in step 1. The toast received the press, ignored it,
+and Qt passed it up through the central widget to the main window. The
+button never saw it.
 
-> **Newer versions say it outright.** This walkthrough was recorded before
-> `input_click` reported where the press actually went. It does now. Here is
-> the same click from a later run (so the ids differ from the rest of this
-> page):
->
-> ```
-> Clicked at (180, 249) in @0xbc8d44060 QMainWindow "Acme Orders" on @0xbc9131cb0 QLabel#toast
-> Delivered to (in order; each object before the last ignored the event and Qt passed it on):
->   press: @0xbc9131cb0 QLabel#toast -> @0xbc90cd140 QWidget -> @0x16b9e9cd8 QMainWindow#orderWindow
-> Note: the press did not reach @0xbc9131a40 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
-> ```
->
-> The toast received the press, ignored it, and Qt passed it up through the
-> central widget to the main window. The button never saw it.
->
-> `layout_explain` on the button says the same thing from the layout side
-> (also from a later run):
->
-> ```
-> @0x8fac2aa30 QPushButton#placeOrder text="Place order"
-> ! held at its minimumSize
-> ! overlapped by siblings stacked above it (see siblingsAbove)
-> siblingsAbove: ["@0x8fae187e0 QLabel#toast"]
-> ```
->
-> and on the toast, that no layout manages it:
-> `"note":"this widget is not managed by its parent's layout"`.
->
-> Steps 5 and 6 below work all this out from first principles, which is still
-> worth reading: that is how you check a report like this one.
+That is a strong lead, not yet a diagnosis. The next steps check it the way
+you would check any report: why nobody could see it, what the toast is, and
+whether it explains every clue.
 
 ## Step 4: notice why nobody could see it
 
@@ -230,8 +215,8 @@ mcp object_tree '{"root": "orderWindow", "depth": 2}'
 ```
 
 ```
-    @0x7d9347c00 QPushButton#placeOrder text="Place order"
-    @0x7d9347cc0 QLabel#toast
+    @0x8f72ad7d0 QPushButton#placeOrder text="Place order"
+    @0x8f6fccf00 QLabel#toast
 ```
 
 Note that it has no `text="..."` in its description, and is not marked
@@ -242,10 +227,10 @@ mcp object_at '{"x": 180, "y": 249}'
 ```
 
 ```
-@0x7d9347cc0 QLabel#toast
+@0x8f6fccf00 QLabel#toast
   geometry in window: 1,221 358x56
-  in @0x7d8c1cbd0 QWidget
-  in @0x16f6adcb8 QMainWindow#orderWindow windowTitle="Acme Orders"
+  in @0x8f6fbbcf0 QWidget
+  in @0x16f321c48 QMainWindow#orderWindow windowTitle="Acme Orders"
 ```
 
 and compare the toast with the button:
@@ -256,7 +241,7 @@ mcp object_inspect '{"object": "placeOrder", "methods": false}'
 ```
 
 ```
-@0x7d9347cc0 QLabel#toast
+@0x8f6fccf00 QLabel#toast
   geometry: QRect = {"height":56,"width":358,"x":1,"y":221}
   visible: bool = true
   styleSheet: QString = "QLabel#toast { color: #1b5e20; font-weight: bold; background: transparent; }"
@@ -294,8 +279,10 @@ mcp event_wait '{"sinceSequence": 4, "contains": "Order placed", "timeoutMs": 20
 ```
 
 ```
-Pressed Ctrl+Return in @0x7d8c96460 QMainWindow "Acme Orders". Focus: @0x7d8db2880 QPushButton#applyCoupon text="Apply"
-#5 03:32:45.716 info log[acme.order]: Order placed: quantity 1 total "$11.25"
+Pressed Ctrl+Return in @0x8f6e2c4e0 QMainWindow "Acme Orders". Focus: @0x8f72dc420 QPushButton#applyCoupon text="Apply"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  key: (shortcut) @0x8f6e7bf60 QShortcut
+#5 23:58:12.694 info log[acme.order]: Order placed: quantity 1 total "$11.25"
 ```
 
 ## Step 7: prove it before changing code
@@ -310,9 +297,11 @@ mcp event_wait '{"sinceSequence": 5, "contains": "Order placed", "timeoutMs": 20
 ```
 
 ```
-@0x7d9347cc0 QLabel#toast (hidden).visible = false
-Clicked at (180, 249) in @0x7d8c96460 QMainWindow "Acme Orders" on @0x7d9347c00 QPushButton#placeOrder text="Place order"
-#6 03:32:46.063 info log[acme.order]: Order placed: quantity 1 total "$11.25"
+@0x8f6fccf00 QLabel#toast (hidden).visible = false
+Clicked at (180, 249) in @0x8f6e2c4e0 QMainWindow "Acme Orders" on @0x8f72ad7d0 QPushButton#placeOrder text="Place order"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0x8f72ad7d0 QPushButton#placeOrder
+#6 23:58:12.884 info log[acme.order]: Order placed: quantity 1 total "$11.25"
 ```
 
 Hiding the toast fixes the click. The theory is confirmed, and we haven't
@@ -361,14 +350,19 @@ mcp event_read '{"contains": "Order placed"}'
 ```
 
 ```
-Clicked at (180, 249) in @0xc9f35de60 QMainWindow "Acme Orders" on @0xc9f36bf00 QPushButton#placeOrder text="Place order"
-Clicked at (180, 249) in @0xc9f35de60 QMainWindow "Acme Orders" on @0xc9f36bf00 QPushButton#placeOrder text="Place order"
+Clicked at (180, 249) in @0xaa4d012c0 QMainWindow "Acme Orders" on @0xaa5263030 QPushButton#placeOrder text="Place order"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0xaa5263030 QPushButton#placeOrder
+Clicked at (180, 249) in @0xaa4d012c0 QMainWindow "Acme Orders" on @0xaa5263030 QPushButton#placeOrder text="Place order"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0xaa5263030 QPushButton#placeOrder
 2 event(s); lastSequence=5; buffer holds #1..#5
-#4 03:33:02.054 info log[acme.order]: Order placed: quantity 1 total "$11.25"
-#5 03:33:04.135 info log[acme.order]: Order placed: quantity 1 total "$11.25"
+#4 23:59:05.583 info log[acme.order]: Order placed: quantity 1 total "$11.25"
+#5 23:59:07.644 info log[acme.order]: Order placed: quantity 1 total "$11.25"
 ```
 
-Both clicks reach the button, and both orders are logged. The object specs
+Both clicks reach the button, the first even while the toast is showing,
+and both orders are logged. The object specs
 (`couponEdit`, `placeOrder`) still work after the rebuild, even though every
 object id changed. That's why you should target objects by name, not by id or
 pixel position.
@@ -425,6 +419,5 @@ in the transcript.
   `event_read` with `minLevel: "warning"`.
 - Change the quantity with `input_keys` (`Up`, with `object: "quantity"`) or
   `input_text`, and check the total with `object_inspect totalLabel`.
-- Re-introduce the bug, then write a GoogleTest regression test for it, using
-  the `GuiTest` fixture as a model (see
-  [developing.md, "Writing tests"](../guide/developing.md#writing-tests)).
+- Re-introduce the bug, then write a repro script that catches it, as in
+  [The commit that broke Place order](commit-that-broke.md).

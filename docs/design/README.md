@@ -6,7 +6,7 @@ implemented, it also records what changed while it was being implemented.
 [0001](0001-design-documents.md) explains how they work, and when to write
 one.
 
-The [guides](../guide/using.md) describe how things work *now*. These
+The [guides](../README.md) describe how things work *now*. These
 documents explain *why*, and keep the alternatives and the history. Before
 changing a design, read its document, and write a new one that updates or
 supersedes it.
@@ -47,7 +47,7 @@ supersedes it.
 | [0032](0032-threadsanitizer-in-ci.md) | ThreadSanitizer in CI, against a Qt built with it | Implemented | 2026-12-01 |
 | [0033](0033-approving-clients.md) | Approving clients, and a release-build example | Implemented | 2026-12-01 |
 | [0034](0034-instruments.md) | Instruments that come with Sonde | Implemented | 2026-12-02 |
-| [0035](0035-repro-scripts.md) | Repro scripts: running and recording | Accepted (phase 1 implemented) | |
+| [0035](0035-repro-scripts.md) | Repro scripts: running and recording | Accepted (phase 1 implemented) | 2026-12-02 |
 | [0036](0036-man-pages-and-completions.md) | Man pages and shell completions | Implemented | 2026-12-02 |
 
 "Implemented" is the date of the main commit; each document's header names

@@ -1,0 +1,684 @@
+# The built-in tools
+
+Every tool Sonde comes with: which one answers which question, how to name
+objects and points, and what each reply means. Each tool's description and
+schema also reach the agent when it connects; this page is the same material
+for people, with examples. The `ui_*` tools have a page of their own,
+[QML windows and instruments](qml-windows.md).
+
+- [Groups, and what they cost](#groups-and-what-they-cost)
+- [Source first, or the running application?](#source-first-or-the-running-application)
+- [Which tool answers my question?](#which-tool-answers-my-question)
+- [Object specs](#object-specs), [Coordinates and screenshots](#coordinates-and-screenshots)
+- [What a typical agent session looks like](#what-a-typical-agent-session-looks-like)
+- Questions, one section each: [tables](#tables-lists-and-trees),
+  [waiting](#waiting-for-the-application), [what changed](#what-did-that-change),
+  [sizes](#why-is-it-that-size), [what sticks out](#what-sticks-out),
+  [QML state](#qml-state-qml_eval), [bindings](#is-it-still-bound-qml_binding),
+  [native dialogs](#native-dialogs), [where input went](#where-did-the-input-go),
+  [signals](#did-the-signal-fire), [what fired](#what-fired-signal_trace_start),
+  [menus and shortcuts](#menus-toolbars-and-shortcuts)
+- [The application log and other events](#the-application-log-and-other-events),
+  and [where the main thread was](#where-the-main-thread-was-stack-samples)
+
+## Groups, and what they cost
+
+Tool names are `<group>_<verb>`. The client sends every tool's description and
+schema to the model in each session, so each group costs tokens whether the
+agent uses it or not. Instead of `installStandardTools()`, an application can
+call only the install functions it wants. Measured for 1.2:
+
+| Group | Tools | Install function | About (tokens) |
+|-------|------:|------------------|------:|
+| `input` | 6 | `installInputTools()` | 1,350 |
+| `ui` | 5 | `installQmlTools()` (Sonde::Quick) | 1,050 |
+| `object` | 5 | `installIntrospectionTools()`, `installWindowTools()` (`object_at`) | 750 |
+| `signal` | 4 | `installSignalTools()` | 600 |
+| `state` | 3 | `installStateTools()` | 600 |
+| `event` | 2 | added by the server with its first event source | 600 |
+| `model` | 2 | `installModelTools()` | 500 |
+| `window` | 3 | `installWindowTools()` | 450 |
+| `layout` | 2 | `installWindowTools()` | 350 |
+| `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 350 |
+| `app` | 3 | `installWindowTools()`, `installStateTools()` | 350 |
+| `action` | 1 | `installActionTools()` | 200 |
+
+`installStandardTools()` calls all of these except the Sonde::Quick ones.
+For those, call `installQmlTools(server)` from `<sonde/qmltools.h>`; it works
+in Qt Widgets applications too. `installIntrospectionTools()` includes the
+signal and state tools.
+
+Ideas several tools share, such as object specs and how input targets an
+object, are explained once, in the server's MCP instructions (about 600
+tokens), not in every tool. A unit test (`tests/gui/test_catalogue.cpp`) keeps
+the whole list within a budget. Tools were renamed in 0.5 (the
+[changelog](../../CHANGELOG.md#upgrading-from-04) has the old names). See
+[design 0027](../design/0027-tool-names-and-token-cost.md).
+
+## Source first, or the running application?
+
+Sonde answers "what is the application doing?", not "what does the code
+say?". For many bugs, reading the code is faster; for others, the running
+application tells you in a minute what reading would take an hour to work
+out. A rule of thumb: use Sonde when you can't tell from the code what the
+screen is doing.
+
+**Reach for the running application for:**
+- **State that comes from a sequence of actions,** or from outside: "after A
+  and then B, C is wrong", data from a server, a mode several steps deep.
+  The code says what *could* happen; the application shows what did.
+  `state_snapshot` and `state_diff` show what one action changed, and
+  `event_read` the log it wrote.
+- **Layout and looks:** clipped, overlapping or wrongly sized widgets, a
+  style that doesn't apply. `layout_explain`, `layout_overflow` and a
+  screenshot answer these directly.
+- **Which code path is live,** in heavy signal and slot wiring:
+  `signal_trace_start` shows what actually fires.
+- **Values you can't see in the code:** what a model holds, whether a
+  widget is enabled, which object has focus.
+- **Freezes and hangs:** the `stalls` events say how long the main thread
+  was blocked, and their [stack samples](#where-the-main-thread-was-stack-samples)
+  where; `app_status` says it during the freeze (in [WorkerThread mode](reference.md#if-the-main-thread-blocks-workerthread-mode)). Before
+  an action you expect to freeze, `app_stall_arm` samples it closely.
+- **Checking a fix:** repeat the steps that showed the bug, and look.
+- **Anything you would otherwise describe with screenshots.**
+
+**Start with the source for:**
+- **Logic with a clear place in the code and its own tests,** such as a
+  parser or a calculation: the tests are a faster loop than a GUI.
+- **A small bug in a widget or model the report names:** reading it is
+  cheaper than reproducing it.
+- **Crashes and memory errors:** use the debugger and the sanitizers. Sonde
+  can't pause the application or read local variables.
+
+**Costs to keep in mind:**
+- **Reproducing a bug that is already fixed** means building the old
+  commit. A second checkout (a git worktree) gets its own endpoint, so the
+  old build and the current one can run side by side.
+- **Getting to the right state** may take many steps each time. Write them
+  down once as a [repro script](repro-scripts.md) (`sonde run`), and run it
+  again after each change.
+- **The offscreen platform** renders as the real one does for most bugs,
+  but not for those that depend on the display (scaling, the compositor).
+  Sonde works the same on the real display.
+
+**On someone else's running copy,** such as the one a developer started
+from their IDE: look before you act, with read-only tools (`app_info`,
+`object_tree`, `window_screenshot`, `object_inspect`), and change nothing
+until they say so. When a screenshot and a property disagree, trust the
+property, and take the screenshot again.
+
+## Which tool answers my question?
+
+| Question | Tool |
+|----------|------|
+| What is on screen? | `window_list`, `window_screenshot` |
+| What objects are there, and what are they called? | `object_tree` (closed menus and dialogs are listed at the end) |
+| What is this object's state? | `object_inspect` |
+| What commands does the application have? | `action_list` |
+| What is in this table, list, tree or combo box? | `model_read` |
+| Where is that row on screen? | `model_locate`, then `input_click` |
+| What is at this point? | `object_at` |
+| Why is it that size, cut off, or covered? | `layout_explain` |
+| What sticks out of this panel, and why? | `layout_overflow` (open popups that run off the window or screen too) |
+| How does it look at another window size? | `window_resize`, then `layout_overflow`, `window_screenshot` or `layout_explain` |
+| Did anything move or resize when I did that? | `state_snapshot` before, `state_diff` after: look for changed `x`, `y`, `width`, `height` |
+| Where did my click or key press go? | The reply of `input_click`, `input_keys`, ... (its "Delivered to" lines) |
+| Did the signal fire, and with what? | `signal_watch` before acting, then `event_wait` |
+| What fired when I did that? | `signal_trace_start` before acting, `signal_trace_stop` after |
+| Is the application frozen, or did it freeze, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `event_read {"sources": ["stalls"]}` afterwards |
+| Has the application finished doing it? | `state_wait` (state), `event_wait` (log lines, signals) |
+| What did that action change? | `state_snapshot` before, `state_diff` after |
+| What is the state in QML? | `qml_eval` |
+| Is this property still bound, or did an assignment break its binding? | `qml_binding`; `event_read` with `contains: "qt.qml.binding.removal"` for where it broke |
+| Where was the main thread stuck? | The stack samples in the `stalls` event; `app_stall_arm` before an action you expect to freeze |
+| How can I watch something live? | An [instrument](qml-windows.md#instruments-windows-that-come-with-sonde) (`strip-chart`, `timeline`, `inspector`, `model-table`), or `ui_open` with a window of your own |
+| Is there a debugging window for this already? | `ui_template_list`, then `ui_open {"template": ...}` |
+
+Every tool, in one line each:
+
+| Tool | Purpose |
+|------|---------|
+| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object; which build it is (executable, working directory, instance key, endpoints) |
+| `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
+| `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
+| `window_screenshot` | An image of a window, or of one widget or Qt Quick item |
+| `object_at` | What object is at a window coordinate |
+| `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end |
+| `action_list` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
+| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods. `BINDABLE` properties set by a binding are marked `(bound)` |
+| `layout_explain` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
+| `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
+| `object_set` | Change a property |
+| `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
+| `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
+| `model_locate` | Where a cell is on screen, scrolling it into view, for the mouse tools |
+| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on |
+| `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, during the next stall |
+| `state_wait` | Wait until a property has a value, or an object appears or goes |
+| `state_snapshot` | Record every object's properties |
+| `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
+| `qml_eval` | Evaluate a JavaScript expression in a QML object's context (Sonde::Quick) |
+| `qml_binding` | Which properties of an object are bound now, and where it is declared (Sonde::Quick) |
+| `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |
+| `signal_unwatch` | Stop a watch, or all of them |
+| `signal_trace_start` | Record every signal an object and the objects below it emit, for a few seconds, without naming them |
+| `signal_trace_stop` | End a trace, and get a summary of what fired, by object and signal, in order |
+| `input_click` | Click, double-click or triple-click, with any button and modifiers. Reports which objects received the press |
+| `input_move` | Move the pointer (hover) |
+| `input_drag` | Press, move and release, e.g. for sliders and splitters |
+| `input_scroll` | Turn the mouse wheel |
+| `input_keys` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C` |
+| `input_text` | Type a string |
+| `ui_open` | Open a window of the agent's own, written in QML and bound to live application objects (Sonde::Quick; see [QML windows](qml-windows.md)) |
+| `ui_close` | Close such a window |
+| `ui_template_list` | List the saved QML windows and components, or read one (see [templates](qml-windows.md#saved-windows-templates)) |
+| `ui_template_save` | Save a QML window as a named template, or a component templates share |
+| `ui_template_delete` | Delete a saved template or component |
+| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
+| `event_wait` | Wait until a matching event happens |
+
+## Object specs
+
+Tools that act on an object take an *object spec*:
+
+| Spec | Finds |
+|------|-------|
+| `@0x7f8e4c00a0` | The object with that id. Ids appear in the output of `object_tree`, `object_at` and `window_list`. |
+| `saveButton` | The first object whose `objectName` *or* class name is `saveButton` |
+| `#saveButton` | The first object whose `objectName` is `saveButton` |
+| `QPushButton` | The first object that inherits `QPushButton` |
+| `ControlPanel` | The first object of a type written in QML (`ControlPanel.qml`). Qt names its class `ControlPanel_QMLTYPE_11`, with a number that changes from run to run; the QML name matches it. Built-in QML types go by their C++ class: `QQuickFlow` for `Flow`. |
+| `QPushButton#save` | Class and objectName together |
+| `QPushButton[text=Save]` | Class plus a property value. `&` mnemonics are ignored, so `Save` matches `&Save`. |
+| `[text=Save]` | Any object with that property value |
+| `settingsDialog/QPushButton[text=OK]` | A path: each part is searched below the previous match |
+
+Searches go breadth-first from the top-level windows, so "first" means the
+match closest to the top. Giving your important widgets and QML items an
+`objectName` makes them much easier to target.
+
+An id is only accepted while that object still exists. Sonde checks that the
+object is still in the tree before using it, so a stale id gives an error
+rather than a crash.
+
+## Coordinates and screenshots
+
+- Mouse tools take **window coordinates** in logical pixels, measured from the
+  top-left corner of the window's content area, which is the same coordinate
+  system as `QWidget::mapTo(window(), ...)`. Pass `object` instead of `x`/`y`
+  to target the centre of an object; pass both to target a point relative to
+  the object's top-left corner.
+- `window_screenshot` returns the image at logical resolution, so on a high-DPI
+  screen a pixel in the image is a pixel in window coordinates. If the window
+  is larger than `maxSize` (default 1568 pixels on the long edge), the image is
+  scaled down, and the text that comes with it says how to convert image
+  pixels back to window coordinates.
+- Screenshots are rendered by the application itself (`QWidget::grab()`,
+  `QQuickWindow::grabWindow()`), so they work for windows that are covered by
+  other windows, and need no screen-recording permission.
+- A screenshot shows one window. Popups in a window of their own, such as a
+  Qt Widgets combo box's list or menu, aren't in it; the reply names their
+  windows so you can capture them too.
+
+## What a typical agent session looks like
+
+1. `window_list` and `window_screenshot` to see what is on screen.
+2. `object_tree` (perhaps with `root` set to a window) to learn the object
+   names, and `action_list` to learn the application's commands.
+3. `state_snapshot`, and `event_read` to note the current `lastSequence`.
+4. `input_click` with `object: "QPushButton[text=Save]"`. The reply says what
+   was under the pointer and which objects received the press. (Use
+   `signal_watch` before this step to also check that `clicked()` fired.)
+5. `state_wait` for the state the action should produce (`{"object":
+   "status", "property": "text", "contains": "Saved"}`), or `event_wait`
+   with `sinceSequence` from step 3 for the log line.
+6. `state_diff` to see everything that changed, and `model_read`,
+   `object_inspect` or `window_screenshot` for the details.
+
+## Tables, lists and trees
+
+The data in a `QTableView`, `QListWidget`, `QTreeView`, `QComboBox` or a Qt
+Quick `ListView` / `TableView` lives in an item model. That is not in
+`object_inspect`, and its items are not QObjects, so read it with
+`model_read`, giving the view:
+
+```
+@0x795106980 QTableModel: 2 row(s) x 3 column(s), shown by @0x794c2ca50 QTableWidget#sensorTable
+columns: Sensor | Value (bar) | Updated
+0: pump-1 | 5.2 | 10:16:27
+1: pump-2 | 4.1 | 10:16:28
+```
+
+- Each cell gives its display text, plus the model's own roles (those at
+  `Qt::UserRole` and above, as models written for QML have). Ask for others
+  with `roles`: `display`, `edit`, `toolTip`, `statusTip`, `whatsThis`,
+  `checkState`, `decoration`, `textAlignment`, or any of the model's role
+  names.
+- 50 rows by default. Page with `row` and `rows` (at most 500), or use
+  `find: "text"` to get only the rows that contain it in some column.
+- For trees, `parent: [2, 0]` reads the children of the first child of row 2.
+  Rows with children say `[+N child rows]`.
+- In Qt Quick only C++ models (derived from `QAbstractItemModel`) can be
+  read; a JavaScript array or a number as `model` can't.
+
+To click a cell, ask where it is first. `model_locate` scrolls it into view
+(unless `scroll: false`) and returns its rectangle and centre in window
+coordinates:
+
+```
+Cell (1, 1) "4.1" is at (110, 113) 99x29 in @0x794eca760 QMainWindow "Pump Monitor". Click it with input_click {"window": "@0x794eca760", "x": 159.5, "y": 127.5}.
+```
+
+A Qt Quick view only creates delegates for the rows on screen, so there
+`model_locate` scrolls (`positionViewAtIndex`) and then asks the view for
+the delegate.
+
+## Waiting for the application
+
+Rather than sleeping, wait for what you need:
+
+- `state_wait {"object": "saveButton", "property": "enabled"}`: until the
+  property is true (true, non-zero, or non-empty).
+- `state_wait {"object": "status", "property": "text", "contains": "Saved"}`,
+  or `equals` / `notEquals` with any JSON value.
+- `state_wait {"exists": "[windowTitle=Export]"}`: until a matching object
+  exists, e.g. a dialog opening. `gone` waits until there is none.
+
+The object is looked up again every 50 ms, so it may appear later. The
+default timeout is 5 seconds (`timeoutMs`, at most 60). A timeout is not an
+error: the result says `met: false` and what it saw last. For log lines and
+signals, use `event_wait`.
+
+## What did that change?
+
+`state_snapshot` records the readable properties of every object (or of
+those under `root`), hidden ones included. After acting, `state_diff`
+lists the differences:
+
+```
+3 change(s) from s1 to now:
+~ @0x... QPushButton#save: enabled false -> true
+~ @0x... QLabel#status: text "Saving..." -> "Saved"
++ @0x... QMessageBox (new)
+```
+
+`+` is an object that is new, `-` one that is gone, and `~` a changed value.
+Pass `ignore: ["geometry"]` to leave out noisy properties, or `to` to
+compare two snapshots. The server keeps the five most recent.
+
+## Why is it that size?
+
+`layout_explain` explains a widget's or item's size and place. Lines starting
+with `!` are findings:
+
+- smaller than its `minimumSizeHint`, or held at its minimum or maximum
+  size;
+- clipped by an ancestor, or extends outside its parent;
+- overlapped by siblings stacked above it, which get the clicks there;
+- fully transparent, but still taking input.
+
+The rest is the data:
+- For a widget: size hints, minimum and maximum sizes, size policy, the
+  layout it is in (or that its parent's layout doesn't manage it), and its
+  own layout.
+- For a Qt Quick item: its implicit size, anchors, `z` and the clipping
+  ancestor.
+
+## What sticks out?
+
+`layout_overflow` answers the same question for a whole panel or window:
+which widgets or items below it stick out of it. It lists only the items
+that cause the overflow, not the descendants they carry with them:
+
+```
+2 item(s) overflow @0x... Pane#panel (380x280 at 10,10):
+  @0x... QQuickFlow#flow: bottom +152 px (height 432 > parent 280), drawn outside (+5 descendant(s))
+  @0x... QQuickText#caption: right +140 px (width 200 > parent 60), clipped by @0x... QQuickRectangle#clipper (30% visible)
+Outside their parent only:
+  @0x... QQuickRectangle#shadow: bottom +4 px of @0x... QQuickItem#card (anchors.bottomMargin: -4; height 44 > parent 40) (decoration?)
+Open popups:
+  @0x... QQuickPopup#tipPopup (from @0x... QQuickItem#opener): bottom +60 px outside the window
+```
+
+- **The cause** in brackets is what placed the item: a negative position or
+  anchor margin, or a size larger than its parent's. Whether it is intended
+  is for you to judge; only a control's background within its negative
+  insets (a style's shadow or focus ring) is left out.
+- **"drawn outside"** means nothing clips it, so it is drawn over whatever is
+  beside the panel (in Qt Quick, `clip` is false by default). **"clipped by"**
+  names the ancestor that cuts it off.
+- **"(decoration?)"** marks items with no children, text or input, such as
+  shadows and badges. They are listed last.
+- **Scrolling views:** content larger than its `Flickable`, `ListView` or
+  `QScrollArea` is what scrolling is for, so it is listed only with
+  `scrollable: true`, under "Reachable by scrolling".
+- **Popups** (menus, drop-downs, tooltips) opened from the panel are checked
+  against their window, or the screen for Qt Widgets and separate-window
+  popups.
+
+With `window_resize`, you can check it at several window sizes.
+
+## QML state: `qml_eval`
+
+In a Qt Quick application, much of the state lives in QML: ids, JavaScript
+properties, models. `qml_eval` evaluates an expression in an object's own
+QML context, as a binding on it would:
+
+```json
+{"object": "innerRect", "expression": "root.answer + inner.width"}
+```
+
+```
+= 72
+```
+
+Assignments work too, and change the application. An expression that runs
+longer than `timeoutMs` (2 s by default) is interrupted, so a runaway loop
+can't freeze the application. For objects declared in QML, `object_inspect`
+shows where: `qml: qrc:/qt/qml/MyApp/Main.qml, id: inner`.
+
+## Is it still bound? `qml_binding`
+
+A common QML bug: `enabled: form.valid` works until some JavaScript does
+`button.enabled = false`. The assignment replaces the binding, and from then
+on the button ignores `form.valid`. The value looks plausible; only the
+missing binding is wrong. `qml_binding` says which properties of an object
+are bound now:
+
+```json
+{"object": "placeOrder"}
+```
+
+```
+@0x... QQuickButton#placeOrder
+declared at qrc:/qt/qml/Acme/OrderForm.qml:42:9 (id: placeOrder)
+Bound now (2 of 61 properties):
+  enabled: bool = true
+  opacity: double = 1
+```
+
+Give `property` to ask about one. And when a binding is broken, Qt says so,
+with where the binding was declared and where it was assigned. Sonde
+captures that, so read it with `event_read`:
+
+```json
+{"sources": ["log"], "contains": "qt.qml.binding.removal"}
+```
+
+```
+#41 ... info log[qt.qml.binding.removal]: Overwriting binding on QQuickItem::enabled at qrc:/qt/qml/Acme/OrderForm.qml:88 that was initially bound at qrc:/qt/qml/Acme/OrderForm.qml:43:18
+```
+
+How it works, and what it needs:
+
+- Properties declared in QML, and C++ properties that aren't `BINDABLE`,
+  are covered through Qt's QML debugging: `installQuickIntegration()` turns
+  it on with only the engine debug service, connected to a local socket
+  Sonde opens itself. It costs nothing measurable (it doesn't switch off the
+  JavaScript JIT, as Qt's JavaScript debugger does), and it needs no change
+  to the application, but it needs Qt's `qmldbg_server`, `qmldbg_local` and
+  `qmldbg_debugger` plugins, which a normal Qt installation has. Qt prints
+  `QML Debugger: Connecting to socket ...` once at startup.
+- It only sees engines created after `installQuickIntegration()`, so call
+  that first.
+- Before Qt 6.12, Qt's debug service lists only components created in an
+  engine's root context. Objects it can't reach from those, such as the
+  delegates of a `Repeater` (which have no QObject parent), are covered for
+  `BINDABLE` properties only, and the reply says why.
+- It is off when `SONDE_QML_DEBUG=0` is set, and when the application was
+  started with `-qmljsdebugger` (Qt Creator's QML debugger: a process can
+  have only one QML debug connector). Then only `BINDABLE` C++ properties
+  are covered (`QBindable`), and `app_info` says why in
+  `qmlBindingInspection`.
+- Qt keeps no binding's source text, so `qml_binding` can't show the
+  expression: read it in the file, at the line it gives. The log message
+  above gives the binding's own line.
+- Sonde turns the `qt.qml.binding.removal` logging category on for itself
+  only (`LogEventSource::captureCategory()`): its messages become events,
+  but don't appear in your console unless your logging rules turn it on.
+
+## Native dialogs
+
+File and colour dialogs normally come from the platform. They are outside
+Qt, so the tools can't see or drive them, and an agent that opens one is
+stuck. Set `SONDE_NON_NATIVE_DIALOGS=1` in the environment (debug builds),
+and `installStandardTools()` makes them Qt's own widget dialogs instead.
+
+## Where did the input go?
+
+Input tools wait 100 ms by default (`settleMs`) before replying, so the
+application has time to react and repaint. Then they wait for views that are
+still scrolling, such as a Qt Quick `Flickable` after `input_scroll`, to stop:
+a press on a moving view only stops it. `settleMs: 0` replies at once.
+
+The input tools report which objects actually *received* each press, wheel
+turn or key, in the order Qt offered the event to them:
+
+```
+Clicked at (180, 249) in @0xbc8d44060 QMainWindow "Acme Orders" on @0xbc9131cb0 QLabel#toast
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0xbc9131cb0 QLabel#toast -> @0xbc90cd140 QWidget -> @0x16b9e9cd8 QMainWindow#orderWindow
+Note: the press did not reach @0xbc9131a40 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+```
+
+How to read it:
+
+- Qt offers an event to one object, and only passes it on to the next if the
+  first **ignores** it. Qt Widgets passes it to the parent widget; Qt Quick
+  passes it to the next item under the point. So in each chain, every object
+  but the last ignored the event. The last one either accepted it or was the
+  last candidate.
+- The **Note** appears when you targeted an object (`"object": "placeOrder"`)
+  and the press never reached it or anything inside it. That almost always
+  means something is in the way: an overlay, a transparent widget, a popup
+  or a parent that filters events.
+- For keys, `key x6: ...QLineEdit#couponEdit` means six key presses all went
+  to that line edit. A key that triggered a shortcut shows as
+  `(shortcut) ... QShortcut` (or the `QAction`). Modifier keys on their own
+  are left out.
+- The report lists receivers, not event filters. If an object's own event
+  filter swallowed an event, the chain just ends at that object.
+
+## Did the signal fire?
+
+`signal_watch` turns every emission of a signal into an event from the
+`signals` source, with the arguments converted to JSON. Use it to check that
+an action did what it should at the Qt level, not just on screen:
+
+```bash
+sonde signal_watch '{"object": "placeOrder", "signal": "clicked"}'
+# Watch 1: @0x... QPushButton#placeOrder clicked(bool). ... sinceSequence=12 ...
+sonde input_click '{"object": "placeOrder"}'
+sonde event_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000}'
+# #13 ... info signals[clicked]: @0x... QPushButton#placeOrder clicked(false) {"arguments":[false],...}
+```
+
+- Give `signal` as a name to watch every overload, or as a signature such as
+  `valueChanged(int)` to watch one. By name, the copies moc adds for default
+  arguments are skipped: `clicked` watches `clicked(bool)` but not the
+  `clicked()` that fires with it. `object_inspect` lists an object's
+  signals.
+- A watch lasts until `signal_unwatch` (with its `watch` id, or `all: true`),
+  or until the object is destroyed, which is reported as an event too.
+  Watches are not tied to a session. At most 64 are active at once.
+- Only objects in the main thread can be watched. Their signals may still be
+  emitted from a worker thread; such emissions are recorded too, and the event
+  is made on the main thread.
+- A signal that fires very often (a timer, a mouse-move handler) fills the
+  event buffer quickly and pushes older events out. Unwatch it when you are
+  done.
+
+## What fired? `signal_trace_start`
+
+When you don't know which signal to watch, trace them all: `signal_trace_start`
+records every signal that an object and everything below it emit, for a few
+seconds. Then `signal_trace_stop` summarizes what fired, in order:
+
+```bash
+sonde signal_trace_start '{"object": "orderWindow"}'
+# Trace 1: 1840 signal(s) of 212 object(s). Act now; ... It ends by itself after 5000 ms.
+sonde input_click '{"object": "placeOrder"}'
+sonde signal_trace_stop '{"trace": 1}'
+# Trace 1 ended (stopped), after 2210 ms: 6 emission(s) of 5 signal(s) from 3 object(s); ...
+#   1x @0x... QPushButton#placeOrder pressed() (#1)
+#   1x @0x... QPushButton#placeOrder released() (#2)
+#   1x @0x... QPushButton#placeOrder clicked(bool) (#3)
+#   2x @0x... OrderController#controller requestStarted(QString) (#4..#5)
+#   1x @0x... QLabel#status objectNameChanged(QString) (#6)
+```
+
+- Each emission is also an event from the `signals` source (category
+  `trace`), with its arguments, for the details; the first 500 of each trace
+  are recorded, and the rest only counted.
+- Objects created during the trace (dialogs, delegates) are followed.
+- `object: "all"` traces every top-level object. That can be thousands of
+  objects; prefer a window or a view, and narrow it with `depth`, or with
+  `signals` and `exclude` (regular expressions on the signal name).
+- A trace ends by itself after `durationMs` (5 s by default, 60 s at most),
+  when its root is destroyed, or on `signal_trace_stop`. At most 4 run at
+  once, each up to 2000 objects and 20 000 connections; the reply says what
+  was left out.
+- The summary names each object as it was when the trace started.
+
+## Menus, toolbars and shortcuts
+
+An application's commands are usually `QAction`s, in menus, tool bars and
+shortcuts. They are easy to miss: a closed menu is a hidden widget, and
+`object_tree` skips hidden subtrees by default. `action_list` lists them
+all:
+
+```
+@0x8551dbfa0 QAction#clearAction "Clear history"  Ctrl+L  [File]
+@0x8551dbf90 QAction "About"  [File]
+```
+
+Each line gives the id, the text (without `&`), the shortcut, and where the
+action appears (`[Edit > Recent, toolbar mainBar]`), plus `(checked)`,
+`(disabled)` or `(hidden)` when they apply. Filter with `text` or `window`.
+Separators, the entries that open menus, and actions with neither text nor a
+shortcut are left out. Only actions owned by an object in the tree are found.
+That is almost all of them, because `QMenu::addAction()` and friends parent
+the action to the menu.
+
+To run a command there are two ways, which test different things:
+
+- `object_invoke {"object": "<id>", "method": "trigger"}` runs the command
+  directly. It doesn't open the menu, and does nothing if the action is
+  disabled.
+- `input_keys` with its shortcut goes through Qt's shortcut handling, as a
+  user's key press would.
+
+To test the menus themselves, click through them with the mouse tools.
+
+`object_tree` helps here too. Its note about hidden subtrees names them,
+closed menus with actions first, for example:
+`@0x... QMenu title="&File" (hidden): 3 object(s), 3 QAction`. A `className`
+search such as `{"className": "QAction"}` looks inside hidden subtrees
+unless you pass `visibleOnly: true`. In such a search, `depth` counts only
+the matching objects, so it finds a match however deep it is, as QML items
+often are.
+
+## The application log and other events
+
+`installStandardTools()` adds a `LogEventSource`, which captures everything
+written with `qDebug()`, `qInfo()`, `qWarning()`, `qCritical()` and the
+categorized versions (`qCDebug(lcNetwork)` and so on). Your console output is
+not affected: messages are still passed to the previous handler.
+
+Which messages are captured follows the normal Qt logging rules. If a category
+is disabled, for example with `QT_LOGGING_RULES="myapp.net.debug=false"`, its
+messages never reach Sonde either.
+
+The exception is a category Sonde turns on for itself, with
+`LogEventSource::captureCategory("some.category", QtInfoMsg)`: its messages
+become events, but reach your console only at the levels your own rules
+enable. `installQuickIntegration()` does this for `qt.qml.binding.removal`
+(bindings broken by assignments; see `qml_binding`).
+
+Every event is stored in a buffer (the newest 5000 by default; change this
+with `setEventBufferCapacity()`) and made available in three ways:
+
+- the `event_read` and `event_wait` tools, which are what agents normally use
+- MCP log notifications (`notifications/message`), which clients may show.
+  Clients that never set a level receive `info` and above.
+- a resource per source, e.g. `events://log`, which clients can subscribe to
+
+`installStandardTools()` also adds a `stalls` source. It reports each time
+the main thread was blocked for more than 250 ms, once it is running again,
+for example "The main thread was blocked for about 1840 ms". While it is
+blocked, Sonde can't answer either, so these events are the record that the
+UI froze, and for how long. A process paused in a debugger, or a laptop that
+went to sleep, shows up as a stall too. While the application is in the
+background, the system may delay its timers on purpose (App Nap on macOS,
+timer coalescing), so stalls seen then are reported at `info` level, not
+`warning`, with `"background": true` and a note saying so. Use
+`StallEventSource` from `<sonde/stalleventsource.h>` on its own for another
+threshold, and `setBackgroundCheck()` to decide what "background" means.
+
+### Where the main thread was: stack samples
+
+A stall event also says *where* the main thread was, not only that it was
+blocked (design [0016](../design/0016-main-thread-stack-samples.md)). While
+the server listens, a small thread of Sonde's watches the `stalls` source's
+tick. Once the main thread has been blocked past the threshold, it takes a
+sample of the main thread's call stack, then one a second while the block
+lasts, up to 10. The event carries them:
+
+```
+warning stalls: The main thread was blocked for about 1840 ms; 3 stack sample(s):
+  at 310 ms:
+    QBasicMutex::lockInternal()  (QtCore)
+    Exporter::waitForLock(…)  (myapp)
+    ExportDialog::accept()  (myapp)
+    ... 14 more frame(s), down to start  (dyld)
+  at 1310 ms, at 1610 ms: the same
+```
+
+Identical samples are folded into "the same": the thread was stuck there.
+Samples that differ mean it was busy, and show where the time went. The text
+shows the top 20 frames of each sample with their parameter lists elided;
+the event's JSON (`toJson()`, the `events://` resources, `app_status`'s
+`recentStalls`) has every frame, the full names, and for each module its
+path, load address and build ID.
+
+**Names.** A frame is named only when the name can't be wrong; otherwise it
+shows as module and offset, such as `myapp+0x3d40`:
+- **macOS** names every function, the application's own static ones
+  included. Where the linker merged identical functions into one, the name
+  is one of them.
+- **Linux** names only exported functions, so mostly Qt's: the
+  application's own frames are module and offset.
+- **Windows** names frames from the PDBs it finds beside the modules, with
+  file and line; a module without one is module and offset. Qt's PDBs come
+  with its debug information, which the installer leaves out by default.
+
+`sonde symbolize` names the rest, with `addr2line` (or `llvm-symbolizer`) on
+Linux and `atos` on macOS, with file and line. With no argument it takes the
+stall in progress and the recent stalls from `app_status`; given a file (or
+`-` for standard input), it reads stall events as JSON. It first checks each
+module's build ID against the file: if the application was rebuilt since,
+it says so and leaves those frames unnamed rather than guess.
+
+**A closer look at an expected freeze.** Before an action you expect to
+freeze the application, call `app_stall_arm`. The next stall, from 100 ms on,
+is sampled every 100 ms, up to 50 samples, then the defaults apply again.
+Then act, and `event_wait` on `stalls`:
+
+```bash
+sonde app_stall_arm
+sonde input_click '{"object": "exportButton"}'
+sonde event_wait '{"sources": ["stalls"]}'
+```
+
+**What it costs, and turning it off.** Nothing is sampled while the main
+thread responds, nor while the server isn't listening. On macOS and Windows
+the main thread is suspended for a few microseconds, and can't tell. On
+Linux a sample is taken by a signal (`SIGRTMIN + 3`): a blocking call that
+the kernel doesn't restart, such as `poll()` or `nanosleep()`, returns early
+with `EINTR`. Qt's own waits retry; code that doesn't would see an error. If
+the application handles that signal itself, Sonde leaves it alone and
+samples nothing; `SONDE_STACK_SAMPLES_SIGNAL` names another. To turn samples
+off, set `SONDE_STACK_SAMPLES=off`, or call
+`server.setStackSampling(Sonde::StackSampling::Off)` in the application.
+`app_status` says whether samples are on, and why not if they're off.

@@ -278,7 +278,7 @@ Non-goals:
 - `src/core/signalcapture_p.h`, `src/core/signaltools.cpp`: the argument
   capture shared with `signal_watch`, the `signals` source
 - `tests/core/test_signals.cpp` (`TraceTest`)
-- [using.md, "What fired?"](../guide/using.md#what-fired-signal_trace_start),
+- [using.md, "What fired?"](../guide/tools.md#what-fired-signal_trace_start),
   [architecture.md, "Signal traces"](../guide/architecture.md#signal-traces-signaltracecpp)
 - [0009](0009-signal-watches.md), [0005](0005-events.md)
-- [using.md, "Did the signal fire?"](../guide/using.md#did-the-signal-fire)
+- [using.md, "Did the signal fire?"](../guide/tools.md#did-the-signal-fire)

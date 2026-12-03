@@ -348,5 +348,5 @@ Phase 2's decisions come after the example.
 
 - quickjs-ng: <https://github.com/quickjs-ng/quickjs>
 - `git bisect run`: <https://git-scm.com/docs/git-bisect#_bisect_run>
-- [Stability](../guide/using.md#stability): scripts should use exit
+- [Stability](../guide/reference.md#stability): scripts should use exit
   statuses, and `--json` where there is one.

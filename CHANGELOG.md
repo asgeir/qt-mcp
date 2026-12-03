@@ -17,7 +17,7 @@ documents in [docs/design/](docs/design/README.md) say why.
   `git bisect run sonde run --bisect repro.js` finds the commit that broke
   something. QuickJS (quickjs-ng) is built into `sonde`, fetched and pinned
   unless an installed one is found; `SONDE_BUILD_SCRIPTING=OFF` leaves it
-  out. [using.md](docs/guide/using.md#repro-scripts-sonde-run) has the
+  out. [using.md](docs/guide/repro-scripts.md#repro-scripts-sonde-run) has the
   details.
 - **`sonde types`** writes TypeScript declarations of the running
   application's tools and the script helpers, so an editor completes and
@@ -62,7 +62,7 @@ interface may change between minor versions: change
   there" read differently. Frames are named only where the name can't be
   wrong, otherwise given as module and offset; the event's JSON has every
   frame and each module's build ID. It works in both threading modes, on
-  Linux, macOS and x64 Windows. [using.md](docs/guide/using.md#where-the-main-thread-was-stack-samples)
+  Linux, macOS and x64 Windows. [using.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples)
   explains it, and what it costs on Linux.
 - **`app_stall_arm`:** before an action you expect to freeze the
   application, samples the next stall closely: from 100 ms, every 100 ms, up
@@ -81,7 +81,7 @@ interface may change between minor versions: change
   with the recent past), `inspector` (every property of an object, flashing
   on change) and `model-table` (a model, live). They are compiled into
   `Sonde::Quick`, so every project has them, and need no trust.
-  [using.md](docs/guide/using.md#instruments-windows-that-come-with-sonde)
+  [using.md](docs/guide/qml-windows.md#instruments-windows-that-come-with-sonde)
   shows them.
 - **Settings for templates:** `param:` lines in a template's header, and
   `ui_open`'s `params`. Each window's `sonde` object has `params`,
@@ -133,7 +133,7 @@ interface may change between minor versions: change
 ### Documentation
 
 - **"Source first, or the running application?"** in
-  [using.md](docs/guide/using.md#source-first-or-the-running-application):
+  [using.md](docs/guide/tools.md#source-first-or-the-running-application):
   which bugs Sonde helps with and which it doesn't, what it costs, and how to
   behave on a developer's own running copy. The agent-instructions template
   has a short version, so an agent set up from it knows when to use Sonde.
@@ -144,7 +144,7 @@ interface may change between minor versions: change
 starts with nothing deprecated (design
 [0031](docs/design/0031-public-api-for-1-0.md)). From 1.0 on, code that
 builds with one 1.x release builds with every later one; what else stays the
-same is in [Stability](docs/guide/using.md#stability).
+same is in [Stability](docs/guide/reference.md#stability).
 
 ### Upgrading from 0.9
 
@@ -170,7 +170,7 @@ The C++ API as 1.0 will have it (design
 `Server`, the tool installers and `ToolResult` needs changes: the table says
 what each was and is. 1.0 follows straight after, without the one name 0.9
 keeps for old code (`ServerThreading::GuiThread`). From 1.0 on, the API stays
-source compatible within a major version ([Stability](docs/guide/using.md#stability)).
+source compatible within a major version ([Stability](docs/guide/reference.md#stability)).
 
 ### Upgrading from 0.8
 
@@ -207,7 +207,7 @@ source compatible within a major version ([Stability](docs/guide/using.md#stabil
   `std::expected` interface code is likely to use, so that code written for
   them also compiles with `std::expected`.
 - **Stability:** what 1.x will keep the same, in
-  [using.md](docs/guide/using.md#stability).
+  [using.md](docs/guide/reference.md#stability).
 - **Approving clients** (design
   [0033](docs/design/0033-approving-clients.md)):
   `Server::setSessionApproval()` asks the application before each new client
@@ -306,7 +306,7 @@ source compatible within a major version ([Stability](docs/guide/using.md#stabil
   release, for that release.
 - **One list of every environment variable** Sonde reads, in the application,
   in the tools, and for developing Sonde:
-  [Environment variables](docs/guide/using.md#environment-variables).
+  [Environment variables](docs/guide/reference.md#environment-variables).
 - **`sonde` on Windows accepts a `run` program without `.exe`**, so one
   `.sonde/config.json` serves every platform.
 

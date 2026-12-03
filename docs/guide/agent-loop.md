@@ -15,8 +15,10 @@ Read [using.md](using.md) first.
 - [VS Code](#vs-code)
 - [CLion](#clion)
 - [What a session looks like](#what-a-session-looks-like)
+- [Several checkouts](#several-checkouts)
 - [Things that go wrong](#things-that-go-wrong)
 - [What is tested](#what-is-tested)
+- [Upgrading from an older set-up](#upgrading-from-an-older-set-up)
 
 ## The loop
 
@@ -62,19 +64,7 @@ gets a socket and port of its own: see [Several checkouts](#several-checkouts).
 
 ## Set up once
 
-> **Set up before 0.5?** `qtmcp-run` and `mcpcall.py` are now one command,
-> `sonde`, and a project's files live in `.sonde/` (design
-> [0028](../design/0028-one-command-and-one-directory.md)). Run `sonde migrate`
-> in your project to move `.qtmcp-run.json`, `.qtmcp-run.local.json` and
-> `.qtmcp/qml/` there (with `git mv`, keeping your trust grants), then change
-> `qtmcp-run` to `sonde` in your IDE configurations and `.mcp.json`.
-
-> **Set up before 0.8?** `sonde` is now a compiled program, not the Python
-> script `tools/sonde` (design
-> [0030](../design/0030-sonde-command-in-cpp.md)). Change
-> `python3 third_party/sonde/tools/sonde` to `build/sonde` (with your build
-> directory) in your IDE configurations, `.mcp.json` and agent instructions.
-> `tools/sonde` ran the built program in 0.8, and is gone since 0.9.
+Set up before 0.8? See [Upgrading from an older set-up](#upgrading-from-an-older-set-up).
 
 ### 1. Make debug builds listen when asked
 
@@ -214,9 +204,9 @@ server, or whose MCP client refuses it. The agent runs
 build/sonde input_click '{"object": "saveButton"}'
 ```
 
-It finds the application by itself: `sonde` writes this checkout's
-endpoints to `.sonde/state/endpoint.json`, and `sonde` reads the nearest
-one. `SONDE_URL` or `--url` still take precedence.
+It finds the application by itself: `sonde start` writes this checkout's
+endpoints to `.sonde/state/endpoint.json`, and every later `sonde` call
+reads the nearest one. `SONDE_URL` or `--url` take precedence.
 
 - It survives restarts: when the application restarts, `sonde`
   notices the old session is gone and starts a new one.
@@ -415,3 +405,19 @@ instead. `sonde` starts local processes only.
 - **The templates** are checked to be valid JSON and XML, but have not been
   tried in VS Code or CLion. If something in them doesn't work, please fix it
   and say what you changed.
+
+## Upgrading from an older set-up
+
+> **Set up before 0.5?** `qtmcp-run` and `mcpcall.py` are now one command,
+> `sonde`, and a project's files live in `.sonde/` (design
+> [0028](../design/0028-one-command-and-one-directory.md)). Run `sonde migrate`
+> in your project to move `.qtmcp-run.json`, `.qtmcp-run.local.json` and
+> `.qtmcp/qml/` there (with `git mv`, keeping your trust grants), then change
+> `qtmcp-run` to `sonde` in your IDE configurations and `.mcp.json`.
+
+> **Set up before 0.8?** `sonde` is now a compiled program, not the Python
+> script `tools/sonde` (design
+> [0030](../design/0030-sonde-command-in-cpp.md)). Change
+> `python3 third_party/sonde/tools/sonde` to `build/sonde` (with your build
+> directory) in your IDE configurations, `.mcp.json` and agent instructions.
+> `tools/sonde` ran the built program in 0.8, and is gone since 0.9.

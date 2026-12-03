@@ -90,5 +90,5 @@ An agent has to say *which* button, item or model it means, in a way that
 
 - `src/core/sonde/objecttree.h`, `objecttree.cpp`,
   `introspectiontools.cpp`
-- [using.md, "Object specs"](../guide/using.md#object-specs)
+- [using.md, "Object specs"](../guide/tools.md#object-specs)
 - `tests/core/test_objecttree.cpp`, `test_introspection.cpp`

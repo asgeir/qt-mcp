@@ -34,6 +34,6 @@ build/sonde qml_eval '{"object": "mainWindow", "expression": "count + 1"}'
 build/sonde qml_binding '{"object": "greetingLabel"}'
 ```
 
-[using.md](../../docs/guide/using.md) explains the tools, and
+[tools.md](../../docs/guide/tools.md) explains the tools, and
 [the packet-lag walkthrough](../../docs/examples/packet-lag.md) shows what
 `ui_open` can do.

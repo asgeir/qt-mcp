@@ -39,7 +39,7 @@ you want to reach everything:
 |------|------------------------------|
 | `object_invoke` | Call any slot or invokable method on any object, for example `QFile::remove` or `deleteLater` |
 | `object_set` | Change any property, including ones your UI never lets the user change |
-| `mouse_*`, `input_keys`, `input_text` | Anything the user can do, without the user seeing it coming |
+| `input_click`, `input_drag`, `input_keys`, `input_text`, ... | Anything the user can do, without the user seeing it coming |
 | `window_screenshot`, `object_inspect`, `object_tree` | Read everything on screen and in memory: documents, passwords being typed, tokens held in properties |
 | `qml_eval` | Run any JavaScript in a QML object's context, with assignments |
 | `model_read`, `state_snapshot` | Read every row of every model, and every property of every object: documents, customer data, credentials held in properties |
@@ -279,8 +279,7 @@ when they answer), or the action is not exposed.
 Handlers run on the main (GUI) thread. A slow handler freezes the
 application for the user. For anything that takes more than a few
 milliseconds, use `addAsyncTool`. Do the work in a worker thread or with
-asynchronous I/O, and finish the `ToolCall` when it is done. See [using.md,
-"An asynchronous tool"](using.md#an-asynchronous-tool).
+asynchronous I/O, and finish the `ToolCall` when it is done. See [An asynchronous tool](extending.md#an-asynchronous-tool).
 
 ### Events and resources
 
@@ -353,15 +352,14 @@ example, allow one export at a time.
 ## Step 6: test it
 
 - **The tool list:** connect and call `tools/list`. Check the list contains
-  exactly your tools, and none of `object_*`, `signal_*`, `action_list`,
-  `mouse_*`, `window_screenshot` or `events_*` unless you added events on purpose. Do this in the release-build
+  exactly your tools, and none of `object_*`, `signal_*`, `input_*`,
+  `action_list`, `window_screenshot` or `event_*` unless you added events on purpose. Do this in the release-build
   CI job.
 - **Each tool**, from a script, with good and bad arguments. Try
   out-of-range numbers, empty and very long strings, and wrong types.
   [`sonde`](using.md#trying-it-by-hand) calls tools over HTTP from the
   command line. For the local socket, pipe a file of JSON-RPC lines into
-  `sonde-bridge myapp-automation` (see [using.md,
-  "Troubleshooting"](using.md#troubleshooting)).
+  `sonde-bridge myapp-automation` (see [Troubleshooting](reference.md#troubleshooting)).
 - **With an agent**, the way your users will use it. Read what it does with
   your descriptions; unclear descriptions show up quickly as wrong calls.
 - **Off by default:** start the release build without the setting, and check
