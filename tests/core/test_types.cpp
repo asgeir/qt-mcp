@@ -146,6 +146,26 @@ TEST(ToolResult, TheTextIsTheStructuredContentAsCompactJson)
               QString::fromUtf8(QJsonDocument(expected).toJson(QJsonDocument::Compact)));
 }
 
+TEST(ToolResult, TheMessageComesFirstInTheText)
+{
+    // Design 0040: a model reads the message before the data, whatever the keys are.
+    const ToolResult r =
+            ToolResult::structured({ { QStringLiteral("!first"), 1 },
+                                     { QStringLiteral("#second"), 2 },
+                                     { QStringLiteral("rows"), QJsonArray{ 3 } } })
+                    .setMessage(QStringLiteral("Read \"this\" first.\nThen the rows."));
+    const QString text = firstText(r);
+    EXPECT_TRUE(text.startsWith(QStringLiteral("{\"$message\":\"Read \\\"this\\\" first.\\nThen")))
+            << text.toStdString();
+    // Still the same object.
+    EXPECT_EQ(QJsonDocument::fromJson(text.toUtf8()).object(), r.structuredContent());
+    // A message alone, and no message.
+    EXPECT_EQ(firstText(ToolResult().setMessage(QStringLiteral("hi"))),
+              QStringLiteral("{\"$message\":\"hi\"}"));
+    EXPECT_EQ(firstText(ToolResult::structured({ { QStringLiteral("a"), 1 } })),
+              QStringLiteral("{\"a\":1}"));
+}
+
 TEST(ToolResult, TextBesideStructuredContentMovesIntoTheMessage)
 {
     // The 1.0 way, deprecated: nothing it says is lost.

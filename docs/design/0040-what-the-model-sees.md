@@ -120,6 +120,12 @@ holds only its notes, and the table isn't sent twice.
 The match notes (design 0037) are added to `$message`, after the tool's own
 message, so they are in the structured part too.
 
+**`$message` comes first** in the text block, before every other key, so a
+model reads the hint or note before the data, however long the data is.
+JSON objects have no order, and Qt writes keys sorted, where `$` happens to
+sort before letters; Sonde doesn't rely on that, but writes `$message`
+first itself, and a test holds it there.
+
 ### 3. Old code keeps working
 
 An application written for 1.x may build a result as
@@ -257,6 +263,12 @@ All in "Implement design 0040: what the model sees of a tool's result"
   paging, `event_read`'s buffer), summaries (`app_status`, `qml_binding`).
   `layout_explain`'s findings are its message as well as its `notes`, so a
   model reads them first, as the old text put them first.
+- **`$message` first, on purpose** (added after the maintainer pointed out
+  that the order agents read things in matters, 2026-12-03):
+  `ToolResult`'s serializer writes it before the other keys itself, and
+  `ToolResult.TheMessageComesFirstInTheText` checks it with keys that sort
+  before `$`. In "Put a tool's message first in its text, on purpose"
+  (2026-12-03).
 - **`sonde run`'s `check()`** prints a result's `$message`, else its text:
   the text is now JSON.
 - **Descriptions.** `action_list`, `event_read`, `model_read` and

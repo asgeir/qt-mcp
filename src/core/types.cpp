@@ -96,6 +96,22 @@ struct Sent
     QJsonObject structured; ///< The structured content as sent, `$message` included.
 };
 
+/// @brief @p structured as compact JSON, with `$message` first when there is one: a model
+///        reads it before the data, however the other keys sort (design 0040).
+QString messageFirst(const QJsonObject &structured)
+{
+    QJsonObject rest = structured;
+    const QJsonValue message = rest.take(kMessageKey);
+    const QString data = QString::fromUtf8(QJsonDocument(rest).toJson(QJsonDocument::Compact));
+    if (message.isUndefined())
+        return data;
+    const QString head = QStringLiteral("{\"$message\":")
+            + QString::fromUtf8(QJsonDocument(QJsonArray{ message }).toJson(QJsonDocument::Compact))
+                      .mid(1)
+                      .chopped(1);
+    return rest.isEmpty() ? head + u'}' : head + u',' + data.mid(1);
+}
+
 /// @brief @p d as sent (see Sent).
 Sent sent(const ToolResultData &d)
 {
@@ -124,10 +140,8 @@ Sent sent(const ToolResultData &d)
     }
     if (!message.isEmpty())
         structured.insert(kMessageKey, message.join(QLatin1Char('\n')));
-    QJsonArray content{ QJsonObject{
-            { QStringLiteral("type"), QStringLiteral("text") },
-            { QStringLiteral("text"),
-              QString::fromUtf8(QJsonDocument(structured).toJson(QJsonDocument::Compact)) } } };
+    QJsonArray content{ QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
+                                     { QStringLiteral("text"), messageFirst(structured) } } };
     for (const auto &block : std::as_const(others))
         content.append(block);
     return { content, structured };
