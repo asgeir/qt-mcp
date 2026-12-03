@@ -27,6 +27,8 @@
 #include <QtWidgets/QTreeView>
 #include <QtWidgets/QWidget>
 
+#include <algorithm>
+
 namespace Sonde {
 
 namespace {
@@ -78,26 +80,84 @@ QJsonObject layoutJson(const QLayout *layout)
                        layout->sizeConstraint())) } };
 }
 
-/// @brief Visible siblings stacked above @p w that overlap it (they get its clicks there).
+/// @brief The most widgets siblingsAbove() lists.
+constexpr qsizetype kMaxDrawnOver = 10;
+
+/// @brief Whether @p w is a child widget drawn in its window (not a window of its own, nor
+///        a native child window, which are out of scope), and visible.
+bool drawnInWindow(const QWidget *w)
+{
+    return !w->isWindow() && !w->testAttribute(Qt::WA_NativeWindow) && w->isVisible();
+}
+
+/// @brief Widgets drawn over a widget, without repeats, at most kMaxDrawnOver.
+struct DrawnOver
+{
+    const QWidget *top = nullptr; ///< The window both are drawn in.
+    QRect mine; ///< The widget's visible rectangle in window coordinates.
+    QStringList found; ///< The widgets, described, in the order found.
+
+    /// @brief Adds @p w; @return whether there is room for more.
+    bool add(const QWidget *w)
+    {
+        const QString described = ObjectTree::describe(w);
+        if (!found.contains(described))
+            found.append(described);
+        return found.size() < kMaxDrawnOver;
+    }
+    /// @brief Adds @p w and the widgets below it that draw over the widget, each where its
+    ///        ancestors let it be seen: a widget is cut off at its parent's bounds, so
+    ///        @p shown is what its parent leaves visible, in window coordinates.
+    ///        @return whether there is room for more.
+    bool addSubtree(const QWidget *w, const QRect &shown)
+    {
+        if (!drawnInWindow(w))
+            return true;
+        const QRect visible = QRect(w->mapTo(top, QPoint(0, 0)), w->size()) & shown;
+        if (!visible.intersects(mine))
+            return true; // nothing below it can reach the widget either
+        if (!add(w))
+            return false;
+        const QObjectList &kids = w->children(); // in stacking order, bottom first
+        return std::all_of(kids.begin(), kids.end(), [this, &visible](const QObject *o) {
+            const auto *child = qobject_cast<const QWidget *>(o);
+            return !child || addSubtree(child, visible);
+        });
+    }
+};
+
+/// @brief Visible widgets drawn over @p w that overlap it (they get its clicks there): its
+///        later siblings, and the widgets in the subtrees stacked after any of its ancestors
+///        in the same window, such as a panel laid over the form it is in (at most
+///        kMaxDrawnOver). Windows of their own and native child windows are left out.
 QJsonArray siblingsAbove(const QWidget *w)
 {
-    QJsonArray above;
-    const QWidget *parent = w->parentWidget();
-    if (!parent)
-        return above;
-    bool after = false;
-    for (const QObject *o : parent->children()) { // children are in stacking order, bottom first
-        if (o == w) {
-            after = true;
-            continue;
-        }
-        const auto *sibling = qobject_cast<const QWidget *>(o);
-        if (after && sibling && !sibling->isWindow() && sibling->isVisible()
-            && sibling->geometry().intersects(w->geometry())) {
-            above.append(ObjectTree::describe(sibling));
+    const QWidget *top = w->window();
+    // The part of the widget its ancestors leave visible.
+    QRect mine(w->mapTo(top, QPoint(0, 0)), w->size());
+    for (const QWidget *a = w->parentWidget(); a && a != top; a = a->parentWidget())
+        mine &= QRect(a->mapTo(top, QPoint(0, 0)), a->size());
+    DrawnOver over{ top, mine & top->rect(), { } };
+    if (over.mine.isEmpty())
+        return { };
+    for (const QWidget *node = w; node != top && node->parentWidget();
+         node = node->parentWidget()) {
+        const QWidget *parent = node->parentWidget();
+        const QRect parentShown = parent == top
+                ? top->rect()
+                : QRect(parent->mapTo(top, QPoint(0, 0)), parent->size());
+        bool after = false;
+        for (const QObject *o : parent->children()) { // in stacking order, bottom first
+            if (o == node) {
+                after = true;
+                continue;
+            }
+            const auto *sibling = qobject_cast<const QWidget *>(o);
+            if (after && sibling && !over.addSubtree(sibling, parentShown))
+                return QJsonArray::fromStringList(over.found);
         }
     }
-    return above;
+    return QJsonArray::fromStringList(over.found);
 }
 
 /// @brief Notes that explain a widget's size: limits it is held at, a size below its minimum hint.
@@ -126,7 +186,7 @@ QJsonArray sizeNotes(const QWidget *w)
                 QStringLiteral("visible, but entirely clipped or covered (no visible region)"));
     }
     if (!siblingsAbove(w).isEmpty())
-        notes.append(QStringLiteral("overlapped by siblings stacked above it (see siblingsAbove)"));
+        notes.append(QStringLiteral("overlapped by widgets stacked above it (see siblingsAbove)"));
     return notes;
 }
 
