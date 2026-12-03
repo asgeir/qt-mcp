@@ -38,6 +38,9 @@ matches several objects now picks a visible one first (see "Changed").
 
 ### Fixed
 
+- `sonde record` records menu items added after recording started, as in a menu that
+  builds its items when it opens. Before, choosing one was left out of the script without
+  a word.
 - `model_read` no longer reports children on every row of a flat model that ignores the
   parent it is asked about (Wireshark's packet list showed "[+1670 child rows]" on each).
 - `state_snapshot` and `state_diff` leave out properties that change just because time

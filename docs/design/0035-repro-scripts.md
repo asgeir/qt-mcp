@@ -480,6 +480,13 @@ Phase 2, on the branch `recording`:
   calls Qt's own input entry points, as a mouse and keyboard do; by
   `RecordedScript` in `sonde_cli_tests` for the JavaScript; and by the smoke
   test, which records nothing and runs the script.
+- **"Record menu items added after recording starts" (2026-12-03):**
+  actions created later, in menus built when they open (`aboutToShow`), are
+  now heard too. The recorder's event filter catches `QEvent::ActionAdded`,
+  which Qt sends to a widget when an action is added to it, and listens to
+  that action. Each action is connected once (`Qt::UniqueConnection`, to a
+  member slot), however often it is found. An outside review of the
+  architecture pointed out that these clicks were dropped without a word.
 
 ## Decisions
 

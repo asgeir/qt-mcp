@@ -207,6 +207,48 @@ TEST_F(RecordingTest, AMenuItemIsItsActionsTrigger)
     EXPECT_EQ(saved, 1);
 }
 
+TEST_F(RecordingTest, AMenuBuiltWhenItOpensIsHeardToo)
+{
+    // Its items are made in aboutToShow, after recording started.
+    auto *bar = new QMenuBar(form.get());
+    QMenu *recent = bar->addMenu(QStringLiteral("&Recent"));
+    QAction *notes = nullptr;
+    QObject::connect(recent, &QMenu::aboutToShow, [recent, &notes] {
+        recent->clear();
+        notes = recent->addAction(QStringLiteral("notes.txt"));
+        recent->addAction(QStringLiteral("todo.txt"));
+    });
+    bar->show();
+    QApplication::processEvents();
+    start();
+    person.click(bar, bar->actionGeometry(recent->menuAction()).center());
+    ASSERT_NE(notes, nullptr) << "the menu didn't open";
+    notes->trigger(); // what the menu does when its item is released on
+    recent->close();
+    EXPECT_EQ(lines(stop()),
+              QStringList{
+                      R"(object_invoke {"method":"trigger","object":"QAction[text=notes.txt]"})" });
+}
+
+TEST_F(RecordingTest, AnActionFoundTwiceIsRecordedOnce)
+{
+    // On a menu and a tool bar: one action, found twice when recording starts, and added
+    // again while it records.
+    auto *bar = new QMenuBar(form.get());
+    QMenu *fileMenu = bar->addMenu(QStringLiteral("&File"));
+    QAction *save = fileMenu->addAction(QStringLiteral("&Save"));
+    form->addAction(save);
+    bar->show();
+    QApplication::processEvents();
+    start();
+    bar->addAction(save);
+    person.click(bar, bar->actionGeometry(fileMenu->menuAction()).center());
+    save->trigger();
+    fileMenu->close();
+    EXPECT_EQ(lines(stop()),
+              QStringList{ R"(object_invoke {"method":"trigger","object":"QAction[text=Save]"})" });
+}
+
 TEST_F(RecordingTest, ANewObjectIsWaitedForAndAPauseNoted)
 {
     hiddenLabel->hide();

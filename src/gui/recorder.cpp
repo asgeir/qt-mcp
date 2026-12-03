@@ -24,6 +24,7 @@
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
+#include <QtGui/QActionEvent>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QKeySequence>
@@ -170,6 +171,13 @@ public:
     /// @brief Takes the person's input as each window receives it.
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        // An action added to a widget after recording started, as in a menu built when it
+        // opens (aboutToShow): listen to it too.
+        if (m_on && event->type() == QEvent::ActionAdded) {
+            if (const auto *added = dynamic_cast<QActionEvent *>(event))
+                listenTo(added->action());
+            return false;
+        }
         auto *window = qobject_cast<QWindow *>(watched);
         if (!m_on || !window || !event->spontaneous() || Input::Injecting::active()
             || window->property("sondeCreatedWindow").toBool()) {
@@ -586,13 +594,28 @@ private:
             if (seen.contains(o))
                 continue;
             seen.insert(o);
-            if (auto *action = qobject_cast<QAction *>(o)) {
-                m_actionConnections.append(connect(action, &QAction::triggered, this,
-                                                   [this, action] { triggered(action); }));
-            }
+            if (auto *action = qobject_cast<QAction *>(o))
+                listenTo(action);
             queue.append(ObjectTree::children(o));
             queue.append(o->children()); // actions are plain children, not in the tree
         }
+    }
+
+    /// @brief Listens to @p action's triggered(), once however often it is found.
+    void listenTo(QAction *action)
+    {
+        // UniqueConnection needs a member function, not a lambda; it returns an invalid
+        // connection when the action is heard already.
+        if (const auto c = connect(action, &QAction::triggered, this, &Recorder::actionTriggered,
+                                   Qt::UniqueConnection))
+            m_actionConnections.append(c);
+    }
+
+    /// @brief The slot every action's triggered() is connected to.
+    void actionTriggered()
+    {
+        if (auto *action = qobject_cast<QAction *>(sender()))
+            triggered(action);
     }
 
     /// @brief An action triggered: a step if the person chose it in a menu.
