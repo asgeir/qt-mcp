@@ -157,9 +157,7 @@ void installAppInfo(Server &server)
     def.title = QStringLiteral("Application info");
     def.description = QStringLiteral(
             "Application name/version, process id, Qt version, platform, screens, focus window "
-            "and focused object. Also which build this is: the executable's path, the working "
-            "directory, the instance key and the endpoints it listens on. With several "
-            "checkouts, check that the executable is in yours.");
+            "and focused object.");
     def.inputSchema = Schema::object({ });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, [&server](const QJsonObject & /*args*/) { return appInfo(server); });
@@ -189,8 +187,7 @@ void installListWindows(Server &server)
             "Top-level windows: id, class, title, type, geometry, visibility and focus.");
     def.inputSchema = Schema::object({
             { QStringLiteral("includeHidden"),
-              Schema::property(JsonType::Boolean,
-                               QStringLiteral("Include hidden windows (default false).")) },
+              Schema::property(JsonType::Boolean, QStringLiteral("Include hidden windows.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, listWindows);
@@ -358,28 +355,19 @@ void installScreenshot(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("window_screenshot");
     def.title = QStringLiteral("Screenshot");
-    def.description = QStringLiteral(
-            "Capture a window, or one object in it, as an image. The application draws it, so "
-            "a covered window works too. Popups in their own window (combo box lists, menus) "
-            "aren't in it; the reply names their windows. Crop with 'object' to keep it small.");
+    def.description = QStringLiteral("Capture a window, or one object in it, as an image.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property(JsonType::String,
-                               QStringLiteral("Window (default: the focused one).")) },
+              Schema::property(JsonType::String, QStringLiteral("Window.")) },
             { QStringLiteral("object"),
-              Schema::property(JsonType::String,
-                               QStringLiteral("Object spec to crop to (optional).")) },
+              Schema::property(JsonType::String, QStringLiteral("Object spec to crop to.")) },
             { QStringLiteral("maxSize"),
-              Schema::property(
-                      JsonType::Integer,
-                      QStringLiteral(
-                              "Longest edge; a larger capture is scaled down (default 1568).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("Longest edge.")) },
             { QStringLiteral("format"),
               Schema::enumProperty({ QStringLiteral("png"), QStringLiteral("jpeg") },
-                                   QStringLiteral("Image format (default png).")) },
+                                   QStringLiteral("Image format.")) },
             { QStringLiteral("quality"),
-              Schema::property(JsonType::Integer,
-                               QStringLiteral("JPEG quality 1-100 (default 85).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("JPEG quality 1-100.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, screenshot);
@@ -556,17 +544,14 @@ void installWindowResize(Server &server)
             "window_screenshot, or state_snapshot before and state_diff after).");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
-              Schema::property(JsonType::String,
-                               QStringLiteral("Window (default: the focused one).")) },
+              Schema::property(JsonType::String, QStringLiteral("Window.")) },
             { QStringLiteral("width"),
-              Schema::property(JsonType::Integer, QStringLiteral("New width (default: as now).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("New width.")) },
             { QStringLiteral("height"),
-              Schema::property(JsonType::Integer,
-                               QStringLiteral("New height (default: as now).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("New height.")) },
             { QStringLiteral("settleMs"),
               Schema::property(JsonType::Integer,
-                               QStringLiteral("Time in ms to let layouts settle (default %1).")
-                                       .arg(kDefaultResizeSettleMs)) },
+                               QStringLiteral("Time in ms to let layouts settle.")) },
     });
     server.addAsyncTool(def, windowResize);
 }
@@ -615,8 +600,7 @@ void installObjectAt(Server &server)
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("window"),
-                      Schema::property(JsonType::String,
-                                       QStringLiteral("Window (default: the focused one).")) },
+                      Schema::property(JsonType::String, QStringLiteral("Window.")) },
                     { QStringLiteral("x"),
                       Schema::property(JsonType::Number,
                                        QStringLiteral("X in window coordinates.")) },
@@ -661,9 +645,7 @@ void installObjectLayout(Server &server)
     def.title = QStringLiteral("Layout of an object");
     def.description = QStringLiteral(
             "Why a widget or Qt Quick item has its size and place: why it is too small, cut "
-            "off, hidden or overlapped. The findings come first, as its message. Shows size "
-            "hints, policies and layouts for widgets; geometry, anchors, implicit size, z and "
-            "clipping for items; and what covers it.");
+            "off, hidden or overlapped.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),

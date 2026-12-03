@@ -314,20 +314,17 @@ void Input::installKeyboardTools(Server &server)
             QStringLiteral(
                     "Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', "
                     "'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, "
-                    "Ctrl+C'. 'Ctrl' is Qt's ControlModifier (Command on macOS), so it matches the "
-                    "application's shortcuts, which fire. Keys go to the target window's focused "
-                    "object; the reply says which objects, or which shortcut, took them."),
-            keyboardSchema(
-                    QStringLiteral("keys"),
-                    Schema::property(JsonType::String, QStringLiteral("Key sequence.")),
-                    { { QStringLiteral("repeat"),
-                        Schema::property(JsonType::Integer,
-                                         QStringLiteral("Times to press it (default 1).")) } }),
+                    "Ctrl+C'."),
+            keyboardSchema(QStringLiteral("keys"),
+                           Schema::property(JsonType::String, QStringLiteral("Key sequence.")),
+                           { { QStringLiteral("repeat"),
+                               Schema::property(JsonType::Integer,
+                                                QStringLiteral("Times to press it.")) } }),
             keyPress);
     addTool(server, "input_text", "Type text",
             QStringLiteral(
                     "Type text into the focused object as key events ('\\n' presses Return, '\\t' "
-                    "Tab). Give object to focus a field first."),
+                    "Tab)."),
             keyboardSchema(QStringLiteral("text"),
                            Schema::property(JsonType::String, QStringLiteral("Text to type."))),
             typeTextTool);

@@ -216,24 +216,17 @@ void installObjectTree(Server &server)
     def.title = QStringLiteral("Object tree");
     def.description = QStringLiteral(
             "The QObject tree, as indented lines '@id Class#objectName text=\"...\"', from the "
-            "top-level windows and the application object, or from root. Hidden subtrees (closed "
-            "menus, dialogs) are skipped unless visibleOnly is false, and listed at the end.");
+            "top-level windows and the application object, or from root.");
     def.inputSchema = Schema::object({
             { QStringLiteral("root"),
-              Schema::property(JsonType::String,
-                               QStringLiteral("Object spec to start from (optional).")) },
+              Schema::property(JsonType::String, QStringLiteral("Object spec to start from.")) },
             { QStringLiteral("depth"),
-              Schema::property(
-                      JsonType::Integer,
-                      QStringLiteral(
-                              "Most levels (default 8; with className, only matches count).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("Most levels.")) },
             { QStringLiteral("maxNodes"),
-              Schema::property(JsonType::Integer, QStringLiteral("Most lines (default 500).")) },
+              Schema::property(JsonType::Integer, QStringLiteral("Most lines.")) },
             { QStringLiteral("visibleOnly"),
               Schema::property(JsonType::Boolean,
-                               QStringLiteral("Skip hidden objects and what is below them (default "
-                                              "true, but false with "
-                                              "className).")) },
+                               QStringLiteral("Skip hidden objects and what is below them.")) },
             { QStringLiteral("className"),
               Schema::property(JsonType::String,
                                QStringLiteral("Only objects of this class or a subclass, e.g. "
@@ -370,17 +363,14 @@ void installObjectInspect(Server &server)
     def.title = QStringLiteral("Inspect object");
     def.description =
             QStringLiteral("An object's class hierarchy, properties with their values, signals, "
-                           "slots and invokable methods. A BINDABLE C++ property set by a binding "
-                           "is marked (bound); for properties declared in QML, use qml_binding.");
+                           "slots and invokable methods.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("methods"),
-                      Schema::property(
-                              JsonType::Boolean,
-                              QStringLiteral(
-                                      "Include signals, slots and invokables (default true).")) },
+                      Schema::property(JsonType::Boolean,
+                                       QStringLiteral("Include signals, slots and invokables.")) },
                     { QStringLiteral("filter"),
                       Schema::property(JsonType::String,
                                        QStringLiteral("Only names containing this, any case.")) },
@@ -429,18 +419,14 @@ void installObjectSetProperty(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("object_set");
     def.title = QStringLiteral("Set property");
-    def.description = QStringLiteral(
-            "Set a property of an object. The value is JSON: a number, string or boolean, an enum "
-            "key name, {x, y, width, height} for geometry, or an object spec for a QObject* "
-            "property. An unknown name creates a dynamic property.");
+    def.description = QStringLiteral("Set a property of an object.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("property"),
                       Schema::property(JsonType::String, QStringLiteral("Property name.")) },
-                    { QStringLiteral("value"),
-                      Schema::anyProperty(QStringLiteral("New value (any JSON type).")) },
+                    { QStringLiteral("value"), Schema::anyProperty(QStringLiteral("New value.")) },
             },
             { QStringLiteral("object"), QStringLiteral("property"), QStringLiteral("value") });
     def.annotations = QJsonObject{ { QStringLiteral("destructiveHint"), false } };
@@ -541,17 +527,15 @@ void installObjectInvoke(Server &server)
     def.title = QStringLiteral("Invoke method");
     def.description = QStringLiteral(
             "Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or "
-            "'setCurrentIndex', with up to 10 arguments converted from JSON. For a QModelIndex, "
-            "give a cell of the view's model: {row, column, parent}.");
+            "'setCurrentIndex', with up to 10 arguments converted from JSON.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("method"),
-                      Schema::property(JsonType::String,
-                                       QStringLiteral("Method name (without signature).")) },
+                      Schema::property(JsonType::String, QStringLiteral("Method name.")) },
                     { QStringLiteral("args"),
-                      Schema::arrayProperty({ }, QStringLiteral("Arguments (default none).")) },
+                      Schema::arrayProperty({ }, QStringLiteral("Arguments.")) },
             },
             { QStringLiteral("object"), QStringLiteral("method") });
     server.addTool(def, objectInvoke);

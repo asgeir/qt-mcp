@@ -364,22 +364,15 @@ void installSignalTools(Server &server)
     ToolDefinition watch;
     watch.name = QStringLiteral("signal_watch");
     watch.title = QStringLiteral("Watch a signal");
-    watch.description =
-            QStringLiteral(
-                    "Record each emission of one signal as an event (source 'signals'), with its "
-                    "arguments, e.g. to check that a click emits clicked(). Returns a watch id and "
-                    "lastSequence: act, then call event_wait with sources=['signals'] and that "
-                    "sinceSequence. Lasts until signal_unwatch or until the object goes; at most "
-                    "%1. To find out which signals fire, use signal_trace_start.")
-                    .arg(kMaxWatches);
+    watch.description = QStringLiteral(
+            "Record each emission of one signal as an event (source 'signals'), with its "
+            "arguments, e.g. to check that a click emits clicked().");
     watch.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("signal"),
-                      Schema::property(JsonType::String,
-                                       QStringLiteral("Signal name (every overload) or signature, "
-                                                      "e.g. 'valueChanged(int)'.")) },
+                      Schema::property(JsonType::String, QStringLiteral("Signal name.")) },
             },
             { QStringLiteral("object"), QStringLiteral("signal") });
     server.addTool(watch, [&server, watches](const QJsonObject &args) {
@@ -394,8 +387,7 @@ void installSignalTools(Server &server)
             { QStringLiteral("watch"),
               Schema::property(JsonType::Integer, QStringLiteral("Watch id from signal_watch.")) },
             { QStringLiteral("all"),
-              Schema::property(JsonType::Boolean,
-                               QStringLiteral("End every watch (default false).")) },
+              Schema::property(JsonType::Boolean, QStringLiteral("End every watch.")) },
     });
     server.addTool(unwatch,
                    [watches](const QJsonObject &args) { return signalUnwatch(watches, args); });

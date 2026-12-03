@@ -744,11 +744,7 @@ void installSignalTraceTools(Server &server, EventSource *events)
     trace.title = QStringLiteral("Trace signals");
     trace.description = QStringLiteral(
             "Record every signal an object and the objects below it emit, without naming them "
-            "first: to see what fires when you act. Start it, act, then call signal_trace_stop for "
-            "a summary by object and signal. Each emission is also an event (source 'signals', "
-            "category 'trace'). 'all' traces everything and is costly: prefer a window or a view, "
-            "and narrow it with depth, signals or exclude. To check one known signal, use "
-            "signal_watch.");
+            "first: to see what fires when you act.");
     trace.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -756,8 +752,7 @@ void installSignalTraceTools(Server &server, EventSource *events)
                                        QStringLiteral("Object spec of the root, or 'all'.")) },
                     { QStringLiteral("depth"),
                       Schema::property(JsonType::Integer,
-                                       QStringLiteral("How many levels below the root (default: "
-                                                      "all; 0 is the root alone).")) },
+                                       QStringLiteral("How many levels below the root.")) },
                     { QStringLiteral("signals"),
                       Schema::property(JsonType::String,
                                        QStringLiteral("Only signals whose name matches this "
@@ -768,11 +763,8 @@ void installSignalTraceTools(Server &server, EventSource *events)
                                        QStringLiteral("Leave out signals whose name matches "
                                                       "this regular expression.")) },
                     { QStringLiteral("durationMs"),
-                      Schema::property(
-                              JsonType::Integer,
-                              QStringLiteral("Ends by itself after this (default %1, at most %2).")
-                                      .arg(kDefaultDurationMs)
-                                      .arg(kMaxDurationMs)) },
+                      Schema::property(JsonType::Integer,
+                                       QStringLiteral("Ends by itself after this.")) },
             },
             { QStringLiteral("object") });
     server.addTool(trace, [&server, traces](const QJsonObject &args) {
@@ -784,8 +776,7 @@ void installSignalTraceTools(Server &server, EventSource *events)
     stop.title = QStringLiteral("Stop a signal trace");
     stop.description = QStringLiteral(
             "End a trace and return its summary: each signal that fired, by object, with its "
-            "count and its first and last emission, in order. For a trace that already ended, "
-            "the summary again.");
+            "count and its first and last emission, in order.");
     stop.inputSchema = Schema::object(
             { { QStringLiteral("trace"),
                 Schema::property(JsonType::Integer,

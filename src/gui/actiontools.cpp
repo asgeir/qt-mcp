@@ -215,16 +215,12 @@ void installActionTools(Server &server)
     def.description = QStringLiteral(
             "List the application's commands: every QAction and Qt Quick Controls Action, "
             "closed menus included, with its id, text, shortcut, menu path (location) and "
-            "state. Separators and entries that open menus are left out. Run "
-            "one with object_invoke method 'trigger' (no menu opens; a disabled one does "
-            "nothing) or with input_keys and its shortcut. Read the text before triggering "
-            "anything that deletes, quits or overwrites.");
+            "state. Read the text before triggering anything that deletes, quits or "
+            "overwrites.");
     def.inputSchema = Schema::object({
             { QStringLiteral("text"),
-              Schema::property(
-                      JsonType::String,
-                      QStringLiteral(
-                              "Only actions whose text contains this (case-insensitive).")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Only actions whose text contains this.")) },
             { QStringLiteral("window"),
               Schema::property(JsonType::String, QStringLiteral("Only this window's actions.")) },
     });

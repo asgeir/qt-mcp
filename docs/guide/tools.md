@@ -26,22 +26,23 @@ for people, with examples. The `ui_*` tools have a page of their own,
 Tool names are `<group>_<verb>`. The client sends every tool's description and
 schema to the model in each session, so each group costs tokens whether the
 agent uses it or not. Instead of `installStandardTools()`, an application can
-call only the install functions it wants. Measured for 1.2:
+call only the install functions it wants. Measured for 1.4, about 5,450
+tokens in all:
 
 | Group | Tools | Install function | About (tokens) |
 |-------|------:|------------------|------:|
-| `input` | 6 | `installInputTools()` | 1,350 |
-| `ui` | 5 | `installQmlTools()` (Sonde::Quick) | 1,050 |
-| `object` | 5 | `installIntrospectionTools()`, `installWindowTools()` (`object_at`) | 750 |
-| `signal` | 4 | `installSignalTools()` | 600 |
-| `state` | 3 | `installStateTools()` | 600 |
-| `event` | 2 | added by the server with its first event source | 600 |
-| `model` | 2 | `installModelTools()` | 500 |
-| `window` | 3 | `installWindowTools()` | 450 |
-| `layout` | 2 | `installWindowTools()` | 350 |
-| `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 350 |
-| `app` | 3 | `installWindowTools()`, `installStateTools()` | 350 |
-| `action` | 1 | `installActionTools()` | 200 |
+| `input` | 6 | `installInputTools()` | 1,050 |
+| `ui` | 5 | `installQmlTools()` (Sonde::Quick) | 700 |
+| `object` | 5 | `installIntrospectionTools()`, `installWindowTools()` (`object_at`) | 600 |
+| `state` | 3 | `installStateTools()` | 500 |
+| `event` | 2 | added by the server with its first event source | 450 |
+| `signal` | 4 | `installSignalTools()` | 450 |
+| `model` | 2 | `installModelTools()` | 350 |
+| `window` | 3 | `installWindowTools()` | 350 |
+| `app` | 3 | `installWindowTools()`, `installStateTools()` | 300 |
+| `layout` | 2 | `installWindowTools()` | 250 |
+| `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 250 |
+| `action` | 1 | `installActionTools()` | 150 |
 
 `installStandardTools()` calls all of these except the Sonde::Quick ones.
 For those, call `installQmlTools(server)` from `<sonde/qmltools.h>`; it works
@@ -51,7 +52,9 @@ signal and state tools.
 Ideas several tools share, such as object specs and how input targets an
 object, are explained once, in the server's MCP instructions (about 600
 tokens), not in every tool. A unit test (`tests/gui/test_catalogue.cpp`) keeps
-the whole list within a budget. Tools were renamed in 0.5 (the
+the whole list within a budget. The descriptions are short on purpose: a
+[test with agents](../field-tests/tool-list.md) found that the first sentence
+of each did as well as the full text. Tools were renamed in 0.5 (the
 [changelog](../../CHANGELOG.md#upgrading-from-04) has the old names). See
 [design 0027](../design/0027-tool-names-and-token-cost.md).
 

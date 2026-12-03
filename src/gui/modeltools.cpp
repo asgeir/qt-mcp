@@ -546,14 +546,10 @@ QJsonObject commonProperties()
 {
     return {
         { QStringLiteral("object"),
-          Schema::property(JsonType::String,
-                           QStringLiteral("Object spec of a view (item view, combo box, Qt Quick "
-                                          "ListView, GridView or "
-                                          "TableView) or of a model.")) },
+          Schema::property(JsonType::String, QStringLiteral("Object spec of a view.")) },
         { QStringLiteral("parent"),
           Schema::arrayProperty(Schema::property(JsonType::Integer, QString()),
-                                QStringLiteral("For trees: the row path to the parent, e.g. [2, 0] "
-                                               "(default: the top level).")) },
+                                QStringLiteral("For trees.")) },
     };
 }
 
@@ -575,33 +571,22 @@ void installModelTools(Server &server)
     read.title = QStringLiteral("Read an item model");
     read.description = QStringLiteral(
             "Read an item model, through the view that shows it or directly: row and column "
-            "counts, headers, and a range of rows. Each cell gives its "
-            "display text and the model's own roles, unless roles says otherwise. 'find' "
-            "keeps the rows that contain it; for trees, 'parent' picks the rows under an "
-            "item.");
+            "counts, headers, and a range of rows.");
     QJsonObject readProps = commonProperties();
     readProps.insert(QStringLiteral("row"),
-                     Schema::property(JsonType::Integer, QStringLiteral("First row (default 0).")));
+                     Schema::property(JsonType::Integer, QStringLiteral("First row.")));
     readProps.insert(QStringLiteral("rows"),
-                     Schema::property(JsonType::Integer,
-                                      QStringLiteral("Rows to read (default %1, at most %2).")
-                                              .arg(kDefaultRows)
-                                              .arg(kMaxRows)));
-    readProps.insert(
-            QStringLiteral("roles"),
-            Schema::arrayProperty(
-                    Schema::property(JsonType::String, QString()),
-                    QStringLiteral(
-                            "Roles to read: display, edit, toolTip, checkState, decoration, ... or "
-                            "the "
-                            "model's own role names (default: display and the model's own).")));
+                     Schema::property(JsonType::Integer, QStringLiteral("Rows to read.")));
+    readProps.insert(QStringLiteral("roles"),
+                     Schema::arrayProperty(Schema::property(JsonType::String, QString()),
+                                           QStringLiteral("Roles to read.")));
     readProps.insert(QStringLiteral("columns"),
                      Schema::arrayProperty(
                              { }, QStringLiteral("Only these columns, by number or header text.")));
     readProps.insert(QStringLiteral("find"),
                      Schema::property(JsonType::String,
                                       QStringLiteral("Only rows with this in some column's display "
-                                                     "text (case-insensitive).")));
+                                                     "text.")));
     read.inputSchema = Schema::object(readProps, { QStringLiteral("object") });
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(read, modelRead);
@@ -611,21 +596,19 @@ void installModelTools(Server &server)
     locate.title = QStringLiteral("Locate a cell");
     locate.description = QStringLiteral(
             "Where a cell of a view is on screen, in window coordinates, for input_click and "
-            "input_drag. Scrolls it into view first unless scroll is false. Works for widget "
-            "item views and for Qt Quick ListView, GridView and TableView.");
+            "input_drag.");
     QJsonObject locateProps = commonProperties();
     locateProps.insert(QStringLiteral("row"),
                        Schema::property(JsonType::Integer, QStringLiteral("Row.")));
     locateProps.insert(
             QStringLiteral("header"),
             Schema::enumProperty({ QStringLiteral("horizontal"), QStringLiteral("vertical") },
-                                 QStringLiteral("A header section instead: column's or row's.")));
+                                 QStringLiteral("A header section instead.")));
     locateProps.insert(QStringLiteral("column"),
-                       Schema::property(JsonType::Integer, QStringLiteral("Column (default 0).")));
+                       Schema::property(JsonType::Integer, QStringLiteral("Column.")));
     locateProps.insert(
             QStringLiteral("scroll"),
-            Schema::property(JsonType::Boolean,
-                             QStringLiteral("Scroll it into view first (default true).")));
+            Schema::property(JsonType::Boolean, QStringLiteral("Scroll it into view first.")));
     locate.inputSchema = Schema::object(locateProps, { QStringLiteral("object") });
     server.addTool(locate, modelLocate);
 }

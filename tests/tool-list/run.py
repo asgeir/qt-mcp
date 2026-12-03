@@ -30,7 +30,10 @@ from mcptest import StdioClient, initialize, local_listening, text_of  # noqa: E
 import tasks as task_list  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
-VERSIONS = {"A": {}, "B": {"SONDE_SHORT_DESCRIPTIONS": "1"}}
+#: Versions of the list, as environment variables for the application. Version B (short
+#: descriptions) became Sonde's own list after the first runs (design 0039), so there is one;
+#: a future variant adds its own switch here.
+VERSIONS = {"A": {}}
 PREAMBLE = ("A Qt application is running, and your tools reach into it. Use them to do the "
             "following. When you are done, give your answer in your final message.\n\n")
 
@@ -197,7 +200,7 @@ def main():
     parser.add_argument("--workspace", help="the empty, trusted folder the agents run in")
     parser.add_argument("--results", required=True, help="where transcripts and scores go")
     parser.add_argument("--model", default="claude-haiku-5-5")
-    parser.add_argument("--versions", default="A,B", help="A (today's list), B (short), or both")
+    parser.add_argument("--versions", default="A", help="the versions of the list (only A now)")
     parser.add_argument("--tasks", help="comma-separated task ids (default: all)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds a run may take")
     parser.add_argument("--claude", default="claude", help="the claude command")

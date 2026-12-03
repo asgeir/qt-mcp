@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (the test is built; it hasn't run yet) |
+| **Status** | Implemented |
+| **Implemented in** | "Build the tool-list test" (2026-12-03); "Adopt the short tool list" (2026-12-03) |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
 | **Related** | [0027](0027-tool-names-and-token-cost.md) (names and the budget), [0040](0040-what-the-model-sees.md) (found by the first run), [0037](0037-reading-big-applications.md) (raised the budget, asked for this), [0029](0029-randomised-tests.md) (tests in containers) |
@@ -183,6 +184,23 @@ The harness, in "Build the tool-list test" (2026-12-03):
   task's route clicks near the box's left edge; whether agents fall into
   this is one thing the runs will show.
 
+- **The runs** (2026-12-03), reported in
+  [docs/field-tests/tool-list.md](../field-tests/tool-list.md). The first found
+  that Claude Code shows the model a result's structured content, not its text,
+  which hid half of many tools' answers: design
+  [0040](0040-what-the-model-sees.md) fixed it. The second, after 0040: A passed
+  12 of 13 tasks, B all 13, with 10% fewer tokens.
+- **B adopted,** by the first rule of "Acting on it". Not as
+  `SONDE_SHORT_DESCRIPTIONS` at publish time, which cut every tool, an
+  application's own included, and which `sonde describe` would have shown too:
+  Sonde's own descriptions are rewritten in the source to B's text, checked
+  against the list B published. Four sentences B cut are kept (decision 6).
+  The switch is gone (decision 7), and the budget is 22,000 bytes, from
+  29,500. The list is 21,785 bytes. In "Adopt the short tool list"
+  (2026-12-03).
+- **No Opus or Sonnet runs:** B failed nothing; A's one failure, a misread
+  table, B read correctly.
+
 ## Decisions
 
 Settled one at a time, in the order above, on 2026-12-03.
@@ -219,6 +237,15 @@ Settled one at a time, in the order above, on 2026-12-03.
    results in the maintainer's private folder; a short report in
    `docs/field-tests/tool-list.md`. Never part of `check.py` or CI: it runs
    only when someone starts it by hand (2026-12-03).
+
+6. **Keep four sentences B cut:** `action_list`'s "read the text before
+   triggering anything that deletes, quits or overwrites", `ui_template_save`'s
+   "trusted in this checkout only" and "save when the user asks for something
+   reusable", and when to use `app_status`. They are rules, not detail, and no
+   task tested them; about 300 bytes (2026-12-03).
+7. **Remove `SONDE_SHORT_DESCRIPTIONS`:** it was never released, and it cut
+   applications' tools too. A future variant of the list gets a switch of its
+   own (2026-12-03).
 
 ## Alternatives considered
 

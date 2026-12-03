@@ -211,52 +211,6 @@ TEST_F(ServerTest, ToolsListAndCall)
     EXPECT_TRUE(r.contains(QStringLiteral("result")));
 }
 
-TEST(ShortDescriptions, VersionBOfTheListCutsEveryDescription)
-{
-    // SONDE_SHORT_DESCRIPTIONS: the tool-list test's version B (design 0039).
-    qputenv("SONDE_SHORT_DESCRIPTIONS", "1");
-    Server server;
-    qunsetenv("SONDE_SHORT_DESCRIPTIONS");
-    ToolDefinition def;
-    def.name = QStringLiteral("tidy");
-    def.description = QStringLiteral("Tidy an object, e.g. a list. Then say what moved.");
-    def.inputSchema = Schema::object({
-            { QStringLiteral("rows"),
-              Schema::property(JsonType::Integer,
-                               QStringLiteral("Rows to tidy (default 50). At most 500.")) },
-            { QStringLiteral("how"),
-              Schema::property(JsonType::String, QStringLiteral("How: neat or quick.")) },
-    });
-    server.addTool(def, [](const QJsonObject &) { return ToolResult::text(QString()); });
-    const QString name = uniqueName(QStringLiteral("short"));
-    ASSERT_TRUE(server.listenLocal(name));
-    LocalClient c(name);
-    c.initialize();
-    const QJsonObject tool = c.request(QStringLiteral("tools/list"))
-                                     .value(QStringLiteral("result"))
-                                     .toObject()
-                                     .value(QStringLiteral("tools"))
-                                     .toArray()
-                                     .at(0)
-                                     .toObject();
-    EXPECT_EQ(tool.value(QStringLiteral("description")).toString(),
-              QStringLiteral("Tidy an object, e.g. a list."));
-    const QJsonObject properties = tool.value(QStringLiteral("inputSchema"))
-                                           .toObject()
-                                           .value(QStringLiteral("properties"))
-                                           .toObject();
-    EXPECT_EQ(properties.value(QStringLiteral("rows"))
-                      .toObject()
-                      .value(QStringLiteral("description"))
-                      .toString(),
-              QStringLiteral("Rows to tidy."));
-    EXPECT_EQ(properties.value(QStringLiteral("how"))
-                      .toObject()
-                      .value(QStringLiteral("description"))
-                      .toString(),
-              QStringLiteral("How."));
-}
-
 TEST_F(ServerTest, ToolCallErrors)
 {
     addSchemaTool();

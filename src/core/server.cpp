@@ -35,7 +35,6 @@ ServerPrivate::ServerPrivate(Server *server)
 {
     if (qEnvironmentVariableIntValue("SONDE_THREADED") != 0)
         threading = ServerThreading::WorkerThread;
-    shortDescriptions = qEnvironmentVariableIntValue("SONDE_SHORT_DESCRIPTIONS") != 0;
     name = QCoreApplication::applicationName();
     if (name.isEmpty())
         name = QStringLiteral("qt-application");

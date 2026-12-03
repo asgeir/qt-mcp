@@ -885,52 +885,34 @@ void addOpenTool(Server &server, QmlWindows *windows)
     ToolDefinition open;
     open.name = QStringLiteral("ui_open");
     open.title = QStringLiteral("Open a QML window");
-    open.description =
-            QStringLiteral(
-                    "Open a window of your own inside the application, written in QML: give qml, "
-                    "or the name of a saved template (look in ui_template_list before writing "
-                    "one). The root is a Window or an Item. Pass application objects in objects "
-                    "{name: object spec}; the QML can bind to their properties, connect to their "
-                    "signals and show their models (a destroyed object becomes null). `sonde` "
-                    "gives the application's events: `Connections { target: sonde; function "
-                    "onEvent(e) {} }`, with e {source, level, category, message, data}. It stays "
-                    "above the application's, without focus unless acceptFocus. Errors give line "
-                    "and column. replace updates a window in place. At most %1 windows.")
-                    .arg(kMaxWindows);
+    open.description = QStringLiteral(
+            "Open a window of your own inside the application, written in QML: give qml, "
+            "or the name of a saved template (look in ui_template_list before writing "
+            "one).");
     open.inputSchema = Schema::object({
             { QStringLiteral("qml"),
-              Schema::property(JsonType::String,
-                               QStringLiteral("QML document. Give this or template.")) },
+              Schema::property(JsonType::String, QStringLiteral("QML document.")) },
             { QStringLiteral("template"),
-              Schema::property(JsonType::String,
-                               QStringLiteral("Name of a saved template. Give this or qml.")) },
+              Schema::property(JsonType::String, QStringLiteral("Name of a saved template.")) },
             { QStringLiteral("objects"),
               Schema::property(JsonType::Object,
-                               QStringLiteral("Application objects to pass in: {\"name\": \"object "
-                                              "spec\"}, names in lower "
-                                              "case. A template's header gives defaults.")) },
+                               QStringLiteral("Application objects to pass in.")) },
             { QStringLiteral("params"),
-              Schema::property(JsonType::Object,
-                               QStringLiteral("Settings (ui_template_list), as sonde.params.")) },
+              Schema::property(JsonType::Object, QStringLiteral("Settings.")) },
             { QStringLiteral("title"),
+              Schema::property(JsonType::String, QStringLiteral("Window title.")) },
+            { QStringLiteral("width"),
+              Schema::property(JsonType::Integer, QStringLiteral("Width.")) },
+            { QStringLiteral("height"),
+              Schema::property(JsonType::Integer, QStringLiteral("Height.")) },
+            { QStringLiteral("replace"),
               Schema::property(
                       JsonType::String,
-                      QStringLiteral(
-                              "Window title (default: the QML's, else the template's name).")) },
-            { QStringLiteral("width"),
-              Schema::property(JsonType::Integer,
-                               QStringLiteral("Width (default: the QML's, or 400).")) },
-            { QStringLiteral("height"),
-              Schema::property(JsonType::Integer,
-                               QStringLiteral("Height (default: the QML's, or 300).")) },
-            { QStringLiteral("replace"),
-              Schema::property(JsonType::String,
-                               QStringLiteral("Id or title of a window opened earlier to replace "
-                                              "(kept if the new QML has errors).")) },
+                      QStringLiteral("Id or title of a window opened earlier to replace.")) },
             { QStringLiteral("acceptFocus"),
               Schema::property(JsonType::Boolean,
                                QStringLiteral("Let it take keyboard focus, for interactive "
-                                              "controls (default false).")) },
+                                              "controls.")) },
     });
     server.addAsyncTool(open, [windows](const ToolCall &call) { windows->open(call); });
 }
@@ -977,8 +959,7 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
               Schema::property(JsonType::String,
                                QStringLiteral("Id or title of a window from ui_open.")) },
             { QStringLiteral("all"),
-              Schema::property(JsonType::Boolean,
-                               QStringLiteral("Close every such window (default false).")) },
+              Schema::property(JsonType::Boolean, QStringLiteral("Close every such window.")) },
     });
     server.addTool(close, [windows](const QJsonObject &args) { return windows->close(args); });
     return windows->trust();

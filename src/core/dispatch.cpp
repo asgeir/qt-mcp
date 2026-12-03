@@ -6,7 +6,6 @@
 #include "objectspec_p.h"
 
 #include <QtCore/QJsonDocument>
-#include <QtCore/QRegularExpression>
 
 #include <cmath>
 
@@ -498,61 +497,6 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
     handler(ToolCall(call));
 }
 
-/// @brief @p text up to the end of its first sentence: a '.', '!' or '?' followed by a
-///        space or the end, not the one in "e.g." or "i.e.".
-static QString firstSentence(const QString &text)
-{
-    static const QRegularExpression end(QStringLiteral(R"((?<!\be\.g)(?<!\bi\.e)[.!?](?=\s|$))"));
-    const QRegularExpressionMatch m = end.match(text);
-    return m.hasMatch() ? text.left(m.capturedEnd()) : text;
-}
-
-/// @brief An argument's description @p text in a few words: its first sentence, cut
-///        before the first '(', ':' or ';', such as "Rows to read." for "Rows to read
-///        (default 50, at most 500).".
-static QString fewWords(const QString &text)
-{
-    static const QRegularExpression aside(QStringLiteral(R"(\s*[(:;])"));
-    QString words = firstSentence(text);
-    const QRegularExpressionMatch m = aside.match(words);
-    if (m.hasMatch() && m.capturedStart() > 0)
-        words = words.left(m.capturedStart()) + QLatin1Char('.');
-    return words;
-}
-
-/// @brief @p value, a part of a tool's input schema, with each description in a few words.
-static QJsonValue shortenedSchema(const QJsonValue &value)
-{
-    if (value.isArray()) {
-        QJsonArray out;
-        for (const auto &v : value.toArray())
-            out.append(shortenedSchema(v));
-        return out;
-    }
-    if (!value.isObject())
-        return value;
-    QJsonObject out = value.toObject();
-    for (auto it = out.begin(); it != out.end(); ++it) {
-        if (it.key() == QLatin1StringView("description") && it.value().isString()) {
-            it.value() = fewWords(it.value().toString());
-        } else {
-            it.value() = shortenedSchema(it.value());
-        }
-    }
-    return out;
-}
-
-/// @brief @p tool as version B of the tool list publishes it (design 0039): its
-///        description cut to the first sentence, its arguments' to a few words.
-static QJsonObject shortened(QJsonObject tool)
-{
-    tool.insert(QStringLiteral("description"),
-                firstSentence(tool.value(QStringLiteral("description")).toString()));
-    tool.insert(QStringLiteral("inputSchema"),
-                shortenedSchema(tool.value(QStringLiteral("inputSchema"))));
-    return tool;
-}
-
 void ServerPrivate::publishCatalog()
 {
     auto c = std::make_shared<Catalog>();
@@ -561,7 +505,7 @@ void ServerPrivate::publishCatalog()
     c->instructions = instructions;
     for (const auto &t : std::as_const(tools)) {
         const QJsonObject tool = t.definition.toJson();
-        c->toolsList.append(shortDescriptions ? shortened(tool) : tool);
+        c->toolsList.append(tool);
         c->tools.insert(t.definition.name, t.definition);
         if (t.threadSafe)
             c->threadSafeHandlers.insert(t.definition.name, t.handler);

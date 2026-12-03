@@ -16,10 +16,10 @@ using namespace SondeTest;
 
 namespace {
 
-/// @brief The whole tool list, compact, at most this many bytes (about 7,375 tokens).
-///        Raised from 29,000 by design 0037; a test of how well the list works may
-///        bring it down again.
-constexpr qsizetype kMaxListBytes = 29500;
+/// @brief The whole tool list, compact, at most this many bytes (about 5,500 tokens).
+///        Brought down from 29,500 when the tool-list test showed that short
+///        descriptions work as well (design 0039, docs/field-tests/tool-list.md).
+constexpr qsizetype kMaxListBytes = 22000;
 /// @brief No one tool larger than this.
 constexpr qsizetype kMaxToolBytes = 1700;
 /// @brief The server's instructions, at most this many bytes (about 600 tokens): every

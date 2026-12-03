@@ -51,7 +51,7 @@ supersedes it.
 | [0036](0036-man-pages-and-completions.md) | Man pages and shell completions | Implemented | 2026-12-02 |
 | [0037](0037-reading-big-applications.md) | Reading and targeting in big applications | Implemented | 2026-12-03 |
 | [0038](0038-bridge-before-the-application.md) | A bridge started before the application | Implemented | 2026-12-03 |
-| [0039](0039-testing-the-tool-list.md) | Testing how well the tool list works | Accepted | 2026-12-03 |
+| [0039](0039-testing-the-tool-list.md) | Testing how well the tool list works | Implemented | 2026-12-03 |
 | [0040](0040-what-the-model-sees.md) | What the model sees of a tool's result | Implemented | 2026-12-03 |
 
 "Implemented" is the date of the main commit; each document's header names

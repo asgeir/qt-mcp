@@ -489,26 +489,19 @@ void installStallArm(Server &server)
     def.title = QStringLiteral("Sample the next stall closely");
     def.description = QStringLiteral(
             "Before an action expected to freeze the main thread: sample its stack often, and "
-            "from shorter stalls, during the next stall. Then act and event_wait on source "
-            "'stalls'.");
+            "from shorter stalls, during the next stall.");
     def.inputSchema = Schema::object({
             { QStringLiteral("thresholdMs"),
-              Schema::property(
-                      JsonType::Integer,
-                      QStringLiteral("From this long (default %1).").arg(kDefaultThresholdMs)) },
+              Schema::property(JsonType::Integer, QStringLiteral("From this long.")) },
             { QStringLiteral("intervalMs"),
-              Schema::property(
-                      JsonType::Integer,
-                      QStringLiteral("Between samples (default %1).").arg(kDefaultIntervalMs)) },
+              Schema::property(JsonType::Integer, QStringLiteral("Between samples.")) },
             { QStringLiteral("maxSamples"),
               Schema::property(JsonType::Integer,
                                QStringLiteral("Default %1, at most %2.")
                                        .arg(kDefaultMaxSamples)
                                        .arg(kMaxSamples)) },
             { QStringLiteral("forMs"),
-              Schema::property(
-                      JsonType::Integer,
-                      QStringLiteral("Give up after (default, at most %1).").arg(kMaxForMs)) },
+              Schema::property(JsonType::Integer, QStringLiteral("Give up after.")) },
     });
     ServerPrivate *d = ServerPrivate::get(&server);
     d->addThreadSafeTool(def, [d](const ToolCall &call) {
@@ -550,9 +543,7 @@ void installWaitUntil(Server &server)
     def.description = QStringLiteral(
             "Wait until a condition holds, instead of sleeping: a property has a value (object and "
             "property, with equals, notEquals or contains; with none of them, until it is true, "
-            "non-zero or non-empty), an object exists (exists), or none is left (gone). Objects "
-            "are looked up again each time. A timeout isn't an error: the reply says met=false and "
-            "what it saw last.");
+            "non-zero or non-empty), an object exists (exists), or none is left (gone).");
     def.inputSchema = Schema::object({
             { QStringLiteral("object"),
               Schema::property(JsonType::String,
@@ -561,13 +552,12 @@ void installWaitUntil(Server &server)
               Schema::property(JsonType::String,
                                QStringLiteral("Property name, e.g. 'enabled' or 'text'.")) },
             { QStringLiteral("equals"),
-              Schema::anyProperty(QStringLiteral("Until the property equals this plain JSON value "
-                                                 "(\"\", not \"\\\"\\\"\").")) },
+              Schema::anyProperty(
+                      QStringLiteral("Until the property equals this plain JSON value.")) },
             { QStringLiteral("notEquals"),
               Schema::anyProperty(QStringLiteral("Until the property differs from this value.")) },
             { QStringLiteral("contains"),
-              Schema::anyProperty(
-                      QStringLiteral("Until the property (text or list) contains this.")) },
+              Schema::anyProperty(QStringLiteral("Until the property.")) },
             { QStringLiteral("exists"),
               Schema::property(JsonType::String,
                                QStringLiteral("Until an object matches this spec.")) },
@@ -575,10 +565,7 @@ void installWaitUntil(Server &server)
               Schema::property(JsonType::String,
                                QStringLiteral("Until no object matches this spec.")) },
             { QStringLiteral("timeoutMs"),
-              Schema::property(JsonType::Integer,
-                               QStringLiteral("Longest wait (default %1, at most %2).")
-                                       .arg(kDefaultTimeoutMs)
-                                       .arg(kMaxTimeoutMs)) },
+              Schema::property(JsonType::Integer, QStringLiteral("Longest wait.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addAsyncTool(def, waitUntil);
@@ -594,20 +581,12 @@ void installSnapshots(Server &server)
     snap.title = QStringLiteral("Snapshot the state");
     snap.description = QStringLiteral("Record every object in the tree (or under 'root') and its "
                                       "readable properties, so state_diff can show "
-                                      "what an action changed. Hidden objects are included. "
-                                      "Snapshots are kept on the server (the %1 most "
-                                      "recent), named s1, s2, ...")
-                               .arg(kMaxSnapshots);
+                                      "what an action changed.");
     snap.inputSchema = Schema::object({
             { QStringLiteral("root"),
-              Schema::property(
-                      JsonType::String,
-                      QStringLiteral("Object spec to start from (default: the whole tree).")) },
+              Schema::property(JsonType::String, QStringLiteral("Object spec to start from.")) },
             { QStringLiteral("maxObjects"),
-              Schema::property(JsonType::Integer,
-                               QStringLiteral("Most objects to record (default %1, at most %2).")
-                                       .arg(kDefaultSnapshotObjects)
-                                       .arg(kMaxSnapshotObjects)) },
+              Schema::property(JsonType::Integer, QStringLiteral("Most objects to record.")) },
     });
     snap.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(snap, [snapshots](const QJsonObject &args) {
@@ -620,26 +599,22 @@ void installSnapshots(Server &server)
     diff.description = QStringLiteral("Show what changed between a snapshot and now (or another "
                                       "snapshot): objects created (+), destroyed (-), "
                                       "and properties whose value changed (~ object: property old "
-                                      "-> new). 'ignore' leaves out noisy properties.");
+                                      "-> new).");
     diff.inputSchema = Schema::object(
             {
                     { QStringLiteral("from"),
                       Schema::property(JsonType::String,
                                        QStringLiteral("Snapshot name, e.g. 's1'.")) },
                     { QStringLiteral("to"),
-                      Schema::property(
-                              JsonType::String,
-                              QStringLiteral("Later snapshot to compare with (default: now).")) },
+                      Schema::property(JsonType::String,
+                                       QStringLiteral("Later snapshot to compare with.")) },
                     { QStringLiteral("ignore"),
                       Schema::arrayProperty(
                               Schema::property(JsonType::String, QString()),
                               QStringLiteral("Property names to leave out, e.g. ['geometry'].")) },
                     { QStringLiteral("maxChanges"),
-                      Schema::property(
-                              JsonType::Integer,
-                              QStringLiteral("Most changes to list (default %1, at most %2).")
-                                      .arg(kDefaultChanges)
-                                      .arg(kMaxChanges)) },
+                      Schema::property(JsonType::Integer,
+                                       QStringLiteral("Most changes to list.")) },
             },
             { QStringLiteral("from") });
     diff.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

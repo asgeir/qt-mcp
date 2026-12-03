@@ -71,6 +71,13 @@ its text (see "Changed").
 
 ### Changed
 
+- **Shorter tool descriptions** (design 0039): each of Sonde's tools now has the first
+  sentence of its old description, each argument a few words, and the tool list is a
+  quarter smaller (21,785 bytes, about 5,450 tokens, from 29,357). In the tool-list test
+  this list did as well as the full one ([the report](docs/field-tests/tool-list.md)).
+  Four sentences that are rules stay: what to read before triggering an action, when to
+  save a template and whom it is trusted for, and when to use `app_status`. An
+  application's own tools are unchanged.
 - A tool with structured content sends it as its text too, as compact JSON, with what it
   says beyond the data in `$message`; text output may change in any release, and the
   fields are unchanged. `sonde TOOL` prints the message first, then the other fields as
@@ -94,6 +101,8 @@ its text (see "Changed").
 
 - tools.md: keys typed into a field with a completer can be delivered to its popup.
 - using.md: set the application's version, or Sonde reports `0.0.0`.
+- [docs/field-tests/tool-list.md](docs/field-tests/tool-list.md): the tool-list test's
+  two runs, what they found, and why Sonde's descriptions are short now.
 - tools.md: what a result looks like; the examples show the new output. extending.md:
   data and a message in an application's own tools. repro-scripts.md, for-agents.md and
   reference.md: `$message`, `--json`.
@@ -113,11 +122,11 @@ its text (see "Changed").
 
 - A notebook test no longer races its server's worker thread: it waits for `clientsChanged`
   and for the client to leave the list, instead of checking the moment the list changes.
-- The tool list's budget is 29,500 bytes, up from 29,000, for design 0037's arguments.
+- The tool list's budget is 22,000 bytes, down from 29,000 (design 0037 had raised it to
+  29,500).
 - The tool-list test (design [0039](docs/design/0039-testing-the-tool-list.md),
   `tests/tool-list/`): 13 tasks on the example applications for agents that have only
-  Sonde's tools, run by hand with `claude -p`, on today's list and on one with short
-  descriptions (`SONDE_SHORT_DESCRIPTIONS=1`). Not part of `check.py` or CI.
+  Sonde's tools, run by hand with `claude -p`. Not part of `check.py` or CI.
 
 ## 1.3.0 (2026-12-03)
 

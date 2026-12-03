@@ -94,9 +94,7 @@ int nextTimestamp(int delta = 10)
 /// @brief Schema of the settleMs argument.
 QJsonObject settleProperty()
 {
-    return Schema::property(JsonType::Integer,
-                            QStringLiteral("Settle time in ms (default %1; 0 replies at once).")
-                                    .arg(kDefaultSettleMs));
+    return Schema::property(JsonType::Integer, QStringLiteral("Settle time in ms."));
 }
 
 /// @brief Schema of the modifiers argument.
@@ -113,14 +111,9 @@ QJsonObject modifiersProperty()
 QJsonObject pointerSchema(const QJsonObject &extra)
 {
     QJsonObject props{
-        { QStringLiteral("window"),
-          Schema::property(JsonType::String,
-                           QStringLiteral("Window (default: the focused one).")) },
+        { QStringLiteral("window"), Schema::property(JsonType::String, QStringLiteral("Window.")) },
         { QStringLiteral("object"),
-          Schema::property(
-                  JsonType::String,
-                  QStringLiteral(
-                          "Object spec to target: its center, or x/y from its top-left corner.")) },
+          Schema::property(JsonType::String, QStringLiteral("Object spec to target.")) },
         { QStringLiteral("x"),
           Schema::property(JsonType::Number, QStringLiteral("X in window coordinates.")) },
         { QStringLiteral("y"),
@@ -570,38 +563,29 @@ void mouseScroll(const ToolCall &call)
 void installMouseTools(Server &server)
 {
     addTool(server, "input_click", "Click",
-            QStringLiteral(
-                    "Click (or double-click) at a window coordinate or on an object. The reply "
-                    "says "
-                    "what was under the pointer and which objects received the press, in order."),
+            QStringLiteral("Click (or double-click) at a window coordinate or on an object."),
             pointerSchema({
                     { QStringLiteral("button"),
                       Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
                                              QStringLiteral("middle"), QStringLiteral("back"),
                                              QStringLiteral("forward") },
-                                           QStringLiteral("Mouse button (default left).")) },
+                                           QStringLiteral("Mouse button.")) },
                     { QStringLiteral("count"),
                       Schema::property(
                               JsonType::Integer,
-                              QStringLiteral(
-                                      "1 click, 2 double-click, 3 triple-click (default 1).")) },
+                              QStringLiteral("1 click, 2 double-click, 3 triple-click.")) },
             }),
             mouseClick);
     addTool(server, "input_move", "Move pointer",
-            QStringLiteral(
-                    "Move the pointer (hover) to a window coordinate or an object. Buttons pressed "
-                    "earlier stay pressed."),
+            QStringLiteral("Move the pointer (hover) to a window coordinate or an object."),
             pointerSchema({ }), mouseMove);
     addTool(server, "input_drag", "Drag",
             QStringLiteral("Press at a point, move to another in steps, and release: for sliders, "
-                           "scrollbars, splitters, selections and dragging items. Both points must "
-                           "be in one "
-                           "window; native drag and drop (QDrag) can't be driven."),
+                           "scrollbars, splitters, selections and dragging items."),
             pointerSchema({
                     { QStringLiteral("toObject"),
-                      Schema::property(
-                              JsonType::String,
-                              QStringLiteral("Object spec of the drop target (its center).")) },
+                      Schema::property(JsonType::String,
+                                       QStringLiteral("Object spec of the drop target.")) },
                     { QStringLiteral("toX"),
                       Schema::property(JsonType::Number,
                                        QStringLiteral("End X in window coordinates.")) },
@@ -611,25 +595,18 @@ void installMouseTools(Server &server)
                     { QStringLiteral("button"),
                       Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
                                              QStringLiteral("middle") },
-                                           QStringLiteral("Mouse button (default left).")) },
+                                           QStringLiteral("Mouse button.")) },
                     { QStringLiteral("steps"),
-                      Schema::property(JsonType::Integer,
-                                       QStringLiteral("Intermediate moves (default 10).")) },
+                      Schema::property(JsonType::Integer, QStringLiteral("Intermediate moves.")) },
             }),
             mouseDrag);
     addTool(server, "input_scroll", "Scroll",
-            QStringLiteral("Turn the mouse wheel over a window coordinate or an object. The reply "
-                           "says which "
-                           "objects received it."),
+            QStringLiteral("Turn the mouse wheel over a window coordinate or an object."),
             pointerSchema({
                     { QStringLiteral("deltaY"),
-                      Schema::property(JsonType::Number,
-                                       QStringLiteral("Notches; positive scrolls down (default 0, "
-                                                      "at most 1000).")) },
+                      Schema::property(JsonType::Number, QStringLiteral("Notches.")) },
                     { QStringLiteral("deltaX"),
-                      Schema::property(JsonType::Number,
-                                       QStringLiteral("Notches; positive scrolls right (default 0, "
-                                                      "at most 1000).")) },
+                      Schema::property(JsonType::Number, QStringLiteral("Notches.")) },
             }),
             mouseScroll);
 }
@@ -652,12 +629,9 @@ QJsonObject Input::keyboardSchema(const QString &main, const QJsonObject &mainPr
 {
     QJsonObject props{
         { main, mainProperty },
-        { QStringLiteral("window"),
-          Schema::property(JsonType::String,
-                           QStringLiteral("Window (default: the focused one).")) },
+        { QStringLiteral("window"), Schema::property(JsonType::String, QStringLiteral("Window.")) },
         { QStringLiteral("object"),
-          Schema::property(JsonType::String,
-                           QStringLiteral("Object spec to focus first (optional).")) },
+          Schema::property(JsonType::String, QStringLiteral("Object spec to focus first.")) },
         { QStringLiteral("settleMs"), settleProperty() },
     };
     for (auto it = extra.begin(); it != extra.end(); ++it)

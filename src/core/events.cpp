@@ -274,21 +274,17 @@ QJsonObject filterProperties(const QStringList &sourceNames)
     return QJsonObject{
         { QStringLiteral("sources"),
           Schema::arrayProperty(Schema::enumProperty(sourceNames, QString()),
-                                QStringLiteral("Only these sources (default: all).")) },
+                                QStringLiteral("Only these sources.")) },
         { QStringLiteral("minLevel"),
-          Schema::enumProperty(logLevelNames(), QStringLiteral("Lowest level (default debug).")) },
+          Schema::enumProperty(logLevelNames(), QStringLiteral("Lowest level.")) },
         { QStringLiteral("contains"),
-          Schema::property(
-                  JsonType::String,
-                  QStringLiteral("Substring of the message or category (case-insensitive).")) },
+          Schema::property(JsonType::String,
+                           QStringLiteral("Substring of the message or category.")) },
         { QStringLiteral("regex"),
           Schema::property(JsonType::String,
                            QStringLiteral("Regular expression on the message or category.")) },
         { QStringLiteral("limit"),
-          Schema::property(JsonType::Integer,
-                           QStringLiteral("Maximum events to return (default %1, max %2).")
-                                   .arg(kDefaultReadLimit)
-                                   .arg(kMaxReadLimit)) },
+          Schema::property(JsonType::Integer, QStringLiteral("Maximum events to return.")) },
     };
 }
 
@@ -400,16 +396,10 @@ void ServerPrivate::eventsWait(const ToolCall &call) const
 void ServerPrivate::registerEventTools()
 {
     QStringList names;
-    QStringList described;
     for (const auto &s : std::as_const(sources)) {
-        if (!s)
-            continue;
-        names << s->name();
-        described << (s->description().isEmpty()
-                              ? s->name()
-                              : QStringLiteral("%1 (%2)").arg(s->name(), s->description()));
+        if (s)
+            names << s->name();
     }
-    const QString sourceList = described.join(QStringLiteral("; "));
     const QJsonObject filterProps = filterProperties(names);
 
     QJsonObject readProps = filterProps;
@@ -417,16 +407,13 @@ void ServerPrivate::registerEventTools()
             QStringLiteral("sinceSequence"),
             Schema::property(
                     JsonType::Integer,
-                    QStringLiteral(
-                            "Only events after this sequence number, oldest first (pass a previous "
-                            "lastSequence to tail); without it, the newest.")));
+                    QStringLiteral("Only events after this sequence number, oldest first.")));
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
     read.title = QStringLiteral("Read events");
     read.description =
             QStringLiteral("Read buffered application events (newest last), each with its "
-                           "sequence, time, level, source, category and message. Sources: %1.")
-                    .arg(sourceList);
+                           "sequence, time, level, source, category and message.");
     read.inputSchema = Schema::object(readProps);
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     // Both read only the buffer, so they answer while the server's thread is blocked.
@@ -436,20 +423,16 @@ void ServerPrivate::registerEventTools()
     QJsonObject waitProps = filterProps;
     waitProps.insert(QStringLiteral("sinceSequence"),
                      Schema::property(JsonType::Integer,
-                                      QStringLiteral("Only events after this sequence number "
-                                                     "(default: only those after the call).")));
+                                      QStringLiteral("Only events after this sequence number.")));
     waitProps.insert(QStringLiteral("timeoutMs"),
-                     Schema::property(JsonType::Integer,
-                                      QStringLiteral("Longest wait (default %1, at most %2).")
-                                              .arg(kDefaultWaitMs)
-                                              .arg(kMaxWaitMs)));
+                     Schema::property(JsonType::Integer, QStringLiteral("Longest wait.")));
     ToolDefinition wait;
     wait.name = QStringLiteral("event_wait");
     wait.title = QStringLiteral("Wait for an event");
     wait.description = QStringLiteral(
             "Wait until an event matching the filter occurs, and return the matching events: note "
             "lastSequence (from event_read or another tool's reply), act, then give it as "
-            "sinceSequence. Sources and filters as for event_read.");
+            "sinceSequence.");
     wait.inputSchema = Schema::object(waitProps);
     wait.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     addThreadSafeTool(wait, [this](const ToolCall &call) { eventsWait(call); });

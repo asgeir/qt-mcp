@@ -389,9 +389,7 @@ void installLayoutOverflow(Server &server)
     def.description = QStringLiteral(
             "Which widgets or Qt Quick items below an object stick out of it: the side, how "
             "far, why (a negative position or margin, larger than the parent) and whether "
-            "they are clipped. Lists the items that cause it, not their descendants, then "
-            "open popups that run off their window or screen. Overflow a scrolling view can "
-            "reach is left out unless scrollable is true.");
+            "they are clipped.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -399,21 +397,16 @@ void installLayoutOverflow(Server &server)
                               JsonType::String,
                               QStringLiteral("Object spec of the panel or window to check.")) },
                     { QStringLiteral("depth"),
-                      Schema::property(JsonType::Integer,
-                                       QStringLiteral("Levels to search (default %1).")
-                                               .arg(kDefaultDepth)) },
+                      Schema::property(JsonType::Integer, QStringLiteral("Levels to search.")) },
                     { QStringLiteral("maxItems"),
-                      Schema::property(JsonType::Integer,
-                                       QStringLiteral("Most items listed (default %1).")
-                                               .arg(kDefaultMaxItems)) },
+                      Schema::property(JsonType::Integer, QStringLiteral("Most items listed.")) },
                     { QStringLiteral("tolerance"),
-                      Schema::property(
-                              JsonType::Number,
-                              QStringLiteral("Ignore up to this many pixels (default 0.5).")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("Ignore up to this many pixels.")) },
                     { QStringLiteral("scrollable"),
-                      Schema::property(JsonType::Boolean,
-                                       QStringLiteral("Include overflow that scrolling can reach "
-                                                      "(default false).")) },
+                      Schema::property(
+                              JsonType::Boolean,
+                              QStringLiteral("Include overflow that scrolling can reach.")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

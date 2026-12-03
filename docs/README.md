@@ -35,6 +35,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | See an agent port a Qt Widgets window to QML, against the running application | [examples/widgets-to-qml.md](examples/widgets-to-qml.md) |
 | Turn a bug report into a script that checks itself, and find the commit that broke it | [examples/commit-that-broke.md](examples/commit-that-broke.md) |
 | See how Sonde did in a field test on a large real application (Wireshark) | [field-tests/wireshark.md](field-tests/wireshark.md) |
+| See how well agents find and use Sonde's tools, and why the list is short | [field-tests/tool-list.md](field-tests/tool-list.md) |
 | Find an example application to try or copy from            | [../examples/README.md](../examples/README.md): every example, what it shows, and how to run it |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
 | Look up a class or function                                | [api-reference.md](api-reference.md), then the [API reference](https://asgeir.github.io/sonde/api/) for the latest release, or generate it: `cmake --build build --target docs` and open `build/docs/html/index.html` |

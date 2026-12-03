@@ -25,11 +25,12 @@ Each agent runs with:
 - no built-in tools (`--tools ""`), so it can't read files or run commands;
 - no saved session (`--no-session-persistence`).
 
-Versions of the list:
-- **A:** today's list.
-- **B:** every description cut to its first sentence, and every argument's to a
-  few words: `SONDE_SHORT_DESCRIPTIONS=1` in the application's environment, which
-  the runner sets.
+Versions of the list: only **A**, the list as built. The first runs compared it
+with **B**, every description cut to its first sentence and every argument's to
+a few words; B did as well, and became Sonde's list
+([the report](../../docs/field-tests/tool-list.md)). To compare a new variant,
+give it a switch in the application's environment and add it to `VERSIONS` in
+`run.py`.
 
 ## Running it
 
@@ -43,7 +44,7 @@ python3 tests/tool-list/run.py --build build --workspace ~/tool-list/workspace -
 
 Options:
 - `--model`: `claude-haiku-5-5` by default.
-- `--versions A,B`: which versions of the list.
+- `--versions A`: which versions of the list (`VERSIONS` in `run.py`).
 - `--tasks lowest-stock,greet`: only those tasks.
 - `--timeout 600`: the most seconds one run may take.
 

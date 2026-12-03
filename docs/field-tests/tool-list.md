@@ -1,0 +1,105 @@
+# Field test: how well the tool list works
+
+Does Sonde's tool list explain itself well enough, and is it bigger than it needs to be?
+Design [0039](../design/0039-testing-the-tool-list.md) set up a test to find out: small
+tasks on Sonde's example applications, given to fresh agents that have only Sonde's
+tools. We ran it twice on 3 December 2026. In short: the first run found a bug that hid
+half of many tools' answers from the agent; with that fixed, a list a quarter smaller did
+as well as the full one, and Sonde now uses it.
+
+The transcripts are kept privately; this page has the results.
+
+## What we did
+
+- **13 tasks** on the widgets and Quick demos, `acme-orders`, `parts-bin` and the Chores
+  application (`tests/tool-list/tasks.py`): read a table, find a row and act on it, type
+  and click, read the log, run a menu command, see what changed, find what takes a click,
+  explain a size, catch a message shown briefly, name a signal, read QML state, open a
+  chart, and the Chores application's open count. Each prompt is written as a person
+  would write it, with no tool names. A script checks the answer, the application's state
+  afterwards, or both.
+- **Agents with only Sonde's tools.** Each run is a fresh `claude -p` (Claude Code
+  2.1.311) in an empty folder, with Sonde as its only MCP server and no built-in tools,
+  so it can't read the source.
+- **One model, two versions of the list.** Haiku 5.5, one run per task and version:
+  - **A:** the list as it was, 29,357 bytes;
+  - **B:** each tool's description cut to its first sentence and each argument's to a
+    few words, 21,448 bytes.
+
+  Opus and Sonnet were to run only the tasks Haiku failed (design 0039, decision 4).
+
+## Results
+
+| | First run | After design 0040 |
+|---|---|---|
+| A passed | 11 / 13 | 12 / 13 |
+| B passed | 9 / 13 | **13 / 13** |
+| Tokens, A / B | 1.87 M / 1.45 M | 1.31 M / 1.18 M |
+| Tool calls, A / B | 136 / 130 | 110 / 108 |
+
+Tokens are input (most of them the cached tool list) and output together. Every run
+used a tool that answers its task.
+
+## What the first run found
+
+**The agent saw only part of many tools' answers.** A Sonde tool's result has text and,
+for 18 tools, structured content. Claude Code gives the model the structured content
+when there is one, and drops the text. Those tools put their answer in the text and only
+a summary in the structured content. So:
+- `event_read` showed the agent how many events there were, never what they said. The
+  task "what did the warning say?" took 7 to 11 calls, and one agent gave up.
+- `model_locate`'s hint ("click it with `input_click` in this window at...") was lost;
+  one agent clicked in the table's own coordinates and restocked the wrong part.
+- The notes that say an object spec matched several objects never reached the agent.
+
+Design [0040](../design/0040-what-the-model-sees.md) fixed it: the structured content is
+now the one source, Sonde writes the text from it, and what a tool says beyond its data
+is the `$message` field. After it, the warning task took one call.
+
+**The checks had a fault of their own.** The chart task's check looked for the stock
+chart's title; both agents had opened a working chart with a title of their own.
+
+## After the fix
+
+- **B passed everything A did,** with 10% fewer tokens and a few fewer calls. By the rule
+  fixed before the run, B is adopted (below).
+- **The one failure (`lowest-stock`, A)** was a misread table: the agent answered the part
+  with 3 pieces, not the one with 2. The parts-bin model repeats every role of a row in
+  each of its cells, so the table is five times longer than it looks; `model_read` now
+  says so and suggests `roles`, but this agent read all of it anyway. B read the same table
+  and got it right, so with one run each this says more about Haiku than about the list.
+- **Clicking a check box by object can miss it.** `input_click` with only an object clicks
+  its centre, which on the widgets demo's check box is past the end of its label, where
+  Qt ignores the click. Both `greet` agents noticed and clicked again near the box, but
+  had already greeted once without shouting.
+- **Small slips the errors put right:** agents passed `window` to `model_read`, and
+  guessed role names (`done`, `CheckStateRole`); the error listed the arguments or roles,
+  and the next call worked. Once, Claude Code refused `window_screenshot` as "no such
+  tool" in a run where it was listed.
+- **14 tools were never called,** among them `input_drag`, `layout_overflow`,
+  `qml_binding` and `window_resize`. No task needed them, so this says nothing against
+  them; it is not a reason for a smaller "core" list (version C in design 0039).
+
+## What changed in Sonde
+
+- **Design 0040:** results as above.
+- **Version B is Sonde's list.** Sonde's own tool descriptions are now B's text, written in
+  the source, plus four sentences B had cut that are rules rather than detail:
+  `action_list`'s "read the text before triggering anything that deletes, quits or
+  overwrites", `ui_template_save`'s "trusted in this checkout only" and "save when the
+  user asks for something reusable", and when to use `app_status`. An application's own
+  tools are not shortened. The list's budget came down from 29,500 bytes to 22,000.
+- **Still open:** clicking a check box by object.
+
+## Limits
+
+- One model, one run per task and version: only clear patterns can be read from it, and
+  a single pass or fail can be chance.
+- The tasks need only some of the tools.
+- Claude Code is the only client tried. What it shows the model from a result is what
+  made design 0040 necessary; other clients may differ.
+
+## Running it again
+
+`tests/tool-list/README.md` says how. It needs a signed-in Claude Code, and the two runs
+here cost about 3.3 M and 2.5 M tokens, nine tenths of them the cached tool list.

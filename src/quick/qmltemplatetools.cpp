@@ -306,9 +306,8 @@ void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &en
     const auto nameProperty = Schema::property(
             JsonType::String,
             QStringLiteral("Template name, or with component a component's type name."));
-    const auto componentProperty = Schema::property(
-            JsonType::Boolean,
-            QStringLiteral("A component (in components/), not a template (default false)."));
+    const auto componentProperty =
+            Schema::property(JsonType::Boolean, QStringLiteral("A component."));
     const auto libraryProperty =
             Schema::property(JsonType::String, QStringLiteral("'project' or 'user'."));
 
@@ -317,8 +316,7 @@ void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &en
     list.title = QStringLiteral("List saved QML windows");
     list.description = QStringLiteral(
             "The saved QML windows (templates) and components: the project's, the user's, and "
-            "compiled-in ones such as Sonde's instruments. Each with its description, objects, "
-            "settings and trust. With name, its source.");
+            "compiled-in ones such as Sonde's instruments.");
     list.inputSchema = Schema::object({ { QStringLiteral("name"), nameProperty },
                                         { QStringLiteral("component"), componentProperty },
                                         { QStringLiteral("library"), libraryProperty } });
@@ -329,22 +327,18 @@ void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &en
     save.title = QStringLiteral("Save a QML window");
     save.description = QStringLiteral(
             "Save a QML window as a template, to open with ui_open {\"template\": name}, or a "
-            "component for the templates of the same library. A template starts with comment "
-            "lines: '// sonde-template', '// description: <one line>', then optionally '// "
-            "object: <name> = <object spec>' (name? if it may be missing) and '// "
-            "written-for: <application>'. It is compiled first, and not saved if it has "
-            "errors. What you save is trusted in this checkout only. Save when the user asks "
-            "for something reusable.");
-    save.inputSchema = Schema::object(
-            { { QStringLiteral("name"), nameProperty },
-              { QStringLiteral("qml"),
-                Schema::property(JsonType::String, QStringLiteral("The QML (at most 256 KiB).")) },
-              { QStringLiteral("library"), libraryProperty },
-              { QStringLiteral("component"), componentProperty },
-              { QStringLiteral("replace"),
-                Schema::property(JsonType::Boolean,
-                                 QStringLiteral("Overwrite an existing file (default false).")) } },
-            { QStringLiteral("name"), QStringLiteral("qml") });
+            "component for the templates of the same library. What you save is trusted in this "
+            "checkout only. Save when the user asks for something reusable.");
+    save.inputSchema =
+            Schema::object({ { QStringLiteral("name"), nameProperty },
+                             { QStringLiteral("qml"),
+                               Schema::property(JsonType::String, QStringLiteral("The QML.")) },
+                             { QStringLiteral("library"), libraryProperty },
+                             { QStringLiteral("component"), componentProperty },
+                             { QStringLiteral("replace"),
+                               Schema::property(JsonType::Boolean,
+                                                QStringLiteral("Overwrite an existing file.")) } },
+                           { QStringLiteral("name"), QStringLiteral("qml") });
     server.addTool(save, [engine](const QJsonObject &args) { return saveTemplate(engine, args); });
 
     ToolDefinition remove;

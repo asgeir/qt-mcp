@@ -417,9 +417,6 @@ public:
 
     // --- threads (docs/design/0015-threaded-transport.md)
     ServerThreading threading = ServerThreading::ServerThread; ///< Chosen by the constructor.
-    /// @brief SONDE_SHORT_DESCRIPTIONS: publish each description cut to its first sentence,
-    ///        version B of the tool-list test (design 0039).
-    bool shortDescriptions = false;
     std::unique_ptr<QThread> ioThread; ///< The worker, in WorkerThread mode once started.
     QObject *ioContext = nullptr; ///< Lives on the worker: the target of ioLink, parent of timers.
     /// @brief To the thread that owns the transports and sessions: the worker in

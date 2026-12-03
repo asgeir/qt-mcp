@@ -177,19 +177,13 @@ void installQmlBindingTool(Server &server)
     def.title = QStringLiteral("QML bindings");
     def.description = QStringLiteral(
             "Which properties of an object are bound now (set by a binding such as 'enabled: "
-            "form.valid') and which aren't: to find a binding an assignment broke. Covers "
-            "properties declared in QML, C++ properties and BINDABLE ones, and says where the "
-            "object is declared (file, line, column), but not a binding's expression. Broken "
-            "bindings are also reported as they happen: event_read with "
-            "contains='qt.qml.binding.removal'.");
+            "form.valid') and which aren't: to find a binding an assignment broke.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("property"),
-                      Schema::property(
-                              JsonType::String,
-                              QStringLiteral("One property (default: list the bound ones).")) },
+                      Schema::property(JsonType::String, QStringLiteral("One property.")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
