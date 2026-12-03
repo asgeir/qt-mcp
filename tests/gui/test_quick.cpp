@@ -8,7 +8,9 @@
 #include <sonde/objecttree.h>
 
 #include <QtCore/QJsonArray>
+#include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTemporaryDir>
 
@@ -229,6 +231,78 @@ TEST_F(GuiTest, QmlEvalAndSourceLines)
                                      { QStringLiteral("methods"), false } });
     EXPECT_TRUE(inspected.contains(QStringLiteral("qml: qrc:/test/EvalTest.qml, id: inner")))
             << inspected.toStdString();
+}
+
+TEST_F(GuiTest, QmlEvalSeesTheImportsOfATypesOwnFile)
+{
+    // qmlContext() of a type's root is the context of the file that declares it: its own
+    // file's ids and imports (a singleton, a relative directory) are in a context of their own.
+    static QObject settings;
+    settings.setObjectName(QStringLiteral("evalSettings"));
+    static const int registered =
+            qmlRegisterSingletonInstance("Sonde.Test.Eval", 1, 0, "EvalSettings", &settings);
+    Q_UNUSED(registered)
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    // Canonical: Qt refuses a file whose path differs from it ("File name case mismatch").
+    const QDir base(QFileInfo(dir.path()).canonicalFilePath());
+    ASSERT_TRUE(base.mkpath(QStringLiteral("components")));
+    ASSERT_TRUE(base.mkpath(QStringLiteral("shared")));
+    const auto write = [&base](const QString &fileName, const QByteArray &text) {
+        QFile f(base.filePath(fileName));
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(text);
+    };
+    write(QStringLiteral("shared/Tag.qml"), "import QtQml\nQtObject { }\n");
+    write(QStringLiteral("components/Panel.qml"),
+          "import QtQuick\nimport Sonde.Test.Eval\nimport \"../shared\"\n"
+          "Item { id: panelRoot; property int speed: 3\n"
+          "  Repeater { model: 1; Item { objectName: 'evalDelegate' } } }\n");
+    write(QStringLiteral("components/Leaf.qml"),
+          "import QtQuick\nimport Sonde.Test.Eval\nItem { }\n");
+    write(QStringLiteral("Outer.qml"),
+          "import QtQuick\nimport \"components\"\n"
+          "Item { id: outerRoot\n"
+          "  Panel { id: thePanel; objectName: 'evalPanel' }\n"
+          "  Leaf { objectName: 'evalLeaf' } }\n");
+    QQmlComponent component(&engine,
+                            QUrl::fromLocalFile(base.filePath(QStringLiteral("Outer.qml"))));
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    qobject_cast<QQuickItem *>(root.get())->setParentItem(quick->contentItem());
+    const auto eval = [this](const QString &object, const QString &expression) {
+        return call(QStringLiteral("qml_eval"),
+                    { { QStringLiteral("object"), object },
+                      { QStringLiteral("expression"), expression } });
+    };
+    const auto value = [&eval](const QString &object, const QString &expression) {
+        const QJsonObject r = eval(object, expression);
+        EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool())
+                << expression.toStdString() << ": " << resultText(r).toStdString();
+        return r.value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("value"));
+    };
+
+    const QString panel = QStringLiteral("evalPanel");
+    EXPECT_EQ(value(panel, QStringLiteral("EvalSettings.objectName")),
+              QJsonValue(QStringLiteral("evalSettings"))); // imported by Panel.qml only
+    EXPECT_EQ(value(panel, QStringLiteral("Tag !== undefined")),
+              QJsonValue(true)); // a relative import of Panel.qml
+    EXPECT_EQ(value(panel, QStringLiteral("panelRoot.speed + speed")), QJsonValue(6));
+    EXPECT_EQ(value(panel, QStringLiteral("thePanel.speed")), QJsonValue(3)); // Outer.qml's id
+    EXPECT_EQ(value(panel, QStringLiteral("outerRoot.children.length")), QJsonValue(2));
+    // Inside the file, its imports were in scope already, and still are.
+    EXPECT_EQ(value(QStringLiteral("evalDelegate"), QStringLiteral("EvalSettings.objectName")),
+              QJsonValue(QStringLiteral("evalSettings")));
+
+    // A root with nothing declared in its file: Qt offers no way to its file's context.
+    const QJsonObject leaf = eval(QStringLiteral("evalLeaf"), QStringLiteral("EvalSettings"));
+    EXPECT_TRUE(leaf.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(leaf).contains(QStringLiteral("EvalSettings is not defined")))
+            << resultText(leaf).toStdString();
+    EXPECT_TRUE(resultText(leaf).contains(QStringLiteral("ui_open")))
+            << resultText(leaf).toStdString();
 }
 
 /// @brief A Flickable filling the Quick window, over a MouseArea that counts clicks.

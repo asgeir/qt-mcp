@@ -9,6 +9,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QSet>
 #include <QtQml/QJSValue>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
@@ -89,6 +90,67 @@ QJsonValue resultJson(const QVariant &v)
     return variantToJson(v);
 }
 
+/// @brief How many objects ownFileContext() looks through.
+constexpr int kMaxContextSearch = 500;
+
+/// @brief The context of @p o's own file, when @p o is the root of a type written in QML and
+///        declared in another file; else nullptr.
+///
+/// qmlContext() gives the context of the file that declares the object, as a binding there
+/// sees it: the ids and imports of that file. The type's own file has a context of its own,
+/// with its ids and imports, whose context object is the root and whose parent is the
+/// declaring file's. Qt has no public way from the root to it, but everything declared in
+/// the file has it in its chain of contexts.
+QQmlContext *ownFileContext(QObject *o)
+{
+    const QQmlContext *outer = qmlContext(o);
+    if (!outer || outer->contextObject() == o)
+        return nullptr; // the root of a component made from C++: its context is its file's
+    QObjectList queue = o->children() + children(o);
+    QSet<QObject *> seen{ o };
+    for (qsizetype i = 0; i < queue.size() && seen.size() < kMaxContextSearch; ++i) {
+        QObject *c = queue.at(i);
+        if (seen.contains(c))
+            continue;
+        seen.insert(c);
+        for (QQmlContext *x = qmlContext(c); x && x != outer; x = x->parentContext()) {
+            if (x->contextObject() == o)
+                return x;
+        }
+        queue += c->children() + children(c);
+    }
+    return nullptr;
+}
+
+/// @brief What evaluating an expression gave.
+struct Evaluation
+{
+    QVariant value; ///< Its value.
+    bool undefined = false; ///< Whether the value is undefined.
+    bool interrupted = false; ///< Whether the watchdog stopped it.
+    QString error; ///< The error, if it threw.
+    bool referenceError = false; ///< Whether it threw for a name that isn't in scope.
+};
+
+/// @brief Evaluates @p source in @p context with @p scope, stopping it after @p timeout ms.
+Evaluation evaluate(QQmlEngine *engine, QQmlContext *context, QObject *scope, const QString &source,
+                    int timeout)
+{
+    Evaluation e;
+    QQmlExpression expression(context, scope, source);
+    {
+        Watchdog watchdog(engine, timeout);
+        e.value = expression.evaluate(&e.undefined);
+        e.interrupted = watchdog.fired();
+    }
+    if (expression.hasError()) {
+        e.error = expression.error().toString();
+        e.referenceError =
+                expression.error().description().contains(QLatin1String("ReferenceError"));
+    }
+    return e;
+}
+
 /// @brief The qml_eval tool.
 ToolResult qmlEval(const QJsonObject &args)
 {
@@ -109,18 +171,16 @@ ToolResult qmlEval(const QJsonObject &args)
     const int timeout = qBound(1, args.value(QStringLiteral("timeoutMs")).toInt(kDefaultTimeoutMs),
                                kMaxTimeoutMs);
 
-    QQmlExpression expression(context, o, source);
-    bool undefined = false;
     QElapsedTimer elapsed;
     elapsed.start();
-    QVariant value;
-    bool interrupted = false;
-    {
-        Watchdog watchdog(engine, timeout);
-        value = expression.evaluate(&undefined);
-        interrupted = watchdog.fired();
+    Evaluation e = evaluate(engine, context, o, source, timeout);
+    // A name the declaring file doesn't have may be one the object's own file has: an id or
+    // an import of the type's file, as a binding written there would see.
+    if (!e.interrupted && e.referenceError) {
+        if (QQmlContext *own = ownFileContext(o))
+            e = evaluate(engine, own, o, source, timeout);
     }
-    if (interrupted) {
+    if (e.interrupted) {
         return ToolResult::error(
                 QStringLiteral(
                         "Interrupted after %1 ms (the limit is timeoutMs=%2): the expression "
@@ -128,11 +188,20 @@ ToolResult qmlEval(const QJsonObject &args)
                         .arg(elapsed.elapsed())
                         .arg(timeout));
     }
-    if (expression.hasError())
-        return ToolResult::error(QStringLiteral("Error: ") + expression.error().toString());
-    const QJsonValue json = undefined ? QJsonValue(QStringLiteral("undefined")) : resultJson(value);
+    if (e.referenceError) {
+        return ToolResult::error(
+                QStringLiteral("Error: %1. In scope: the object's properties, and the ids and "
+                               "imports of the file that declares it (object_inspect's "
+                               "'qml:') and of its own type's file. An application object "
+                               "imported elsewhere can be given to ui_open in 'objects'")
+                        .arg(e.error));
+    }
+    if (!e.error.isEmpty())
+        return ToolResult::error(QStringLiteral("Error: ") + e.error);
+    const QJsonValue json =
+            e.undefined ? QJsonValue(QStringLiteral("undefined")) : resultJson(e.value);
     return ToolResult::structured(
-            { { QStringLiteral("value"), json }, { QStringLiteral("undefined"), undefined } });
+            { { QStringLiteral("value"), json }, { QStringLiteral("undefined"), e.undefined } });
 }
 
 } // namespace
@@ -145,7 +214,8 @@ void installQmlEvalTool(Server &server)
     def.description = QStringLiteral(
             "Evaluate JavaScript in the QML context of an object declared in QML, as a "
             "binding on it would: its properties, its file's ids, context properties and "
-            "imports are in scope, e.g. 'listView.count' or 'model.get(0).name'.");
+            "imports are in scope (for a type's root, its own file's too), e.g. "
+            "'listView.count' or 'model.get(0).name'.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
