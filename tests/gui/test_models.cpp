@@ -464,8 +464,8 @@ TEST_F(GuiTest, QuickViewsWithCppModels)
                 .value(QStringLiteral("rows"))
                 .toArray();
     };
-    const auto cell = [](const QJsonArray &rows, int row, int column) {
-        return rows.at(row)
+    const auto cell = [](const QJsonArray &read, int row, int column) {
+        return read.at(row)
                 .toObject()
                 .value(QStringLiteral("cells"))
                 .toArray()
