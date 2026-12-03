@@ -122,8 +122,21 @@ In "Implement design 0041: the order of the tool list" (2026-12-03).
   for clients that keep the server's order. What does reach a Claude Code
   agent in Sonde's order is the server's instructions, each description and
   each result (`$message` first, design 0040). The maintainer's idea of
-  comparing the list against Sonde's part reversed was dropped for this
-  reason: both orders reach the agent alike.
+  comparing the list against Sonde's part reversed couldn't be run on the
+  list as it is: both orders reach the agent alike.
+- **The order, tested anyway** (2026-12-03), to have the datapoint. A build
+  that was never merged gave Sonde's tools prefixes, `t01_` to `t38_`, which
+  Claude Code's sorting keeps: arm P in this design's order, arm R
+  reversed, every tool name in the instructions, descriptions and results
+  rewritten to match. 13 tasks per arm, Haiku 5.5, one run each. Both passed
+  12 of 13, failing the same task the same way. Leaving out one run in which
+  the agent wrote its own chart window (28 calls, as one did in the first
+  run, alphabetically), the arms used the same tokens and calls to within
+  1%: 1.13 M and 105 calls against 1.12 M and 104. The one difference was
+  the first move: with `window_list` first, 10 of 13 runs started with it;
+  with it last, 6 did, and the rest started with `object_tree`. So the order
+  nudges where an agent starts and changed nothing it achieved here; the
+  prefixes aren't worth breaking the names for.
 - **extending.md** tells application authors their tools come first, and to
   add the most useful one first.
 

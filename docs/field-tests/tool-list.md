@@ -80,6 +80,19 @@ chart's title; both agents had opened a working chart with a title of their own.
   `qml_binding` and `window_resize`. No task needed them, so this says nothing against
   them; it is not a reason for a smaller "core" list (version C in design 0039).
 
+## Does the order of the list matter?
+
+Claude Code sorts a server's tools by name before the model sees them, so
+Sonde's order (design [0041](../design/0041-the-order-of-the-tool-list.md))
+doesn't reach it. To test the order anyway, a build that was never merged
+prefixed Sonde's tools `t01_` to `t38_`, in 0041's order (P) or reversed (R),
+with every tool name in the text rewritten to match. Both arms passed 12 of
+13 tasks, failing the same one the same way, and, leaving out one run in
+which the agent wrote its own chart window, used the same tokens and calls to
+within 1%. The order changed only the first call: `window_list` in 10 of 13
+runs when it came first, 6 when it came last. The order nudges where an agent
+starts; on these tasks it changed nothing it achieved.
+
 ## What changed in Sonde
 
 - **Design 0040:** results as above.
