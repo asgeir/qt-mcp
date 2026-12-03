@@ -131,13 +131,17 @@ TEST_F(StateTest, RecordJoinsALatitudeAndLongitudeIntoMetres)
         target->setProperty("where", QVariant::fromValue(where));
     });
     mover->start(20);
+    // One join of two paths, built with append(): QJsonArray{ QJsonArray{...} } is a copy of
+    // the inner array on some compilers (a single braced element of the same type), not a
+    // list holding it.
+    QJsonArray join;
+    join.append(
+            QJsonArray{ QStringLiteral("t.where.latitude"), QStringLiteral("t.where.longitude") });
     const QJsonObject reply =
             call(QStringLiteral("state_record"),
                  { { QStringLiteral("objects"),
                      QJsonObject{ { QStringLiteral("t"), QStringLiteral("stateTarget") } } },
-                   { QStringLiteral("join"),
-                     QJsonArray{ QJsonArray{ QStringLiteral("t.where.latitude"),
-                                             QStringLiteral("t.where.longitude") } } },
+                   { QStringLiteral("join"), join },
                    { QStringLiteral("durationMs"), 700 } });
     mover->stop();
     ASSERT_FALSE(reply.value(QStringLiteral("isError")).toBool()) << replyOf(reply);
