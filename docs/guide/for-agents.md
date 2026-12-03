@@ -39,7 +39,14 @@ endif()
 
 Turn it on in the debug configuration the developer uses (a CMake preset,
 or `-DMYAPP_ENABLE_MCP=ON`). Don't put the debug tools in a release build:
-they let a client drive the application. An MCP interface for users is a
+they let a client drive the application. A guard makes that a build error
+rather than a rule to remember:
+
+```cmake
+if(MYAPP_ENABLE_MCP AND CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel|RelWithDebInfo)$")
+    message(FATAL_ERROR "MYAPP_ENABLE_MCP is for debug builds only")
+endif()
+``` An MCP interface for users is a
 different job ([release.md](release.md)).
 
 ## 2. Start the server in `main()`
@@ -116,6 +123,30 @@ A client that takes a URL can use the `http` endpoint `sonde restart`
 printed instead. Other set-ups: [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects);
 an application in a container: [containers.md](containers.md).
 
+### Calling the tools in this session
+
+A client reads `.mcp.json` when it starts, so the tools appear in your next
+session, not this one. Until then, call them through `sonde`. First run
+
+```bash
+build/sonde describe
+```
+
+It prints what the server tells every client when it connects (how to name
+objects, how to wait for the application, how to check a result), then
+every tool with its arguments. A call takes its arguments as one JSON
+object:
+
+```bash
+build/sonde input_text '{"object": "#nameEdit", "text": "Ada"}'
+build/sonde input_click '{"object": "#saveButton"}'
+build/sonde event_wait '{"contains": "Saved", "sinceSequence": 0, "timeoutMs": 2000}'
+```
+
+An argument the tool doesn't have is refused, with the list of the ones it
+has. Name the object you mean: `input_text` without `object` types into
+whatever has focus.
+
 ## 5. Tell the next agent how to use it
 
 Paste [templates/agent-instructions.md](../../templates/agent-instructions.md)
@@ -129,7 +160,8 @@ client when it connects.
 
 - `build/sonde restart` prints `ready:`.
 - `build/sonde app_info` names the application.
-- `build/sonde window_screenshot` saves `sonde-1.png`; open it.
+- `build/sonde window_screenshot` saves `sonde-1.png` in the working
+  directory; open it. Add `sonde-*.png` to the project's `.gitignore`.
 - The release build still builds, without Sonde in it.
 
 ## Where to read more

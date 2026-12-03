@@ -152,7 +152,8 @@ void addToolCommands(QList<CommandDoc> &list)
     add({ QStringLiteral("describe"),
           tools,
           { { QStringLiteral("describe [TOOL ...]"),
-              QStringLiteral("each tool's description and arguments") } },
+              QStringLiteral("what the server tells every client, then each tool's description and "
+                             "arguments") } },
           describe,
           Completion::Tool,
           { },

@@ -24,8 +24,9 @@ application before saying they work.
 - **Only if those tools aren't connected,** use
   `build/sonde <tool> '<json>'`. It finds
   this checkout's copy by itself (`sonde endpoint` shows where). Run
-  `sonde describe` first to read every tool's description and
-  arguments. Screenshots are saved as PNG files you can open.
+  `build/sonde describe` first: it gives what the server tells every client
+  (object specs, waiting, checking results) and every tool's arguments.
+  Screenshots are saved as PNG files you can open.
 - **Its output:** `build/sonde log -n 100`.
   `event_read` and `event_wait` give you the same Qt log, filterable.
 - **Stop it** when you are done: `sonde stop`.

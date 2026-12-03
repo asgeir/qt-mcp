@@ -24,6 +24,10 @@ documents in [docs/design/](docs/design/README.md) say why.
   checks a plain `.js` script.
 - **`event_wait`'s result has `met`,** the same as `matched`, as
   `state_wait`'s has.
+- **[docs/guide/for-agents.md](docs/guide/for-agents.md)**, one page for a
+  coding agent asked to add Sonde to an application, linked from the
+  README; **[AGENTS.md](AGENTS.md)** for agents working on Sonde; and an
+  `llms.txt` on the website.
 - **The example [repro-scripts](examples/repro-scripts/)** and the
   walkthrough [The commit that broke Place
   order](docs/examples/commit-that-broke.md): a repro script for
@@ -32,6 +36,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **`sonde describe` starts with what the server tells every client** when
+  it connects: how to name objects, wait, and check a result. An agent
+  calling tools through `sonde`, before its client has loaded the MCP
+  connection, read only the tools' descriptions before, and guessed the
+  rest. A usability test with a fresh agent showed it.
 - **The instructions a client gets on connecting are shorter** (2,356 bytes,
   from 2,782), leaving out what the tool descriptions and replies already
   say, and they point to the instruments that come with Sonde before an
@@ -39,6 +48,22 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **`sonde TOOL` exits with 4 when a result says a condition was not met**
   (`state_wait` or `event_wait` that timed out). It exited 0 before, printing
   "Timed out"; a shell script can now check with them.
+
+### Documentation
+
+- **The guides moved from `notes/` to [docs/](docs/README.md).** The
+  website's old `notes/…` pages redirect to the new ones.
+- **`using.md` is now getting started only**, with the rest in pages of its
+  own: [the tools](docs/guide/tools.md),
+  [QML windows and instruments](docs/guide/qml-windows.md),
+  [repro scripts](docs/guide/repro-scripts.md),
+  [extending Sonde](docs/guide/extending.md) and the
+  [reference](docs/guide/reference.md). The README is shorter, and ends with
+  where to read on.
+- **Every guide and walkthrough was read through** for order, clarity and
+  stale facts, and [The button that stopped
+  working](docs/examples/invisible-overlay.md) was recorded again with
+  today's tools.
 
 ## 1.1.0 (2026-12-02)
 

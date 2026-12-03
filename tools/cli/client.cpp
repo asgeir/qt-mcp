@@ -151,6 +151,18 @@ void describeTools(Client &client, const QStringList &names)
              1);
     }
     QStringList out;
+    // Every tool: first what the server tells each client when it connects, which the tools'
+    // descriptions take as read (object specs, waiting, checking results).
+    if (names.isEmpty()) {
+        QFile kept(client.sessionFile() + QStringLiteral(".instructions"));
+        const QString instructions = kept.open(QIODevice::ReadOnly | QIODevice::Text)
+                ? QString::fromUtf8(kept.readAll()).trimmed()
+                : QString();
+        if (!instructions.isEmpty()) {
+            out.append(QStringLiteral("What the server tells every client when it connects:\n\n")
+                       + instructions);
+        }
+    }
     for (const auto &t : tools) {
         const QJsonObject tool = t.toObject();
         if (names.isEmpty() || names.contains(tool.value(QStringLiteral("name")).toString()))
@@ -270,6 +282,19 @@ QByteArray Client::newSession()
                QFile::ReadOwner | QFile::WriteOwner)) {
         f.write(init.session);
     }
+    // The server's instructions come only with initialize: kept for `sonde describe`, so an
+    // agent calling tools through `sonde` reads what one connected over MCP gets (design 0035).
+    QFile kept(sessionFile() + QStringLiteral(".instructions"));
+    if (kept.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text,
+                  QFile::ReadOwner | QFile::WriteOwner)) {
+        kept.write(init.body.value_or(QJsonValue())
+                           .toObject()
+                           .value(QStringLiteral("result"))
+                           .toObject()
+                           .value(QStringLiteral("instructions"))
+                           .toString()
+                           .toUtf8());
+    }
     return init.session;
 }
 
@@ -328,6 +353,7 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
         if (rest != QStringList{ QStringLiteral("--reset") })
             fail(QStringLiteral("usage: sonde session --reset"));
         QFile::remove(client.sessionFile());
+        QFile::remove(client.sessionFile() + QStringLiteral(".instructions"));
         return;
     }
     if (command == QLatin1StringView("tools")) {
@@ -338,8 +364,9 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
                     tool.value(QStringLiteral("name")).toString().leftJustified(22),
                     firstSentence(tool.value(QStringLiteral("description")).toString())));
         }
-        print(QStringLiteral("\n`sonde describe <tool>` gives a tool's full description and "
-                             "arguments."));
+        print(QStringLiteral("\n`sonde describe` gives what the server tells every client, then "
+                             "each tool's description and arguments; `sonde describe <tool>` "
+                             "one tool's."));
         return;
     }
     if (command == QLatin1StringView("describe")) {

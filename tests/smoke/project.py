@@ -170,9 +170,11 @@ def check_tool_commands(work, env, local, port):
                  out=lambda t: re.search(r"^window_resize +Resize a top-level window", t, re.M)
                  and re.search(r"^app_info +Application name/version", t, re.M)
                  and all(re.match(r"[a-z_]+ +\S", line) for line in t.split("\n\n")[0].splitlines())
-                 and t.endswith("\n\n`sonde describe <tool>` gives a tool's full description and arguments.\n"))
+                 and t.endswith("\n\n`sonde describe` gives what the server tells every client, then each tool's "
+                                "description and arguments; `sonde describe <tool>` one tool's.\n"))
     expect_sonde(work, env, "describe", what="describe, every tool",
-                 out=lambda t: t.startswith("action_list: List actions\n  ") and "Arguments:" in t
+                 out=lambda t: t.startswith("What the server tells every client when it connects:\n\nUse object_tree")
+                 and "\n\naction_list: List actions\n  " in t and "Arguments:" in t
                  and "\nwindow_resize: " in t)
     expect_sonde(work, env, "describe", "window_resize", "layout_explain", what="describe, two tools in order",
                  out=lambda t: t.startswith("layout_explain: Layout of an object\n")
