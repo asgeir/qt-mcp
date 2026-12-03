@@ -376,7 +376,7 @@ interface StateRecordArgs {
     /** Paths, e.g. 'item.x'. */
     series?: string[];
 }
-/** Watch property paths for a while and report how they changed, with hitches (a change much later than usual) and jumps (a step much larger than usual) first: for stutter, animations and values that should change smoothly. */
+/** Watch property paths for a while: how they changed, hitches (late changes) and jumps (big steps) first. For stutter and animations. */
 declare function state_record(args: StateRecordArgs): SondeResult;
 
 interface LayoutExplainArgs {
@@ -450,7 +450,7 @@ declare function app_info(args?: AppInfoArgs): SondeResult;
 
 interface AppStatusArgs {
 }
-/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
+/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended; and how busy the global thread pool is. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
 declare function app_status(args?: AppStatusArgs): SondeResult;
 
 interface AppStallArmArgs {

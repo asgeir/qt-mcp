@@ -9,6 +9,7 @@
 #include "threadcheck_p.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QThreadPool>
 #include <QtCore/QUuid>
 
 #include <algorithm>
@@ -64,6 +65,10 @@ void ServerPrivate::ensureIoThread()
     heartbeat->setTimerType(Qt::PreciseTimer);
     QObject::connect(heartbeat, &QTimer::timeout, q, [this] { lastGuiTickMs = nowMs(); });
     heartbeat->start(kHeartbeatMs);
+    // app_status reads the global thread pool from the worker; the first call
+    // creates the pool as a child of the application, so make it here, on the
+    // application's thread.
+    QThreadPool::globalInstance();
     ioThread->start();
 }
 
@@ -106,6 +111,17 @@ ToolResult ServerPrivate::appStatus() const
                         .arg(waiting)
                         .arg(static_cast<double>(oldest) / 1000.0, 0, 'f', 1);
     }
+    // Background work on the global thread pool (QtConcurrent::run, say): design 0042.
+    // QThreadPool's counts are read under its lock, so any thread may read them.
+    const QThreadPool *pool = QThreadPool::globalInstance();
+    const int poolActive = pool ? pool->activeThreadCount() : 0;
+    const int poolMax = pool ? pool->maxThreadCount() : 0;
+    if (poolActive > 0) {
+        text += QStringLiteral(" Background work: %1 of the global thread pool's %2 thread(s) "
+                               "are busy.")
+                        .arg(poolActive)
+                        .arg(poolMax);
+    }
     // The last blocks that ended, if a stalls source is installed (the buffer is thread-safe).
     EventFilter stallFilter;
     stallFilter.sources << QStringLiteral("stalls");
@@ -123,7 +139,10 @@ ToolResult ServerPrivate::appStatus() const
                         { QStringLiteral("sessions"), static_cast<int>(sessions.size()) },
                         { QStringLiteral("guiResponseTimeoutMs"),
                           static_cast<qint64>(limits.guiResponseTimeout.count()) },
-                        { QStringLiteral("recentStalls"), recentStalls } };
+                        { QStringLiteral("recentStalls"), recentStalls },
+                        { QStringLiteral("threadPool"),
+                          QJsonObject{ { QStringLiteral("active"), poolActive },
+                                       { QStringLiteral("max"), poolMax } } } };
     describeStackSampling(text, fields);
     return ToolResult::structured(fields).setMessage(text);
 }

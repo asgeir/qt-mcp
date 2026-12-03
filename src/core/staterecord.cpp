@@ -362,9 +362,8 @@ void installStateRecord(Server &server)
     def.name = QStringLiteral("state_record");
     def.title = QStringLiteral("Record changes over time");
     def.description = QStringLiteral(
-            "Watch property paths for a while and report how they changed, with hitches (a "
-            "change much later than usual) and jumps (a step much larger than usual) first: for "
-            "stutter, animations and values that should change smoothly.");
+            "Watch property paths for a while: how they changed, hitches (late changes) and "
+            "jumps (big steps) first. For stutter and animations.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("objects"),

@@ -7,6 +7,7 @@
 #include <sonde/logeventsource.h>
 #include <sonde/objecttree.h>
 
+#include "jsvalues_p.h"
 #include "qmldebugclient_p.h"
 #include "quickintegration_p.h"
 #include "qmltemplates_p.h"
@@ -19,6 +20,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QSet>
+#include <QtQml/QJSValue>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
@@ -569,6 +571,21 @@ std::optional<QRectF> quickText(QObject *object)
     return item->mapRectToScene(r);
 }
 
+/// @brief What a QJSValue in @p v holds, for variantToJson() (design 0042): its
+///        array, object, number or string; std::nullopt for any other value.
+std::optional<QVariant> unwrapJsValue(const QVariant &v)
+{
+    if (v.metaType() != QMetaType::fromType<QJSValue>())
+        return std::nullopt;
+    const auto js = v.value<QJSValue>();
+    if (js.isCallable())
+        return QVariant(QStringLiteral("<function>"));
+    QVariant plain = js.toVariant();
+    if (plain.metaType() == QMetaType::fromType<QJSValue>())
+        return QVariant(); // nothing plainer to show
+    return plain;
+}
+
 } // namespace
 
 void installQuickGuiIntegration()
@@ -580,6 +597,7 @@ void installQuickGuiIntegration()
         return true;
     }();
     Q_UNUSED(once);
+    JsValues::setUnwrapper(unwrapJsValue);
 }
 
 bool qmlEngineExists()

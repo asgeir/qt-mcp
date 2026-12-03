@@ -92,6 +92,32 @@ TEST_F(IntrospectionTest, HiddenSubtreesAreNamedAndSearchedByClass)
                          .contains(QStringLiteral("#underHidden")));
 }
 
+TEST_F(IntrospectionTest, ObjectsHeldByPropertiesAreFoundById)
+{
+    // A parentless model, a property of a tree object, as an application's
+    // controller holds it (design 0042); its own helper, two hops away, in a list.
+    TestObject model(nullptr, QStringLiteral("model"));
+    model.m_text = QStringLiteral("the model");
+    TestObject helper(nullptr, QStringLiteral("helper"));
+    model.m_anything = QVariant::fromValue(QObjectList{ &helper });
+    target->m_buddy = &model;
+    const QJsonObject inspectTarget{ { QStringLiteral("object"), QStringLiteral("target") } };
+    const QString modelId = ObjectTree::idFor(&model);
+    ASSERT_TRUE(text(QStringLiteral("object_inspect"), inspectTarget).contains(modelId));
+
+    const QString inspected =
+            text(QStringLiteral("object_inspect"), { { QStringLiteral("object"), modelId } });
+    EXPECT_TRUE(inspected.contains(QStringLiteral("the model"))) << inspected.toStdString();
+    EXPECT_EQ(ObjectTree::find(ObjectTree::idFor(&helper)), &helper);
+
+    // An object no property holds is still refused, even though it is alive.
+    const TestObject unrelated;
+    EXPECT_TRUE(fails(QStringLiteral("object_inspect"),
+                      { { QStringLiteral("object"), ObjectTree::idFor(&unrelated) } }));
+    target->m_buddy = nullptr;
+    EXPECT_TRUE(fails(QStringLiteral("object_inspect"), { { QStringLiteral("object"), modelId } }));
+}
+
 TEST_F(IntrospectionTest, HiddenSubtreesBeyondTheListAreCounted)
 {
     for (int i = 0; i < 10; ++i)

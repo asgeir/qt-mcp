@@ -78,15 +78,12 @@ private:
     std::thread m_thread; ///< The watching thread.
 };
 
-/// @brief @p v as JSON, unwrapping JavaScript values.
+/// @brief @p v as JSON; variantToJson() unwraps JavaScript values, and this
+///        names undefined.
 QJsonValue resultJson(const QVariant &v)
 {
-    if (v.metaType() == QMetaType::fromType<QJSValue>()) {
-        const auto js = v.value<QJSValue>();
-        if (js.isUndefined())
-            return QStringLiteral("undefined");
-        return variantToJson(js.toVariant());
-    }
+    if (v.metaType() == QMetaType::fromType<QJSValue>() && v.value<QJSValue>().isUndefined())
+        return QStringLiteral("undefined");
     return variantToJson(v);
 }
 
