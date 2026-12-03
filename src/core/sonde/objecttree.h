@@ -60,8 +60,10 @@ SONDE_CORE_EXPORT QObjectList children(QObject *object);
 SONDE_CORE_EXPORT QString idFor(const QObject *object);
 /// @brief Resolves an object spec (see the namespace documentation).
 ///
-/// Ids are only accepted for objects currently reachable from the roots, so a
-/// stale id never dereferences a dangling pointer.
+/// Ids are only accepted for objects currently reachable from the roots, or
+/// held by a readable QObject-pointer property (or a list of them) of such an
+/// object, up to three properties away, so a stale id never dereferences a
+/// dangling pointer.
 /// @return The object, or a failure that says why nothing matched.
 SONDE_CORE_EXPORT Expected<QObject *> find(const QString &spec);
 /// @brief Whether @p object is reachable from the roots (and therefore safe to use).

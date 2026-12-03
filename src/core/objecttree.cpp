@@ -18,6 +18,7 @@
 #include <QtCore/QRect>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSize>
+#include <QtCore/QThread>
 #include <QtCore/QUrl>
 
 #include <algorithm>
@@ -371,6 +372,111 @@ QObject *matchPart(const QObjectList &scope, const QObject *current, const Segme
     return match;
 }
 
+/// @brief How many property hops findThroughProperties() follows from the tree.
+///
+/// One hop finds what object_inspect shows as a property's value on a tree
+/// object (a controller's parentless model, say); three leave room for a
+/// model's own helpers, while keeping the walk, and what it reads, small.
+constexpr int kMaxPropertyHops = 3;
+
+/// @brief Whether a property of type @p type may hold objects: a QObject pointer,
+///        a QVariant, or a list of either.
+bool mayHoldObjects(QMetaType type)
+{
+    if (type.flags() & QMetaType::PointerToQObject)
+        return true;
+    if (type == QMetaType::fromType<QVariant>() || type == QMetaType::fromType<QVariantList>())
+        return true;
+    // QObjectList, QList<Derived *> and the like.
+    return std::strchr(type.name(), '*') != nullptr
+            && QMetaType::canConvert(type, QMetaType::fromType<QVariantList>());
+}
+
+/// @brief Appends the objects @p value holds to @p out: a QObject pointer, or the
+///        QObject pointers in a list (one level deep).
+void appendObjectsIn(const QVariant &value, QObjectList &out)
+{
+    if (value.metaType().flags() & QMetaType::PointerToQObject) {
+        if (auto *o = value.value<QObject *>())
+            out.append(o);
+        return;
+    }
+    if (!value.canConvert<QVariantList>())
+        return;
+    const QVariantList list = value.toList();
+    for (const QVariant &element : list) {
+        if (element.metaType().flags() & QMetaType::PointerToQObject) {
+            if (auto *o = element.value<QObject *>())
+                out.append(o);
+        }
+    }
+}
+
+/// @brief The objects @p o hands out through its readable properties.
+///
+/// Only an object of the calling thread is read: reading another thread's
+/// object would race with it.
+QObjectList propertyObjects(const QObject *o)
+{
+    QObjectList out;
+    if (o->thread() != QThread::currentThread())
+        return out;
+    const QMetaObject *mo = o->metaObject();
+    for (int i = 0; i < mo->propertyCount(); ++i) {
+        const QMetaProperty p = mo->property(i);
+        if (p.isReadable() && mayHoldObjects(p.metaType()))
+            appendObjectsIn(p.read(o), out);
+    }
+    return out;
+}
+
+/// @brief The object at address @p ptr, if a readable property of an object in the
+///        tree (or of an object found so, up to kMaxPropertyHops away) holds it;
+///        else nullptr.
+///
+/// The fallback of lookup by id (design 0042): only called when @p ptr isn't in
+/// the tree. Every object it reads is one the tree or a property handed out;
+/// @p ptr itself is only compared, never dereferenced. An object found through a
+/// property brings its children along.
+QObject *findThroughProperties(quintptr ptr)
+{
+    QSet<QObject *> seen;
+    QObjectList frontier;
+    walk(roots(), [&](QObject *o) {
+        seen.insert(o);
+        frontier.append(o);
+        return false;
+    });
+    for (int hop = 1; hop <= kMaxPropertyHops && !frontier.isEmpty(); ++hop) {
+        QObjectList reached;
+        for (const QObject *o : std::as_const(frontier)) {
+            const QObjectList values = propertyObjects(o);
+            for (QObject *value : values) {
+                if (!seen.contains(value))
+                    reached.append(value);
+            }
+        }
+        QObjectList next;
+        QObject *found = nullptr;
+        // The objects reached, and their subtrees, are the next hop's frontier.
+        walk(reached, [&](QObject *o) {
+            if (seen.contains(o) || seen.size() >= kMaxSearchNodes)
+                return false;
+            seen.insert(o);
+            next.append(o);
+            if (reinterpret_cast<quintptr>(o) == ptr) {
+                found = o;
+                return true;
+            }
+            return false;
+        });
+        if (found)
+            return found;
+        frontier = std::move(next);
+    }
+    return nullptr;
+}
+
 /// @brief find(), writing why nothing matched to @p errorMessage.
 QObject *findObject(const QString &spec, QString *errorMessage)
 {
@@ -388,7 +494,8 @@ QObject *findObject(const QString &spec, QString *errorMessage)
         QObject *found = nullptr;
         if (ok) {
             // Never dereference an arbitrary pointer: only accept objects that
-            // are currently reachable in the tree.
+            // are currently reachable in the tree, or handed out by a property
+            // of one (design 0042).
             walk(roots(), [&](QObject *o) {
                 if (reinterpret_cast<quintptr>(o) == ptr) {
                     found = o;
@@ -396,6 +503,8 @@ QObject *findObject(const QString &spec, QString *errorMessage)
                 }
                 return false;
             });
+            if (!found)
+                found = findThroughProperties(ptr);
         }
         if (!found && errorMessage) {
             *errorMessage = QStringLiteral("No live object with id %1 (it may have been destroyed)")
