@@ -99,9 +99,9 @@ TEST_F(GuiTest, WidgetsDrawnOverFromAnotherSubtreeAreListed)
     window.resize(300, 200);
     auto *sheet = new QWidget(&window);
     sheet->setGeometry(0, 0, 300, 200);
-    auto *name = new QLineEdit(sheet);
-    name->setObjectName(QStringLiteral("nameField"));
-    name->setGeometry(10, 10, 120, 24);
+    auto *nameField = new QLineEdit(sheet);
+    nameField->setObjectName(QStringLiteral("nameField"));
+    nameField->setGeometry(10, 10, 120, 24);
     auto *city = new QLineEdit(sheet);
     city->setObjectName(QStringLiteral("cityField"));
     city->setGeometry(10, 100, 120, 24);

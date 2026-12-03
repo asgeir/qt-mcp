@@ -289,11 +289,11 @@ TEST_F(RecordingTest, TheMethodsArentTools)
     // The recorder's own methods (sonde/recordStart, sonde/recordStop) aren't offered as
     // tools; state_record, which records properties, is a tool of its own.
     for (const auto &t : tools) {
-        const QString name = t.toObject().value(QStringLiteral("name")).toString();
-        EXPECT_FALSE(name.contains(QStringLiteral("recordStart"))
-                     || name.contains(QStringLiteral("recordStop"))
-                     || name.startsWith(QStringLiteral("sonde/")))
-                << name.toStdString();
+        const QString tool = t.toObject().value(QStringLiteral("name")).toString();
+        EXPECT_FALSE(tool.contains(QStringLiteral("recordStart"))
+                     || tool.contains(QStringLiteral("recordStop"))
+                     || tool.startsWith(QStringLiteral("sonde/")))
+                << tool.toStdString();
     }
 }
 

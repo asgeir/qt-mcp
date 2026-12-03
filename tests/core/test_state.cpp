@@ -71,6 +71,12 @@ std::string dump(const QJsonObject &o)
     return QJsonDocument(o).toJson().toStdString();
 }
 
+/// @brief The whole reply to a tools/call, its error text included, for a failed expectation.
+std::string replyOf(const QJsonObject &result)
+{
+    return resultText(result).toStdString();
+}
+
 } // namespace
 
 TEST_F(StateTest, RecordFlagsAHitchAndAJump)
@@ -90,13 +96,15 @@ TEST_F(StateTest, RecordFlagsAHitchAndAJump)
         target->m_number += ticks == 20 ? 100 : 1; // one large step: a jump
     });
     ticker->start(20);
-    const QJsonObject r =
-            structured(QStringLiteral("state_record"),
-                       { { QStringLiteral("objects"),
-                           QJsonObject{ { QStringLiteral("t"), QStringLiteral("stateTarget") } } },
-                         { QStringLiteral("series"), QJsonArray{ QStringLiteral("t.number") } },
-                         { QStringLiteral("durationMs"), 900 } });
+    const QJsonObject reply =
+            call(QStringLiteral("state_record"),
+                 { { QStringLiteral("objects"),
+                     QJsonObject{ { QStringLiteral("t"), QStringLiteral("stateTarget") } } },
+                   { QStringLiteral("series"), QJsonArray{ QStringLiteral("t.number") } },
+                   { QStringLiteral("durationMs"), 900 } });
     ticker->stop();
+    ASSERT_FALSE(reply.value(QStringLiteral("isError")).toBool()) << replyOf(reply);
+    const QJsonObject r = reply.value(QStringLiteral("structuredContent")).toObject();
     const QJsonObject series = r.value(QStringLiteral("series")).toArray().at(0).toObject();
     EXPECT_GT(series.value(QStringLiteral("changes")).toInt(), 20) << dump(r);
     double largest = 0;
@@ -123,15 +131,17 @@ TEST_F(StateTest, RecordJoinsALatitudeAndLongitudeIntoMetres)
         target->setProperty("where", QVariant::fromValue(where));
     });
     mover->start(20);
-    const QJsonObject r =
-            structured(QStringLiteral("state_record"),
-                       { { QStringLiteral("objects"),
-                           QJsonObject{ { QStringLiteral("t"), QStringLiteral("stateTarget") } } },
-                         { QStringLiteral("join"),
-                           QJsonArray{ QJsonArray{ QStringLiteral("t.where.latitude"),
-                                                   QStringLiteral("t.where.longitude") } } },
-                         { QStringLiteral("durationMs"), 700 } });
+    const QJsonObject reply =
+            call(QStringLiteral("state_record"),
+                 { { QStringLiteral("objects"),
+                     QJsonObject{ { QStringLiteral("t"), QStringLiteral("stateTarget") } } },
+                   { QStringLiteral("join"),
+                     QJsonArray{ QJsonArray{ QStringLiteral("t.where.latitude"),
+                                             QStringLiteral("t.where.longitude") } } },
+                   { QStringLiteral("durationMs"), 700 } });
     mover->stop();
+    ASSERT_FALSE(reply.value(QStringLiteral("isError")).toBool()) << replyOf(reply);
+    const QJsonObject r = reply.value(QStringLiteral("structuredContent")).toObject();
     const QJsonObject series = r.value(QStringLiteral("series")).toArray().at(0).toObject();
     EXPECT_EQ(series.value(QStringLiteral("series")).toString(),
               QStringLiteral("t.where.latitude+t.where.longitude"));

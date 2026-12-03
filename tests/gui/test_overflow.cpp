@@ -307,10 +307,10 @@ TEST_F(GuiTest, WidgetTextsDrawnOverEachOtherAreOverlaps)
     QWidget panel;
     panel.setObjectName(QStringLiteral("labelPanel"));
     panel.resize(400, 200);
-    const auto labelIn = [](QWidget *parent, const char *name, const char *text,
+    const auto labelIn = [](QWidget *parent, const char *objectName, const char *text,
                             const QRect &where) {
         auto *label = new QLabel(QString::fromLatin1(text), parent);
-        label->setObjectName(QString::fromLatin1(name));
+        label->setObjectName(QString::fromLatin1(objectName));
         label->setGeometry(where);
         return label;
     };
