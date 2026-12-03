@@ -116,15 +116,43 @@ bool notMet(const QJsonObject &result)
 
 namespace {
 
-/// @brief Prints the content of tool result @p result: text as it is, images saved to
-///        files (the first one to @p image, if given, else each to a new name), with the
-///        time each was saved, so an image read later can be told from an older one.
-///        Exits with 1 if it is an error, and with 4 if it says a condition was not met
+/// @brief Prints tool result @p result, with images saved to files (the first one to
+///        @p image, if given, else each to a new name), each with the time it was saved,
+///        so an image read later can be told from an older one. With structured content
+///        (design 0040): its `$message`, then its other fields as indented JSON; or, with
+///        @p json, the structured content as it is, and the image lines on stderr. Exits
+///        with 1 if it is an error, and with 4 if it says a condition was not met
 ///        (design 0035).
-void printResult(const QJsonObject &result, const QString &image)
+void printResult(const QJsonObject &result, const QString &image, bool json)
 {
-    for (const QString &line : saveToolOutput(result, image).lines)
-        print(line);
+    const ToolOutput output = saveToolOutput(result, image);
+    const QJsonValue structured = result.value(QStringLiteral("structuredContent"));
+    if (!structured.isObject()) {
+        for (const QString &line : output.lines)
+            print(line);
+    } else {
+        QJsonObject fields = structured.toObject();
+        if (json) {
+            print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)));
+        } else {
+            const QString message = fields.take(QStringLiteral("$message")).toString();
+            if (!message.isEmpty())
+                print(message);
+            if (!fields.isEmpty()) {
+                print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Indented))
+                              .trimmed());
+            }
+        }
+        for (const QString &line : output.lines) {
+            if (line.startsWith(QLatin1StringView("[image saved"))) {
+                if (json) {
+                    printError(line);
+                } else {
+                    print(line);
+                }
+            }
+        }
+    }
     if (result.value(QStringLiteral("isError")).toBool())
         exitWith(1);
     if (notMet(result))
@@ -373,19 +401,21 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
         describeTools(client, rest);
         return;
     }
-    if (rest.isEmpty())
-        fail(QStringLiteral("usage: sonde call TOOL ['JSON arguments']"));
+    QStringList words = rest;
+    const bool json = words.removeAll(QStringLiteral("--json")) > 0;
+    if (words.isEmpty())
+        fail(QStringLiteral("usage: sonde call TOOL ['JSON arguments'] [--json]"));
     QJsonValue arguments = QJsonObject();
-    if (rest.size() > 1) {
+    if (words.size() > 1) {
         QString error;
-        const auto parsed = parseJson(rest.at(1).toUtf8(), &error);
+        const auto parsed = parseJson(words.at(1).toUtf8(), &error);
         if (!parsed)
             fail(QStringLiteral("the arguments are not JSON: %1").arg(error));
         arguments = *parsed;
     }
-    const QJsonObject params{ { QStringLiteral("name"), rest.first() },
+    const QJsonObject params{ { QStringLiteral("name"), words.first() },
                               { QStringLiteral("arguments"), arguments } };
-    printResult(client.request(QStringLiteral("tools/call"), params), options.image);
+    printResult(client.request(QStringLiteral("tools/call"), params), options.image, json);
 }
 
 } // namespace Sonde::Cli

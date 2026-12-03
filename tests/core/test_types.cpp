@@ -120,6 +120,105 @@ TEST(ToolResult, StructuredAddsTextAndBuilderChains)
     EXPECT_FALSE(r.isError());
 }
 
+// --- Design 0040: the structured content is the one source ---------------------------------
+
+namespace {
+
+/// @brief The text of @p result's first content block.
+QString firstText(const ToolResult &result)
+{
+    return result.content().at(0).toObject().value(QStringLiteral("text")).toString();
+}
+
+} // namespace
+
+TEST(ToolResult, TheTextIsTheStructuredContentAsCompactJson)
+{
+    const ToolResult r = ToolResult::structured({ { QStringLiteral("count"), 3 } })
+                                 .setMessage(QStringLiteral("3 items; the first is new."));
+    const QJsonObject expected{ { QStringLiteral("count"), 3 },
+                                { QStringLiteral("$message"),
+                                  QStringLiteral("3 items; the first is new.") } };
+    EXPECT_EQ(r.structuredContent(), expected);
+    EXPECT_EQ(r.toJson().value(QStringLiteral("structuredContent")).toObject(), expected);
+    ASSERT_EQ(r.content().size(), 1);
+    EXPECT_EQ(firstText(r),
+              QString::fromUtf8(QJsonDocument(expected).toJson(QJsonDocument::Compact)));
+}
+
+TEST(ToolResult, TextBesideStructuredContentMovesIntoTheMessage)
+{
+    // The 1.0 way, deprecated: nothing it says is lost.
+    const ToolResult old = ToolResult::text(QStringLiteral("prose"))
+                                   .setStructuredContent({ { QStringLiteral("a"), 1 } });
+    EXPECT_EQ(old.structuredContent().value(QStringLiteral("$message")).toString(),
+              QStringLiteral("prose"));
+    ASSERT_EQ(old.content().size(), 1);
+    EXPECT_TRUE(firstText(old).startsWith(QLatin1Char('{')));
+
+    // After a message the tool set, in order.
+    const ToolResult both = ToolResult::text(QStringLiteral("prose"))
+                                    .setStructuredContent({ { QStringLiteral("a"), 1 } })
+                                    .setMessage(QStringLiteral("first"));
+    EXPECT_EQ(both.structuredContent().value(QStringLiteral("$message")).toString(),
+              QStringLiteral("first\nprose"));
+}
+
+TEST(ToolResult, TextThatIsTheStructuredContentAddsNoMessage)
+{
+    const QJsonObject data{ { QStringLiteral("a"), 1 } };
+    const ToolResult r =
+            ToolResult::text(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Indented)))
+                    .setStructuredContent(data);
+    EXPECT_EQ(r.structuredContent(), data);
+    EXPECT_FALSE(
+            ToolResult::structured(data).structuredContent().contains(QStringLiteral("$message")));
+}
+
+TEST(ToolResult, ImagesStayBesideTheText)
+{
+    const ToolResult r = ToolResult::structured({ { QStringLiteral("a"), 1 } })
+                                 .addImage(QByteArray("\x01", 1), QStringLiteral("image/png"));
+    const QJsonArray content = r.content();
+    ASSERT_EQ(content.size(), 2);
+    EXPECT_EQ(content.at(0).toObject().value(QStringLiteral("type")).toString(),
+              QStringLiteral("text"));
+    EXPECT_EQ(content.at(1).toObject().value(QStringLiteral("type")).toString(),
+              QStringLiteral("image"));
+}
+
+TEST(ToolResult, AMessageAloneIsStructuredAndTextAloneIsNot)
+{
+    const ToolResult message = ToolResult().setMessage(QStringLiteral("hello"));
+    EXPECT_EQ(message.structuredContent(),
+              (QJsonObject{ { QStringLiteral("$message"), QStringLiteral("hello") } }));
+    const ToolResult text = ToolResult::text(QStringLiteral("hello"));
+    EXPECT_TRUE(text.structuredContent().isEmpty());
+    EXPECT_EQ(firstText(text), QStringLiteral("hello"));
+    EXPECT_FALSE(text.toJson().contains(QStringLiteral("structuredContent")));
+}
+
+TEST(ToolDefinition, AnOutputSchemaAllowsTheMessage)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("strict");
+    def.outputSchema = QJsonObject{
+        { QStringLiteral("type"), QStringLiteral("object") },
+        { QStringLiteral("properties"),
+          QJsonObject{ { QStringLiteral("a"),
+                         QJsonObject{ { QStringLiteral("type"), QStringLiteral("integer") } } } } },
+        { QStringLiteral("additionalProperties"), false }
+    };
+    const QJsonObject properties = def.toJson()
+                                           .value(QStringLiteral("outputSchema"))
+                                           .toObject()
+                                           .value(QStringLiteral("properties"))
+                                           .toObject();
+    EXPECT_TRUE(properties.contains(QStringLiteral("a")));
+    EXPECT_EQ(properties.value(QStringLiteral("$message")).toObject(),
+              (QJsonObject{ { QStringLiteral("type"), QStringLiteral("string") } }));
+}
+
 TEST(ResourceDefinition, ToJson)
 {
     ResourceDefinition def;

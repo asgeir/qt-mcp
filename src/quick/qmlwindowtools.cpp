@@ -840,11 +840,12 @@ private:
             text += QStringLiteral("\nWarnings while creating it:\n")
                     + warnings.join(QLatin1Char('\n'));
         }
-        return ToolResult::text(text).setStructuredContent(
-                { { QStringLiteral("window"), id },
-                  { QStringLiteral("width"), w.window->width() },
-                  { QStringLiteral("height"), w.window->height() },
-                  { QStringLiteral("warnings"), QJsonArray::fromStringList(warnings) } });
+        return ToolResult::structured(
+                       { { QStringLiteral("window"), id },
+                         { QStringLiteral("width"), w.window->width() },
+                         { QStringLiteral("height"), w.window->height() },
+                         { QStringLiteral("warnings"), QJsonArray::fromStringList(warnings) } })
+                .setMessage(text);
     }
 
     /// @brief Forgets the window @p window (closed by the user) and deletes it later.

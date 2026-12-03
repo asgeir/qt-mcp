@@ -616,6 +616,8 @@ public:
     }
     /// @brief One Event::toLine() per line.
     static QString formatEvents(const QList<Event> &list);
+    /// @brief Events as JSON objects, for structured results (design 0040).
+    static QJsonArray eventsJson(const QList<Event> &list);
     /// @brief Sequence number of the newest event so far (0 if none).
     quint64 lastSequence() const { return eventBuffer->lastSequence(); }
 };

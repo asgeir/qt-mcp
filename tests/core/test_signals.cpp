@@ -281,15 +281,7 @@ protected:
                     { { QStringLiteral("trace"), traceResult.value(QStringLiteral("trace")) } });
     }
     /// @brief The summary text of stop().
-    static QString summary(const QJsonObject &stopResult)
-    {
-        return stopResult.value(QStringLiteral("content"))
-                .toArray()
-                .first()
-                .toObject()
-                .value(QStringLiteral("text"))
-                .toString();
-    }
+    static QString summary(const QJsonObject &stopResult) { return resultText(stopResult); }
 };
 
 } // namespace

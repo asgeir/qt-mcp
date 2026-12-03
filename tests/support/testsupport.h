@@ -38,8 +38,15 @@ void spin(int ms);
 /// @brief Returns a process-unique name with the given prefix (for sockets).
 QString uniqueName(const QString &prefix);
 
-/// @brief Concatenates the text blocks of a tool result's content array.
+/// @brief Concatenates the text blocks of a tool result's content array; for a result with
+///        structured content, its `$message`, then its other fields as indented JSON, then
+///        its events and trace rows as the lines the tools wrote before design 0040.
 QString resultText(const QJsonObject &toolResult);
+
+/// @brief The entry named @p name (in @p library, if given) of a ui_template_list result,
+///        among its templates and components; empty if there is none.
+QJsonObject templateEntry(const QJsonObject &listResult, const QString &name,
+                          const QString &library = QString());
 
 /// @brief Minimal MCP client speaking newline-delimited JSON over QLocalSocket.
 ///

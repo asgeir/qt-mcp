@@ -312,15 +312,13 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
                               { QStringLiteral("object"), idFor(o) },
                               { QStringLiteral("signals"), QJsonArray::fromStringList(signatures) },
                               { QStringLiteral("lastSequence"), static_cast<qint64>(last) } };
-    return ToolResult::text(QStringLiteral("Watch %1: %2 %3. Each emission becomes an event from "
-                                           "source '%4'. After acting, call "
-                                           "event_wait with sources=['%4'] and sinceSequence=%5 "
-                                           "(or event_read) to see them.")
-                                    .arg(id)
-                                    .arg(describeBrief(o), signatures.join(QStringLiteral(", ")),
-                                         kSourceName)
-                                    .arg(last))
-            .setStructuredContent(result);
+    return ToolResult::structured(result).setMessage(
+            QStringLiteral("Watch %1: %2 %3. Each emission becomes an event from source '%4'. "
+                           "After acting, call event_wait with sources=['%4'] and "
+                           "sinceSequence=%5 (or event_read) to see them.")
+                    .arg(id)
+                    .arg(describeBrief(o), signatures.join(QStringLiteral(", ")), kSourceName)
+                    .arg(last));
 }
 
 /// @brief The signal_unwatch tool.

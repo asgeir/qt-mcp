@@ -216,6 +216,14 @@ void EventBuffer::setCapacity(int capacity)
 
 // --- ServerPrivate ---------------------------------------------------------------
 
+QJsonArray ServerPrivate::eventsJson(const QList<Event> &list)
+{
+    QJsonArray out;
+    for (const Event &e : list)
+        out.append(e.toJson());
+    return out;
+}
+
 QString ServerPrivate::formatEvents(const QList<Event> &list)
 {
     QStringList lines;
@@ -236,12 +244,12 @@ void ServerPrivate::flushEvents()
             dirtyEventResources.insert(resourceUriFor(e.source));
         }
         for (const EventBuffer::Match &m : pending.matches) {
-            m.call.finish(
-                    ToolResult::text(formatEvents(m.events))
-                            .setStructuredContent(QJsonObject{
-                                    { QStringLiteral("matched"), true },
-                                    { QStringLiteral("lastSequence"),
-                                      static_cast<qint64>(m.events.constLast().sequence) } }));
+            m.call.finish(ToolResult::structured(
+                    QJsonObject{ { QStringLiteral("matched"), true },
+                                 { QStringLiteral("met"), true },
+                                 { QStringLiteral("lastSequence"),
+                                   static_cast<qint64>(m.events.constLast().sequence) },
+                                 { QStringLiteral("events"), eventsJson(m.events) } }));
         }
         if (dirtyEventResources.isEmpty() || eventResourcesScheduled)
             return;
@@ -296,21 +304,18 @@ int limitArgument(const QJsonObject &args)
 ToolResult waitResult(const QList<Event> &matched, quint64 lastSequence, int timeoutMs)
 {
     if (matched.isEmpty()) {
-        return ToolResult::text(
-                       QStringLiteral("Timed out after %1 ms; no matching events. lastSequence=%2")
-                               .arg(timeoutMs)
-                               .arg(lastSequence))
-                .setStructuredContent(QJsonObject{
-                        { QStringLiteral("matched"), false },
-                        { QStringLiteral("met"), false },
-                        { QStringLiteral("lastSequence"), static_cast<qint64>(lastSequence) } });
+        return ToolResult::structured(QJsonObject{ { QStringLiteral("matched"), false },
+                                                   { QStringLiteral("met"), false },
+                                                   { QStringLiteral("lastSequence"),
+                                                     static_cast<qint64>(lastSequence) } })
+                .setMessage(QStringLiteral("Timed out after %1 ms; no matching events.")
+                                    .arg(timeoutMs));
     }
-    return ToolResult::text(ServerPrivate::formatEvents(matched))
-            .setStructuredContent(
-                    QJsonObject{ { QStringLiteral("matched"), true },
-                                 { QStringLiteral("met"), true },
-                                 { QStringLiteral("lastSequence"),
-                                   static_cast<qint64>(matched.constLast().sequence) } });
+    return ToolResult::structured(QJsonObject{
+            { QStringLiteral("matched"), true },
+            { QStringLiteral("met"), true },
+            { QStringLiteral("lastSequence"), static_cast<qint64>(matched.constLast().sequence) },
+            { QStringLiteral("events"), ServerPrivate::eventsJson(matched) } });
 }
 
 } // namespace
@@ -337,22 +342,21 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
     if (shown.isEmpty() && tail)
         last = filter->since;
 
-    QString text = QStringLiteral("%1 event(s); lastSequence=%2; buffer holds #%3..#%4")
-                           .arg(shown.size())
-                           .arg(last)
-                           .arg(eventBuffer->firstSequence())
-                           .arg(lastSequence());
+    QString message = QStringLiteral("%1 event(s); the buffer holds #%2..#%3")
+                              .arg(shown.size())
+                              .arg(eventBuffer->firstSequence())
+                              .arg(lastSequence());
     if (more && tail) {
-        text += QStringLiteral("; more available (call again with sinceSequence=%1)").arg(last);
+        message += QStringLiteral("; more available (call again with sinceSequence=%1)").arg(last);
     } else if (more) {
-        text += QStringLiteral("; older matches omitted (raise limit or use sinceSequence)");
+        message += QStringLiteral("; older matches omitted (raise limit or use sinceSequence)");
     }
-    if (!shown.isEmpty())
-        text += QLatin1Char('\n') + formatEvents(shown);
-    return ToolResult::text(text).setStructuredContent(
-            QJsonObject{ { QStringLiteral("count"), shown.size() },
-                         { QStringLiteral("lastSequence"), static_cast<qint64>(last) },
-                         { QStringLiteral("more"), more } });
+    return ToolResult::structured(
+                   QJsonObject{ { QStringLiteral("count"), shown.size() },
+                                { QStringLiteral("lastSequence"), static_cast<qint64>(last) },
+                                { QStringLiteral("more"), more },
+                                { QStringLiteral("events"), eventsJson(shown) } })
+            .setMessage(message);
 }
 
 void ServerPrivate::eventsWait(const ToolCall &call) const
@@ -420,8 +424,8 @@ void ServerPrivate::registerEventTools()
     read.name = QStringLiteral("event_read");
     read.title = QStringLiteral("Read events");
     read.description =
-            QStringLiteral("Read buffered application events (newest last). Each line is "
-                           "'#sequence time level source[category]: message'. Sources: %1.")
+            QStringLiteral("Read buffered application events (newest last), each with its "
+                           "sequence, time, level, source, category and message. Sources: %1.")
                     .arg(sourceList);
     read.inputSchema = Schema::object(readProps);
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

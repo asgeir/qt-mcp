@@ -8,6 +8,8 @@
 
 #include "testsupport.h"
 
+#include <sonde/types.h>
+
 #include <QtCore/QAtomicInt>
 
 #include <algorithm>
@@ -55,14 +57,158 @@ QString uniqueName(const QString &prefix)
             .arg(counter.fetchAndAddRelaxed(1));
 }
 
+namespace {
+
+/// @brief A JSON value as the old text forms showed it: a string as it is, else as JSON.
+QString valueText(const QJsonValue &value)
+{
+    return value.isString()
+            ? value.toString()
+            : QString::fromUtf8(QJsonDocument(QJsonArray{ value }).toJson(QJsonDocument::Compact))
+                      .mid(1)
+                      .chopped(1);
+}
+
+/// @brief Each event of an `events` array as Event::toLine().
+QStringList eventLines(const QJsonArray &events)
+{
+    QStringList lines;
+    for (const auto &v : events) {
+        const QJsonObject o = v.toObject();
+        Sonde::Event e;
+        e.sequence = static_cast<quint64>(o.value(QStringLiteral("sequence")).toInteger());
+        e.timestamp = QDateTime::fromString(o.value(QStringLiteral("timestamp")).toString(),
+                                            Qt::ISODateWithMs);
+        e.source = o.value(QStringLiteral("source")).toString();
+        e.level = Sonde::logLevelFromName(o.value(QStringLiteral("level")).toString())
+                          .value_or(Sonde::LogLevel::Info);
+        e.category = o.value(QStringLiteral("category")).toString();
+        e.message = o.value(QStringLiteral("message")).toString();
+        e.data = o.value(QStringLiteral("data")).toObject();
+        lines << e.toLine();
+    }
+    return lines;
+}
+
+/// @brief Each signal of a trace summary as "Nx object signal (#first..#last)".
+QStringList traceLines(const QJsonArray &signalRows)
+{
+    QStringList lines;
+    for (const auto &v : signalRows) {
+        const QJsonObject o = v.toObject();
+        if (!o.contains(QStringLiteral("count")))
+            continue;
+        const auto first = o.value(QStringLiteral("first")).toInteger();
+        const auto last = o.value(QStringLiteral("last")).toInteger();
+        lines << QStringLiteral("  %1x %2 %3 (%4)")
+                         .arg(o.value(QStringLiteral("count")).toInteger())
+                         .arg(o.value(QStringLiteral("description")).toString(),
+                              o.value(QStringLiteral("signal")).toString(),
+                              first == last ? QStringLiteral("#%1").arg(first)
+                                            : QStringLiteral("#%1..#%2").arg(first).arg(last));
+    }
+    return lines;
+}
+
+/// @brief One model_read cell: its display text, or its roles as name=value.
+QString cellText(const QJsonObject &cell)
+{
+    if (cell.size() == 1 && cell.contains(QStringLiteral("display")))
+        return valueText(cell.value(QStringLiteral("display")));
+    QStringList parts;
+    for (auto it = cell.begin(); it != cell.end(); ++it)
+        parts << it.key() + u'=' + valueText(it.value());
+    return parts.join(u' ');
+}
+
+/// @brief model_read's table: "columns: A | B", then "N: a | b  [+K child rows, expanded]".
+QStringList rowLines(const QJsonObject &fields)
+{
+    QStringList lines;
+    const QJsonArray headers = fields.value(QStringLiteral("headers")).toArray();
+    if (fields.contains(QStringLiteral("rows")) && !headers.isEmpty()) {
+        QStringList names;
+        for (const auto &h : headers)
+            names << h.toString();
+        lines << QStringLiteral("columns: ") + names.join(QStringLiteral(" | "));
+    }
+    for (const auto &v : fields.value(QStringLiteral("rows")).toArray()) {
+        const QJsonObject row = v.toObject();
+        QStringList cells;
+        for (const auto &c : row.value(QStringLiteral("cells")).toArray())
+            cells << cellText(c.toObject());
+        QString line = QStringLiteral("%1: %2")
+                               .arg(row.value(QStringLiteral("row")).toInt())
+                               .arg(cells.join(QStringLiteral(" | ")));
+        if (const int children = row.value(QStringLiteral("children")).toInt(); children > 0) {
+            QString state;
+            if (row.contains(QStringLiteral("expanded"))) {
+                state = row.value(QStringLiteral("expanded")).toBool()
+                        ? QStringLiteral(", expanded")
+                        : QStringLiteral(", collapsed");
+            }
+            line += QStringLiteral("  [+%1 child rows%2]").arg(children).arg(state);
+        }
+        lines << line;
+    }
+    return lines;
+}
+
+/// @brief The lines the tools wrote before design 0040, rebuilt from the structured
+///        content, so tests can still look for them: events as Event::toLine(), a trace
+///        summary's signals, model_read's table, and state_diff's changes and state_wait's
+///        state unquoted.
+QStringList legacyLines(const QJsonObject &fields)
+{
+    QStringList lines = eventLines(fields.value(QStringLiteral("events")).toArray());
+    lines << rowLines(fields);
+    for (const auto &v : fields.value(QStringLiteral("changeList")).toArray())
+        lines << v.toString();
+    if (fields.value(QStringLiteral("state")).isString())
+        lines << fields.value(QStringLiteral("state")).toString();
+    lines << traceLines(fields.value(QStringLiteral("signals")).toArray());
+    return lines;
+}
+
+} // namespace
+
 QString resultText(const QJsonObject &toolResult)
 {
+    // Structured content: what `sonde TOOL` prints (design 0040).
+    const QJsonValue structured = toolResult.value(QStringLiteral("structuredContent"));
+    if (structured.isObject()) {
+        QJsonObject fields = structured.toObject();
+        QStringList parts;
+        const QString message = fields.take(QStringLiteral("$message")).toString();
+        if (!message.isEmpty())
+            parts << message;
+        if (!fields.isEmpty())
+            parts << QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Indented));
+        parts << legacyLines(fields);
+        return parts.join(QLatin1Char('\n'));
+    }
     QStringList parts;
     for (const auto &c : toolResult.value(QStringLiteral("content")).toArray()) {
         if (c.toObject().value(QStringLiteral("type")).toString() == QLatin1StringView("text"))
             parts << c.toObject().value(QStringLiteral("text")).toString();
     }
     return parts.join(QLatin1Char('\n'));
+}
+
+QJsonObject templateEntry(const QJsonObject &listResult, const QString &name,
+                          const QString &library)
+{
+    const QJsonObject fields = listResult.value(QStringLiteral("structuredContent")).toObject();
+    for (const char *kind : { "templates", "components" }) {
+        for (const auto &v : fields.value(QLatin1StringView(kind)).toArray()) {
+            const QJsonObject entry = v.toObject();
+            if (entry.value(QStringLiteral("name")).toString() == name
+                && (library.isEmpty()
+                    || entry.value(QStringLiteral("library")).toString() == library))
+                return entry;
+        }
+    }
+    return { };
 }
 
 // ---------------------------------------------------------------------------

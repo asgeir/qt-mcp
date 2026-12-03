@@ -147,15 +147,20 @@ public:
 TEST_F(InstrumentTest, SondesLibraryIsListedAndNeedsNoTrust)
 {
     const QJsonObject listing = call(QStringLiteral("ui_template_list"));
-    const QString text = resultText(listing);
     for (const char *instrument : { "strip-chart", "timeline", "inspector", "model-table" }) {
-        EXPECT_TRUE(text.contains(
-                QStringLiteral("- %1 (sonde, compiled in)").arg(QLatin1String(instrument))))
-                << instrument << "\n"
-                << text.toStdString();
+        const QJsonObject entry = templateEntry(listing, QLatin1String(instrument));
+        EXPECT_EQ(entry.value(QStringLiteral("library")).toString(), QStringLiteral("sonde"))
+                << instrument;
+        EXPECT_TRUE(entry.value(QStringLiteral("compiledIn")).toBool()) << instrument;
     }
-    EXPECT_TRUE(text.contains(QStringLiteral("Settings (params): series = [\"target.value\"]")))
-            << text.toStdString();
+    const QJsonArray params = templateEntry(listing, QStringLiteral("strip-chart"))
+                                      .value(QStringLiteral("params"))
+                                      .toArray();
+    ASSERT_FALSE(params.isEmpty());
+    EXPECT_EQ(params.at(0).toObject().value(QStringLiteral("name")).toString(),
+              QStringLiteral("series"));
+    EXPECT_EQ(params.at(0).toObject().value(QStringLiteral("default")),
+              QJsonValue(QJsonArray{ QStringLiteral("target.value") }));
     EXPECT_TRUE(listing.value(QStringLiteral("structuredContent"))
                         .toObject()
                         .value(QStringLiteral("compiledLibraries"))
@@ -203,10 +208,10 @@ TEST_F(InstrumentTest, AProjectTemplateHidesSondesOfTheSameName)
                                     "Window { width: 100; height: 40; Text { objectName: 'mine'; "
                                     "text: 'mine' } }\n") } });
     ASSERT_FALSE(isError(saved)) << resultText(saved).toStdString();
-    const QString listing = text(QStringLiteral("ui_template_list"));
-    EXPECT_TRUE(listing.contains(
-            QStringLiteral("- timeline (sonde, hidden by an earlier library's timeline)")))
-            << listing.toStdString();
+    EXPECT_TRUE(templateEntry(call(QStringLiteral("ui_template_list")), QStringLiteral("timeline"),
+                              QStringLiteral("sonde"))
+                        .value(QStringLiteral("hidden"))
+                        .toBool());
     const QJsonObject r = open(QStringLiteral("timeline"));
     ASSERT_FALSE(isError(r)) << resultText(r).toStdString();
     EXPECT_EQ(textOf(windowOf(r), "mine"), QStringLiteral("mine"));
@@ -228,10 +233,19 @@ TEST_F(InstrumentTest, SettingsAreCheckedAndGivenToTheWindow)
                                "  Text { objectName: 'out'; text: sonde.params.who + ' x' + "
                                "sonde.params.times + ' ' + sonde.params.tags.join('|') } }\n") } });
     ASSERT_FALSE(isError(saved)) << resultText(saved).toStdString();
-    const QString listing = text(QStringLiteral("ui_template_list"));
-    EXPECT_TRUE(listing.contains(
-            QStringLiteral("who = \"world\" (whom to greet); times = 1 (how often)")))
-            << listing.toStdString();
+    const QJsonArray params =
+            templateEntry(call(QStringLiteral("ui_template_list")), QStringLiteral("greeter"))
+                    .value(QStringLiteral("params"))
+                    .toArray();
+    ASSERT_EQ(params.size(), 3);
+    EXPECT_EQ(params.at(0).toObject(),
+              (QJsonObject{ { QStringLiteral("name"), QStringLiteral("who") },
+                            { QStringLiteral("default"), QStringLiteral("world") },
+                            { QStringLiteral("description"), QStringLiteral("whom to greet") } }));
+    EXPECT_EQ(params.at(1).toObject(),
+              (QJsonObject{ { QStringLiteral("name"), QStringLiteral("times") },
+                            { QStringLiteral("default"), 1 },
+                            { QStringLiteral("description"), QStringLiteral("how often") } }));
 
     QQuickWindow *w = windowOf(open(QStringLiteral("greeter")));
     EXPECT_EQ(textOf(w, "out"), QStringLiteral("world x1 a|b//c"));
@@ -350,8 +364,10 @@ TEST_F(InstrumentTest, AProjectVisualiserIsUsedOnlyOnceTrusted)
                       .canonicalFilePath(),
               QFileInfo(projectDir() + QStringLiteral("/components/values/bool.qml"))
                       .canonicalFilePath());
-    EXPECT_TRUE(text(QStringLiteral("ui_template_list"))
-                        .contains(QStringLiteral("- values/bool (project, trusted here)")));
+    const QJsonObject bool_ =
+            templateEntry(call(QStringLiteral("ui_template_list")), QStringLiteral("values/bool"));
+    EXPECT_EQ(bool_.value(QStringLiteral("library")).toString(), QStringLiteral("project"));
+    EXPECT_TRUE(bool_.value(QStringLiteral("trusted")).toBool());
 }
 
 // --- The application's own libraries --------------------------------------------------------
@@ -368,12 +384,15 @@ TEST_F(InstrumentTest, AnApplicationLibraryIsRegisteredAndUsed)
     EXPECT_FALSE(addTemplateLibrary(QStringLiteral("testlib"), QStringLiteral(":/testlib")))
             << "registered twice";
 
-    const QString listing = text(QStringLiteral("ui_template_list"));
-    EXPECT_TRUE(listing.contains(
-            QStringLiteral("Compiled in (read-only, no trust needed): testlib, sonde")))
-            << listing.toStdString();
-    EXPECT_TRUE(listing.contains(QStringLiteral("- hello (testlib, compiled in)")))
-            << listing.toStdString();
+    const QJsonObject listing = call(QStringLiteral("ui_template_list"));
+    EXPECT_EQ(listing.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("compiledLibraries"))
+                      .toArray(),
+              (QJsonArray{ QStringLiteral("testlib"), QStringLiteral("sonde") }));
+    EXPECT_TRUE(templateEntry(listing, QStringLiteral("hello"), QStringLiteral("testlib"))
+                        .value(QStringLiteral("compiledIn"))
+                        .toBool());
     QQuickWindow *w = windowOf(
             open(QStringLiteral("hello"),
                  { { QStringLiteral("params"),

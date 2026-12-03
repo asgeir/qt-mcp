@@ -131,13 +131,8 @@ ToolResult qmlEval(const QJsonObject &args)
     if (expression.hasError())
         return ToolResult::error(QStringLiteral("Error: ") + expression.error().toString());
     const QJsonValue json = undefined ? QJsonValue(QStringLiteral("undefined")) : resultJson(value);
-    const QString text =
-            QString::fromUtf8(QJsonDocument(QJsonArray{ json }).toJson(QJsonDocument::Compact))
-                    .mid(1)
-                    .chopped(1);
-    return ToolResult::text(QStringLiteral("= %1").arg(text))
-            .setStructuredContent({ { QStringLiteral("value"), json },
-                                    { QStringLiteral("undefined"), undefined } });
+    return ToolResult::structured(
+            { { QStringLiteral("value"), json }, { QStringLiteral("undefined"), undefined } });
 }
 
 } // namespace

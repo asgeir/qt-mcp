@@ -123,15 +123,8 @@ QWindow *windowOf(QObject *o)
     return nullptr;
 }
 
-/// @brief One action_list entry: a text line and its JSON.
-struct Entry
-{
-    QString line; ///< "@0x.. QAction#save "Save"  Ctrl+S  [File]".
-    QJsonObject json; ///< The same as structured content.
-};
-
-/// @brief The entry for @p o.
-Entry describeAction(QObject *o)
+/// @brief The action_list entry for @p o.
+QJsonObject describeAction(QObject *o)
 {
     const auto *action = qobject_cast<const QAction *>(o);
     const QString text = withoutMnemonic(stringProperty(o, "text"));
@@ -141,18 +134,6 @@ Entry describeAction(QObject *o)
     const bool visible = boolProperty(o, "visible", true);
     const bool checkable = boolProperty(o, "checkable", false);
     const bool checked = boolProperty(o, "checked", false);
-
-    QString line = describeBrief(o) + QStringLiteral(" \"%1\"").arg(text);
-    if (!shortcut.isEmpty())
-        line += QStringLiteral("  ") + shortcut;
-    if (!where.isEmpty())
-        line += QStringLiteral("  [%1]").arg(where);
-    if (checkable)
-        line += checked ? QStringLiteral(" (checked)") : QStringLiteral(" (unchecked)");
-    if (!enabled)
-        line += QStringLiteral(" (disabled)");
-    if (!visible)
-        line += QStringLiteral(" (hidden)");
 
     QJsonObject json{ { QStringLiteral("id"), idFor(o) },
                       { QStringLiteral("class"),
@@ -168,7 +149,7 @@ Entry describeAction(QObject *o)
         json.insert(QStringLiteral("location"), where);
     if (checkable)
         json.insert(QStringLiteral("checked"), checked);
-    return { line, json };
+    return json;
 }
 
 /// @brief Whether @p o passes the "window" and "text" filters.
@@ -192,7 +173,6 @@ ToolResult listActions(const QJsonObject &args)
     }
     const QString text = args.value(QStringLiteral("text")).toString();
 
-    QStringList lines;
     QJsonArray list;
     qsizetype found = 0;
     for (QObject *o : allObjects()) {
@@ -204,18 +184,17 @@ ToolResult listActions(const QJsonObject &args)
             continue; // nothing to call it by, e.g. an untitled tool bar's toggleViewAction()
         if (++found > kMaxListed)
             continue;
-        const Entry e = describeAction(o);
-        lines << e.line;
-        list.append(e.json);
+        list.append(describeAction(o));
     }
-    QString out = lines.isEmpty() ? QStringLiteral("No actions found (only actions owned by "
-                                                   "objects in the object tree are listed).")
-                                  : lines.join(QLatin1Char('\n'));
-    if (found > kMaxListed) {
-        out += QStringLiteral("\n... %1 more (filter with 'text' or 'window')")
-                       .arg(found - kMaxListed);
+    QString message;
+    if (list.isEmpty()) {
+        message = QStringLiteral("No actions found (only actions owned by objects in the object "
+                                 "tree are listed).");
+    } else if (found > kMaxListed) {
+        message = QStringLiteral("%1 more not listed: filter with 'text' or 'window'.")
+                          .arg(found - kMaxListed);
     }
-    return ToolResult::text(out).setStructuredContent({ { QStringLiteral("actions"), list } });
+    return ToolResult::structured({ { QStringLiteral("actions"), list } }).setMessage(message);
 }
 
 } // namespace
@@ -235,8 +214,8 @@ void installActionTools(Server &server)
     def.title = QStringLiteral("List actions");
     def.description = QStringLiteral(
             "List the application's commands: every QAction and Qt Quick Controls Action, "
-            "closed menus included, as '@id Class#name \"text\"  shortcut  [Menu > Submenu] "
-            "(checked) (disabled)'. Separators and entries that open menus are left out. Run "
+            "closed menus included, with its id, text, shortcut, menu path (location) and "
+            "state. Separators and entries that open menus are left out. Run "
             "one with object_invoke method 'trigger' (no menu opens; a disabled one does "
             "nothing) or with input_keys and its shortcut. Read the text before triggering "
             "anything that deletes, quits or overwrites.");

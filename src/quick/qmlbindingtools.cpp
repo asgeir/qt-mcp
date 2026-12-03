@@ -111,7 +111,7 @@ ToolResult answer(const QObject *object, const QString &property,
             json.insert(QStringLiteral("property"), s.name);
             json.insert(QStringLiteral("bound"), s.bound);
             json.insert(QStringLiteral("value"), s.value);
-            return ToolResult::text(lines.join(QLatin1Char('\n'))).setStructuredContent(json);
+            return ToolResult::structured(json).setMessage(lines.join(QLatin1Char('\n')));
         }
         QStringList names;
         for (const PropertyState &s : states)
@@ -136,7 +136,7 @@ ToolResult answer(const QObject *object, const QString &property,
     lines << bound;
     lines << brokenBindingsHint();
     json.insert(QStringLiteral("bound"), boundJson);
-    return ToolResult::text(lines.join(QLatin1Char('\n'))).setStructuredContent(json);
+    return ToolResult::structured(json).setMessage(lines.join(QLatin1Char('\n')));
 }
 
 /// @brief The qml_binding tool.

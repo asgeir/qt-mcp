@@ -178,11 +178,18 @@ TEST_F(QmlTemplateTest, SavedTemplatesListAndOpen)
     EXPECT_TRUE(resultText(saved).contains(QStringLiteral("trusted in this checkout only")));
 
     const QJsonObject listed = call(QStringLiteral("ui_template_list"));
-    const QString text = resultText(listed);
-    EXPECT_TRUE(text.contains(QStringLiteral(
-            "- check-state (project, trusted here): Whether the check box is checked.")))
-            << text.toStdString();
-    EXPECT_TRUE(text.contains(QStringLiteral("c = check; extra? = objectName:noSuchObject")));
+    const QJsonObject listedEntry = templateEntry(listed, QStringLiteral("check-state"));
+    EXPECT_EQ(listedEntry.value(QStringLiteral("library")).toString(), QStringLiteral("project"));
+    EXPECT_EQ(listedEntry.value(QStringLiteral("description")).toString(),
+              QStringLiteral("Whether the check box is checked."));
+    EXPECT_EQ(listedEntry.value(QStringLiteral("objects")).toArray(),
+              (QJsonArray{ QJsonObject{ { QStringLiteral("name"), QStringLiteral("c") },
+                                        { QStringLiteral("spec"), QStringLiteral("check") },
+                                        { QStringLiteral("optional"), false } },
+                           QJsonObject{ { QStringLiteral("name"), QStringLiteral("extra") },
+                                        { QStringLiteral("spec"),
+                                          QStringLiteral("objectName:noSuchObject") },
+                                        { QStringLiteral("optional"), true } } }));
     const QJsonObject entry = listed.value(QStringLiteral("structuredContent"))
                                       .toObject()
                                       .value(QStringLiteral("templates"))
@@ -266,8 +273,10 @@ TEST_F(QmlTemplateTest, ComponentsAreSharedAndChecked)
     ASSERT_FALSE(isError(
             save(QStringLiteral("Badge"), badge(), { { QStringLiteral("component"), true } })));
     ASSERT_FALSE(isError(save(QStringLiteral("badge"), badgeTemplate())));
-    EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list")))
-                        .contains(QStringLiteral("- Badge (project, trusted here)")));
+    const QJsonObject badgeEntry =
+            templateEntry(call(QStringLiteral("ui_template_list")), QStringLiteral("Badge"));
+    EXPECT_EQ(badgeEntry.value(QStringLiteral("library")).toString(), QStringLiteral("project"));
+    EXPECT_TRUE(badgeEntry.value(QStringLiteral("trusted")).toBool());
     const QJsonObject r = open(QStringLiteral("badge"));
     ASSERT_FALSE(isError(r)) << resultText(r).toStdString();
     ASSERT_NE(windowOf(r)->findChild<QObject *>(QStringLiteral("badge")), nullptr);
@@ -293,8 +302,10 @@ TEST_F(QmlTemplateTest, FilesWrittenDirectlyAreNotTrusted)
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("direct.qml: new")))
             << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("sonde trust direct")));
-    EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list")))
-                        .contains(QStringLiteral("- direct (project, not trusted here: new)")));
+    const QJsonObject directEntry =
+            templateEntry(call(QStringLiteral("ui_template_list")), QStringLiteral("direct"));
+    EXPECT_FALSE(directEntry.value(QStringLiteral("trusted")).toBool(true));
+    EXPECT_EQ(directEntry.value(QStringLiteral("untrusted")).toString(), QStringLiteral("new"));
 
     // Saved, then changed: no longer trusted.
     ASSERT_FALSE(isError(save(QStringLiteral("check-state"), checkTemplate())));
@@ -328,9 +339,13 @@ TEST_F(QmlTemplateTest, ProjectTemplatesHideUserOnes)
     project.replace(QStringLiteral("Whether the check box is checked."),
                     QStringLiteral("The project's version."));
     ASSERT_FALSE(isError(save(QStringLiteral("same"), project)));
-    const QString text = resultText(call(QStringLiteral("ui_template_list")));
-    EXPECT_TRUE(text.contains(QStringLiteral("- same (user, hidden by an earlier library's same)")))
-            << text.toStdString();
+    const QJsonObject listing = call(QStringLiteral("ui_template_list"));
+    EXPECT_TRUE(templateEntry(listing, QStringLiteral("same"), QStringLiteral("user"))
+                        .value(QStringLiteral("hidden"))
+                        .toBool());
+    EXPECT_FALSE(templateEntry(listing, QStringLiteral("same"), QStringLiteral("project"))
+                         .value(QStringLiteral("hidden"))
+                         .toBool(true));
     EXPECT_TRUE(resultText(call(QStringLiteral("ui_template_list"),
                                 { { QStringLiteral("name"), QStringLiteral("same") } }))
                         .contains(QStringLiteral("The project's version.")));

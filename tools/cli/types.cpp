@@ -17,7 +17,9 @@ namespace {
 constexpr QLatin1StringView kHelpers{ R"TS(
 /** What a tool returns: its structured result, its text, and the files its images were saved to. */
 interface SondeResult {
-    /** The text the tool answered with: what `sonde TOOL` prints. */
+    /** What the tool says beyond its data: a hint, a note or a summary (design 0040). */
+    $message?: string;
+    /** The text the tool answered with: for a tool with structured data, that data as JSON. */
     text: string;
     /** The files its images were saved to (sonde-N.png). */
     images: string[];

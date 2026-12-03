@@ -212,6 +212,28 @@ TEST_F(IntrospectionTest, InspectFilterKeepsOnlyMatchingNames)
             << none.toStdString();
 }
 
+TEST_F(IntrospectionTest, AMatchNoteGoesIntoAStructuredResultsMessage)
+{
+    // Design 0040: a tool with structured content gets its match notes in `$message`.
+    ToolDefinition def;
+    def.name = QStringLiteral("probe");
+    server.addTool(def, [](const QJsonObject &args) {
+        const auto found = ObjectTree::find(args.value(QStringLiteral("object")).toString());
+        return ToolResult::structured(
+                { { QStringLiteral("found"), found ? ObjectTree::idFor(*found) : QString() } });
+    });
+    const QJsonObject result = client->callTool(
+            QStringLiteral("probe"),
+            { { QStringLiteral("object"), QStringLiteral("iroot/SondeTest::TestObject") } });
+    EXPECT_EQ(result.value(QStringLiteral("content")).toArray().size(), 1);
+    const QJsonObject structured = result.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(structured.value(QStringLiteral("found")).toString(), ObjectTree::idFor(target));
+    EXPECT_TRUE(structured.value(QStringLiteral("$message"))
+                        .toString()
+                        .startsWith(QStringLiteral("Note: 'SondeTest::TestObject' matched 3")))
+            << resultText(result).toStdString();
+}
+
 TEST_F(IntrospectionTest, ASpecMatchingSeveralObjectsAddsANote)
 {
     const QJsonObject result = client->callTool(

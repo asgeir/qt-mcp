@@ -56,7 +56,18 @@ Things to know:
 - **Result types.** `ToolResult::text()`, `::error()`, `::image()` (raw PNG
   or JPEG bytes) and `::structured()` (a JSON object, also sent as text).
   The builder methods (`addText`, `addImage`, `setStructuredContent`,
-  `setError`) let you combine them.
+  `setMessage`, `setError`) let you combine them.
+- **Data and a message.** Some clients, Claude Code among them, show the model
+  a result's structured content and not its text. So a result with
+  structured content has one source: Sonde writes its text block from it, as
+  JSON. Put what the tool has to say beyond the data (a hint, a note, a
+  summary) in `setMessage()`, which becomes the `$message` field:
+  `ToolResult::structured({{"pages", 3}}).setMessage("2 pages are empty.")`.
+  Text added beside structured content, as in
+  `ToolResult::text("...").setStructuredContent(...)`, is deprecated: Sonde
+  moves it into `$message`, so nothing is lost (design
+  [0040](../design/0040-what-the-model-sees.md)). A declared `outputSchema`
+  gets `$message` added to its properties.
 - **Threads.** Handlers run on the thread that owns the `Server`, normally the
   GUI thread. That makes it safe to touch widgets, but a slow handler freezes
   your UI. Use an asynchronous tool for slow work.

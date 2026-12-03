@@ -81,10 +81,10 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("hiddenLabel")))
                         .contains(QStringLiteral("hidden")));
 
-    // The text form leads with the findings.
+    // The findings lead, as `$message`.
     const QString t = text(QStringLiteral("layout_explain"),
                            { { QStringLiteral("object"), QStringLiteral("squeezed") } });
-    EXPECT_TRUE(t.split(QLatin1Char('\n')).value(1).startsWith(QStringLiteral("! ")))
+    EXPECT_TRUE(t.split(QLatin1Char('\n')).value(0).contains(QStringLiteral("minimumSizeHint")))
             << t.toStdString();
     EXPECT_TRUE(text(QStringLiteral("layout_explain"),
                      { { QStringLiteral("object"), QStringLiteral("QShortcut") } })

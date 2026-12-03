@@ -9,6 +9,13 @@
 
 namespace Sonde {
 
+namespace {
+
+/// @brief The structured content's field for what a tool says beyond its data.
+constexpr QLatin1StringView kMessageKey("$message");
+
+} // namespace
+
 /// @brief Wire names of the log levels, indexed by LogLevel.
 constexpr std::array<const char *, 8> kLevelNames{
     "debug", "info", "notice", "warning", "error", "critical", "alert", "emergency",
@@ -51,8 +58,18 @@ QJsonObject ToolDefinition::toJson() const
     if (!schema.contains(QStringLiteral("type")))
         schema.insert(QStringLiteral("type"), QStringLiteral("object"));
     o.insert(QStringLiteral("inputSchema"), schema);
-    if (!outputSchema.isEmpty())
-        o.insert(QStringLiteral("outputSchema"), outputSchema);
+    if (!outputSchema.isEmpty()) {
+        // Every structured result may carry `$message` (design 0040), so a strict
+        // schema must allow it.
+        QJsonObject output = outputSchema;
+        QJsonObject properties = output.value(QStringLiteral("properties")).toObject();
+        if (!properties.contains(kMessageKey)) {
+            properties.insert(kMessageKey,
+                              QJsonObject{ { QStringLiteral("type"), QStringLiteral("string") } });
+            output.insert(QStringLiteral("properties"), properties);
+        }
+        o.insert(QStringLiteral("outputSchema"), output);
+    }
     if (!annotations.isEmpty())
         o.insert(QStringLiteral("annotations"), annotations);
     return o;
@@ -64,8 +81,59 @@ class ToolResultData : public QSharedData
 public:
     QJsonArray content; ///< Content blocks in order.
     QJsonObject structured; ///< structuredContent, omitted when empty.
+    QString message; ///< setMessage(): the `$message` field.
     bool isError = false; ///< Whether isError is reported.
 };
+
+namespace {
+
+/// @brief A result as sent: with structured content (or a message), the text
+///        blocks are folded into `$message` and replaced by one text block of the
+///        structured content as compact JSON (design 0040).
+struct Sent
+{
+    QJsonArray content; ///< The content blocks as sent.
+    QJsonObject structured; ///< The structured content as sent, `$message` included.
+};
+
+/// @brief @p d as sent (see Sent).
+Sent sent(const ToolResultData &d)
+{
+    if (d.structured.isEmpty() && d.message.isEmpty())
+        return { d.content, { } };
+    QJsonObject structured = d.structured;
+    QStringList message;
+    if (!d.message.isEmpty()) {
+        message << d.message;
+    } else if (structured.value(kMessageKey).isString()) {
+        message << structured.value(kMessageKey).toString();
+    }
+    QJsonArray others;
+    for (const auto &v : d.content) {
+        const QJsonObject block = v.toObject();
+        if (block.value(QStringLiteral("type")).toString() != QLatin1StringView("text")) {
+            others.append(block);
+            continue;
+        }
+        const QString text = block.value(QStringLiteral("text")).toString();
+        // Text that is the structured content itself says nothing new.
+        const QJsonDocument parsed = QJsonDocument::fromJson(text.toUtf8());
+        if (text.isEmpty() || (parsed.isObject() && parsed.object() == d.structured))
+            continue;
+        message << text;
+    }
+    if (!message.isEmpty())
+        structured.insert(kMessageKey, message.join(QLatin1Char('\n')));
+    QJsonArray content{ QJsonObject{
+            { QStringLiteral("type"), QStringLiteral("text") },
+            { QStringLiteral("text"),
+              QString::fromUtf8(QJsonDocument(structured).toJson(QJsonDocument::Compact)) } } };
+    for (const auto &block : std::as_const(others))
+        content.append(block);
+    return { content, structured };
+}
+
+} // namespace
 
 ToolResult::ToolResult() : d(new ToolResultData) { }
 ToolResult::ToolResult(const ToolResult &other) = default;
@@ -79,7 +147,12 @@ bool ToolResult::isError() const
 
 QJsonArray ToolResult::content() const
 {
-    return d->content;
+    return sent(*d).content;
+}
+
+QJsonObject ToolResult::structuredContent() const
+{
+    return sent(*d).structured;
 }
 
 ToolResult ToolResult::text(const QString &text)
@@ -99,9 +172,7 @@ ToolResult ToolResult::image(const QByteArray &data, const QString &mimeType)
 
 ToolResult ToolResult::structured(const QJsonObject &object)
 {
-    return ToolResult()
-            .addText(QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented)))
-            .setStructuredContent(object);
+    return ToolResult().setStructuredContent(object);
 }
 
 ToolResult &ToolResult::addText(const QString &text)
@@ -131,6 +202,12 @@ ToolResult &ToolResult::setStructuredContent(const QJsonObject &object)
     return *this;
 }
 
+ToolResult &ToolResult::setMessage(const QString &message)
+{
+    d->message = message;
+    return *this;
+}
+
 ToolResult &ToolResult::setError(bool isError)
 {
     d->isError = isError;
@@ -139,9 +216,10 @@ ToolResult &ToolResult::setError(bool isError)
 
 QJsonObject ToolResult::toJson() const
 {
-    QJsonObject o{ { QStringLiteral("content"), d->content } };
-    if (!d->structured.isEmpty())
-        o.insert(QStringLiteral("structuredContent"), d->structured);
+    const Sent s = sent(*d);
+    QJsonObject o{ { QStringLiteral("content"), s.content } };
+    if (!s.structured.isEmpty())
+        o.insert(QStringLiteral("structuredContent"), s.structured);
     if (d->isError)
         o.insert(QStringLiteral("isError"), true);
     return o;

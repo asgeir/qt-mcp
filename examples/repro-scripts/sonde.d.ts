@@ -4,7 +4,9 @@
 
 /** What a tool returns: its structured result, its text, and the files its images were saved to. */
 interface SondeResult {
-    /** The text the tool answered with: what `sonde TOOL` prints. */
+    /** What the tool says beyond its data: a hint, a note or a summary (design 0040). */
+    $message?: string;
+    /** The text the tool answered with: for a tool with structured data, that data as JSON. */
     text: string;
     /** The files its images were saved to (sonde-N.png). */
     images: string[];
@@ -49,7 +51,7 @@ interface ActionListArgs {
     /** Only this window's actions. */
     window?: string;
 }
-/** List the application's commands: every QAction and Qt Quick Controls Action, closed menus included, as '@id Class#name "text"  shortcut  [Menu > Submenu] (checked) (disabled)'. Separators and entries that open menus are left out. Run one with object_invoke method 'trigger' (no menu opens; a disabled one does nothing) or with input_keys and its shortcut. Read the text before triggering anything that deletes, quits or overwrites. */
+/** List the application's commands: every QAction and Qt Quick Controls Action, closed menus included, with its id, text, shortcut, menu path (location) and state. Separators and entries that open menus are left out. Run one with object_invoke method 'trigger' (no menu opens; a disabled one does nothing) or with input_keys and its shortcut. Read the text before triggering anything that deletes, quits or overwrites. */
 declare function action_list(args?: ActionListArgs): SondeResult;
 
 interface AppInfoArgs {
@@ -89,7 +91,7 @@ interface EventReadArgs {
     /** Only these sources (default: all). */
     sources?: ("stalls" | "log" | "signals")[];
 }
-/** Read buffered application events (newest last). Each line is '#sequence time level source[category]: message'. Sources: stalls (times the main thread was blocked for more than 250 ms); log (Qt log output (qDebug/qInfo/qWarning/qCritical, including categorized logging)); signals (emissions of signals watched with signal_watch). */
+/** Read buffered application events (newest last), each with its sequence, time, level, source, category and message. Sources: stalls (times the main thread was blocked for more than 250 ms); log (Qt log output (qDebug/qInfo/qWarning/qCritical, including categorized logging)); signals (emissions of signals watched with signal_watch). */
 declare function event_read(args?: EventReadArgs): SondeResult;
 
 interface EventWaitArgs {
@@ -229,7 +231,7 @@ interface LayoutExplainArgs {
     /** Object spec. */
     object: string;
 }
-/** Why a widget or Qt Quick item has its size and place: why it is too small, cut off, hidden or overlapped. Lines starting with '!' are findings. Shows size hints, policies and layouts for widgets; geometry, anchors, implicit size, z and clipping for items; and what covers it. */
+/** Why a widget or Qt Quick item has its size and place: why it is too small, cut off, hidden or overlapped. The findings come first, as its message. Shows size hints, policies and layouts for widgets; geometry, anchors, implicit size, z and clipping for items; and what covers it. */
 declare function layout_explain(args: LayoutExplainArgs): SondeResult;
 
 interface LayoutOverflowArgs {
@@ -280,7 +282,7 @@ interface ModelReadArgs {
     /** Rows to read (default 50, at most 500). */
     rows?: number;
 }
-/** Read an item model, through the view that shows it or directly: row and column counts, headers, and a range of rows as text and JSON. Each cell gives its display text and the model's own roles, unless roles says otherwise. 'find' keeps the rows that contain it; for trees, 'parent' picks the rows under an item. */
+/** Read an item model, through the view that shows it or directly: row and column counts, headers, and a range of rows. Each cell gives its display text and the model's own roles, unless roles says otherwise. 'find' keeps the rows that contain it; for trees, 'parent' picks the rows under an item. */
 declare function model_read(args: ModelReadArgs): SondeResult;
 
 interface ObjectAtArgs {

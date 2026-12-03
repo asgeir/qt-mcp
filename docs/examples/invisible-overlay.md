@@ -118,8 +118,21 @@ mcp event_read '{"limit": 1}'
 ```
 
 ```
-1 event(s); lastSequence=2; buffer holds #1..#2; ...
-#2 23:58:04.695 warning log: This plugin does not support propagateSizeHints()
+1 event(s); the buffer holds #1..#2; older matches omitted (raise limit or use sinceSequence)
+{
+    "count": 1,
+    "events": [
+        {
+            "level": "warning",
+            "message": "This plugin does not support propagateSizeHints()",
+            "sequence": 2,
+            "source": "log",
+            "timestamp": "2026-12-03T17:53:10.835"
+        }
+    ],
+    "lastSequence": 2,
+    "more": true
+}
 ```
 
 Then click the button, and wait for the log line the click should produce.
@@ -134,7 +147,26 @@ mcp event_wait '{"sinceSequence": 2, "contains": "Order placed", "timeoutMs": 20
 Clicked at (180, 249) in @0x8f6e2c4e0 QMainWindow "Acme Orders" on @0x8f72ad7d0 QPushButton#placeOrder text="Place order"
 Delivered to (in order; each object before the last ignored the event and Qt passed it on):
   press: @0x8f72ad7d0 QPushButton#placeOrder
-#3 23:58:06.714 info log[acme.order]: Order placed: quantity 1 total "$12.50" {"file":".../examples/acme-orders/main.cpp","function":"void OrderWindow::placeOrder()","line":122}
+{
+    "events": [
+        {
+            "category": "acme.order",
+            "data": {
+                "file": ".../examples/acme-orders/main.cpp",
+                "function": "void OrderWindow::placeOrder()",
+                "line": 122
+            },
+            "level": "info",
+            "message": "Order placed: quantity 1 total \"$12.50\"",
+            "sequence": 3,
+            "source": "log",
+            "timestamp": "2026-12-03T17:53:18.223"
+        }
+    ],
+    "lastSequence": 3,
+    "matched": true,
+    "met": true
+}
 ```
 
 Two things to notice:
@@ -181,7 +213,12 @@ Clicked at (180, 249) in @0x8f6e2c4e0 QMainWindow "Acme Orders" on @0x8f6fccf00 
 Delivered to (in order; each object before the last ignored the event and Qt passed it on):
   press: @0x8f6fccf00 QLabel#toast -> @0x8f6fbbcf0 QWidget -> @0x16f321c48 QMainWindow#orderWindow
 Note: the press did not reach @0x8f72ad7d0 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
-Timed out after 3000 ms; no matching events. lastSequence=4
+Timed out after 3000 ms; no matching events.
+{
+    "lastSequence": 4,
+    "matched": false,
+    "met": false
+}
 ```
 
 **Reproduced:** no order was placed. And the click's reply says where the
@@ -282,7 +319,21 @@ mcp event_wait '{"sinceSequence": 4, "contains": "Order placed", "timeoutMs": 20
 Pressed Ctrl+Return in @0x8f6e2c4e0 QMainWindow "Acme Orders". Focus: @0x8f72dc420 QPushButton#applyCoupon text="Apply"
 Delivered to (in order; each object before the last ignored the event and Qt passed it on):
   key: (shortcut) @0x8f6e7bf60 QShortcut
-#5 23:58:12.694 info log[acme.order]: Order placed: quantity 1 total "$11.25"
+{
+    "events": [
+        {
+            "category": "acme.order",
+            ...
+            "message": "Order placed: quantity 1 total \"$11.25\"",
+            "sequence": 5,
+            "source": "log",
+            "timestamp": "2026-12-03T17:53:23.885"
+        }
+    ],
+    "lastSequence": 5,
+    "matched": true,
+    "met": true
+}
 ```
 
 ## Step 7: prove it before changing code
@@ -301,7 +352,21 @@ mcp event_wait '{"sinceSequence": 5, "contains": "Order placed", "timeoutMs": 20
 Clicked at (180, 249) in @0x8f6e2c4e0 QMainWindow "Acme Orders" on @0x8f72ad7d0 QPushButton#placeOrder text="Place order"
 Delivered to (in order; each object before the last ignored the event and Qt passed it on):
   press: @0x8f72ad7d0 QPushButton#placeOrder
-#6 23:58:12.884 info log[acme.order]: Order placed: quantity 1 total "$11.25"
+{
+    "events": [
+        {
+            "category": "acme.order",
+            ...
+            "message": "Order placed: quantity 1 total \"$11.25\"",
+            "sequence": 6,
+            "source": "log",
+            "timestamp": "2026-12-03T17:53:24.082"
+        }
+    ],
+    "lastSequence": 6,
+    "matched": true,
+    "met": true
+}
 ```
 
 Hiding the toast fixes the click. The theory is confirmed, and we haven't
@@ -356,9 +421,30 @@ Delivered to (in order; each object before the last ignored the event and Qt pas
 Clicked at (180, 249) in @0xaa4d012c0 QMainWindow "Acme Orders" on @0xaa5263030 QPushButton#placeOrder text="Place order"
 Delivered to (in order; each object before the last ignored the event and Qt passed it on):
   press: @0xaa5263030 QPushButton#placeOrder
-2 event(s); lastSequence=5; buffer holds #1..#5
-#4 23:59:05.583 info log[acme.order]: Order placed: quantity 1 total "$11.25"
-#5 23:59:07.644 info log[acme.order]: Order placed: quantity 1 total "$11.25"
+2 event(s); the buffer holds #1..#5
+{
+    "count": 2,
+    "events": [
+        {
+            "category": "acme.order",
+            ...
+            "message": "Order placed: quantity 1 total \"$11.25\"",
+            "sequence": 4,
+            "source": "log",
+            "timestamp": "2026-12-03T17:54:09.704"
+        },
+        {
+            "category": "acme.order",
+            ...
+            "message": "Order placed: quantity 1 total \"$11.25\"",
+            "sequence": 5,
+            "source": "log",
+            "timestamp": "2026-12-03T17:54:11.748"
+        }
+    ],
+    "lastSequence": 5,
+    "more": false
+}
 ```
 
 Both clicks reach the button, the first even while the toast is showing,

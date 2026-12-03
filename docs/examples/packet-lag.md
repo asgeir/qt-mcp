@@ -234,30 +234,67 @@ If that's right, there are packets sitting in the socket buffer right now,
 and calling the read slot by hand, with no new data from the network, will
 hand them over one by one. `signal_watch` records each one:
 
-Use the `sinceSequence` that `signal_watch`'s reply gives (98 in this run):
+Use the `sinceSequence` that `signal_watch`'s reply gives (60 in this run):
 
 ```bash
 mcp signal_watch '{"object": "hub", "signal": "packetReceived"}'
 mcp object_invoke '{"object": "hub", "method": "readPending"}'   # three times
-mcp event_read '{"sources": ["signals"], "sinceSequence": 98}'
+mcp event_read '{"sources": ["signals"], "sinceSequence": 60}'
 ```
 
 ```
-Watch 1: @0x16f52dce8 HubConnection#hub packetReceived(QVariantMap). ...
+Watch 1: @0x16dcb9c58 HubConnection#hub packetReceived(QVariantMap). Each emission becomes an event from source 'signals'. After acting, call event_wait with sources=['signals'] and sinceSequence=60 (or event_read) to see them.
+...
 Invoked readPending()
 ...
-#99 09:15:24.649 info signals[packetReceived]: @0x16f52dce8 HubConnection#hub packetReceived({"sensor":"hub","seq":70,"ts":1795943712688,"value":0}) ...
-#101 09:15:24.687 info signals[packetReceived]: @0x16f52dce8 HubConnection#hub packetReceived({"sensor":"hub","seq":71,"ts":1795943714685,"value":0}) ...
-#103 09:15:24.689 info signals[packetReceived]: @0x16f52dce8 HubConnection#hub packetReceived({"sensor":"pump-1","seq":72,"ts":1795943715684,"value":5.2}) ...
-#105 09:15:24.729 info signals[packetReceived]: @0x16f52dce8 HubConnection#hub packetReceived({"sensor":"pump-2","seq":73,"ts":1795943716688,"value":4.1}) ...
+4 event(s); the buffer holds #1..#70
+{
+    "count": 4,
+    "events": [
+        {
+            "category": "packetReceived",
+            ...
+            "message": "@0x16dcb9c58 HubConnection#hub packetReceived({\"sensor\":\"pump-2\",\"seq\":46,\"ts\":1796320643856,\"value\":9.6})",
+            "sequence": 61,
+            "source": "signals",
+            "timestamp": "2026-12-03T17:57:33.802"
+        },
+        {
+            "category": "packetReceived",
+            ...
+            "message": "@0x16dcb9c58 HubConnection#hub packetReceived({\"sensor\":\"pump-2\",\"seq\":47,\"ts\":1796320643856,\"value\":4.3})",
+            "sequence": 64,
+            "source": "signals",
+            "timestamp": "2026-12-03T17:57:33.829"
+        },
+        {
+            "category": "packetReceived",
+            ...
+            "message": "@0x16dcb9c58 HubConnection#hub packetReceived({\"sensor\":\"pump-1\",\"seq\":48,\"ts\":1796320645853,\"value\":5.4})",
+            "sequence": 67,
+            "source": "signals",
+            "timestamp": "2026-12-03T17:57:33.855"
+        },
+        {
+            "category": "packetReceived",
+            ...
+            "message": "@0x16dcb9c58 HubConnection#hub packetReceived({\"sensor\":\"hub\",\"seq\":49,\"ts\":1796320647850,\"value\":0})",
+            "sequence": 69,
+            "source": "signals",
+            "timestamp": "2026-12-03T17:57:33.856"
+        }
+    ],
+    "lastSequence": 69,
+    "more": false
+}
 ```
 
-The hub sent #70 to #73 about **4 seconds apart in all** (look at `ts`),
-yet the monitor handled them within **80 milliseconds** of each other, three
+The hub sent #46 to #49 about **4 seconds apart in all** (look at `ts`),
+yet the monitor handled them within **60 milliseconds** of each other, three
 of them in direct response to `readPending()`. They had been waiting in the
 buffer all along. (The fourth came with a new packet from the hub.)
 
-Calling it a dozen more times drains the backlog. `lastSequence` reaches 84,
+Calling it a dozen more times drains the backlog. The packets' `seq` reaches 61,
 the hub's latest, and the plot shows the delays falling away:
 
 ![Bars falling from 12 seconds to under 1 second](images/packet-lag-03-drained.png)

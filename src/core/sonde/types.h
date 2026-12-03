@@ -70,10 +70,20 @@ class ToolResultData;
 /// @brief The result of a tools/call: content blocks, optional structured
 ///        content, and an error flag.
 ///
+/// A result with structured content has one source: Sonde writes its text block
+/// from the structured content, as compact JSON, because a client may give the
+/// model either. What a tool has to say beyond its data (a hint, a note, a
+/// summary) goes into the structured content as the `$message` field, with
+/// setMessage(). Image and other non-text blocks are kept.
+///
 /// Builder methods return a reference so results can be chained:
 /// @code
-/// return ToolResult::text("done").setStructuredContent({{"count", 3}});
+/// return ToolResult::structured({{"count", 3}}).setMessage("3 items; the first is new.");
 /// @endcode
+///
+/// Text blocks added beside structured content (the 1.0 way,
+/// `ToolResult::text("...").setStructuredContent(...)`) are deprecated: Sonde moves
+/// their text into `$message`, after any message set, so nothing is lost.
 class SONDE_CORE_EXPORT ToolResult
 {
 public:
@@ -96,8 +106,8 @@ public:
     /// @param data Raw (not base64-encoded) image bytes, e.g. PNG data.
     /// @param mimeType The image type, e.g. "image/png".
     static ToolResult image(const QByteArray &data, const QString &mimeType);
-    /// @brief A result whose structuredContent is @p object, plus the same
-    ///        object serialized as text for clients that ignore structured content.
+    /// @brief A result whose structuredContent is @p object. Its text block is the
+    ///        same object as JSON, for clients that ignore structured content.
     static ToolResult structured(const QJsonObject &object);
 
     /// @brief Appends a text block.
@@ -108,13 +118,21 @@ public:
     ToolResult &addContent(const QJsonObject &contentBlock);
     /// @brief Sets the structuredContent object.
     ToolResult &setStructuredContent(const QJsonObject &object);
+    /// @brief Sets what the tool says beyond its data: the `$message` field of the
+    ///        structured content (which this creates, if there is none).
+    /// @since 1.4
+    ToolResult &setMessage(const QString &message);
     /// @brief Marks the result as a tool error (or clears the mark).
     ToolResult &setError(bool isError = true);
 
     /// @brief Whether the result is marked as an error.
     bool isError() const;
-    /// @brief The content blocks.
+    /// @brief The content blocks, as sent: with structured content, a text block of
+    ///        it as JSON, then the non-text blocks.
     QJsonArray content() const;
+    /// @brief The structured content as sent, `$message` included; empty if none.
+    /// @since 1.4
+    QJsonObject structuredContent() const;
     /// @brief The result as a tools/call result object.
     QJsonObject toJson() const;
 

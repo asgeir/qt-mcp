@@ -104,7 +104,7 @@ TEST_F(ModelTest, ReadsATableThroughItsView)
             << t.toStdString();
     EXPECT_TRUE(t.contains(QStringLiteral("columns: Name | Qty | Note"))) << t.toStdString();
     EXPECT_TRUE(t.contains(QStringLiteral("2: row 2 | 20 | "))) << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("... more rows"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("More rows"))) << t.toStdString();
 
     const QJsonObject page2 =
             structured(QStringLiteral("model_read"),
@@ -127,7 +127,7 @@ TEST_F(ModelTest, FindAndRoles)
     EXPECT_TRUE(text(QStringLiteral("model_read"),
                      { { QStringLiteral("object"), QStringLiteral("tableView") },
                        { QStringLiteral("find"), QStringLiteral("zzz") } })
-                        .contains(QStringLiteral("(no row matches)")));
+                        .contains(QStringLiteral("No row matches.")));
 
     const QJsonObject r = structured(
             QStringLiteral("model_read"),
@@ -200,6 +200,36 @@ public:
 };
 
 } // namespace
+
+TEST_F(ModelTest, RolesEveryCellRepeatsAreNamedInTheMessage)
+{
+    // Design 0040: a model that answers the row's roles in every cell gets a hint.
+    auto *parts = new QStandardItemModel(2, 2, page.get());
+    parts->setObjectName(QStringLiteral("partsModel"));
+    parts->setItemRoleNames({ { Qt::DisplayRole, "display" }, { Qt::UserRole + 1, "sku" } });
+    for (int r = 0; r < 2; ++r) {
+        for (int c = 0; c < 2; ++c) {
+            parts->setData(parts->index(r, c), QStringLiteral("%1,%2").arg(r).arg(c));
+            parts->setData(parts->index(r, c), QStringLiteral("S-%1").arg(r), Qt::UserRole + 1);
+        }
+    }
+    const auto message = [&](const QJsonObject &args) {
+        return call(QStringLiteral("model_read"), args)
+                .value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("$message"))
+                .toString();
+    };
+    const QString hint = message({ { QStringLiteral("object"), QStringLiteral("partsModel") } });
+    EXPECT_TRUE(hint.contains(QStringLiteral("Every cell repeats its row's sku: give \"roles\"")))
+            << hint.toStdString();
+    // Not when the roles were chosen, nor for roles that differ between cells.
+    EXPECT_FALSE(message({ { QStringLiteral("object"), QStringLiteral("partsModel") },
+                           { QStringLiteral("roles"), QJsonArray{ QStringLiteral("sku") } } })
+                         .contains(QStringLiteral("repeats")));
+    EXPECT_FALSE(message({ { QStringLiteral("object"), QStringLiteral("tableView") } })
+                         .contains(QStringLiteral("repeats")));
+}
 
 TEST_F(ModelTest, FlatModelsThatIgnoreTheirParentHaveNoChildren)
 {
@@ -427,13 +457,26 @@ TEST_F(GuiTest, QuickViewsWithCppModels)
     qtable->setProperty("model", QVariant::fromValue<QObject *>(&grid));
     // No wait for the views to create their delegates: the tools must not need one.
 
-    EXPECT_TRUE(text(QStringLiteral("model_read"),
-                     { { QStringLiteral("object"), QStringLiteral("qlist") } })
-                        .contains(QStringLiteral("1: beta")));
-    const QString t = text(QStringLiteral("model_read"),
-                           { { QStringLiteral("object"), QStringLiteral("qtable") } });
-    EXPECT_TRUE(t.contains(QStringLiteral("display=1,1 price=11")))
-            << t.toStdString(); // the model's own role too
+    const auto rows = [&](const QString &object) {
+        return call(QStringLiteral("model_read"), { { QStringLiteral("object"), object } })
+                .value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("rows"))
+                .toArray();
+    };
+    const auto cell = [](const QJsonArray &rows, int row, int column) {
+        return rows.at(row)
+                .toObject()
+                .value(QStringLiteral("cells"))
+                .toArray()
+                .at(column)
+                .toObject();
+    };
+    EXPECT_EQ(cell(rows(QStringLiteral("qlist")), 1, 0).value(QStringLiteral("display")),
+              QJsonValue(QStringLiteral("beta")));
+    const QJsonObject oneOne = cell(rows(QStringLiteral("qtable")), 1, 1);
+    EXPECT_EQ(oneOne.value(QStringLiteral("display")), QJsonValue(QStringLiteral("1,1")));
+    EXPECT_EQ(oneOne.value(QStringLiteral("price")), QJsonValue(11)); // the model's own role too
 
     const QJsonObject inList = call(QStringLiteral("model_locate"),
                                     { { QStringLiteral("object"), QStringLiteral("qlist") },
@@ -469,12 +512,18 @@ TEST_F(GuiTest, QuickTreeViewRowsSayWhetherTheyAreExpanded)
     root->setProperty("model", QVariant::fromValue<QObject *>(&tree));
     ASSERT_TRUE(QMetaObject::invokeMethod(root.get(), "expand", Q_ARG(int, 1)));
 
-    const QString t = text(QStringLiteral("model_read"),
-                           { { QStringLiteral("object"), QStringLiteral("qtree") } });
-    EXPECT_TRUE(t.contains(QStringLiteral("0: folder 0  [+1 child rows, collapsed]")))
-            << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("1: folder 1  [+1 child rows, expanded]")))
-            << t.toStdString();
+    const QJsonArray rows = call(QStringLiteral("model_read"),
+                                 { { QStringLiteral("object"), QStringLiteral("qtree") } })
+                                    .value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("rows"))
+                                    .toArray();
+    ASSERT_EQ(rows.size(), 2);
+    for (int r = 0; r < 2; ++r) {
+        const QJsonObject row = rows.at(r).toObject();
+        EXPECT_EQ(row.value(QStringLiteral("children")).toInt(), 1);
+        EXPECT_EQ(row.value(QStringLiteral("expanded")).toBool(), r == 1);
+    }
 }
 
 TEST_F(GuiTest, QuickTableViewScrollsRowsIntoView)

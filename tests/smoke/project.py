@@ -193,7 +193,21 @@ def check_tool_commands(work, env, local, port):
                  out=lambda t: re.match(r"@0x[0-9a-f]+ QMainWindow#mainWindow windowTitle=\"Sonde Widgets Demo\"\n", t)
                  and "\n@0x" in t and "QApplication" in t)
     expect_sonde(work, env, "object_tree", "[1]", status=1, err="sonde: 'arguments' must be an object\n")
-    expect_sonde(work, env, "call", status=3, err="sonde: usage: sonde call TOOL ['JSON arguments']\n")
+    # Design 0040: the message first, then the other fields; --json, the structured content.
+    expect_sonde(work, env, "state_snapshot", what="state_snapshot, its message, then its fields",
+                 out=lambda t: t.startswith('Compare with state_diff {"from": "s')
+                 and '\n{\n    "objects": ' in t and "$message" not in t)
+
+    def snapshot_json(text):
+        try:
+            fields = json.loads(text)
+        except ValueError:
+            return False
+        return text.count("\n") == 1 and fields.get("$message", "").startswith("Compare with")
+    expect_sonde(work, env, "call", "state_snapshot", "--json", what="call state_snapshot --json",
+                 out=snapshot_json)
+    expect_sonde(work, env, "call", status=3,
+                 err="sonde: usage: sonde call TOOL ['JSON arguments'] [--json]\n")
     expect_sonde(work, env, "session", "--reset", out="")
     expect_sonde(work, env, "session", status=3, err="sonde: usage: sonde session --reset\n")
     expect_sonde(work, env, "no-such-command", status=3, err="sonde: no command 'no-such-command' (see sonde --help)\n")
@@ -241,7 +255,8 @@ def run_templates():
             status, out = run("start", "--no-build")
             check(status == 0, f"the demo starts in a checkout with a QML library: {out.strip()[-200:]}")
             status, out = run("ui_template_list", tool=True)
-            check("hello (project, not trusted here: new): Says hello." in out,
+            check('"name": "hello"' in out and '"untrusted": "new"' in out
+                  and '"description": "Says hello."' in out,
                   f"ui_template_list finds the project library above the working directory: {out[:300]}")
             status, out = run("ui_open", '{"template": "hello"}', tool=True)
             check(status != 0 and "sonde trust hello" in out, f"an untrusted template is refused: {out[:300]}")

@@ -143,6 +143,10 @@ build/sonde input_click '{"object": "#saveButton"}'
 build/sonde event_wait '{"contains": "Saved", "sinceSequence": 0, "timeoutMs": 2000}'
 ```
 
+A tool that returns data prints its message first, then its fields as JSON;
+`build/sonde call event_wait '{...}' --json` prints the whole result as one
+line of JSON, for a script.
+
 An argument the tool doesn't have is refused, with the list of the ones it
 has. Name the object you mean: `input_text` without `object` types into
 whatever has focus.

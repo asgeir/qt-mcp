@@ -49,19 +49,40 @@ protected:
 TEST_F(ActionTest, ListsActionsInClosedMenus)
 {
     ASSERT_FALSE(menu->isVisible());
-    const QString t = text(QStringLiteral("action_list"));
-    EXPECT_TRUE(t.contains(
-            QStringLiteral("QAction#undoAction \"Undo\"  Ctrl+Z  [Edit, toolbar mainBar]")))
-            << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("\"Word wrap\"  [Edit] (checked)"))) << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("\"Paste\"  [Edit] (disabled)"))) << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("\"Secret\"  [Edit] (disabled) (hidden)")))
-            << t.toStdString(); // Qt disables hidden actions
-    EXPECT_TRUE(t.contains(QStringLiteral("\"notes.txt\"  [Edit > Recent]"))) << t.toStdString();
-    EXPECT_FALSE(t.contains(QStringLiteral("\"Recent\"")))
-            << t.toStdString(); // the menus' own entries
-    EXPECT_FALSE(t.contains(QStringLiteral("\"Edit\""))) << t.toStdString();
-    EXPECT_FALSE(t.contains(QStringLiteral("\"\""))) << t.toStdString(); // the separator
+    const QJsonArray all = call(QStringLiteral("action_list"), { })
+                                   .value(QStringLiteral("structuredContent"))
+                                   .toObject()
+                                   .value(QStringLiteral("actions"))
+                                   .toArray();
+    const auto named = [&](const QString &text) {
+        for (const auto &v : all) {
+            if (v.toObject().value(QStringLiteral("text")).toString() == text)
+                return v.toObject();
+        }
+        return QJsonObject();
+    };
+    const auto field = [&](const QString &text, const QString &key) {
+        return named(text).value(key);
+    };
+    EXPECT_EQ(field(QStringLiteral("Undo"), QStringLiteral("objectName")).toString(),
+              QStringLiteral("undoAction"));
+    EXPECT_EQ(field(QStringLiteral("Undo"), QStringLiteral("shortcut")).toString(),
+              QStringLiteral("Ctrl+Z"));
+    EXPECT_EQ(field(QStringLiteral("Undo"), QStringLiteral("location")).toString(),
+              QStringLiteral("Edit, toolbar mainBar"));
+    EXPECT_EQ(field(QStringLiteral("Word wrap"), QStringLiteral("location")).toString(),
+              QStringLiteral("Edit"));
+    EXPECT_TRUE(field(QStringLiteral("Word wrap"), QStringLiteral("checked")).toBool());
+    EXPECT_FALSE(field(QStringLiteral("Paste"), QStringLiteral("enabled")).toBool(true));
+    // Qt disables hidden actions.
+    EXPECT_FALSE(field(QStringLiteral("Secret"), QStringLiteral("enabled")).toBool(true));
+    EXPECT_FALSE(field(QStringLiteral("Secret"), QStringLiteral("visible")).toBool(true));
+    EXPECT_EQ(field(QStringLiteral("notes.txt"), QStringLiteral("location")).toString(),
+              QStringLiteral("Edit > Recent"));
+    // Not the menus' own entries, nor the separator.
+    EXPECT_TRUE(named(QStringLiteral("Recent")).isEmpty());
+    EXPECT_TRUE(named(QStringLiteral("Edit")).isEmpty());
+    EXPECT_TRUE(named(QString()).isEmpty());
 
     const QJsonObject r = call(QStringLiteral("action_list"),
                                { { QStringLiteral("text"), QStringLiteral("undo") } });
@@ -145,7 +166,15 @@ TEST_F(GuiTest, ListsQuickControlsActions)
                      << component.errorString().toStdString();
     }
     qobject_cast<QQuickItem *>(item.get())->setParentItem(quick->contentItem());
-    const QString t = text(QStringLiteral("action_list"),
-                           { { QStringLiteral("text"), QStringLiteral("refresh") } });
-    EXPECT_TRUE(t.contains(QStringLiteral("#refresh \"Refresh\"  F5"))) << t.toStdString();
+    const QJsonArray found = call(QStringLiteral("action_list"),
+                                  { { QStringLiteral("text"), QStringLiteral("refresh") } })
+                                     .value(QStringLiteral("structuredContent"))
+                                     .toObject()
+                                     .value(QStringLiteral("actions"))
+                                     .toArray();
+    ASSERT_EQ(found.size(), 1);
+    const QJsonObject refresh = found.at(0).toObject();
+    EXPECT_EQ(refresh.value(QStringLiteral("objectName")).toString(), QStringLiteral("refresh"));
+    EXPECT_EQ(refresh.value(QStringLiteral("text")).toString(), QStringLiteral("Refresh"));
+    EXPECT_EQ(refresh.value(QStringLiteral("shortcut")).toString(), QStringLiteral("F5"));
 }

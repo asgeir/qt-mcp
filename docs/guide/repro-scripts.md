@@ -27,8 +27,9 @@ git bisect run sonde run --bisect repro.js        # finds the commit that broke 
 
 - **Each tool is a function** of the same name, taking its arguments as an
   object (what `sonde describe TOOL` lists) and returning its result: the
-  tool's structured content, with `text` (what `sonde TOOL` prints) and
-  `images` (the files its images were saved to). An application's own tools
+  tool's structured content, with its `$message` if it has one, `text` (the
+  text the tool sent: for a tool with structured content, the same object as
+  JSON) and `images` (the files its images were saved to). An application's own tools
   are there too. Each call returns when the tool has finished.
 - **A tool that refuses throws** a `ToolError`, and so does one the
   application can't be reached for. A script may catch it; uncaught, it ends
@@ -36,7 +37,7 @@ git bisect run sonde run --bisect repro.js        # finds the commit that broke 
 - **`check(value, message)`** fails the script, with exit status 4, if
   `value` is a result whose `met` is `false` (`state_wait` and `event_wait`
   that timed out), or is otherwise false. No `catch` stops it. It prints the
-  message, the tool's answer, and the line.
+  message, the tool's answer (its `$message`, else its text), and the line.
 - **Helpers:** `log(...)` prints a line on standard error; `sleep(ms)`
   waits, when nothing can be waited for; `args` is the script's own
   arguments (`sonde run repro.js SAVE10`); `start()`, `restart()` and

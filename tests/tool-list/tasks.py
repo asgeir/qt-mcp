@@ -129,7 +129,7 @@ TASKS = [
          route=[("object_invoke", {"object": "#partsTable", "method": "selectRow",
                                    "args": [3]}),
                 ("input_click", {"object": "#restock"})],
-         check=state("model_read", {"object": "#partsTable", "find": "C-10U"}, "quantity=13")),
+         check=state("model_read", {"object": "#partsTable", "find": "C-10U"}, "\"quantity\":13")),
 
     # Typing and clicking.
     Task("greet", WIDGETS,
@@ -246,7 +246,7 @@ def _chores_task():
                 check=both(mentions("1 open"),
                            state("model_read", {"object": "#choreList",
                                                 "roles": ["display", "checkState"]},
-                                 "checkState=checked")),
+                                 "\"checkState\":\"checked\"")),
                 args=["--file", FRESH_CHORES_FILE])
 
 

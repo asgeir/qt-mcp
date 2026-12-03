@@ -210,7 +210,8 @@ TEST_F(StateTest, DiffShowsChangesNewAndGoneObjects)
     const QString capped =
             text(QStringLiteral("state_diff"),
                  { { QStringLiteral("from"), snap }, { QStringLiteral("maxChanges"), 1 } });
-    EXPECT_TRUE(capped.contains(QStringLiteral("more (raise maxChanges"))) << capped.toStdString();
+    EXPECT_TRUE(capped.contains(QStringLiteral("more not listed (raise maxChanges")))
+            << capped.toStdString();
 }
 
 TEST_F(StateTest, DiffLeavesOutPropertiesThatChangeWithTime)

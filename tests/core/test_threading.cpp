@@ -550,7 +550,7 @@ TEST(Threading, AppStatusListsTheLastStalls)
                         .isEmpty();
     }));
     const QJsonObject r = c.callTool(QStringLiteral("app_status"));
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Recent stalls:")))
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("\"recentStalls\"")))
             << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("The main thread was blocked")));
 }

@@ -190,11 +190,9 @@ void waitUntil(const ToolCall &call)
                             { QStringLiteral("state"), state } };
         if (condition->kind == Condition::Kind::Property)
             result.insert(QStringLiteral("value"), value);
-        call.finish(
-                ToolResult::text(
-                        met ? QStringLiteral("Condition met after %1 ms: %2").arg(waited).arg(state)
-                            : QStringLiteral("Timed out after %1 ms; %2").arg(waited).arg(state))
-                        .setStructuredContent(result));
+        call.finish(ToolResult::structured(result).setMessage(
+                met ? QStringLiteral("Condition met after %1 ms.").arg(waited)
+                    : QStringLiteral("Timed out after %1 ms.").arg(waited)));
         return true;
     };
     if (attempt())
@@ -342,18 +340,17 @@ ToolResult stateSnapshot(Snapshots *snapshots, const QJsonObject &args)
     for (const ObjectState &o : std::as_const(s.objects))
         values += o.values.size();
     QString text =
-            QStringLiteral(
-                    "Snapshot %1: %2 object(s), %3 property value(s). Compare with state_diff "
-                    "{\"from\": \"%1\"} after acting.")
-                    .arg(name)
-                    .arg(s.order.size())
-                    .arg(values);
+            QStringLiteral("Compare with state_diff {\"from\": \"%1\"} after acting.").arg(name);
     if (s.truncated)
         text += QStringLiteral(" Stopped at %1 objects; use 'root' to narrow it.").arg(maxObjects);
+    const QJsonObject result{ { QStringLiteral("snapshot"), name },
+                              { QStringLiteral("objects"), s.order.size() },
+                              { QStringLiteral("values"), values },
+                              { QStringLiteral("truncated"), s.truncated } };
     snapshots->list << std::move(s);
     if (snapshots->list.size() > kMaxSnapshots)
         snapshots->list.removeFirst();
-    return ToolResult::text(text).setStructuredContent({ { QStringLiteral("snapshot"), name } });
+    return ToolResult::structured(result).setMessage(text);
 }
 
 /// @brief Appends the changes of one object to @p lines, skipping @p ignore. @return How many.
@@ -444,19 +441,22 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
     const QString toName = to == &now ? QStringLiteral("now") : to->name;
     QString text = changes == 0
             ? QStringLiteral("No changes from %1 to %2.").arg(from->name, toName)
-            : QStringLiteral("%1 change(s) from %2 to %3:\n").arg(changes).arg(from->name, toName)
-                    + lines.mid(0, maxChanges).join(QLatin1Char('\n'));
+            : QStringLiteral("%1 change(s) from %2 to %3.").arg(changes).arg(from->name, toName);
     if (lines.size() > maxChanges) {
-        text += QStringLiteral("\n... %1 more (raise maxChanges, or 'ignore' noisy properties)")
+        text += QStringLiteral(" %1 more not listed (raise maxChanges, or 'ignore' noisy "
+                               "properties).")
                         .arg(lines.size() - maxChanges);
     }
     if (from->truncated || to->truncated) {
-        text += QStringLiteral("\n(Snapshots stop at %1 objects, so objects near that limit may "
-                               "show as new or gone "
-                               "only because the tree grew or shrank; narrow it with 'root'.)")
+        text += QStringLiteral(" Snapshots stop at %1 objects, so objects near that limit may "
+                               "show as new or gone only because the tree grew or shrank; "
+                               "narrow it with 'root'.")
                         .arg(from->maxObjects);
     }
-    return ToolResult::text(text).setStructuredContent({ { QStringLiteral("changes"), changes } });
+    return ToolResult::structured({ { QStringLiteral("changes"), changes },
+                                    { QStringLiteral("changeList"),
+                                      QJsonArray::fromStringList(lines.mid(0, maxChanges)) } })
+            .setMessage(text);
 }
 
 /// @brief Registers app_status, which runs on the sessions' thread.

@@ -43,7 +43,9 @@ def run_http():
     check(expected <= tools, f"all tools registered ({len(tools)})")
 
     r, text = c.call("action_list")
-    check('"Clear history"  Ctrl+L  [File]' in text, f"action_list finds the closed File menu's actions: {text}")
+    clear = [a for a in r.get("structuredContent", {}).get("actions", []) if a.get("text") == "Clear history"]
+    check(clear and clear[0].get("shortcut") == "Ctrl+L" and clear[0].get("location") == "File",
+          f"action_list finds the closed File menu's actions: {text}")
 
     r, text = c.call("app_status")
     check(r["structuredContent"]["mainThreadResponding"], f"app_status: {text}")

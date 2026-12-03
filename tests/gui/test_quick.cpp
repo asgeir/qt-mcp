@@ -187,11 +187,21 @@ TEST_F(GuiTest, QmlEvalAndSourceLines)
         return call(QStringLiteral("qml_eval"), args);
     };
 
-    EXPECT_EQ(resultText(eval(QStringLiteral("root.answer + inner.width"))),
-              QStringLiteral("= 72"));
-    EXPECT_EQ(resultText(eval(QStringLiteral("({a: 1, b: [true]})"))),
-              QStringLiteral("= {\"a\":1,\"b\":[true]}"));
-    EXPECT_EQ(resultText(eval(QStringLiteral("undefined"))), QStringLiteral("= \"undefined\""));
+    const auto value = [](const QJsonObject &result) {
+        return result.value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("value"));
+    };
+    EXPECT_EQ(value(eval(QStringLiteral("root.answer + inner.width"))), QJsonValue(72));
+    EXPECT_EQ(value(eval(QStringLiteral("({a: 1, b: [true]})"))),
+              QJsonValue(QJsonObject{ { QStringLiteral("a"), 1 },
+                                      { QStringLiteral("b"), QJsonArray{ true } } }));
+    const QJsonObject undefined = eval(QStringLiteral("undefined"));
+    EXPECT_EQ(value(undefined), QJsonValue(QStringLiteral("undefined")));
+    EXPECT_TRUE(undefined.value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .value(QStringLiteral("undefined"))
+                        .toBool());
     const QJsonObject bad = eval(QStringLiteral("nosuch.x"));
     EXPECT_TRUE(bad.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(bad).contains(QStringLiteral("nosuch")))
@@ -205,7 +215,7 @@ TEST_F(GuiTest, QmlEvalAndSourceLines)
     const QJsonObject loop = eval(QStringLiteral("(function() { while (true) {} })()"), 200);
     EXPECT_TRUE(resultText(loop).contains(QStringLiteral("Interrupted after")))
             << resultText(loop).toStdString();
-    EXPECT_EQ(resultText(eval(QStringLiteral("1 + 1"))), QStringLiteral("= 2"));
+    EXPECT_EQ(value(eval(QStringLiteral("1 + 1"))), QJsonValue(2));
 
     // Not a QML object.
     EXPECT_TRUE(text(QStringLiteral("qml_eval"),

@@ -56,7 +56,10 @@ constexpr const char *kPrelude = R"JS(
             const isResult = value !== null && typeof value === "object";
             const ok = isResult ? value.met !== false : Boolean(value);
             if (!ok) {
-                const detail = isResult && typeof value.text === "string" ? value.text : "";
+                // What the tool said, for a person: its message (design 0040), else its text.
+                const detail = !isResult ? ""
+                        : typeof value.$message === "string" ? value.$message
+                        : typeof value.text === "string" ? value.text : "";
                 native.fail(message === undefined ? (detail || "check failed")
                                                   : detail ? `${message}: ${detail}` : String(message));
             }

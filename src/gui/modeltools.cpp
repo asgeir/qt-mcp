@@ -31,8 +31,6 @@ constexpr int kMaxRows = 500; ///< See kDefaultRows.
 constexpr int kMaxColumns = 50;
 /// @brief Most rows a 'find' search looks at.
 constexpr int kMaxSearchedRows = 100000;
-/// @brief Longest text shown for one cell in the text form (JSON has it all).
-constexpr qsizetype kMaxCellText = 80;
 
 /// @brief The built-in roles, by the names the tool accepts.
 const std::array<std::pair<QLatin1StringView, int>, 8> &standardRoles()
@@ -189,29 +187,6 @@ QJsonArray rowCells(const QAbstractItemModel *model, int row, const QList<int> &
     return cells;
 }
 
-/// @brief One cell for the text form: its display text, or its roles as name=value.
-QString cellText(const QJsonObject &cell)
-{
-    QString text;
-    if (cell.size() == 1 && cell.contains(QStringLiteral("display"))) {
-        text = cell.value(QStringLiteral("display")).toVariant().toString();
-    } else {
-        QStringList parts;
-        for (auto it = cell.begin(); it != cell.end(); ++it) {
-            const QString v = it.value().isString()
-                    ? it.value().toString()
-                    : QString::fromUtf8(QJsonDocument(QJsonArray{ it.value() })
-                                                .toJson(QJsonDocument::Compact))
-                              .mid(1)
-                              .chopped(1);
-            parts << it.key() + QLatin1Char('=') + v;
-        }
-        text = parts.join(QStringLiteral(" "));
-    }
-    text.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
-    return text.size() > kMaxCellText ? text.left(kMaxCellText - 3) + QStringLiteral("...") : text;
-}
-
 /// @brief Whether any column of @p row shows @p text (case-insensitive, display role).
 bool rowContains(const QAbstractItemModel *model, int row, int columns, const QModelIndex &parent,
                  const QString &text)
@@ -339,21 +314,9 @@ struct RowShape
     bool flat; ///< The model ignores parents (see mirrorsItsLevel()): no children.
 };
 
-/// @brief The "  [+N child rows, expanded]" note of a row (empty without children).
-QString childNote(int children, std::optional<bool> expanded)
-{
-    if (children == 0)
-        return { };
-    QString state;
-    if (expanded)
-        state = *expanded ? QStringLiteral(", expanded") : QStringLiteral(", collapsed");
-    return QStringLiteral("  [+%1 child rows%2]").arg(children).arg(state);
-}
-
-/// @brief Row @p r of @p model under @p parent, read through @p view: its line of text
-///        and its JSON.
-std::pair<QString, QJsonObject> readRow(const QAbstractItemModel *model, QObject *view, int r,
-                                        const QModelIndex &parent, const RowShape &shape)
+/// @brief Row @p r of @p model under @p parent, read through @p view, as JSON.
+QJsonObject readRow(const QAbstractItemModel *model, QObject *view, int r,
+                    const QModelIndex &parent, const RowShape &shape)
 {
     const QJsonArray cells = rowCells(model, r, shape.columns, parent, shape.roles);
     const QModelIndex first = model->index(r, 0, parent);
@@ -364,18 +327,40 @@ std::pair<QString, QJsonObject> readRow(const QAbstractItemModel *model, QObject
         if (const auto e = Gui::isExpanded(view, first))
             expanded = *e;
     }
-    QStringList texts;
-    for (const auto &c : cells)
-        texts << cellText(c.toObject());
     QJsonObject row{ { QStringLiteral("row"), r }, { QStringLiteral("cells"), cells } };
     if (children != 0)
         row.insert(QStringLiteral("children"), children);
     if (expanded)
         row.insert(QStringLiteral("expanded"), *expanded);
-    return { QStringLiteral("%1: %2%3")
-                     .arg(r)
-                     .arg(texts.join(QStringLiteral(" | ")), childNote(children, expanded)),
-             row };
+    return row;
+}
+
+/// @brief The roles every cell of each row in @p rows repeats with the same value, such as
+///        a model whose data() answers every role for every column (design 0040). "display"
+///        is never one: it is what the cells show.
+QStringList repeatedRoles(const QJsonArray &rows)
+{
+    std::optional<QSet<QString>> repeated;
+    for (const auto &r : rows) {
+        const QJsonArray cells = r.toObject().value(QStringLiteral("cells")).toArray();
+        if (cells.size() < 2)
+            return { };
+        QSet<QString> same;
+        const QJsonObject first = cells.first().toObject();
+        for (auto it = first.begin(); it != first.end(); ++it) {
+            const bool everywhere = std::all_of(cells.begin(), cells.end(), [&](const auto &c) {
+                return c.toObject().value(it.key()) == it.value();
+            });
+            if (everywhere && it.key() != QLatin1StringView("display"))
+                same.insert(it.key());
+        }
+        repeated = repeated ? repeated->intersect(same) : same;
+        if (repeated->isEmpty())
+            return { };
+    }
+    QStringList names = repeated ? repeated->values() : QStringList();
+    names.sort();
+    return names;
 }
 
 /// @brief The model_read tool.
@@ -406,34 +391,35 @@ ToolResult modelRead(const QJsonObject &args)
     const QList<int> rows = selectRows(model, args, *parent, qMin(columnCount, kMaxColumns), &more);
     const QJsonArray headers = headerLabels(model, *columns);
 
-    QStringList lines{ QStringLiteral("%1: %2 row(s) x %3 column(s)%4")
+    QStringList lines{ QStringLiteral("%1, %2 row(s) x %3 column(s)%4.")
                                .arg(describeBrief(model))
                                .arg(rowCount)
                                .arg(columnCount)
                                .arg(view != model
                                             ? QStringLiteral(", shown by ") + describeBrief(view)
                                             : QString()) };
-    if (!headers.isEmpty()) {
-        QStringList h;
-        for (const auto &v : headers)
-            h << v.toString();
-        lines << QStringLiteral("columns: ") + h.join(QStringLiteral(" | "));
-    }
     QJsonArray rowsJson;
     const bool flat = mirrorsItsLevel(model, *parent, rowCount);
-    for (const int r : rows) {
-        const auto [line, json] = readRow(model, view, r, *parent, { *columns, *roles, flat });
-        lines << line;
-        rowsJson.append(json);
-    }
+    for (const int r : rows)
+        rowsJson.append(readRow(model, view, r, *parent, { *columns, *roles, flat }));
     if (rows.isEmpty()) {
-        lines << (args.contains(QStringLiteral("find")) ? QStringLiteral("(no row matches)")
-                                                        : QStringLiteral("(no rows)"));
+        lines << (args.contains(QStringLiteral("find")) ? QStringLiteral("No row matches.")
+                                                        : QStringLiteral("No rows."));
     }
     if (more)
-        lines << QStringLiteral("... more rows (use 'row' and 'rows' to page, or 'find')");
+        lines << QStringLiteral("More rows: use 'row' and 'rows' to page, or 'find'.");
     if (!someColumns && columnCount > columns->size())
-        lines << QStringLiteral("(only the first %1 columns are shown)").arg(columns->size());
+        lines << QStringLiteral("Only the first %1 columns are shown.").arg(columns->size());
+    if (const QStringList same = repeatedRoles(rowsJson);
+        !same.isEmpty() && !args.contains(QStringLiteral("roles"))) {
+        const QString names = same.size() == 1
+                ? same.first()
+                : same.mid(0, same.size() - 1).join(QStringLiteral(", ")) + QStringLiteral(" and ")
+                        + same.last();
+        lines << QStringLiteral("Every cell repeats its row's %1: give \"roles\": "
+                                "[\"display\"] (or the roles you want) to leave them out.")
+                         .arg(names);
+    }
 
     QJsonObject structured{
         { QStringLiteral("model"), idFor(model) },      { QStringLiteral("rowCount"), rowCount },
@@ -446,7 +432,7 @@ ToolResult modelRead(const QJsonObject &args)
             shown << c;
         structured.insert(QStringLiteral("columns"), shown);
     }
-    return ToolResult::text(lines.join(QLatin1Char('\n'))).setStructuredContent(structured);
+    return ToolResult::structured(structured).setMessage(lines.join(QLatin1Char(' ')));
 }
 
 ToolResult located(const QString &what, const ScreenRect &where);
@@ -541,24 +527,18 @@ ToolResult located(const QString &what, const ScreenRect &where)
     const auto [window, rect] = where;
     const QPointF c = rect.center();
     const QString windowId = idFor(window);
-    return ToolResult::text(
-                   QStringLiteral("%1 is at (%2, %3) %4x%5 in %6. Click it with "
-                                  "input_click {\"window\": \"%7\", \"x\": %8, \"y\": %9}.")
-                           .arg(what)
-                           .arg(rect.x())
-                           .arg(rect.y())
-                           .arg(rect.width())
-                           .arg(rect.height())
-                           .arg(Gui::describeWindow(window), windowId)
-                           .arg(c.x())
-                           .arg(c.y()))
-            .setStructuredContent({ { QStringLiteral("window"), windowId },
+    return ToolResult::structured({ { QStringLiteral("window"), windowId },
                                     { QStringLiteral("x"), rect.x() },
                                     { QStringLiteral("y"), rect.y() },
                                     { QStringLiteral("width"), rect.width() },
                                     { QStringLiteral("height"), rect.height() },
                                     { QStringLiteral("centerX"), c.x() },
-                                    { QStringLiteral("centerY"), c.y() } });
+                                    { QStringLiteral("centerY"), c.y() } })
+            .setMessage(QStringLiteral("%1 is in %2, in window coordinates. Click it with "
+                                       "input_click {\"window\": \"%3\", \"x\": %4, \"y\": %5}.")
+                                .arg(what, Gui::describeWindow(window), windowId)
+                                .arg(c.x())
+                                .arg(c.y()));
 }
 
 /// @brief The "object" and "parent" properties shared by both tools.
@@ -595,7 +575,7 @@ void installModelTools(Server &server)
     read.title = QStringLiteral("Read an item model");
     read.description = QStringLiteral(
             "Read an item model, through the view that shows it or directly: row and column "
-            "counts, headers, and a range of rows as text and JSON. Each cell gives its "
+            "counts, headers, and a range of rows. Each cell gives its "
             "display text and the model's own roles, unless roles says otherwise. 'find' "
             "keeps the rows that contain it; for trees, 'parent' picks the rows under an "
             "item.");

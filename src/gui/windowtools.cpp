@@ -643,24 +643,14 @@ ToolResult objectLayout(const QJsonObject &args)
         return ToolResult::error(
                 QStringLiteral("%1 is not a widget or Qt Quick item").arg(describe(o)));
     }
-    QStringList lines{ describe(o) };
-    const QJsonArray notes = info->value(QStringLiteral("notes")).toArray();
-    for (const auto &n : notes)
-        lines << QStringLiteral("! ") + n.toString();
-    for (auto it = info->begin(); it != info->end(); ++it) {
-        if (it.key() == QLatin1StringView("notes"))
-            continue;
-        if (it.value().isArray() && it.value().toArray().isEmpty())
-            continue;
-        const QString value = it.value().isString()
-                ? it.value().toString()
-                : QString::fromUtf8(
-                          QJsonDocument(QJsonArray{ it.value() }).toJson(QJsonDocument::Compact))
-                          .mid(1)
-                          .chopped(1);
-        lines << QStringLiteral("%1: %2").arg(it.key(), value);
-    }
-    return ToolResult::text(lines.join(QLatin1Char('\n'))).setStructuredContent(*info);
+    QJsonObject result = *info;
+    if (!result.contains(QStringLiteral("object")))
+        result.insert(QStringLiteral("object"), describe(o));
+    // The findings first, where a model reads them before the numbers.
+    QStringList findings;
+    for (const auto &n : info->value(QStringLiteral("notes")).toArray())
+        findings << n.toString();
+    return ToolResult::structured(result).setMessage(findings.join(QLatin1Char('\n')));
 }
 
 /// @brief Registers layout_explain.
@@ -671,7 +661,7 @@ void installObjectLayout(Server &server)
     def.title = QStringLiteral("Layout of an object");
     def.description = QStringLiteral(
             "Why a widget or Qt Quick item has its size and place: why it is too small, cut "
-            "off, hidden or overlapped. Lines starting with '!' are findings. Shows size "
+            "off, hidden or overlapped. The findings come first, as its message. Shows size "
             "hints, policies and layouts for widgets; geometry, anchors, implicit size, z and "
             "clipping for items; and what covers it.");
     def.inputSchema = Schema::object(

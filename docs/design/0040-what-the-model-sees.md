@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented yet) |
+| **Status** | Implemented |
+| **Implemented in** | "Implement design 0040: what the model sees of a tool's result" (2026-12-03) |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the test that found this), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0035](0035-repro-scripts.md) (repro scripts' results), [0037](0037-reading-big-applications.md) (the match notes) |
@@ -231,6 +232,47 @@ conventions are explored first, before Sonde makes a shape of its own.
   be wrong when one changes.
 - **Ask Claude Code to show the text too:** worth reporting, but Sonde has
   to work with the clients as they are, and other clients may do the same.
+
+## Implementation notes
+
+All in "Implement design 0040: what the model sees of a tool's result"
+(2026-12-03).
+
+- **In `ToolResult`, not `ToolCallPrivate::complete()`.** The text is
+  written from the structured content in `ToolResult::toJson()` and
+  `content()`, so every result is the same however it is sent or read.
+  `complete()` still adds the match notes as a text block, and rule 3 moves
+  them into `$message` with any other text beside structured content.
+- **`setMessage()` with no structured content** makes a structured result
+  of `{"$message": ...}`. A text-only result (`ToolResult::text()`) doesn't
+  change.
+- **What became data:** `event_read` and `event_wait` have an `events`
+  array (each event as in log notifications); `state_diff` a `changeList`
+  of its lines; `state_snapshot` `objects`, `values` and `truncated`;
+  `ui_template_list` with a name the file's `file` and `source`;
+  `signal_trace_stop` each signal's `description`; `layout_explain` the
+  object's `object`. The event in a matched `event_wait` gained `met` too.
+- **What became messages:** hints (`model_locate`'s call, `state_snapshot`'s
+  next step, the watch and trace instructions), notes (`model_read`'s
+  paging, `event_read`'s buffer), summaries (`app_status`, `qml_binding`).
+  `layout_explain`'s findings are its message as well as its `notes`, so a
+  model reads them first, as the old text put them first.
+- **`sonde run`'s `check()`** prints a result's `$message`, else its text:
+  the text is now JSON.
+- **Descriptions.** `action_list`, `event_read`, `model_read` and
+  `layout_explain` described their old text lines; they now name the
+  fields. The tool list stays within its budget. `sonde types` declares
+  `$message` in `SondeResult`.
+- **Walkthroughs.** The steps of invisible-overlay, commit-that-broke,
+  widgets-to-qml and packet-lag that show these tools were run again; Step 9
+  of invisible-overlay against a scratch copy with the walkthrough's fix,
+  never the example itself.
+- **Tests.** The tests' `resultText()` shows a result as `sonde TOOL` does,
+  and, for the tests that looked for lines, rebuilds the old lines of events,
+  trace rows, `state_diff` and `model_read` from the fields. Template lists
+  are checked by their fields. New tests cover the rules
+  (`ToolResult.*`, `ToolDefinition.AnOutputSchemaAllowsTheMessage`), a match
+  note in a structured result, the roles hint, and `sonde call --json`.
 
 ## Decisions as proposed
 

@@ -148,9 +148,34 @@ mcp model_read '{"object": "inventoryFilter", "rows": 1}'
 ```
 
 ```
-@0x10901b7c0 QSortFilterProxyModel#inventoryFilter: 10 row(s) x 5 column(s)
-columns: SKU | Part | Qty | Unit price | Value
-0: display=R-10K name=Resistor 10 kΩ price=0.02 quantity=240 sku=R-10K value=4.8 | ...
+@0x107b59d30 QSortFilterProxyModel#inventoryFilter, 10 row(s) x 5 column(s). More rows: use 'row' and 'rows' to page, or 'find'. Every cell repeats its row's name, price, quantity, sku and value: give "roles": ["display"] (or the roles you want) to leave them out.
+{
+    "columnCount": 5,
+    "headers": [
+        "SKU",
+        "Part",
+        "Qty",
+        "Unit price",
+        "Value"
+    ],
+    ...
+    "rows": [
+        {
+            "cells": [
+                {
+                    "display": "R-10K",
+                    "name": "Resistor 10 kΩ",
+                    "price": 0.02,
+                    "quantity": 240,
+                    "sku": "R-10K",
+                    "value": 4.8
+                },
+                ...
+            ],
+            "row": 0
+        }
+    ]
+}
 ```
 
 So it has `sku`, `name`, `quantity`, `price` and `value`. That's enough for a
@@ -316,7 +341,33 @@ mcp model_read '{"object": "partsTable", "find": "C-10U", "roles": ["display"]}'
 ```
 
 ```
-3: C-10U | Capacitor 10 µF | 13 | $0.12 | $1.56
+@0x107b59d30 QSortFilterProxyModel#inventoryFilter, 10 row(s) x 5 column(s), shown by @0xb56c74c90 QTableView#partsTable.
+{
+    ...
+    "rowCount": 10,
+    "rows": [
+        {
+            "cells": [
+                {
+                    "display": "C-10U"
+                },
+                {
+                    "display": "Capacitor 10 µF"
+                },
+                {
+                    "display": 13
+                },
+                {
+                    "display": "$0.12"
+                },
+                {
+                    "display": "$1.56"
+                }
+            ],
+            "row": 3
+        }
+    ]
+}
 ```
 
 The widgets table shows the change too: 13 pieces, and the row is no longer
@@ -341,9 +392,31 @@ mcp object_inspect '{"object": "filterEdit"}'
 ```
 
 ```
-@0x108a31c20 QSortFilterProxyModel#inventoryFilter: 2 row(s) x 5 column(s), shown by @0x955044990 QTableView#partsTable
-0: LED-RED | LED, red 5 mm | 60 | $0.08 | $4.80
-1: LED-GRN | LED, green 5 mm | 4 | $0.08 | $0.32
+@0x107b59d30 QSortFilterProxyModel#inventoryFilter, 2 row(s) x 5 column(s), shown by @0xb56c74c90 QTableView#partsTable.
+{
+    ...
+    "rowCount": 2,
+    "rows": [
+        {
+            "cells": [
+                {
+                    "display": "LED-RED"
+                },
+                ...
+            ],
+            "row": 0
+        },
+        {
+            "cells": [
+                {
+                    "display": "LED-GRN"
+                },
+                ...
+            ],
+            "row": 1
+        }
+    ]
+}
   text: QString = ""
 ```
 
@@ -380,9 +453,28 @@ mcp event_read '{"sources": ["signals"]}'
 ```
 
 ```
-2 event(s); lastSequence=4; buffer holds #1..#4
-#3 info signals[messageChanged]: @0xb4f319440 QStatusBar messageChanged("Low on stock: LED-GRN, IC-555, IC-7805")
-#4 info signals[messageChanged]: @0xb4f319440 QStatusBar messageChanged("Low on stock: LED-GRN, IC-7805")
+2 event(s); the buffer holds #1..#4
+{
+    "count": 2,
+    "events": [
+        {
+            "category": "messageChanged",
+            ...
+            "message": "@0xb56f95bf0 QStatusBar messageChanged(\"Low on stock: LED-GRN, IC-555, IC-7805\")",
+            "sequence": 3,
+            ...
+        },
+        {
+            "category": "messageChanged",
+            ...
+            "message": "@0xb56f95bf0 QStatusBar messageChanged(\"Low on stock: LED-GRN, IC-7805\")",
+            "sequence": 4,
+            ...
+        }
+    ],
+    "lastSequence": 4,
+    "more": false
+}
 ```
 
 Down to 5 pieces, the message didn't change, so there is no event for it.
@@ -454,7 +546,33 @@ mcp model_read '{"object": "inventory", "row": 10, "roles": ["display"]}'
 ```
 
 ```
-10: D-1N4148 | Signal diode 1N4148 | 50 | $4.00 | $200.00
+@0xb56c90750 Inventory#inventory, 11 row(s) x 5 column(s).
+{
+    ...
+    "rowCount": 11,
+    "rows": [
+        {
+            "cells": [
+                {
+                    "display": "D-1N4148"
+                },
+                {
+                    "display": "Signal diode 1N4148"
+                },
+                {
+                    "display": 50
+                },
+                {
+                    "display": "$4.00"
+                },
+                {
+                    "display": "$200.00"
+                }
+            ],
+            "row": 10
+        }
+    ]
+}
 ```
 
 Four dollars, not four cents. A `SpinBox`'s default validator only accepts

@@ -114,8 +114,6 @@ ToolResult ServerPrivate::appStatus() const
     QJsonArray recentStalls;
     for (const Event &e : stalls)
         recentStalls.append(e.toJson());
-    if (!stalls.isEmpty())
-        text += QStringLiteral("\nRecent stalls:\n") + formatEvents(stalls);
     QJsonObject fields{ { QStringLiteral("threading"),
                           worker ? QStringLiteral("WorkerThread")
                                  : QStringLiteral("ServerThread") },
@@ -128,7 +126,7 @@ ToolResult ServerPrivate::appStatus() const
                           static_cast<qint64>(limits.guiResponseTimeout.count()) },
                         { QStringLiteral("recentStalls"), recentStalls } };
     describeStackSampling(text, fields);
-    return ToolResult::text(text).setStructuredContent(fields);
+    return ToolResult::structured(fields).setMessage(text);
 }
 
 // --- Stack samples during stalls (design 0016) ------------------------------------------

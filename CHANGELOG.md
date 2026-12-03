@@ -8,8 +8,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 Fixes from the [Wireshark field test](docs/field-tests/wireshark.md), and design
 [0037](docs/design/0037-reading-big-applications.md): reading and targeting in big
 applications, and design [0038](docs/design/0038-bridge-before-the-application.md): an
-agent started before the application. Nothing is removed or renamed. One thing behaves differently: a spec that
-matches several objects now picks a visible one first (see "Changed").
+agent started before the application, and design
+[0040](docs/design/0040-what-the-model-sees.md): what the model sees of a tool's result.
+Nothing is removed or renamed. Two things behave differently: a spec that matches several
+objects now picks a visible one first, and a tool with structured content sends that as
+its text (see "Changed").
 
 ### Added
 
@@ -20,8 +23,17 @@ matches several objects now picks a visible one first (see "Changed").
   application starts. Before, it held `initialize` until the client gave up: Claude Code
   then marked the server failed and didn't try again.
 - `model_read` reads only the `columns` you name, by number or header text, and says
-  whether each row of a tree view is expanded (`[+12 child rows, expanded]`, and
-  `expanded` in its JSON).
+  whether each row of a tree view is expanded (`expanded` in each row).
+- `ToolResult::setMessage()` and the `$message` field (design 0040): what a tool says
+  beyond its data, inside its structured content. `ToolResult::structuredContent()`
+  returns the structured content as it is sent.
+- `sonde call TOOL --json` (and `sonde TOOL --json`) prints a tool's structured content
+  as one line of JSON.
+- `model_read` names the roles that every cell of a row repeats, as a model answering its
+  row's roles in every column does, and suggests `roles`.
+- `event_read` and `event_wait` return the events in `events`, `state_diff` its changes
+  in `changeList`, `state_snapshot` its size, `ui_template_list` a template's `source`,
+  and `signal_trace_stop` each signal's object `description`.
 - `object_invoke` takes a cell, `{"row": 3, "column": 0, "parent": [2]}`, for a
   `QModelIndex` or `QPersistentModelIndex` argument, so a view's `expand`, `collapse`,
   `setCurrentIndex` and `edit` can be called.
@@ -38,6 +50,12 @@ matches several objects now picks a visible one first (see "Changed").
 
 ### Fixed
 
+- **An agent using Claude Code saw only part of many tools' answers** (design 0040,
+  found by the tool-list test). Claude Code shows the model a result's structured content
+  instead of its text, and 18 tools put the answer only in the text: `event_read` showed
+  how many events there were, but not what they said; `model_locate` lost the call to
+  make. The structured content is now the one source: Sonde writes the text from it, and
+  each tool says what isn't data in `$message`. Match notes go there too.
 - `sonde record` records menu items added after recording started, as in a menu that
   builds its items when it opens. Before, choosing one was left out of the script without
   a word.
@@ -53,6 +71,14 @@ matches several objects now picks a visible one first (see "Changed").
 
 ### Changed
 
+- A tool with structured content sends it as its text too, as compact JSON, with what it
+  says beyond the data in `$message`; text output may change in any release, and the
+  fields are unchanged. `sonde TOOL` prints the message first, then the other fields as
+  indented JSON. Text given beside structured content
+  (`ToolResult::text(...).setStructuredContent(...)`) is deprecated: Sonde moves it into
+  `$message`. A declared `outputSchema` gets `$message` added to its properties.
+  `layout_explain`'s findings are its message. In repro scripts, a result's `text` is the
+  JSON too; read `$message` and the fields, and `check()` prints the message.
 - When a part of an object spec matches several objects, the first **visible** one is
   used; a hidden one only when nothing visible matches. Before, it was the first one found,
   so `DisplayFilterEdit` in Wireshark found the find bar's hidden field. The reply then ends
@@ -68,6 +94,9 @@ matches several objects now picks a visible one first (see "Changed").
 
 - tools.md: keys typed into a field with a completer can be delivered to its popup.
 - using.md: set the application's version, or Sonde reports `0.0.0`.
+- tools.md: what a result looks like; the examples show the new output. extending.md:
+  data and a message in an application's own tools. repro-scripts.md, for-agents.md and
+  reference.md: `$message`, `--json`.
 
 - [docs/field-tests/wireshark.md](docs/field-tests/wireshark.md): a field test of Sonde on
   Wireshark, with eight agent runs fixing planted bugs with and without Sonde, what it

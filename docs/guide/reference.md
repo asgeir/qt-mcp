@@ -129,7 +129,9 @@ could change anything; the changelog says how to move from each to the next.
 - **The tools:** no tool or argument is renamed or removed. New tools,
   optional arguments and `structuredContent` fields may be added. Tool
   descriptions and text output are written for models, and may change in any
-  release.
+  release. `$message` is Sonde's own field in structured content: what a
+  tool says beyond its data (design
+  [0040](../design/0040-what-the-model-sees.md)).
 - **The `sonde` command, the files in `.sonde/`, the environment variables
   and the CMake package:** no command, option, file, key, variable or target
   is renamed or removed, and a file written by 1.0 is read by every 1.x.

@@ -234,6 +234,18 @@ rather than a crash.
   Qt Widgets combo box's list or menu, aren't in it; the reply names their
   windows so you can capture them too.
 
+## What a result looks like
+
+Most tools answer in text. The tools that return data (`event_read`,
+`model_read`, `state_diff` and the others with lists or numbers) answer with
+a JSON object, its **structured content**. What the tool has to say beyond
+the data, such as a hint for the next call, is its `$message` field. The
+text the client gets is the same object as JSON, so the model sees the same
+thing whichever part its client shows it (design
+[0040](../design/0040-what-the-model-sees.md)). `sonde TOOL` prints the
+message first, then the other fields; `sonde call TOOL --json` prints the
+object as it is.
+
 ## What a typical agent session looks like
 
 1. `window_list` and `window_screenshot` to see what is on screen.
@@ -254,27 +266,41 @@ rather than a crash.
 The data in a `QTableView`, `QListWidget`, `QTreeView`, `QComboBox` or a Qt
 Quick `ListView` / `TableView` lives in an item model. That is not in
 `object_inspect`, and its items are not QObjects, so read it with
-`model_read`, giving the view:
+`model_read`, giving the view. In the parts-bin example, with `rows: 2` and
+`roles: ["display"]`, `sonde model_read` prints:
 
 ```
-@0x795106980 QTableModel: 2 row(s) x 3 column(s), shown by @0x794c2ca50 QTableWidget#sensorTable
-columns: Sensor | Value (bar) | Updated
-0: pump-1 | 5.2 | 10:16:27
-1: pump-2 | 4.1 | 10:16:28
+@0x1059cfea0 QSortFilterProxyModel#inventoryFilter, 10 row(s) x 5 column(s), shown by @0x849400a20 QTableView#partsTable. More rows: use 'row' and 'rows' to page, or 'find'.
+{
+    "columnCount": 5,
+    "headers": ["SKU", "Part", "Qty", "Unit price", "Value"],
+    "model": "@0x1059cfea0",
+    "more": true,
+    "rowCount": 10,
+    "rows": [
+        {"cells": [{"display": "R-10K"}, {"display": "Resistor 10 kΩ"}, {"display": 240},
+                   {"display": "$0.02"}, {"display": "$4.80"}], "row": 0},
+        ...
+    ]
+}
 ```
+
+(Shown here with the arrays on one line; `sonde` prints one item per line.)
 
 - Each cell gives its display text, plus the model's own roles (those at
   `Qt::UserRole` and above, as models written for QML have). Ask for others
   with `roles`: `display`, `edit`, `toolTip`, `statusTip`, `whatsThis`,
   `checkState`, `decoration`, `textAlignment`, or any of the model's role
-  names.
+  names. A model that answers its row's roles in every cell, as parts-bin's
+  does, repeats them in each one; the message then names them and
+  suggests `roles`.
 - 50 rows by default. Page with `row` and `rows` (at most 500), or use
   `find: "text"` to get only the rows that contain it in some column.
 - `columns: ["Info", 0]` reads only those columns, by header text or
   number. `find` still looks in every column.
 - For trees, `parent: [2, 0]` reads the children of the first child of row 2.
-  Rows with children say `[+N child rows]`, and, read through a tree view,
-  whether they are expanded: `[+12 child rows, expanded]`.
+  A row with children has `children: N`, and, read through a tree view,
+  `expanded: true` or `false`.
 - In Qt Quick only C++ models (derived from `QAbstractItemModel`) can be
   read; a JavaScript array or a number as `model` can't.
 
@@ -283,7 +309,16 @@ To click a cell, ask where it is first. `model_locate` scrolls it into view
 coordinates:
 
 ```
-Cell (1, 1) "4.1" is at (110, 113) 99x29 in @0x794eca760 QMainWindow "Pump Monitor". Click it with input_click {"window": "@0x794eca760", "x": 159.5, "y": 127.5}.
+Cell (3, 1) "Capacitor 10 µF" is in @0x84969a940 QMainWindow "Parts Bin", in window coordinates. Click it with input_click {"window": "@0x84969a940", "x": 160.5, "y": 162.5}.
+{
+    "centerX": 160.5,
+    "centerY": 162.5,
+    "height": 29,
+    "width": 141,
+    "window": "@0x84969a940",
+    "x": 90,
+    "y": 148
+}
 ```
 
 A Qt Quick view only creates delegates for the rows on screen, so there
@@ -326,13 +361,22 @@ signals, use `event_wait`.
 `state_snapshot` records the readable properties of every object (or of
 those under `root`), hidden ones included, except those that change just
 because time passes (a running `QTimer`'s `remainingTime`). After acting,
-`state_diff` lists the differences:
+`state_diff` lists the differences. In the widgets demo, after typing a
+name and pressing Greet (some lines left out):
 
 ```
-3 change(s) from s1 to now:
-~ @0x... QPushButton#save: enabled false -> true
-~ @0x... QLabel#status: text "Saving..." -> "Saved"
-+ @0x... QMessageBox (new)
+16 change(s) from s1 to now.
+{
+    "changeList": [
+        "+ @0x883414230 QInputDevice (new)",
+        "~ @0x882c41620 QLineEdit#nameEdit: text \"\" -> \"Ada\"",
+        "~ @0x882fa1f80 QPushButton#greetButton: focus false -> true",
+        "~ @0x882fa1fb0 QLabel#greetingLabel: text \"Nobody greeted yet.\" -> \"Hello, Ada!\"",
+        "~ @0x882ce7960 QListWidget#historyList: count 0 -> 1",
+        ...
+    ],
+    "changes": 16
+}
 ```
 
 `+` is an object that is new, `-` one that is gone, and `~` a changed value.
@@ -341,8 +385,8 @@ compare two snapshots. The server keeps the five most recent.
 
 ## Why is it that size?
 
-`layout_explain` explains a widget's or item's size and place. Lines starting
-with `!` are findings:
+`layout_explain` explains a widget's or item's size and place. Its findings
+come first, as its message, and again in `notes`:
 
 - smaller than its `minimumSizeHint`, or held at its minimum or maximum
   size;
@@ -398,11 +442,17 @@ properties, models. `qml_eval` evaluates an expression in an object's own
 QML context, as a binding on it would:
 
 ```json
-{"object": "innerRect", "expression": "root.answer + inner.width"}
+{"object": "mainWindow", "expression": "({count: count, title: title})"}
 ```
 
 ```
-= 72
+{
+    "undefined": false,
+    "value": {
+        "count": 0,
+        "title": "Sonde Quick Demo"
+    }
+}
 ```
 
 Assignments work too, and change the application. An expression that runs
@@ -419,15 +469,21 @@ missing binding is wrong. `qml_binding` says which properties of an object
 are bound now:
 
 ```json
-{"object": "placeOrder"}
+{"object": "greetingLabel"}
 ```
 
 ```
-@0x... QQuickButton#placeOrder
-declared at qrc:/qt/qml/Acme/OrderForm.qml:42:9 (id: placeOrder)
-Bound now (2 of 61 properties):
-  enabled: bool = true
-  opacity: double = 1
+@0x736867600 Label_QMLTYPE_44#greetingLabel text="Nobody greeted yet."
+declared at qrc:/SondeDemo/Main.qml:55:9 (id: greeting)
+Bound now (2 of 90 properties):
+  color: QColor = "#000000"
+  linkColor: QColor = "#0000ff"
+Bindings broken by an assignment are reported as they happen: ...
+{
+    "bound": ["color", "linkColor"],
+    "declaredAt": "qrc:/SondeDemo/Main.qml:55:9",
+    "object": "@0x736867600"
+}
 ```
 
 Give `property` to ask about one. And when a binding is broken, Qt says so,
@@ -438,9 +494,28 @@ captures that, so read it with `event_read`:
 {"sources": ["log"], "contains": "qt.qml.binding.removal"}
 ```
 
+In the Quick demo, after `qml_eval` set `greetingLabel`'s `color`:
+
 ```
-#41 ... info log[qt.qml.binding.removal]: Overwriting binding on QQuickItem::enabled at qrc:/qt/qml/Acme/OrderForm.qml:88 that was initially bound at qrc:/qt/qml/Acme/OrderForm.qml:43:18
+1 event(s); the buffer holds #1..#3
+{
+    "count": 1,
+    "events": [
+        {
+            "category": "qt.qml.binding.removal",
+            "level": "info",
+            "message": "Overwriting binding on Label_QMLTYPE_40::color at :0 that was initially bound at qrc:/qt-project.org/imports/QtQuick/Controls/Basic/Label.qml:12:5",
+            "sequence": 3,
+            "source": "log",
+            "timestamp": "2026-12-03T17:58:48.391"
+        }
+    ],
+    ...
+}
 ```
+
+An assignment from JavaScript in the application's own files names its file
+and line after "at".
 
 How it works, and what it needs:
 
@@ -524,10 +599,11 @@ an action did what it should at the Qt level, not just on screen:
 
 ```bash
 sonde signal_watch '{"object": "placeOrder", "signal": "clicked"}'
-# Watch 1: @0x... QPushButton#placeOrder clicked(bool). ... sinceSequence=12 ...
+# Watch 1: @0x... QPushButton#placeOrder clicked(bool). ... sinceSequence=2 ...
 sonde input_click '{"object": "placeOrder"}'
-sonde event_wait '{"sources": ["signals"], "sinceSequence": 12, "timeoutMs": 1000}'
-# #13 ... info signals[clicked]: @0x... QPushButton#placeOrder clicked(false) {"arguments":[false],...}
+sonde event_wait '{"sources": ["signals"], "sinceSequence": 2, "timeoutMs": 1000}'
+# "events": [{"category": "clicked", "data": {"arguments": [false], ...},
+#             "message": "@0x... QPushButton#placeOrder clicked(false)", "sequence": 3, ...}]
 ```
 
 - Give `signal` as a name to watch every overload, or as a signature such as
@@ -553,15 +629,15 @@ seconds. Then `signal_trace_stop` summarizes what fired, in order:
 
 ```bash
 sonde signal_trace_start '{"object": "orderWindow"}'
-# Trace 1: 1840 signal(s) of 212 object(s). Act now; ... It ends by itself after 5000 ms.
+# Trace 1: 146 signal(s) of 25 object(s). Act now; ... It ends by itself after 5000 ms.
 sonde input_click '{"object": "placeOrder"}'
 sonde signal_trace_stop '{"trace": 1}'
-# Trace 1 ended (stopped), after 2210 ms: 6 emission(s) of 5 signal(s) from 3 object(s); ...
-#   1x @0x... QPushButton#placeOrder pressed() (#1)
-#   1x @0x... QPushButton#placeOrder released() (#2)
-#   1x @0x... QPushButton#placeOrder clicked(bool) (#3)
-#   2x @0x... OrderController#controller requestStarted(QString) (#4..#5)
-#   1x @0x... QLabel#status objectNameChanged(QString) (#6)
+# Trace 1 ended (stopped), after 170 ms: 3 emission(s) of 3 signal(s) from 1 object(s); ...
+# "signals": [
+#     {"count": 1, "description": "@0x... QPushButton#placeOrder", "first": 1, "last": 1, "signal": "pressed()", ...},
+#     {"count": 1, "description": "@0x... QPushButton#placeOrder", "first": 2, "last": 2, "signal": "released()", ...},
+#     {"count": 1, "description": "@0x... QPushButton#placeOrder", "first": 3, "last": 3, "signal": "clicked(bool)", ...}
+# ]
 ```
 
 - Each emission is also an event from the `signals` source (category

@@ -119,6 +119,8 @@ void addToolCommands(QList<CommandDoc> &list)
     ArgumentSpec call = bare(QStringLiteral("call"));
     call.positional = QStringLiteral("tool");
     call.positionalHelp = QStringLiteral("the tool, then its arguments as JSON");
+    call.flags.append({ QStringLiteral("--json"),
+                        QStringLiteral("print the result's structured content as JSON") });
     ArgumentSpec session = bare(QStringLiteral("session"));
     session.flags.append({ QStringLiteral("--reset"),
                            QStringLiteral("forget the MCP session and start a new one") });
@@ -163,7 +165,7 @@ void addToolCommands(QList<CommandDoc> &list)
           { } });
     add({ QStringLiteral("call"),
           tools,
-          { { QStringLiteral("call TOOL ['JSON']"),
+          { { QStringLiteral("call TOOL ['JSON'] [--json]"),
               QStringLiteral("call a tool; or just: sonde TOOL ['JSON']") } },
           call,
           Completion::Tool,

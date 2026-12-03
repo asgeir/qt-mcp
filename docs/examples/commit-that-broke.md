@@ -84,7 +84,7 @@ $ sonde run repro.js
 built in 2.2 s
 started pid 20508
 ready: local socket acme-orders-joke-idea-mammal, http://127.0.0.1:29277/mcp
-sonde run: repro.js: check failed: clicking Place order places the order: Timed out after 2000 ms; no matching events. lastSequence=3
+sonde run: repro.js: check failed: clicking Place order places the order: Timed out after 2000 ms; no matching events.
     at <eval> (repro.js:24:7)
 $ echo $?
 4
@@ -149,7 +149,7 @@ running 'sonde' 'run' '--bisect' 'repro.js'
 built in 1.3 s
 started pid 20584
 ready: local socket acme-orders-joke-idea-mammal, http://127.0.0.1:29277/mcp
-sonde run: repro.js: check failed: clicking Place order places the order: Timed out after 2000 ms; no matching events. lastSequence=3
+sonde run: repro.js: check failed: clicking Place order places the order: Timed out after 2000 ms; no matching events.
     at <eval> (repro.js:24:7)
 Bisecting: 0 revisions left to test after this (roughly 0 steps)
 [100a086bb2b94252f4e11b06fef731ddc6b9a16c] Confirm an applied coupon with a message over the form
@@ -157,7 +157,7 @@ running 'sonde' 'run' '--bisect' 'repro.js'
 built in 1.3 s
 started pid 20656
 ready: local socket acme-orders-joke-idea-mammal, http://127.0.0.1:29277/mcp
-sonde run: repro.js: check failed: clicking Place order places the order: Timed out after 2000 ms; no matching events. lastSequence=3
+sonde run: repro.js: check failed: clicking Place order places the order: Timed out after 2000 ms; no matching events.
     at <eval> (repro.js:24:7)
 100a086bb2b94252f4e11b06fef731ddc6b9a16c is the first bad commit
 commit 100a086bb2b94252f4e11b06fef731ddc6b9a16c

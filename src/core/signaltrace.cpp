@@ -222,8 +222,9 @@ struct TraceRow
 /// @brief What a trace leaves behind: its summary, as text and as JSON.
 struct TraceSummary
 {
-    QString text; ///< For people (and models).
+    QString text; ///< For people: the trace_end event's message.
     QJsonObject json; ///< The same, structured.
+    QString message; ///< What json doesn't say: the tool result's `$message` (design 0040).
 };
 
 /// @brief How a trace is set up: the signal_trace_start arguments.
@@ -449,6 +450,7 @@ private:
         for (const TraceRow &row : m_rows)
             objects.insert(row.objectId);
         QStringList lines;
+        QStringList notes; // the lines that aren't one signal's row
         lines << QStringLiteral("Trace %1 ended (%2), after %3 ms: %4 emission(s) of %5 "
                                 "signal(s) from %6 object(s); %7 recorded as events from '%8'.")
                          .arg(m_options.id)
@@ -470,27 +472,30 @@ private:
                              .arg(row.count)
                              .arg(row.object, row.signature, numbers);
             rows.append(QJsonObject{ { QStringLiteral("object"), row.objectId },
+                                     { QStringLiteral("description"), row.object },
                                      { QStringLiteral("signal"), row.signature },
                                      { QStringLiteral("count"), row.count },
                                      { QStringLiteral("first"), row.first },
                                      { QStringLiteral("last"), row.last } });
         }
+        notes << lines.constFirst();
         if (m_rows.size() > shown) {
-            lines << QStringLiteral("  ... and %1 more signal(s); read the events for them")
+            notes << QStringLiteral("  ... and %1 more signal(s); read the events for them")
                              .arg(m_rows.size() - shown);
         }
         if (!m_destroyed.isEmpty()) {
-            lines << QStringLiteral("Destroyed during the trace: %1")
+            notes << QStringLiteral("Destroyed during the trace: %1")
                              .arg(m_destroyed.join(QStringLiteral(", ")));
         }
         if (m_notRecorded > 0) {
-            lines << QStringLiteral("Counted above but not recorded as events (limit %1 per "
+            notes << QStringLiteral("Counted above but not recorded as events (limit %1 per "
                                     "trace): %2.")
                              .arg(kMaxRecorded)
                              .arg(m_notRecorded);
         }
         if (m_emissions == 0)
-            lines << QStringLiteral("Nothing was emitted.");
+            notes << QStringLiteral("Nothing was emitted.");
+        lines << notes.mid(1);
         return { lines.join(QLatin1Char('\n')),
                  { { QStringLiteral("trace"), m_options.id },
                    { QStringLiteral("reason"), reason },
@@ -498,7 +503,8 @@ private:
                    { QStringLiteral("recorded"), m_recorded },
                    { QStringLiteral("notRecorded"), m_notRecorded },
                    { QStringLiteral("signals"), rows },
-                   { QStringLiteral("destroyed"), QJsonArray::fromStringList(m_destroyed) } } };
+                   { QStringLiteral("destroyed"), QJsonArray::fromStringList(m_destroyed) } },
+                 notes.join(QLatin1Char('\n')) };
     }
 
     TraceOptions m_options; ///< What to trace.
@@ -695,14 +701,14 @@ ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
         text += QStringLiteral("\nLeft out: ") + leftOut.join(QStringLiteral("; "));
     if (requested > kMaxDurationMs)
         text += QStringLiteral("\ndurationMs was limited to %1.").arg(kMaxDurationMs);
-    return ToolResult::text(text).setStructuredContent(
-            { { QStringLiteral("trace"), options.id },
-              { QStringLiteral("objects"), trace->objectCount() },
-              { QStringLiteral("connections"), trace->connectionCount() },
-              { QStringLiteral("otherThreads"), trace->otherThreadCount() },
-              { QStringLiteral("overLimit"), trace->overLimitCount() },
-              { QStringLiteral("durationMs"), options.durationMs },
-              { QStringLiteral("lastSequence"), static_cast<qint64>(last) } });
+    return ToolResult::structured({ { QStringLiteral("trace"), options.id },
+                                    { QStringLiteral("objects"), trace->objectCount() },
+                                    { QStringLiteral("connections"), trace->connectionCount() },
+                                    { QStringLiteral("otherThreads"), trace->otherThreadCount() },
+                                    { QStringLiteral("overLimit"), trace->overLimitCount() },
+                                    { QStringLiteral("durationMs"), options.durationMs },
+                                    { QStringLiteral("lastSequence"), static_cast<qint64>(last) } })
+            .setMessage(text);
 }
 
 /// @brief The signal_trace_stop tool.
@@ -713,7 +719,7 @@ ToolResult signalTraceStop(const std::shared_ptr<Traces> &traces, const QJsonObj
         trace->end(QStringLiteral("stopped"));
     if (traces->ended.contains(id)) {
         const TraceSummary summary = traces->ended.value(id);
-        return ToolResult::text(summary.text).setStructuredContent(summary.json);
+        return ToolResult::structured(summary.json).setMessage(summary.message);
     }
     QStringList known;
     for (const int active : traces->active.keys())
