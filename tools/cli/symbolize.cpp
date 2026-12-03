@@ -88,6 +88,15 @@ BinaryFacts elfFacts(QFile &file)
             }
         }
     }
+    // A full symbol table (SHT_SYMTAB), or only the exported symbols (a stripped file)?
+    const auto shoff = le<quint64>(header, 40);
+    const auto shentsize = le<quint16>(header, 58);
+    const auto shnum = le<quint16>(header, 60);
+    const QByteArray sections =
+            readAt(file, static_cast<qint64>(shoff), static_cast<qint64>(shentsize) * shnum);
+    facts.symbolTable = false;
+    for (int i = 0; i < shnum && !facts.symbolTable; ++i)
+        facts.symbolTable = le<quint32>(sections, static_cast<qsizetype>(i) * shentsize + 4) == 2;
     // The application gives offsets from where the lowest segment is loaded; the file's
     // addresses start at its link address (0 unless it isn't position-independent).
     if (lowest != ~static_cast<quint64>(0))
@@ -332,13 +341,21 @@ std::pair<QList<Spot>, QStringList> unnamedFrames(const QJsonArray &samples, int
     return { spots, addresses };
 }
 
-/// @brief Puts the names in @p named into the frames of @p samples at @p spots.
-void applyNames(QJsonArray &samples, const QList<Spot> &spots, const QList<Named> &named)
+/// @brief Puts the names in @p named into the frames of @p samples at @p spots. Without a
+///        full symbol table (@p symbolTable false), only names with a source line are sure;
+///        the others are left out. @return How many were left out.
+int applyNames(QJsonArray &samples, const QList<Spot> &spots, const QList<Named> &named,
+               bool symbolTable)
 {
+    int guesses = 0;
     for (qsizetype i = 0; i < spots.size() && i < named.size(); ++i) {
         const Named &n = named.at(i);
         if (n.name.isEmpty())
             continue;
+        if (!symbolTable && n.file.isEmpty()) {
+            ++guesses;
+            continue;
+        }
         QJsonObject sample = samples.at(spots.at(i).sample).toObject();
         QJsonArray frames = sample.value(QStringLiteral("frames")).toArray();
         QJsonObject frame = frames.at(spots.at(i).frame).toObject();
@@ -351,6 +368,7 @@ void applyNames(QJsonArray &samples, const QList<Spot> &spots, const QList<Named
         sample.insert(QStringLiteral("frames"), frames);
         samples.replace(spots.at(i).sample, sample);
     }
+    return guesses;
 }
 
 /// @brief Why the frames of @p module can't be named from @p facts, or an empty string.
@@ -411,7 +429,13 @@ QJsonObject nameFrames(QJsonObject stall, QStringList &notes)
                                       : QStringLiteral("atos"));
             continue;
         }
-        applyNames(samples, spots, *named);
+        if (const int guesses = applyNames(samples, spots, *named, facts.symbolTable)) {
+            notes << QStringLiteral("%1: %2 is stripped, so %3 of its frames stay as offsets "
+                                    "(a name would only be the nearest exported function, "
+                                    "often wrong); install its debug symbols to name them")
+                             .arg(module.value(QStringLiteral("name")).toString(), path)
+                             .arg(guesses);
+        }
     }
     stall.insert(QStringLiteral("samples"), samples);
     return stall;

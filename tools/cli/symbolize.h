@@ -21,6 +21,10 @@ struct BinaryFacts
     QString buildId; ///< Empty if the file has none, or can't be read.
     quint64 linkedBase = 0; ///< Added to module offsets to get the file's addresses.
     bool readable = false; ///< Whether the file could be read at all.
+    /// Whether it has a full symbol table. A stripped ELF file has only its exported symbols,
+    /// so a name found for an address without a source line is only the nearest exported
+    /// function before it, often the wrong one.
+    bool symbolTable = true;
 };
 
 /// @brief Reads the facts of the binary at @p path.

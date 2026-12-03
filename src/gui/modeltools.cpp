@@ -262,6 +262,26 @@ QJsonArray headerLabels(const QAbstractItemModel *model, int columns)
     return any ? headers : QJsonArray{ };
 }
 
+/// @brief Whether @p model answers for a row's children with the rows at @p parent again.
+///
+/// Some flat models (Wireshark's packet list, for one) ignore the parent in rowCount() and
+/// index(), which table and list views tolerate because they only ask about the root. Read
+/// naively, every row of such a model has as many "children" as there are rows.
+bool mirrorsItsLevel(const QAbstractItemModel *model, const QModelIndex &parent, int rowCount)
+{
+    if (rowCount < 1)
+        return false;
+    const QModelIndex first = model->index(0, 0, parent);
+    if (!first.isValid() || model->rowCount(first) != rowCount)
+        return false;
+    const QModelIndex last = model->index(rowCount - 1, 0, parent);
+    const QModelIndex firstChild = model->index(0, 0, first);
+    const QModelIndex lastChild = model->index(rowCount - 1, 0, first);
+    return firstChild.isValid() && lastChild.isValid()
+            && model->data(firstChild) == model->data(first)
+            && model->data(lastChild) == model->data(last);
+}
+
 /// @brief The model_read tool.
 ToolResult modelRead(const QJsonObject &args)
 {
@@ -299,9 +319,10 @@ ToolResult modelRead(const QJsonObject &args)
         lines << QStringLiteral("columns: ") + h.join(QStringLiteral(" | "));
     }
     QJsonArray rowsJson;
+    const bool flat = mirrorsItsLevel(model, *parent, rowCount);
     for (const int r : rows) {
         const QJsonArray cells = rowCells(model, r, columns, *parent, *roles);
-        const int children = model->hasChildren(model->index(r, 0, *parent))
+        const int children = !flat && model->hasChildren(model->index(r, 0, *parent))
                 ? model->rowCount(model->index(r, 0, *parent))
                 : 0;
         QStringList texts;

@@ -401,7 +401,7 @@ declare function state_snapshot(args?: StateSnapshotArgs): SondeResult;
 interface StateWaitArgs {
     /** Until the property (text or list) contains this. */
     contains?: unknown;
-    /** Until the property equals this JSON value. */
+    /** Until the property equals this plain JSON value ("", not "\"\""). */
     equals?: unknown;
     /** Until an object matches this spec. */
     exists?: string;
@@ -451,5 +451,5 @@ interface WindowScreenshotArgs {
     /** Window (default: the focused one). */
     window?: string;
 }
-/** Capture a window, or one object in it, as an image. The application draws it, so a covered window works too. Popups in their own window (combo box lists, menus) aren't in it; the reply names their windows. */
+/** Capture a window, or one object in it, as an image. The application draws it, so a covered window works too. Popups in their own window (combo box lists, menus) aren't in it; the reply names their windows. Crop with 'object' to keep it small. */
 declare function window_screenshot(args?: WindowScreenshotArgs): SondeResult;

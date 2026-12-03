@@ -213,6 +213,24 @@ TEST_F(StateTest, DiffShowsChangesNewAndGoneObjects)
     EXPECT_TRUE(capped.contains(QStringLiteral("more (raise maxChanges"))) << capped.toStdString();
 }
 
+TEST_F(StateTest, DiffLeavesOutPropertiesThatChangeWithTime)
+{
+    auto *timer = new QTimer(root);
+    timer->setObjectName(QStringLiteral("ticking"));
+    timer->setTimerType(Qt::PreciseTimer);
+    timer->start(60000);
+    const QString snap = structured(QStringLiteral("state_snapshot"),
+                                    { { QStringLiteral("root"), QStringLiteral("stateRoot") } })
+                                 .value(QStringLiteral("snapshot"))
+                                 .toString();
+    // Wait until the remaining time has gone down since the snapshot, so it differs.
+    const int atSnapshot = timer->remainingTime();
+    while (timer->remainingTime() == atSnapshot)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    const QString t = text(QStringLiteral("state_diff"), { { QStringLiteral("from"), snap } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("No changes"))) << t.toStdString();
+}
+
 TEST_F(StateTest, CompareTwoSnapshotsAndKeepTheLatestFive)
 {
     const QString a = structured(QStringLiteral("state_snapshot"),

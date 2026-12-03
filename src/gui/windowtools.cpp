@@ -361,7 +361,7 @@ void installScreenshot(Server &server)
     def.description = QStringLiteral(
             "Capture a window, or one object in it, as an image. The application draws it, so "
             "a covered window works too. Popups in their own window (combo box lists, menus) "
-            "aren't in it; the reply names their windows.");
+            "aren't in it; the reply names their windows. Crop with 'object' to keep it small.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
               Schema::property(JsonType::String,

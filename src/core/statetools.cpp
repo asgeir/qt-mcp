@@ -15,6 +15,8 @@
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
 
+#include <algorithm>
+#include <array>
 #include <memory>
 
 namespace Sonde {
@@ -227,14 +229,28 @@ struct Snapshot
     bool truncated = false; ///< Whether the object limit was reached.
 };
 
-/// @brief The readable properties of @p o, as compact JSON text.
+/// @brief Whether @p p changes just because time passes, so a diff would always report it.
+bool changesWithTime(const QMetaProperty &p)
+{
+    // (declaring class, property): QTimer::remainingTime counts down while the timer runs.
+    static const std::array<std::pair<QLatin1StringView, QLatin1StringView>, 1> kClock{ {
+            { QLatin1StringView("QTimer"), QLatin1StringView("remainingTime") },
+    } };
+    const QLatin1StringView cls(p.enclosingMetaObject()->className());
+    const QLatin1StringView name(p.name());
+    return std::any_of(kClock.begin(), kClock.end(),
+                       [&](const auto &c) { return c.first == cls && c.second == name; });
+}
+
+/// @brief The readable properties of @p o, as compact JSON text, leaving out those that
+/// change with time alone.
 QMap<QString, QString> propertyValues(const QObject *o)
 {
     QMap<QString, QString> values;
     const QMetaObject *mo = o->metaObject();
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
-        if (!p.isReadable())
+        if (!p.isReadable() || changesWithTime(p))
             continue;
         QString text = jsonText(variantToJson(p.read(o)));
         if (text.size() > kMaxValueText)
@@ -545,7 +561,8 @@ void installWaitUntil(Server &server)
               Schema::property(JsonType::String,
                                QStringLiteral("Property name, e.g. 'enabled' or 'text'.")) },
             { QStringLiteral("equals"),
-              Schema::anyProperty(QStringLiteral("Until the property equals this JSON value.")) },
+              Schema::anyProperty(QStringLiteral("Until the property equals this plain JSON value "
+                                                 "(\"\", not \"\\\"\\\"\").")) },
             { QStringLiteral("notEquals"),
               Schema::anyProperty(QStringLiteral("Until the property differs from this value.")) },
             { QStringLiteral("contains"),

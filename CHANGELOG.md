@@ -5,7 +5,35 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+Fixes from the [Wireshark field test](docs/field-tests/wireshark.md).
+
+### Fixed
+
+- `model_read` no longer reports children on every row of a flat model that ignores the
+  parent it is asked about (Wireshark's packet list showed "[+1670 child rows]" on each).
+- `state_snapshot` and `state_diff` leave out properties that change just because time
+  passes (a running `QTimer`'s `remainingTime`), which filled diffs on a big application.
+- `sonde symbolize` leaves the frames of a stripped library as offsets when it can't name
+  them with a source line, instead of the nearest exported function, which was often wrong.
+- The delivery report of the input tools names the widget that one of Qt's helper children
+  belongs to: a click on a header shows `QWidget#qt_scrollarea_viewport of
+  QHeaderView...`, not the viewport alone.
+
+### Changed
+
+- Clearer descriptions: `window_screenshot` suggests cropping to an object (a whole window
+  was most of an agent's output), and `state_wait`'s `equals` takes a plain JSON value, not
+  JSON text in a string.
+
 ### Documentation
+
+- tools.md: keys typed into a field with a completer can be delivered to its popup.
+- using.md: set the application's version, or Sonde reports `0.0.0`.
+
+### Development
+
+- A notebook test no longer races its server's worker thread: it waits for `clientsChanged`
+  and for the client to leave the list, instead of checking the moment the list changes.
 
 - [docs/field-tests/wireshark.md](docs/field-tests/wireshark.md): a field test of Sonde on
   Wireshark, with eight agent runs fixing planted bugs with and without Sonde, what it

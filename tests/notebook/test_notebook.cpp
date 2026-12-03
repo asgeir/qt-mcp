@@ -179,10 +179,14 @@ TEST_F(NotebookTest, ClientsAreListedAndCanBeDisconnected)
     LocalClient c(name);
     c.initialize();
     ASSERT_TRUE(waitUntil([&] { return automation.clients().size() == 1; }));
-    EXPECT_GE(changes, 1);
+    // With the server on a worker thread, sessions() lists the client as soon as the worker
+    // has it, and sessionStarted (so clientsChanged) arrives through this thread's event loop
+    // a moment later: wait for the signal itself.
+    EXPECT_TRUE(waitUntil([&] { return changes >= 1; }));
     automation.disconnectClient(automation.clients().at(0).id);
     EXPECT_TRUE(waitUntil([&] { return c.socket().state() == QLocalSocket::UnconnectedState; }));
-    EXPECT_TRUE(automation.clients().isEmpty());
+    // The client's socket can close before the worker has dropped the session.
+    EXPECT_TRUE(waitUntil([&] { return automation.clients().isEmpty(); }));
 }
 
 TEST_F(NotebookTest, StoppingDisconnectsEveryClient)

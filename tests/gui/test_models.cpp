@@ -7,6 +7,7 @@
 #include <QtCore/QStringListModel>
 #include <QtGui/QStandardItemModel>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QHeaderView>
 #include <QtWidgets/QTableView>
 #include <QtWidgets/QTreeView>
 
@@ -167,6 +168,63 @@ TEST_F(ModelTest, TreesByParentPath)
                      { { QStringLiteral("object"), QStringLiteral("treeView") },
                        { QStringLiteral("parent"), QJsonArray{ 7 } } })
                         .contains(QStringLiteral("row 7 doesn't exist")));
+}
+
+namespace {
+
+/// @brief A flat model that ignores the parent it is asked about, as Wireshark's packet list
+/// does: every row seems to have the model's rows as its children.
+class ParentBlindModel : public QAbstractItemModel
+{
+public:
+    using QAbstractItemModel::QAbstractItemModel;
+    /// @brief Five rows, whatever the parent.
+    int rowCount(const QModelIndex & /*parent*/) const override { return 5; }
+    /// @brief One column.
+    int columnCount(const QModelIndex & /*parent*/) const override { return 1; }
+    /// @brief An index for (row, column), whatever the parent.
+    QModelIndex index(int row, int column, const QModelIndex & /*parent*/) const override
+    {
+        return createIndex(row, column);
+    }
+    /// @brief Every index is at the top.
+    QModelIndex parent(const QModelIndex & /*child*/) const override { return { }; }
+    /// @brief "packet N".
+    QVariant data(const QModelIndex &index, int role) const override
+    {
+        return role == Qt::DisplayRole ? QVariant(QStringLiteral("packet %1").arg(index.row()))
+                                       : QVariant();
+    }
+};
+
+} // namespace
+
+TEST_F(ModelTest, FlatModelsThatIgnoreTheirParentHaveNoChildren)
+{
+    auto *blind = new ParentBlindModel(page.get());
+    auto *view = new QTreeView(page.get());
+    view->setObjectName(QStringLiteral("packetView"));
+    view->setModel(blind);
+    const QString t = text(QStringLiteral("model_read"),
+                           { { QStringLiteral("object"), QStringLiteral("packetView") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("4: packet 4"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("child rows"))) << t.toStdString();
+    const QJsonObject s =
+            structured(QStringLiteral("model_read"),
+                       { { QStringLiteral("object"), QStringLiteral("packetView") } });
+    for (const auto &row : s.value(QStringLiteral("rows")).toArray())
+        EXPECT_FALSE(row.toObject().contains(QStringLiteral("children")));
+}
+
+TEST_F(ModelTest, ClickReportNamesTheViewAViewportBelongsTo)
+{
+    tableView->horizontalHeader()->setObjectName(QStringLiteral("tableHeader"));
+    const QString t = text(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("tableHeader") },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("qt_scrollarea_viewport of ")
+                           + ObjectTree::describeBrief(tableView->horizontalHeader())))
+            << t.toStdString();
 }
 
 TEST_F(ModelTest, ComboBoxesAndNonModels)

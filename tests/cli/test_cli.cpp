@@ -30,6 +30,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QtEndian>
 
 #include <gtest/gtest.h>
 
@@ -540,6 +541,36 @@ TEST(Symbolize, LeavesFramesOfARebuiltModuleUnnamed)
     EXPECT_TRUE(firstName(named).isEmpty());
     ASSERT_EQ(notes.size(), 1);
     EXPECT_TRUE(notes.first().contains(QStringLiteral("rebuilt"))) << notes.first().toStdString();
+}
+
+TEST(Symbolize, TellsAStrippedElfFileFromOneWithASymbolTable)
+{
+    // A 64-bit little-endian ELF header and two section headers, the second of type
+    // @p secondType: 2 is a full symbol table (SHT_SYMTAB), 11 only exported ones (SHT_DYNSYM).
+    const auto elf = [](quint32 secondType) {
+        QByteArray bytes(64 + 2 * 64, '\0');
+        bytes.replace(0, 4,
+                      QByteArray("\x7f"
+                                 "ELF",
+                                 4));
+        bytes.replace(4, 2, QByteArray("\x02\x01", 2)); // ELFCLASS64, little-endian
+        qToLittleEndian<quint64>(64, bytes.data() + 40); // e_shoff
+        qToLittleEndian<quint16>(64, bytes.data() + 58); // e_shentsize
+        qToLittleEndian<quint16>(2, bytes.data() + 60); // e_shnum
+        qToLittleEndian<quint32>(secondType, bytes.data() + 64 + 64 + 4); // sh_type
+        return bytes;
+    };
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto write = [&](const QString &name, const QByteArray &bytes) {
+        QFile f(dir.filePath(name));
+        EXPECT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(bytes);
+        return f.fileName();
+    };
+    EXPECT_FALSE(
+            Sonde::Cli::binaryFacts(write(QStringLiteral("stripped.so"), elf(11))).symbolTable);
+    EXPECT_TRUE(Sonde::Cli::binaryFacts(write(QStringLiteral("full.so"), elf(2))).symbolTable);
 }
 
 TEST(Symbolize, FindsTheStallsInAppStatus)

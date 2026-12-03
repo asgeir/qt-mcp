@@ -164,6 +164,10 @@ public:
         if (chain.label.isEmpty())
             return false; // an event this recorder doesn't follow (a release, say)
         QString who = ObjectTree::describeBrief(receiver);
+        // Qt's own helper children (a scroll area's "qt_scrollarea_viewport", say) don't say
+        // where they are: name the widget they belong to, such as a QHeaderView or a QTableView.
+        if (receiver->objectName().startsWith(QLatin1StringView("qt_")) && receiver->parent())
+            who += QStringLiteral(" of ") + ObjectTree::describeBrief(receiver->parent());
         if (label != chain.label) {
             who = QStringLiteral("(%1) ").arg(label)
                     + who; // e.g. a key press that became a shortcut

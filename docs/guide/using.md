@@ -199,6 +199,9 @@ What each call does:
   than once.
 - `installStandardTools(server)` registers every built-in tool (see
   [The built-in tools](tools.md#the-built-in-tools)) and starts capturing the Qt log.
+- Set `QCoreApplication::setApplicationVersion()` if your application doesn't
+  already: clients see it in `app_info` and when they connect, and without it
+  Sonde reports `0.0.0`.
 - `listenFromEnvironment()` starts listening only if you set the environment
   variables described in step 3. Without them, the server exists but nobody
   can connect.

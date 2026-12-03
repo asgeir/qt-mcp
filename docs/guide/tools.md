@@ -293,8 +293,9 @@ signals, use `event_wait`.
 ## What did that change?
 
 `state_snapshot` records the readable properties of every object (or of
-those under `root`), hidden ones included. After acting, `state_diff`
-lists the differences:
+those under `root`), hidden ones included, except those that change just
+because time passes (a running `QTimer`'s `remainingTime`). After acting,
+`state_diff` lists the differences:
 
 ```
 3 change(s) from s1 to now:
@@ -477,6 +478,10 @@ How to read it:
   to that line edit. A key that triggered a shortcut shows as
   `(shortcut) ... QShortcut` (or the `QAction`). Modifier keys on their own
   are left out.
+- Keys typed into a field with a completer can go to the completer's popup
+  (a `QListView`) while it is open: a Return after `input_text` may show as
+  delivered there. The popup usually passes it on, so check the result (the
+  field's text, the filter applied) before deciding the key was lost.
 - The report lists receivers, not event filters. If an object's own event
   filter swallowed an event, the chain just ends at that object.
 
@@ -658,7 +663,11 @@ Linux and `atos` on macOS, with file and line. With no argument it takes the
 stall in progress and the recent stalls from `app_status`; given a file (or
 `-` for standard input), it reads stall events as JSON. It first checks each
 module's build ID against the file: if the application was rebuilt since,
-it says so and leaves those frames unnamed rather than guess.
+it says so and leaves those frames unnamed rather than guess. It also leaves
+unnamed the frames of a stripped library (one without a full symbol table,
+such as most Linux distributions' Qt) that it can't name with a source line:
+the only name it could give is the nearest exported function, often the
+wrong one. Install the library's debug symbols to name them.
 
 **A closer look at an expected freeze.** Before an action you expect to
 freeze the application, call `app_stall_arm`. The next stall, from 100 ms on,
