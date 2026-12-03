@@ -18,8 +18,9 @@ INPUT                  = docs/api-reference.md src tools examples tests
 FILE_PATTERNS          = *.h *.h.in *.cpp *.md
 # sonde/version.h.in, which CMake turns into sonde/version.h.
 EXTENSION_MAPPING      = in=C++
-# The same goes for the examples' README files and the instructions for agents in them.
-EXCLUDE_PATTERNS       = */smoke_test.py */examples/*.md
+# The same goes for the examples' README files and the instructions for agents in them,
+# and for the tests' README files (tests/tool-list), which link to the guides on GitHub.
+EXCLUDE_PATTERNS       = */smoke_test.py */examples/*.md */tests/*.md
 # GoogleTest case bodies (TEST/TEST_F) are named by their test names and are
 # not API; fixtures and helpers in the test files are still checked.
 EXCLUDE_SYMBOLS        = sonde_test_*

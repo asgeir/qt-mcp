@@ -85,6 +85,10 @@ matches several objects now picks a visible one first (see "Changed").
 - A notebook test no longer races its server's worker thread: it waits for `clientsChanged`
   and for the client to leave the list, instead of checking the moment the list changes.
 - The tool list's budget is 29,500 bytes, up from 29,000, for design 0037's arguments.
+- The tool-list test (design [0039](docs/design/0039-testing-the-tool-list.md),
+  `tests/tool-list/`): 13 tasks on the example applications for agents that have only
+  Sonde's tools, run by hand with `claude -p`, on today's list and on one with short
+  descriptions (`SONDE_SHORT_DESCRIPTIONS=1`). Not part of `check.py` or CI.
 
 ## 1.3.0 (2026-12-03)
 

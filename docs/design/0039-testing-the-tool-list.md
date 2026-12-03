@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted (the test is built; it hasn't run yet) |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
 | **Related** | [0027](0027-tool-names-and-token-cost.md) (names and the budget), [0037](0037-reading-big-applications.md) (raised the budget, asked for this), [0029](0029-randomised-tests.md) (tests in containers) |
@@ -149,6 +149,39 @@ Rules fixed before the first run, so the result decides:
    repository (`tests/tool-list/`), so the test can be run again by anyone;
    transcripts and raw results in the private folder. The runner is never
    part of `check.py` or CI: it costs tokens and needs a signed-in client.
+
+## Implementation notes
+
+The harness, in "Build the tool-list test" (2026-12-03):
+
+- **`tests/tool-list/`** holds `tasks.py`, `run.py` and a README. Version B
+  is `SONDE_SHORT_DESCRIPTIONS=1` in the application's environment, read by
+  the server when it starts (`ServerPrivate::shortDescriptions`), and tested
+  by `ShortDescriptions.VersionBOfTheListCutsEveryDescription`.
+- **B is 27% smaller, not half.** The list is 29,357 bytes: tool
+  descriptions 34%, argument descriptions 31%, and the rest names, titles,
+  annotations and schema structure, which no change of wording touches. A
+  first sentence per tool and a few words per argument (each cut before its
+  first parenthesis, colon or semicolon) give 21,448 bytes.
+- **13 tasks, not 12,** for 26 runs: the Chores application's open count
+  was worth having beside the other twelve.
+- **pump-monitor isn't used:** it needs its hub running, and its values
+  depend on timing. The notebook has none of Sonde's standard tools.
+- **No `--bare`:** it would skip CLAUDE.md files and memory, but it only
+  accepts an API key, and the runs use the signed-in subscription. So the
+  workspace is a folder with no CLAUDE.md above it. A user-level CLAUDE.md
+  still loads; it is the same for A and B.
+- **No turn limit:** this version of `claude` has no `--max-turns`, so a run
+  has a time limit instead (`--timeout`, 600 s).
+- **`--dry-run`** runs each task's known route instead of a model, and first
+  checks that the task's check fails when nothing was done. All 26 passed.
+- **Found while writing the routes:** `input_click` on the widgets demo's
+  Shout check box, given only the object, clicks the middle of the widget.
+  That is past the end of its label, where `QCheckBox` ignores a click, so
+  the box stays unticked. The delivery report shows it (the press is passed
+  on to the parent), but an agent may not read it that way. The `greet`
+  task's route clicks near the box's left edge; whether agents fall into
+  this is one thing the runs will show.
 
 ## Decisions
 

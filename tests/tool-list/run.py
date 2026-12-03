@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""The tool-list test (design 0039): small tasks on Sonde's example applications, each given
+to a fresh headless Claude Code session that has only Sonde's tools, and scored by a script.
+
+    python3 tests/tool-list/run.py --build build --workspace DIR --results DIR [options]
+
+--workspace is an empty folder the agents run in: trust it once in Claude Code, and keep
+it outside any checkout, so no CLAUDE.md is found above it. --results is where each run's
+transcript and score go, with a summary.md; keep it out of the repository.
+
+--dry-run runs each task's known route instead of a model, to test the harness and the
+checks without spending tokens. Never part of check.py or CI: it needs a signed-in Claude
+Code and costs tokens.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))  # tests/, for mcptest
+
+from mcptest import StdioClient, initialize, local_listening, text_of  # noqa: E402
+
+import tasks as task_list  # noqa: E402
+
+EXE = ".exe" if os.name == "nt" else ""
+VERSIONS = {"A": {}, "B": {"SONDE_SHORT_DESCRIPTIONS": "1"}}
+PREAMBLE = ("A Qt application is running, and your tools reach into it. Use them to do the "
+            "following. When you are done, give your answer in your final message.\n\n")
+
+
+class App:
+    """An example application started for one run, and a client of the runner's own."""
+
+    def __init__(self, build, task, version, tag):
+        self.build = build
+        self.local = f"tool-list-{os.getpid()}-{tag}"
+        env = dict(os.environ)
+        for name in ("SONDE_HTTP", "SONDE_URL", "SONDE_TOKEN"):
+            env.pop(name, None)
+        env.update({"QT_QPA_PLATFORM": "offscreen", "SONDE_LOCAL": self.local})
+        env.update(VERSIONS[version])
+        env.update(task.env)
+        command = [self.program(task.app)] + task_list.expand_args(task.args)
+        self.proc = subprocess.Popen(command, env=env, cwd=tempfile.gettempdir(),
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.time() + 20
+        while not local_listening(self.local):
+            if self.proc.poll() is not None or time.time() > deadline:
+                raise RuntimeError(f"{task.app} didn't start listening on {self.local}")
+            time.sleep(0.1)
+        self.client = StdioClient([self.bridge(), self.local], stderr=subprocess.DEVNULL)
+        self.client.send(initialize("tool-list-runner"))
+        if not self.client.wait(1):
+            raise RuntimeError("the runner's own client got no answer to initialize")
+        self.client.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def program(self, path):
+        full = os.path.abspath(os.path.join(self.build, path)) + EXE
+        if not os.path.isfile(full):
+            raise RuntimeError(f"{full} isn't built")
+        return full
+
+    def bridge(self):
+        return self.program("tools/bridge/sonde-bridge")
+
+    def call(self, tool, arguments=None):
+        """The text of a tool's result; raises if it failed."""
+        result = self.client.call(tool, arguments or {})
+        if result is None:
+            raise RuntimeError(f"{tool} didn't answer")
+        if result.get("isError"):
+            raise RuntimeError(f"{tool} failed: {text_of(result)}")
+        return text_of(result)
+
+    def stop(self):
+        self.client.close(5)
+        self.proc.terminate()
+        try:
+            self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+
+def run_agent(app, task, args, transcript_path):
+    """Runs a fresh Claude Code session on the task; returns its stream-json lines."""
+    config = {"mcpServers": {"sonde": {"type": "stdio", "command": app.bridge(),
+                                       "args": [app.local]}}}
+    config_path = transcript_path + ".mcp.json"
+    with open(config_path, "w") as f:
+        json.dump(config, f)
+    command = [args.claude, "-p", PREAMBLE + task.prompt,
+               "--model", args.model,
+               "--output-format", "stream-json", "--verbose",
+               "--mcp-config", config_path, "--strict-mcp-config",
+               "--tools", "",                 # no built-in tools: only Sonde's
+               "--allowedTools", "mcp__sonde",
+               "--no-session-persistence"]
+    try:
+        done = subprocess.run(command, cwd=args.workspace, capture_output=True, text=True,
+                              encoding="utf-8", timeout=args.timeout)
+        out, err = done.stdout, done.stderr
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = "timed out"
+    with open(transcript_path, "w", encoding="utf-8") as f:
+        f.write(out)
+    if err.strip():
+        with open(transcript_path + ".stderr", "w", encoding="utf-8") as f:
+            f.write(err)
+    lines = []
+    for line in out.splitlines():
+        try:
+            lines.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    return lines
+
+
+def score_transcript(lines):
+    """What the agent did: its answer, the Sonde tools it called, failed calls, turns, tokens."""
+    calls, failed, pending = [], [], {}
+    answer, usage, turns = "", {}, 0
+    for m in lines:
+        content = m.get("message", {}).get("content", [])
+        if m.get("type") == "assistant" and isinstance(content, list):
+            for c in content:
+                if c.get("type") == "tool_use":
+                    name = c.get("name", "").split("__")[-1]
+                    calls.append(name)
+                    pending[c.get("id")] = name
+        elif m.get("type") == "user" and isinstance(content, list):
+            for c in content:
+                if c.get("type") == "tool_result" and c.get("is_error"):
+                    text = c.get("content")
+                    if isinstance(text, list):
+                        text = " ".join(x.get("text", "") for x in text if isinstance(x, dict))
+                    failed.append({"tool": pending.get(c.get("tool_use_id"), "?"),
+                                   "error": str(text)[:300]})
+        elif m.get("type") == "result":
+            answer = m.get("result") or ""
+            usage = m.get("usage") or {}
+            turns = m.get("num_turns") or 0
+    return {"answer": answer, "calls": calls, "failed": failed, "turns": turns,
+            "tokens": {k: usage.get(k, 0) for k in ("input_tokens", "output_tokens",
+                                                     "cache_creation_input_tokens",
+                                                     "cache_read_input_tokens")}}
+
+
+def run_route(app, task):
+    """The dry run: the task's known route, its results joined as the "answer"."""
+    texts, calls = [], []
+    for tool, arguments in task.route:
+        calls.append(tool)
+        texts.append(task_list.sleep_or_call(app, tool, arguments))
+    return {"answer": "\n".join(texts), "calls": calls, "failed": [], "turns": 0, "tokens": {}}
+
+
+def summarise(results, path):
+    rows = ["| Task | Version | Passed | Expected tool used | Calls | Failed calls | Turns | "
+            "Tokens in (cache read) / out |", "|---|---|---|---|---|---|---|---|"]
+    for r in results:
+        t = r["tokens"]
+        rows.append("| {task} | {version} | {ok} | {expected} | {calls} | {failed} | {turns} | "
+                    "{inp} ({cached}) / {out} |".format(
+                        task=r["task"], version=r["version"], ok="yes" if r["passed"] else "**no**",
+                        expected="yes" if r["expectedToolUsed"] else "**no**",
+                        calls=len(r["calls"]), failed=len(r["failed"]), turns=r["turns"],
+                        inp=t.get("input_tokens", 0) + t.get("cache_creation_input_tokens", 0),
+                        cached=t.get("cache_read_input_tokens", 0), out=t.get("output_tokens", 0)))
+    by_version = {}
+    for r in results:
+        by_version.setdefault(r["version"], []).append(r["passed"])
+    totals = ", ".join(f"{v}: {sum(p)}/{len(p)} passed" for v, p in sorted(by_version.items()))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(f"# Tool-list test, {datetime.date.today()}\n\n{totals}\n\n" + "\n".join(rows) + "\n")
+    return totals
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--build", required=True, help="the build directory")
+    parser.add_argument("--workspace", help="the empty, trusted folder the agents run in")
+    parser.add_argument("--results", required=True, help="where transcripts and scores go")
+    parser.add_argument("--model", default="claude-haiku-5-5")
+    parser.add_argument("--versions", default="A,B", help="A (today's list), B (short), or both")
+    parser.add_argument("--tasks", help="comma-separated task ids (default: all)")
+    parser.add_argument("--timeout", type=int, default=600, help="seconds a run may take")
+    parser.add_argument("--claude", default="claude", help="the claude command")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="run each task's known route instead of a model")
+    args = parser.parse_args()
+    if not args.dry_run and not args.workspace:
+        parser.error("--workspace is needed unless --dry-run")
+    if args.workspace and os.listdir(args.workspace):
+        parser.error(f"{args.workspace} isn't empty: the agents must find nothing there")
+
+    chosen = task_list.TASKS
+    if args.tasks:
+        wanted = args.tasks.split(",")
+        chosen = [t for t in task_list.TASKS if t.id in wanted]
+        missing = set(wanted) - {t.id for t in chosen}
+        if missing:
+            parser.error("no such task: " + ", ".join(sorted(missing)))
+    versions = args.versions.split(",")
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-dry" if args.dry_run else "")
+    out_dir = os.path.join(args.results, stamp)
+    os.makedirs(out_dir)
+
+    results = []
+    for task in chosen:
+        for version in versions:
+            tag = f"{task.id}-{version}"
+            print(f"{tag}: ", end="", flush=True)
+            app = App(args.build, task, version, tag)
+            try:
+                for tool, arguments in task.setup:
+                    task_list.sleep_or_call(app, tool, arguments)
+                if args.dry_run:
+                    # A check must fail when nothing was done and nothing answered.
+                    vacuous, _ = task.check("", app)
+                    if vacuous:
+                        raise RuntimeError("the check passes with nothing done")
+                    run = run_route(app, task)
+                else:
+                    run = score_transcript(run_agent(app, task, args,
+                                                     os.path.join(out_dir, tag + ".jsonl")))
+                passed, why = task.check(run["answer"], app)
+            except Exception as e:  # a broken task or harness: say so, and go on
+                run = {"answer": "", "calls": [], "failed": [], "turns": 0, "tokens": {}}
+                passed, why = False, f"harness error: {e}"
+            finally:
+                if args.workspace and os.listdir(args.workspace):
+                    # The agents have no file tools, so this shouldn't happen; deleting
+                    # what is in someone's folder is theirs to do, so only say so.
+                    print(f"(the workspace isn't empty now: {os.listdir(args.workspace)}) ",
+                          end="")
+                app.stop()
+            record = dict(run, task=task.id, version=version, passed=passed, why=why,
+                          expectedToolUsed=bool(set(run["calls"]) & set(task.tools)))
+            results.append(record)
+            with open(os.path.join(out_dir, tag + ".json"), "w", encoding="utf-8") as f:
+                json.dump(record, f, indent=1)
+            print(("passed" if passed else "FAILED: " + why), flush=True)
+
+    task_list.remove_created_files()
+    totals = summarise(results, os.path.join(out_dir, "summary.md"))
+    print(f"{totals}. Results in {out_dir}")
+    return 0 if all(r["passed"] for r in results) or not args.dry_run else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
