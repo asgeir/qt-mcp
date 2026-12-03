@@ -75,6 +75,10 @@ matches several objects now picks a visible one first (see "Changed").
 - tools.md: the new arguments, the spec rules and the note, and clicking headers.
 - agent-loop.md, containers.md, using.md: a client started before the application; start
   a container before the agent's session.
+- reference.md: who Sonde protects you from, and who not. It keeps other people's programs
+  out; nothing in it, template trust and approval dialogs included, is a boundary against
+  the agent you connect. In a release build, a client's name and peer information prove
+  nothing. release.md and the README say so too.
 
 ### Development
 

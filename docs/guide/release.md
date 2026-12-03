@@ -117,7 +117,9 @@ Do:
   what `SessionRequest` knows, and call `approve()` or `deny()`, now or after
   a dialog: the client gets nothing but `ping` answered until then, and is
   refused after `approvalTimeout` (2 minutes). Say plainly that the client
-  names itself, so the user lets in only what they just started:
+  names itself, so the user lets in only what they just started. What
+  `peer()` says about the process at the other end helps the user recognise
+  it, but proves nothing ([Security](reference.md#who-sonde-protects-you-from-and-who-not)):
 
   ```cpp
   mcp.setSessionApproval([&window](const Sonde::SessionRequest &request) {

@@ -150,6 +150,37 @@ Sonde is a remote control for your process. `object_set` and
 `object_invoke` can do anything your code can do, and the input tools can do
 anything a user can do. Treat an enabled server like an open debugger port.
 
+### Who Sonde protects you from, and who not
+
+**Sonde keeps out other people's programs. It does not protect you from the
+agent you connect.**
+
+- **Kept out:** other users' processes on the local socket, and web pages
+  in a browser (see below). On HTTP, any process on the machine can connect
+  to `127.0.0.1`, whichever user runs it, unless you set a token.
+- **Not kept out: the agent you connected.** In a debug build it can do
+  anything the application can: set any property, call any method, run any
+  QML with `ui_open` or `qml_eval`, and click anything, including a dialog
+  that asks you to approve something. So these are **not boundaries
+  against the agent**:
+  - template trust ([Trusting templates](qml-windows.md#trusting-templates)):
+    it stops QML that changed in a pull from running by habit, not an agent
+    that runs `sonde trust` or clicks "Trust";
+  - your own approval dialogs, in the same application the agent drives.
+
+  If you don't trust the agent, don't give it Sonde in an application with
+  data or access you care about, or run both somewhere isolated, such as a
+  devcontainer (see [containers.md](containers.md)).
+- **In a release build** with a server of your own
+  ([release.md](release.md)), the gate is your approval: the user decides
+  whether a client gets in. What they decide from is weak. The client names
+  itself, so its name proves nothing. `SessionPeer` says which process is at
+  the other end of a local socket and its parent, as far as the system tells
+  Sonde; that helps the user recognise what they just started, but is no
+  proof of identity (a process can be started through a wrapper, and a
+  process id can be reused). Over HTTP, Sonde knows only the address. Keep
+  the tools narrow, so a client let in by mistake can do little.
+
 What Sonde does to protect you:
 
 - HTTP listens on `127.0.0.1` unless you choose another address.

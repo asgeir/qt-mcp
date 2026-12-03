@@ -174,7 +174,9 @@ Your own tools, resources and event sources go in next to these:
 This is a remote-control port into your process: `object_set` and
 `object_invoke` can do anything your app can do. By default HTTP binds to
 `127.0.0.1` and refuses requests from web pages, the local socket accepts only
-the current user, and `SONDE_TOKEN` adds a bearer token.
+the current user, and `SONDE_TOKEN` adds a bearer token. That keeps other
+people's programs out; it does nothing against the agent you connect, which
+can do anything the application can.
 
 Don't ship the built-in tools in release builds: gate them behind a build
 option. For an MCP interface in a release, register only narrow tools of your
