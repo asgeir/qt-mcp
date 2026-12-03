@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Add state_record: how properties changed over time" and the merges of 0042-qml, 0042-layout and 0042-core (2026-12-03) |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stalls), [0017](0017-overflow-search.md) (layout_overflow), [0023](0023-qml-template-library.md) (ui_open's engine), [0027](0027-tool-names-and-token-cost.md) (the budget), [0034](0034-instruments.md) (instruments), [0039](0039-testing-the-tool-list.md) (the tool-list test) |
@@ -155,6 +156,42 @@ hitches and jumps flagged. One call replaces the hand-written probe.
 One tool, about 700 bytes: the budget goes from 22,000 to 22,800 bytes.
 The descriptions of `qml_eval`, `ui_open`, `app_status`, `layout_overflow`
 and `signal_trace_start` change by a few words each.
+
+## Implementation notes
+
+On branch focused-tools (2026-12-03), in parts merged together.
+
+- **Fix 2 was misdiagnosed.** A QML context does carry its file's imports:
+  an object declared in a file sees the singletons that file imports. What
+  failed was the root of a type written in QML: `qmlContext()` gives the
+  context of the file that declares it, so the type's own file's ids and
+  imports are out of reach. So no component is compiled from import lines;
+  `qml_eval` retries, on a `ReferenceError`, in the type's own file context,
+  found through its descendants' contexts (public API only). A root with
+  nothing declared in its file keeps the original error. An expression
+  with side effects before its `ReferenceError` runs twice.
+- **Fix 1:** the fallback walks properties holding objects (pointers,
+  `QVariant`s and lists of them) breadth-first, three levels deep, within
+  the existing search limit; `QQmlListProperty` isn't opened (Core doesn't
+  link QtQml).
+- **Fix 4:** a private hook, `src/core/jsvalues_p.h`, set by the Quick
+  library, unwraps a `QJSValue` for `variantToJson()`, so Core still
+  doesn't link QtQml. A function reads as `"<function>"`.
+- **Fix 6:** per (object, signal) row; each summary row gains `recorded`
+  and `capped`.
+- **Decision 8:** `QThreadPool::globalInstance()` is first called on the
+  application's thread before the worker thread starts, so the pool is
+  never created as a child from the worker.
+- **Decision 9:** a private resolver, `src/gui/showntext_p.h`, says where an
+  object draws text; no public hook.
+- **Decision 11:** clipping is applied: a widget's rectangle is cut to what
+  its ancestors show, and candidates to theirs.
+- **The budget:** the merged list came to 22,889 bytes; `state_record`'s
+  description was shortened to bring it under 22,800.
+- **Found on the way:** `state_wait`'s `contains` had been cut to "Until
+  the property." by the short descriptions (repaired), and a recorder test
+  refused any tool named with "record" (narrowed to the recorder's own
+  methods).
 
 ## Decisions as proposed
 

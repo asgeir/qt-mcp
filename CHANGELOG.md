@@ -16,6 +16,10 @@ its text (see "Changed").
 
 ### Added
 
+- `layout_overflow` with `overlaps: true` lists the texts under the root drawn over each
+  other, with the overlapping rectangle (design 0042).
+- `app_status` says how busy the global thread pool is (`threadPool`), where work started
+  with `QtConcurrent::run` goes: the first step towards seeing background work (design 0042).
 - `state_record` (design [0042](docs/design/0042-a-focused-set-of-tool-changes.md)):
   watch property paths for a while and get back how they changed, with the hitches (a
   change much later than usual) and jumps (a step much larger than usual) flagged; `join`
@@ -55,9 +59,19 @@ its text (see "Changed").
 
 ### Fixed
 
-- `layout_explain` on a Qt Quick item lists what is drawn over it from anywhere in the
-  window, not only its later siblings: text drawn over text in another delegate or map
-  item was missed (design 0042).
+- `layout_explain` lists what is drawn over an item or widget from anywhere in the window,
+  not only its later siblings: text drawn over text in another delegate or map item was
+  missed (design 0042).
+- An object held only by another's property (a parentless model, say) can be named by its
+  id: before, every tool answered "No live object" for the id `object_inspect` showed.
+- A JavaScript array or object in a QML `property var` reads as what it holds, not `{}`.
+- `qml_eval` on the root of a type written in QML finds the names of the type's own file
+  (its ids, and singletons it imports), not only those of the file that declares it.
+- `ui_open`'s errors say to pass the application's objects in `objects`: its windows have
+  an engine of their own, so the application's singletons aren't there.
+- A signal trace records at most 100 emissions of any one signal, of its 500, so a signal
+  firing at frame rate no longer crowds out the rare ones; the summary names the capped
+  signals.
 - `state_wait`'s `contains` argument is described again; the short descriptions had cut it
   to "Until the property."
 - **A short stall could lose its stack sample** when naming the sample's frames took

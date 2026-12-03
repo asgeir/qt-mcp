@@ -162,7 +162,7 @@ Every tool, in one line each:
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method. A `QModelIndex` argument is given as a cell, `{"row": 2}` |
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view, all columns or those you name |
 | `model_locate` | Where a cell or header section is on screen, scrolling it into view, for the mouse tools |
-| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on |
+| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on; how busy the global thread pool is |
 | `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, during the next stall |
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
@@ -440,7 +440,9 @@ come first, as its message, and again in `notes`:
 - smaller than its `minimumSizeHint`, or held at its minimum or maximum
   size;
 - clipped by an ancestor, or extends outside its parent;
-- overlapped by siblings stacked above it, which get the clicks there;
+- overlapped by what is drawn over it, from anywhere in the window, which
+  gets the clicks there (`itemsAbove` for Qt Quick, `siblingsAbove` for
+  widgets);
 - fully transparent, but still taking input.
 
 The rest is the data:
@@ -482,6 +484,12 @@ Open popups:
   against their window, or the screen for Qt Widgets and separate-window
   popups.
 
+- **Texts drawn over each other:** with `overlaps: true`, it also lists the
+  pairs of visible texts under the root that overlap, such as two labels
+  colliding on a map, with the overlapping rectangle and its share of the
+  smaller text. A background under its own text isn't listed, nor is a text
+  clipped away.
+
 With `window_resize`, you can check it at several window sizes.
 
 ## QML state: `qml_eval`
@@ -508,6 +516,12 @@ Assignments work too, and change the application. An expression that runs
 longer than `timeoutMs` (2 s by default) is interrupted, so a runaway loop
 can't freeze the application. For objects declared in QML, `object_inspect`
 shows where: `qml: qrc:/qt/qml/MyApp/Main.qml, id: inner`.
+
+The object's context is that of the file that declares it. For the root of a
+type written in QML (a `Panel` declared in `Main.qml`), a name from the
+type's own file (its ids, or a singleton it imports) is looked up there too,
+when the first try doesn't find it. A `ui_open` window has an engine of its
+own: pass the application's objects to it in `objects`.
 
 ## Is it still bound? `qml_binding`
 
@@ -691,7 +705,9 @@ sonde signal_trace_stop '{"trace": 1}'
 
 - Each emission is also an event from the `signals` source (category
   `trace`), with its arguments, for the details; the first 500 of each trace
-  are recorded, and the rest only counted.
+  are recorded, at most 100 of any one signal, and the rest only counted. A
+  signal that reached its 100 is named in the summary; `exclude` leaves it
+  out of the next trace.
 - Objects created during the trace (dialogs, delegates) are followed.
 - `object: "all"` traces every top-level object. That can be thousands of
   objects; prefer a window or a view, and narrow it with `depth`, or with
