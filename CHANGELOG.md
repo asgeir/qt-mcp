@@ -3,7 +3,20 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.2.0 (2026-12-03)
+
+Repro scripts: a bug report as a JavaScript script that checks itself, run
+by `sonde run`, for a regression test or `git bisect run`. Pages for coding
+agents, and the guides reorganised and read through. Nothing is removed or
+renamed: code that builds with 1.1 builds with 1.2.
+
+### Upgrading from 1.1
+
+The package finds only the minor version asked for, because the binary
+interface may change between minor versions: change
+`find_package(Sonde 1.1 ...)` to `find_package(Sonde 1.2 ...)` and rebuild.
+`sonde TOOL` now exits with 4, not 0, when `state_wait` or `event_wait`
+times out; a script that treated that as success needs to accept 4.
 
 ### Added
 

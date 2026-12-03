@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (phase 1 implemented, not yet released; phase 2 to decide) |
+| **Status** | Accepted (phase 1 released in 1.2.0; phase 2 to decide) |
 | **Created** | 2026-12-02 |
 | **Updated** | 2026-12-02 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) and [0030](0030-sonde-command-in-cpp.md) (`sonde`'s commands), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0036](0036-man-pages-and-completions.md) (the command catalogue, completions) |
