@@ -67,6 +67,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     localtransport.cpp
     objecttree.cpp
     objectspec_p.h
+    jsvalues_p.h
     modelargs.cpp
     modelargs_p.h
     introspectiontools.cpp

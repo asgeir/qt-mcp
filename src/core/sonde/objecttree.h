@@ -89,7 +89,8 @@ SONDE_CORE_EXPORT QString describeBrief(const QObject *object);
 /// flags (as key names), QObject pointers (as ids), gadgets (Q_GADGET types such
 /// as QGeoCoordinate, as an object of their readable properties), sequential and
 /// associative containers (as arrays and objects, each element converted by these
-/// rules) and everything QJsonValue::fromVariant() supports; other types fall back
+/// rules), JavaScript values such as a QML `property var` (as what they hold,
+/// once the Quick integration is installed) and everything QJsonValue::fromVariant() supports; other types fall back
 /// to their string form or "<TypeName>". Containers and gadgets nested more than
 /// 16 deep also become "<TypeName>", so a value that contains itself ends.
 SONDE_CORE_EXPORT QJsonValue variantToJson(const QVariant &value);

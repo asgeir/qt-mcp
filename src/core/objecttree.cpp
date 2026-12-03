@@ -3,6 +3,7 @@
 
 #include <sonde/objecttree.h>
 
+#include "jsvalues_p.h"
 #include "objectspec_p.h"
 
 #include "threadcheck_p.h"
@@ -739,6 +740,13 @@ QJsonValue toJson(const QVariant &v, int depth)
         const auto *o = v.value<QObject *>();
         return o ? QJsonValue(idFor(o)) : QJsonValue(QJsonValue::Null);
     }
+    // A JavaScript value (a QML `property var`) as what it holds; it would
+    // otherwise convert to an empty map.
+    if (auto plain = JsValues::unwrap(v)) {
+        if (depth >= kMaxJsonDepth)
+            return placeholderFor(type);
+        return toJson(*plain, depth + 1);
+    }
     if (auto composite = compositeToJson(v, depth))
         return *composite;
 
@@ -756,6 +764,37 @@ QJsonValue variantToJson(const QVariant &v)
 {
     return toJson(v, 0);
 }
+
+} // namespace Sonde::ObjectTree
+
+namespace Sonde::JsValues {
+
+namespace {
+
+/// @brief The unwrapper the Quick library set, if any.
+Unwrapper &unwrapper()
+{
+    static Unwrapper u;
+    return u;
+}
+
+} // namespace
+
+void setUnwrapper(Unwrapper u)
+{
+    SONDE_CHECK_GUI_THREAD();
+    unwrapper() = std::move(u);
+}
+
+std::optional<QVariant> unwrap(const QVariant &value)
+{
+    const Unwrapper &u = unwrapper();
+    return u ? u(value) : std::nullopt;
+}
+
+} // namespace Sonde::JsValues
+
+namespace Sonde::ObjectTree {
 
 namespace {
 

@@ -231,6 +231,29 @@ TEST_F(GuiTest, QmlEvalAndSourceLines)
             << inspected.toStdString();
 }
 
+TEST_F(GuiTest, JavaScriptValuesReadAsWhatTheyHold)
+{
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nItem { objectName: 'jsHolder'\n"
+                      "  property var list: [1, 'two', {a: 3}]\n"
+                      "  property var record: ({name: 'x', n: 2})\n"
+                      "  property var fn: function() { return 1 } }",
+                      QUrl());
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    qobject_cast<QQuickItem *>(root.get())->setParentItem(quick->contentItem());
+
+    const QString inspected = text(QStringLiteral("object_inspect"),
+                                   { { QStringLiteral("object"), QStringLiteral("jsHolder") },
+                                     { QStringLiteral("methods"), false } });
+    EXPECT_TRUE(inspected.contains(QStringLiteral("list: QVariant = [1,\"two\",{\"a\":3}]")))
+            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("record: QVariant = {\"n\":2,\"name\":\"x\"}")))
+            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("fn: QVariant = \"<function>\"")))
+            << inspected.toStdString();
+}
+
 /// @brief A Flickable filling the Quick window, over a MouseArea that counts clicks.
 class FlickTest : public GuiTest
 {
