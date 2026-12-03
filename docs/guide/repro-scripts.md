@@ -6,6 +6,20 @@ project, and exits 0 if the check passed and 4 if it failed (design
 [0035](../design/0035-repro-scripts.md)). [The commit that broke Place
 order](../examples/commit-that-broke.md) writes one and bisects with it.
 
+A script is also the way to ask one question of many objects: every label,
+every row, every window. One loop in one process and one session does what
+would otherwise be a separate command for each. This one doesn't call
+`start()`, so it looks at the application as it is now:
+
+```js
+// overlaps.js: which texts have something drawn over them?
+for (const line of object_tree({ className: "QQuickText", maxNodes: 500 }).text.split("\n")) {
+  const id = line.trim().split(" ")[0];
+  const above = layout_explain({ object: id }).itemsAbove;
+  if (above && above.length) log(id, "is under", above.join(", "));
+}
+```
+
 `sonde run` finds the application the way `sonde start` does, from the
 project's `.sonde/config.json` ([agent-loop.md, step
 2](agent-loop.md#2-describe-the-application-to-sonde)); set that up first.

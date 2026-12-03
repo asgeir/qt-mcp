@@ -136,6 +136,8 @@ property, and take the screenshot again.
 | Is the application frozen, or did it freeze, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `event_read {"sources": ["stalls"]}` afterwards |
 | Has the application finished doing it? | `state_wait` (state), `event_wait` (log lines, signals) |
 | What did that action change? | `state_snapshot` before, `state_diff` after |
+| Does it move smoothly, or does it stutter? | `state_record` on its position: hitches and jumps are flagged |
+| Is it the same for every row, label or window? | A repro script (`sonde run`) that loops, not one command each |
 | What is the state in QML? | `qml_eval` |
 | Is this property still bound, or did an assignment break its binding? | `qml_binding`; `event_read` with `contains: "qt.qml.binding.removal"` for where it broke |
 | Where was the main thread stuck? | The stack samples in the `stalls` event; `app_stall_arm` before an action you expect to freeze |
@@ -366,6 +368,11 @@ default timeout is 5 seconds (`timeoutMs`, at most 60). A timeout is not an
 error: the result says `met: false` and what it saw last. For log lines and
 signals, use `event_wait`.
 
+An application that works in the background may refuse a command while it is
+busy, often only in its status line. Read its status after each command, or
+wait for its "busy" property to clear with `state_wait` before the next one;
+commands sent back to back may otherwise do nothing.
+
 ## What did that change?
 
 `state_snapshot` records the readable properties of every object (or of
@@ -392,6 +399,38 @@ name and pressing Greet (some lines left out):
 `+` is an object that is new, `-` one that is gone, and `~` a changed value.
 Pass `ignore: ["geometry"]` to leave out noisy properties, or `to` to
 compare two snapshots. The server keeps the five most recent.
+
+## Does it change smoothly? `state_record`
+
+Stutter, a jerky animation or a value that jumps are a matter of time: each
+moment looks right. `state_record` watches property paths for a while (5 s
+by default, at most 60) and reports how they changed:
+
+```json
+{"objects": {"plane": "#marker"},
+ "join": [["plane.coordinate.latitude", "plane.coordinate.longitude"]],
+ "durationMs": 5000}
+```
+
+- A path is an object you name in `objects`, then a property, and further
+  properties of what that holds (a gadget such as a coordinate, an object,
+  a map), as the instruments' `series` take them.
+- It records each change of the path's first property where that has a
+  change signal, else it reads every 10 ms; `intervalMs` reads at an
+  interval of your own instead.
+- For each series it gives the number of changes, the median interval and
+  step, and flags **hitches** (an interval over three times the median: the
+  thing stood still) and **jumps** (a step over four times the median step:
+  it moved too far at once). Its message says what it found first.
+- `join` measures several paths as one distance: in metres for a latitude
+  and longitude, a straight line otherwise. A diagonal jump can hide in two
+  ordinary steps of x and y; joined, it can't.
+- The last 200 samples come with it, to look at the moment of a hitch or
+  jump.
+
+A stall (the main thread blocked) shows in `app_status` and the stack
+samples; a hitch here can happen while the main thread runs fine, such as
+when the application pauses its own clock.
 
 ## Why is it that size?
 

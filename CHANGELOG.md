@@ -16,6 +16,11 @@ its text (see "Changed").
 
 ### Added
 
+- `state_record` (design [0042](docs/design/0042-a-focused-set-of-tool-changes.md)):
+  watch property paths for a while and get back how they changed, with the hitches (a
+  change much later than usual) and jumps (a step much larger than usual) flagged; `join`
+  measures a latitude and longitude, or x and y, as one distance. For stutter, animations
+  and values that should change smoothly. The tool list's budget is 22,800 bytes.
 - **An agent can start before the application** (design 0038). A bridge that waits
   (`sonde-bridge --wait` or `--reconnect`, `sonde bridge`) answers the client's
   `initialize` itself when the application isn't there after 2 seconds
@@ -50,6 +55,11 @@ its text (see "Changed").
 
 ### Fixed
 
+- `layout_explain` on a Qt Quick item lists what is drawn over it from anywhere in the
+  window, not only its later siblings: text drawn over text in another delegate or map
+  item was missed (design 0042).
+- `state_wait`'s `contains` argument is described again; the short descriptions had cut it
+  to "Until the property."
 - **A short stall could lose its stack sample** when naming the sample's frames took
   longer than the rest of the stall: on Windows, the first names load DbgHelp and the
   PDBs, which can take longer than the 100 ms a 500 ms block leaves. The stall's event
