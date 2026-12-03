@@ -433,7 +433,7 @@ declare function app_info(args?: AppInfoArgs): SondeResult;
 
 interface AppStatusArgs {
 }
-/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
+/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended; and how busy the global thread pool is. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
 declare function app_status(args?: AppStatusArgs): SondeResult;
 
 interface AppStallArmArgs {

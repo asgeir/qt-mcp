@@ -9,7 +9,9 @@
 #include "testsupport.h"
 
 #include <QtCore/QJsonDocument>
+#include <QtCore/QSemaphore>
 #include <QtCore/QThread>
+#include <QtCore/QThreadPool>
 #include <QtCore/QTimer>
 #include <QtNetwork/QLocalSocket>
 
@@ -407,6 +409,44 @@ TEST(Threading, AppStatusInServerThreadModeSaysSo)
     EXPECT_TRUE(status.value(QStringLiteral("mainThreadResponding")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("SONDE_THREADED=1")))
             << resultText(r).toStdString();
+}
+
+TEST(Threading, AppStatusSaysWhenTheGlobalThreadPoolIsBusy)
+{
+    Server s(ServerThreading::WorkerThread); // read from the worker thread
+    installStateTools(s);
+    const QString name = uniqueName(QStringLiteral("poolstatus"));
+    ASSERT_TRUE(s.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+    const auto pool = [&c] {
+        return c.callTool(QStringLiteral("app_status"))
+                .value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("threadPool"))
+                .toObject();
+    };
+    const QJsonObject idle = pool();
+    EXPECT_EQ(idle.value(QStringLiteral("max")).toInt(),
+              QThreadPool::globalInstance()->maxThreadCount());
+
+    QSemaphore started;
+    QSemaphore release;
+    QThreadPool::globalInstance()->start([&] {
+        started.release();
+        release.acquire();
+    });
+    started.acquire(); // running, so counted as active
+    const QJsonObject r = c.callTool(QStringLiteral("app_status"));
+    const QJsonObject busy = r.value(QStringLiteral("structuredContent"))
+                                     .toObject()
+                                     .value(QStringLiteral("threadPool"))
+                                     .toObject();
+    EXPECT_GE(busy.value(QStringLiteral("active")).toInt(), 1);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Background work: ")))
+            << resultText(r).toStdString();
+    release.release();
+    QThreadPool::globalInstance()->waitForDone();
 }
 
 // --- Phase 5: the event buffer on the worker -----------------------------------

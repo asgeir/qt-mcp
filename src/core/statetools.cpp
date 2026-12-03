@@ -467,7 +467,8 @@ void installAppStatus(Server &server)
     def.title = QStringLiteral("Is the application responding?");
     def.description = QStringLiteral(
             "Whether the main thread is responding; if not, how long it has been blocked, how "
-            "many tool calls wait for it, and the last few blocks that ended. With "
+            "many tool calls wait for it, and the last few blocks that ended; and how busy the "
+            "global thread pool is. With "
             "SONDE_THREADED=1 it answers even while the main thread is blocked: use it when "
             "other tools time out with \"has not responded\".");
     def.inputSchema = Schema::object({ });
