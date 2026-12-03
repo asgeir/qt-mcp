@@ -30,9 +30,57 @@ QString StallEventSourcePrivate::startSampling()
 
 void StallEventSourcePrivate::stopSampling()
 {
-    if (sampler)
+    if (sampler) {
         sampler->stop();
+        // Nothing is in flight once the sampler thread has ended; the next tick reports them.
+        for (PendingStall &p : pending) {
+            if (!p.stall)
+                p.stall = sampler->takeStall(p.began).value_or(Detail::StackSampler::Stall());
+        }
+    }
     sampler.reset();
+}
+
+StallEventSourcePrivate::PendingStall
+StallEventSourcePrivate::stallOf(std::chrono::milliseconds late) const
+{
+    PendingStall p;
+    p.background = inBackground && inBackground();
+    p.message = QStringLiteral("The main thread was blocked for about %1 ms").arg(late.count());
+    if (p.background) {
+        p.message += QStringLiteral(
+                " while the application was in the background, where the system may delay "
+                "its timers (App Nap, timer coalescing); this may not be a real block");
+    }
+    p.data = QJsonObject{ { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
+                          { QStringLiteral("background"), p.background } };
+    if (sampler) {
+        p.began = sampler->endedStallBegan();
+    } else {
+        p.stall = Detail::StackSampler::Stall();
+    }
+    return p;
+}
+
+std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::takeReady()
+{
+    if (pending.isEmpty())
+        return std::nullopt;
+    PendingStall &first = pending.first();
+    if (!first.stall) {
+        first.stall = sampler ? sampler->takeStall(first.began) : Detail::StackSampler::Stall();
+    }
+    if (!first.stall)
+        return std::nullopt; // its sample is still being named: on a later tick
+    PendingStall p = pending.takeFirst();
+    const Detail::StackSampler::Stall stall = p.stall.value_or(Detail::StackSampler::Stall());
+    if (!stall.isEmpty()) {
+        p.message += QStringLiteral("; %1 stack sample(s):\n").arg(stall.samples.size())
+                + Detail::formatSamples(stall.samples, stall.modules);
+        p.data.insert(QStringLiteral("samples"), stall.samples);
+        p.data.insert(QStringLiteral("modules"), stall.modules);
+    }
+    return p;
 }
 
 StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject *parent)
@@ -51,28 +99,13 @@ StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject 
             sampler->tick();
         // While armed, shorter stalls than the threshold count too (app_stall_arm).
         const auto reportAbove = sampler ? sampler->effectiveThreshold() : d->threshold;
-        if (late <= reportAbove)
-            return;
-        const bool background = d->inBackground && d->inBackground();
-        QString message =
-                QStringLiteral("The main thread was blocked for about %1 ms").arg(late.count());
-        if (background) {
-            message += QStringLiteral(
-                    " while the application was in the background, where the system may delay "
-                    "its timers (App Nap, timer coalescing); this may not be a real block");
+        if (late > reportAbove)
+            d->pending.append(d->stallOf(late));
+        // In the order the stalls ended; the application never waits for the sampler.
+        while (const auto p = d->takeReady()) {
+            emitEvent(p->background ? LogLevel::Info : LogLevel::Warning, p->message, QString(),
+                      p->data);
         }
-        QJsonObject data{ { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
-                          { QStringLiteral("background"), background } };
-        if (sampler) {
-            const Detail::StackSampler::Stall stall = sampler->takeEndedStall();
-            if (!stall.isEmpty()) {
-                message += QStringLiteral("; %1 stack sample(s):\n").arg(stall.samples.size())
-                        + Detail::formatSamples(stall.samples, stall.modules);
-                data.insert(QStringLiteral("samples"), stall.samples);
-                data.insert(QStringLiteral("modules"), stall.modules);
-            }
-        }
-        emitEvent(background ? LogLevel::Info : LogLevel::Warning, message, QString(), data);
     });
     d->timer.start(kTick);
     d->since.start();

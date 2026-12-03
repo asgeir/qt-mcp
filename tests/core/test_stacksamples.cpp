@@ -60,18 +60,22 @@ protected:
         name = uniqueName(QStringLiteral("samples"));
     }
 
-    /// @brief Blocks the main thread for @p ms, then lets the stall be reported; returns
-    ///        the stall event, or an empty one.
-    Event blockAndReport(int ms)
+    /// @brief Blocks the main thread for @p ms, then waits up to @p waitMs for the stall to
+    ///        be reported; returns the stall event, or an empty one.
+    ///
+    /// The event may come a tick or more after the block: it waits for a sample still being
+    /// named (the first names on Windows load the PDBs).
+    Event blockAndReport(int ms, int waitMs = 5000)
     {
         events.clear();
         spin(250);
         events.clear();
         sondeTestBlockTheMainThread(ms);
-        spin(250);
-        const auto it = std::find_if(events.cbegin(), events.cend(), [ms](const Event &e) {
+        const auto isTheStall = [ms](const Event &e) {
             return e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
-        });
+        };
+        waitUntil([&] { return std::any_of(events.cbegin(), events.cend(), isTheStall); }, waitMs);
+        const auto it = std::find_if(events.cbegin(), events.cend(), isTheStall);
         return it == events.cend() ? Event() : *it;
     }
 
@@ -203,8 +207,9 @@ TEST_F(StackSamplesTest, ArmingSamplesAStallBelowTheThreshold)
     EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
             << e.message.toStdString();
 
-    // The arming covered that stall only: a short one later is not reported.
-    const Event after = blockAndReport(200);
+    // The arming covered that stall only: a short one later is not reported (in the 250 ms
+    // a reported one would take, when no sample is being named).
+    const Event after = blockAndReport(200, 250);
     EXPECT_TRUE(after.message.isEmpty()) << after.message.toStdString();
 }
 

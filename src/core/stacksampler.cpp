@@ -119,12 +119,13 @@ void StackSampler::arm(Settings settings, std::chrono::milliseconds duration)
     m_wake.notify_all();
 }
 
-StackSampler::Stall StackSampler::takeEndedStall()
+std::optional<StackSampler::Stall> StackSampler::takeStall(qint64 began)
 {
-    // Called by the watched thread right after tick(): the stall began after the tick
-    // before this one.
-    const qint64 began = m_previousTickMs;
     const std::scoped_lock lock(m_mutex);
+    // Naming a sample can take longer than the rest of a short stall (DbgHelp's first names
+    // load PDBs): the stall is taken once its sample is stored, or given up.
+    if (m_inFlight == began)
+        return std::nullopt;
     Stall stall;
     const auto it = m_stalls.find(began);
     if (it != m_stalls.end()) {
@@ -177,6 +178,7 @@ void StackSampler::run()
         if (taken >= settings.maxSamples)
             continue;
 
+        m_inFlight = began;
         lock.unlock();
         RawStack raw;
         const QString why = StackCapture::capture(raw, kCaptureTimeout);
@@ -184,6 +186,7 @@ void StackSampler::run()
         QJsonArray frames = why.isEmpty() ? namer.frames(raw) : QJsonArray();
         const qint64 at = nowMs();
         lock.lock();
+        m_inFlight = 0;
 
         Samples &stall = m_stalls[began];
         stall.lastSampleMs = at;

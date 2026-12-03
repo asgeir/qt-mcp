@@ -9,9 +9,11 @@
 #include "stacksampler_p.h"
 
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QList>
 #include <QtCore/QTimer>
 
 #include <memory>
+#include <optional>
 
 namespace Sonde {
 
@@ -25,8 +27,27 @@ public:
     /// @brief Starts sampling this source's thread during stalls; call it on that thread.
     ///        Returns why it can't, or an empty string.
     QString startSampling();
-    /// @brief Stops sampling.
+    /// @brief Stops sampling; the stalls waiting for their samples get what was taken.
     void stopSampling();
+
+    /// @brief A stall to report, in the order the stalls ended.
+    struct PendingStall
+    {
+        qint64 began = 0; ///< The key of its samples in the sampler.
+        bool background = false; ///< The application was in the background.
+        QString message; ///< The event's message, before the samples.
+        QJsonObject data; ///< The event's data, before the samples.
+        /// @brief Its samples, once taken from the sampler (or none to take).
+        std::optional<Detail::StackSampler::Stall> stall;
+    };
+    /// @brief A stall that ended @p late (at this tick), to report with the samples the
+    ///        sampler took of it (none without a sampler).
+    PendingStall stallOf(std::chrono::milliseconds late) const;
+    /// @brief The first stall to report, with its samples in its message and data; nothing
+    ///        while a sample of it is still being named.
+    std::optional<PendingStall> takeReady();
+    /// @brief Stalls to report, in order: the first may wait for a sample still being named.
+    QList<PendingStall> pending;
 
     std::chrono::milliseconds threshold{ 1 }; ///< Smallest stall reported.
     QTimer timer; ///< The 100 ms tick.

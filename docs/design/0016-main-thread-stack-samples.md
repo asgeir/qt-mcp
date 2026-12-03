@@ -398,6 +398,17 @@ Phase 1, on the branch `stack-samples`:
   shows as a stall of B - 100 to B ms. The tests leave room for that.
   Arming also lowers the threshold at which the source *reports* a stall, or
   an armed short stall would be sampled and never reported.
+- **The last sample is handed over.** A sample is named on the sampler
+  thread after the main thread resumes, and naming can take longer than the
+  rest of a short stall: on Windows the first names load DbgHelp and the
+  PDBs. So a stall's event comes when its last sample is named: if a sample
+  is still being named when the stall ends, the source keeps the stall and
+  reports it on a later tick, from the main thread, which never waits.
+  Stall events keep their order: a later stall waits behind one still
+  waiting for its sample. A capture that fails is given up, and the stall
+  is reported without it. When sampling stops, the stalls waiting get the
+  samples already taken and are reported on the next tick; a stall source
+  that is destroyed drops them, with nobody left to read them.
 - **One target per process:** a second stall source that tries to sample is
   told another thread is sampled already.
 - **Linux:** the handler stays installed once Sonde has installed it: a

@@ -50,6 +50,12 @@ its text (see "Changed").
 
 ### Fixed
 
+- **A short stall could lose its stack sample** when naming the sample's frames took
+  longer than the rest of the stall: on Windows, the first names load DbgHelp and the
+  PDBs, which can take longer than the 100 ms a 500 ms block leaves. The stall's event
+  now comes when its last sample is named (if one was still being named, a tick or more
+  later), and stall events keep their order; the application never waits for the sampler. Found by
+  `StackSamplesTest.TheApplicationTurnsSamplesOff`, which failed once on Windows.
 - `input_click` (and the other pointer tools) given only a `QCheckBox` or `QRadioButton`
   clicks its box and label, not its centre. A box wider than its label ignores a click past
   the label's end, so the click did nothing; in the tool-list test both agents greeting with

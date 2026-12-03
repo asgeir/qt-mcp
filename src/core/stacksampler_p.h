@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 namespace Sonde::Detail {
@@ -64,9 +65,13 @@ public:
         /// @brief Whether no sample was taken.
         bool isEmpty() const { return samples.isEmpty(); }
     };
-    /// @brief The samples taken since the tick before the last one, which is when the stall
-    ///        began; ends an arming that has samples.
-    Stall takeEndedStall();
+    /// @brief When the stall that just ended began: the tick before the last one (watched
+    ///        thread only).
+    qint64 endedStallBegan() const { return m_previousTickMs; }
+    /// @brief The samples of the stall that began at @p began, which has ended, and ends an
+    ///        arming that has samples; or nothing yet, while a sample of it is taken but not
+    ///        yet named. Never waits.
+    std::optional<Stall> takeStall(qint64 began);
     /// @brief The samples of the stall in progress, if the watched thread is stalled now.
     Stall currentStall() const;
 
@@ -95,6 +100,7 @@ private:
     bool m_armed = false; ///< arm() is in effect.
     Settings m_armedSettings; ///< The settings while armed.
     qint64 m_armedUntilMs = 0; ///< When an arming without a stall runs out.
+    qint64 m_inFlight = 0; ///< The stall a sample is being taken of, until stored; 0 if none.
     /// @brief One stall's samples, by the tick it began after.
     struct Samples
     {
