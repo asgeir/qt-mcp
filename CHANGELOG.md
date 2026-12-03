@@ -3,7 +3,17 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.3.0 (2026-12-03)
+
+Recording repro scripts: `sonde record` writes what a person does in the
+application as a script for `sonde run`. Nothing is removed or renamed:
+code that builds with 1.2 builds with 1.3.
+
+### Upgrading from 1.2
+
+The package finds only the minor version asked for, because the binary
+interface may change between minor versions: change
+`find_package(Sonde 1.2 ...)` to `find_package(Sonde 1.3 ...)` and rebuild.
 
 ### Added
 
@@ -14,8 +24,17 @@ documents in [docs/design/](docs/design/README.md) say why.
   their shortest unique spec. A new object is waited for; a pause of a
   second or more is a commented-out `sleep()`; passwords become script
   arguments and are never written. The script ends with a `TODO` for the
-  check. [repro-scripts.md](docs/guide/repro-scripts.md#recording-a-script-sonde-record)
+  check. Closing the application ends a recording without losing it.
+  [repro-scripts.md](docs/guide/repro-scripts.md#recording-a-script-sonde-record)
   says how.
+
+### Development
+
+- **clang-tidy skips a file whose last check was clean** and whose input
+  hasn't changed (`tools/tidy_cache.py`; `SONDE_CLANG_TIDY_CACHE`, on by
+  default), and CI compiles through ccache: the lint job went from 11 to 15
+  minutes to about 1.5 when few files change, and about 4 when widely
+  included headers do.
 
 ## 1.2.0 (2026-12-03)
 

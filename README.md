@@ -43,7 +43,8 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
   window bound to live objects (a plot, a probe, a draft of a new screen),
   and hot-reloads it as the agent edits.
 - **It works without an agent too.** A bug report becomes a script that
-  checks itself (`sonde run`), for a regression test or `git bisect run`.
+  checks itself, recorded as you use the application (`sonde record`) or
+  written by hand, for a regression test or `git bisect run`.
 - **It takes a few lines to add.** It stays switched off unless a `SONDE_*`
   environment variable is set, and the core needs only QtCore and QtNetwork.
 
@@ -90,7 +91,7 @@ spike (red).*
 
 ```cmake
 add_subdirectory(sonde)            # or FetchContent, or an installed Sonde:
-# find_package(Sonde 1.2 REQUIRED COMPONENTS Widgets)
+# find_package(Sonde 1.3 REQUIRED COMPONENTS Widgets)
 target_link_libraries(myapp PRIVATE Sonde::Widgets)   # or Sonde::Quick / Sonde::Gui / Sonde::Core
 ```
 
