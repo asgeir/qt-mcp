@@ -5,7 +5,6 @@
 #include <sonde/objecttree.h>
 
 #include <QtQml/QQmlComponent>
-#include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
 #include <QtWidgets/QLayout>
 #include <QtWidgets/QRadioButton>
@@ -95,7 +94,6 @@ TEST_F(GuiTest, ACheckBoxClickedByObjectIsToggled)
 TEST_F(GuiTest, AQuickCheckBoxClickedByObjectIsToggled)
 {
     // Qt Quick Controls take a click anywhere on the control: the centre works as it is.
-    QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData("import QtQuick.Controls\n"
                       "CheckBox { objectName: 'quickCheck'; text: 'Shout'; width: 400 }",
