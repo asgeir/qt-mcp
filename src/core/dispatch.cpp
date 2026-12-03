@@ -3,6 +3,8 @@
 
 #include "server_p.h"
 
+#include "objectspec_p.h"
+
 #include <QtCore/QJsonDocument>
 
 #include <cmath>
@@ -483,6 +485,15 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
         call->context = new QObject; // on the server's thread, where handlers use it
     }
     const AsyncToolHandler handler = it->handler; // copy: the tool may be removed by the call
+    // Specs the handler looks up that match several objects add a note to its result.
+    const ObjectTree::MatchNotes notes([weak = std::weak_ptr(call)](const QString &note) {
+        const auto c = weak.lock();
+        if (!c)
+            return;
+        const std::scoped_lock lock(c->mutex);
+        if (!c->finished && !c->matchNotes.contains(note))
+            c->matchNotes << note;
+    });
     handler(ToolCall(call));
 }
 

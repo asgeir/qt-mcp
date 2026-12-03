@@ -4,16 +4,19 @@
 /// @brief Private: what the mouse tools (inputtools.cpp) and the keyboard tools
 ///        (keyboardtools.cpp) share.
 
+#include <sonde/guiintegration.h>
 #include <sonde/objecttree.h>
 #include <sonde/server.h>
 #include <sonde/types.h>
 
+#include <QtCore/QAbstractItemModel>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QEvent>
 #include <QtCore/QJsonObject>
 #include <QtCore/QList>
 #include <QtCore/QObject>
 #include <QtCore/QString>
+#include <QtGui/QMouseEvent>
 
 #include <functional>
 
@@ -153,6 +156,31 @@ public:
         return text;
     }
 
+    /// @brief Most sections of one header searched for the one a click hit.
+    static constexpr int kMaxSectionsSearched = 1000;
+
+    /// @brief The section of @p header at @p pos (window coordinates), as
+    ///        `, section 2 "Qty"`, or empty if none is found.
+    static QString headerSectionAt(QObject *header, const QPointF &pos)
+    {
+        QObject *view = header->parent();
+        const QAbstractItemModel *model = view ? Gui::modelFor(view) : nullptr;
+        if (!model)
+            return { };
+        for (const Qt::Orientation o : { Qt::Horizontal, Qt::Vertical }) {
+            const int count = o == Qt::Horizontal ? model->columnCount() : model->rowCount();
+            for (int s = 0; s < qMin(count, kMaxSectionsSearched); ++s) {
+                const auto where = Gui::headerGeometry(view, o, s, ScrollToCell::No);
+                if (where && where->rect.contains(pos)) {
+                    return QStringLiteral(", section %1 \"%2\"")
+                            .arg(s)
+                            .arg(model->headerData(s, o).toString());
+                }
+            }
+        }
+        return { };
+    }
+
     /// @brief Records @p receiver if @p event is one of the recorded types.
     bool eventFilter(QObject *receiver, QEvent *event) override
     {
@@ -166,8 +194,13 @@ public:
         QString who = ObjectTree::describeBrief(receiver);
         // Qt's own helper children (a scroll area's "qt_scrollarea_viewport", say) don't say
         // where they are: name the widget they belong to, such as a QHeaderView or a QTableView.
-        if (receiver->objectName().startsWith(QLatin1StringView("qt_")) && receiver->parent())
+        if (receiver->objectName().startsWith(QLatin1StringView("qt_")) && receiver->parent()) {
             who += QStringLiteral(" of ") + ObjectTree::describeBrief(receiver->parent());
+            // A click on a header names the section it hit (design 0037).
+            if (const auto *mouse = dynamic_cast<const QMouseEvent *>(event);
+                mouse && receiver->parent()->inherits("QHeaderView"))
+                who += headerSectionAt(receiver->parent(), mouse->scenePosition());
+        }
         if (label != chain.label) {
             who = QStringLiteral("(%1) ").arg(label)
                     + who; // e.g. a key press that became a shortcut

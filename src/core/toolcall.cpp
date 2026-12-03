@@ -33,6 +33,7 @@ bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
     ReplyFunction deliver;
     QObject *ctx = nullptr;
     bool send = false;
+    QStringList notes;
     {
         const std::scoped_lock lock(mutex);
         if (finished || (onlyIfNotStarted && started))
@@ -42,11 +43,16 @@ bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
         deliver = std::exchange(reply, nullptr);
         cancelHandlers.clear();
         ctx = std::exchange(context, nullptr);
+        notes = std::exchange(matchNotes, { });
     }
     // The bookkeeping and the reply belong to the server's thread: done right
     // away when finishing there (as always), posted when a handler finishes
     // from another thread.
-    const QJsonObject response = send ? JsonRpc::result(requestId, result.toJson()) : QJsonObject();
+    ToolResult withNotes = result;
+    if (!notes.isEmpty())
+        withNotes.addText(notes.join(QLatin1Char('\n')));
+    const QJsonObject response =
+            send ? JsonRpc::result(requestId, withNotes.toJson()) : QJsonObject();
     if (link) {
         link->run([weak = session, key = requestKey, deliver = std::move(deliver), send, response] {
             if (const auto s = weak.lock())

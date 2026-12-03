@@ -198,13 +198,14 @@ struct Segment
     QString bare; ///< Bare word: matches objectName or class name.
     QString property; ///< Property to compare.
     QString value; ///< Required property value (quotes removed).
+    bool contains = false; ///< `*=`: the value contains it, ignoring case (design 0037).
 };
 
 /// @brief Parses one spec segment ("Class#name[prop=value]" and its parts).
 std::optional<Segment> parseSegment(const QString &text, QString *error)
 {
-    static const QRegularExpression re(
-            QStringLiteral(R"(^([A-Za-z_][\w:]*)?(?:#([^\[\]/]+))?(?:\[([A-Za-z_]\w*)=(.*)\])?$)"));
+    static const QRegularExpression re(QStringLiteral(
+            R"(^([A-Za-z_][\w:]*)?(?:#([^\[\]/]+))?(?:\[([A-Za-z_]\w*)(\*?)=(.*)\])?$)"));
     const auto m = re.match(text.trimmed());
     if (!m.hasMatch()) {
         if (error)
@@ -220,7 +221,8 @@ std::optional<Segment> parseSegment(const QString &text, QString *error)
         s.className = cls;
     }
     s.property = m.captured(3);
-    s.value = m.captured(4);
+    s.contains = !m.captured(4).isEmpty();
+    s.value = m.captured(5);
     if (s.value.size() >= 2
         && (s.value.startsWith(QLatin1Char('"')) || s.value.startsWith(QLatin1Char('\'')))
         && s.value.endsWith(s.value.front()))
@@ -248,6 +250,12 @@ bool matches(const QObject *o, const Segment &s)
         if (!v.isValid())
             return false;
         QString str = v.toString();
+        if (s.contains) {
+            if (str.contains(s.value, Qt::CaseInsensitive))
+                return true;
+            str.remove(QLatin1Char('&'));
+            return str.contains(s.value, Qt::CaseInsensitive);
+        }
         if (str != s.value) {
             // Ignore mnemonic ampersands, e.g. "&Save" matches "Save".
             str.remove(QLatin1Char('&'));
@@ -289,6 +297,80 @@ std::optional<QMetaEnum> metaEnumFor(QMetaType type)
 
 namespace {
 
+/// @brief This thread's newest MatchNotes, or nullptr.
+MatchNotes *&currentMatchNotes()
+{
+    thread_local MatchNotes *current = nullptr;
+    return current;
+}
+
+/// @brief Whether @p o is shown: its "visible" property (which for widgets, items
+///        and windows says whether it is on screen), or true if it has none.
+bool isShown(const QObject *o)
+{
+    const int vis = o->metaObject()->indexOfProperty("visible");
+    return vis < 0 || o->metaObject()->property(vis).read(o).toBool();
+}
+
+/// @brief Which of @p found a spec means: the first one shown, else the first
+///        (design 0037). nullptr if @p found is empty.
+QObject *choose(const QObjectList &found)
+{
+    const auto shown = std::find_if(found.cbegin(), found.cend(), isShown);
+    if (shown != found.cend())
+        return *shown;
+    return found.isEmpty() ? nullptr : found.first();
+}
+
+/// @brief Most other matches a note names by id.
+constexpr qsizetype kMaxOtherMatches = 3;
+
+/// @brief The note for spec part @p part, which matched every object in @p found
+///        (more than one); @p used is the one chosen.
+QString severalMatchesNote(const QString &part, const QObjectList &found, const QObject *used)
+{
+    const auto hidden = std::count_if(found.cbegin(), found.cend(),
+                                      [](const QObject *o) { return !isShown(o); });
+    QString counts = QString::number(found.size()) + QStringLiteral(" objects");
+    if (hidden == found.size()) {
+        counts += QStringLiteral(", all hidden");
+    } else if (hidden > 0) {
+        counts += QStringLiteral(" (%1 hidden)").arg(hidden);
+    }
+    const QString which = hidden == found.size() ? QStringLiteral("the first")
+                                                 : QStringLiteral("the first visible one");
+    QStringList others;
+    for (const QObject *o : found) {
+        if (o == used)
+            continue;
+        if (others.size() == kMaxOtherMatches) {
+            others << QStringLiteral("%1 more").arg(found.size() - 1 - kMaxOtherMatches);
+            break;
+        }
+        others << idFor(o) + (isShown(o) ? QString() : QStringLiteral(" (hidden)"));
+    }
+    return QStringLiteral("Note: '%1' matched %2; used %3, %4. Others: %5. Give an id or a "
+                          "longer spec to pick another.")
+            .arg(part.trimmed(), counts, idFor(used), which, others.join(QStringLiteral(", ")));
+}
+
+/// @brief The object spec part @p part (parsed as @p seg) means below @p scope, other
+///        than @p current: the first visible match, with a note if there were several.
+QObject *matchPart(const QObjectList &scope, const QObject *current, const Segment &seg,
+                   const QString &part)
+{
+    QObjectList found;
+    walk(scope, [&](QObject *o) {
+        if (o != current && matches(o, seg))
+            found.append(o);
+        return false;
+    });
+    QObject *match = choose(found);
+    if (found.size() > 1)
+        MatchNotes::report(severalMatchesNote(part, found, match));
+    return match;
+}
+
 /// @brief find(), writing why nothing matched to @p errorMessage.
 QObject *findObject(const QString &spec, QString *errorMessage)
 {
@@ -329,14 +411,7 @@ QObject *findObject(const QString &spec, QString *errorMessage)
         const auto seg = parseSegment(part, errorMessage);
         if (!seg)
             return nullptr;
-        QObject *match = nullptr;
-        walk(scope, [&](QObject *o) {
-            if (o != current && matches(o, *seg)) {
-                match = o;
-                return true;
-            }
-            return false;
-        });
+        QObject *match = matchPart(scope, current, *seg, part);
         if (!match) {
             if (errorMessage) {
                 *errorMessage = QStringLiteral("No object matches '%1'%2")
@@ -353,6 +428,22 @@ QObject *findObject(const QString &spec, QString *errorMessage)
 }
 
 } // namespace
+
+MatchNotes::MatchNotes(std::function<void(const QString &)> sink)
+    : m_previous(std::exchange(currentMatchNotes(), this)), m_sink(std::move(sink))
+{
+}
+
+MatchNotes::~MatchNotes()
+{
+    currentMatchNotes() = m_previous;
+}
+
+void MatchNotes::report(const QString &note)
+{
+    if (const MatchNotes *notes = currentMatchNotes(); notes && notes->m_sink)
+        notes->m_sink(note);
+}
 
 Expected<QObject *> find(const QString &spec)
 {

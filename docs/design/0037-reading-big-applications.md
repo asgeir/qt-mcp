@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
+| **Implemented in** | "Implement design 0037: reading and targeting in big applications" (2026-12-03) |
 | **Related** | [0027](0027-tool-names-and-token-cost.md) (the tool list's token budget), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0035](0035-repro-scripts.md) (recorded specs) |
 
 ## Summary
@@ -297,6 +298,41 @@ instance).
 - **For 9, cutting 450 bytes elsewhere.** Possible, but the last two
   trims already took the easy words; more would cut explanations agents
   use.
+
+## Implementation notes
+
+All in "Implement design 0037: reading and targeting in big applications"
+(2026-12-03).
+
+- **A second hook, `headerGeometry()`.** Change 7 said "through the view's
+  `QHeaderView`", but `model_locate` is in the Gui library, which doesn't
+  know widgets. So `GuiIntegration` gained `headerGeometry()` beside
+  `isExpanded()`, with the same "not handled" default, and `Gui::` functions
+  for both. The click report uses it too: for a click on a header's
+  viewport, it asks for each section's rectangle (at most 1,000 per
+  orientation) until one holds the click. The report reads
+  `... of QHeaderView#tableHeader, section 1 "Qty"`.
+- **"Visible"** is the object's `visible` property, as `describe()` already
+  reads it to print `(hidden)`. For widgets, items and windows that is
+  whether they are on screen; an object without the property counts as
+  visible. A `QAction` has one, so a hidden action loses to a visible one.
+- **The note** is a separate text block at the end of the result, added in
+  `ToolCallPrivate::complete()`. `ObjectTree::MatchNotes` (private,
+  `objectspec_p.h`) is a thread-local sink that `startToolCall()` sets
+  around each handler; `find()` reports to it. Lookups after the handler
+  returns, such as `state_wait`'s polling, add no note. The same note is
+  given once per call.
+- **Cells for `object_invoke`** are converted in `modelargs.cpp`
+  (`ModelArgs::cellArgument()`, private); the Gui library sets the
+  resolver to `Gui::modelFor()` when it installs the model tools.
+- **Qt Quick's `TreeView`** is asked through its `Q_INVOKABLE` methods
+  `rowAtIndex()` and `isExpanded()`. A row under a collapsed one has no
+  view row, and counts as collapsed.
+- **An `object_inspect` filter that matches nothing** says so, but without
+  the numbers of properties and methods the design mentioned: they added
+  nothing an agent would act on.
+- **The budget:** the list came to 29,357 bytes, with the new descriptions
+  and the `object_invoke` sentence about cells; the limit is 29,500.
 
 ## Decisions
 

@@ -279,6 +279,7 @@ public:
     qint64 postedAtMs = 0; ///< When it was posted to the server's thread (ServerPrivate::nowMs()).
     QObject *context = nullptr; ///< Lifetime object for handlers; see ToolCall::context().
     QList<std::function<void()>> cancelHandlers; ///< Callbacks registered with onCancelled().
+    QStringList matchNotes; ///< Notes on specs that matched several objects (design 0037).
 };
 
 /// @brief Filter shared by event_read and event_wait.

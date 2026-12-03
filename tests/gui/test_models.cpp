@@ -5,6 +5,7 @@
 #include <sonde/objecttree.h>
 
 #include <QtCore/QStringListModel>
+#include <QtCore/QJsonDocument>
 #include <QtGui/QStandardItemModel>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QHeaderView>
@@ -158,7 +159,8 @@ TEST_F(ModelTest, TreesByParentPath)
 {
     const QString top = text(QStringLiteral("model_read"),
                              { { QStringLiteral("object"), QStringLiteral("treeView") } });
-    EXPECT_TRUE(top.contains(QStringLiteral("2: folder 2  [+2 child rows]"))) << top.toStdString();
+    EXPECT_TRUE(top.contains(QStringLiteral("2: folder 2  [+2 child rows, collapsed]")))
+            << top.toStdString();
     EXPECT_FALSE(top.contains(QStringLiteral("0: folder 0  [+"))) << top.toStdString();
     const QString kids = text(QStringLiteral("model_read"),
                               { { QStringLiteral("object"), QStringLiteral("treeView") },
@@ -225,6 +227,123 @@ TEST_F(ModelTest, ClickReportNamesTheViewAViewportBelongsTo)
     EXPECT_TRUE(t.contains(QStringLiteral("qt_scrollarea_viewport of ")
                            + ObjectTree::describeBrief(tableView->horizontalHeader())))
             << t.toStdString();
+}
+
+TEST_F(ModelTest, LocatesAHeaderSectionAndTheClickReportNamesIt)
+{
+    const QJsonObject where =
+            structured(QStringLiteral("model_locate"),
+                       { { QStringLiteral("object"), QStringLiteral("tableView") },
+                         { QStringLiteral("header"), QStringLiteral("horizontal") },
+                         { QStringLiteral("column"), 1 } });
+    ASSERT_TRUE(where.contains(QStringLiteral("centerX")))
+            << QJsonDocument(where).toJson().toStdString();
+    const QHeaderView *header = tableView->horizontalHeader();
+    const QPoint inHeader =
+            header->viewport()->mapFrom(page.get(),
+                                        QPointF(where.value(QStringLiteral("centerX")).toDouble(),
+                                                where.value(QStringLiteral("centerY")).toDouble())
+                                                .toPoint());
+    EXPECT_EQ(header->logicalIndexAt(inHeader), 1);
+
+    const QString t = text(QStringLiteral("input_click"),
+                           { { QStringLiteral("window"), where.value(QStringLiteral("window")) },
+                             { QStringLiteral("x"), where.value(QStringLiteral("centerX")) },
+                             { QStringLiteral("y"), where.value(QStringLiteral("centerY")) },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(
+            t.contains(ObjectTree::describeBrief(header) + QStringLiteral(", section 1 \"Qty\"")))
+            << t.toStdString();
+
+    EXPECT_TRUE(text(QStringLiteral("model_locate"),
+                     { { QStringLiteral("object"), QStringLiteral("tableView") },
+                       { QStringLiteral("header"), QStringLiteral("horizontal") },
+                       { QStringLiteral("column"), 9 } })
+                        .contains(QStringLiteral("There is no section 9: the header has 3")));
+    EXPECT_TRUE(text(QStringLiteral("model_locate"),
+                     { { QStringLiteral("object"), QStringLiteral("treeView") },
+                       { QStringLiteral("header"), QStringLiteral("vertical") },
+                       { QStringLiteral("row"), 0 } })
+                        .contains(QStringLiteral("shows no row header")));
+    EXPECT_TRUE(text(QStringLiteral("model_locate"),
+                     { { QStringLiteral("object"), QStringLiteral("tableView") } })
+                        .contains(QStringLiteral("A cell needs 'row'")));
+}
+
+TEST_F(ModelTest, ReadsOnlyTheColumnsAskedFor)
+{
+    const QJsonObject read =
+            structured(QStringLiteral("model_read"),
+                       { { QStringLiteral("object"), QStringLiteral("tableView") },
+                         { QStringLiteral("columns"), QJsonArray{ QStringLiteral("note"), 1 } },
+                         { QStringLiteral("find"), QStringLiteral("answer") } });
+    EXPECT_EQ(read.value(QStringLiteral("columns")).toArray(), (QJsonArray{ 2, 1 }));
+    EXPECT_EQ(read.value(QStringLiteral("headers")).toArray(),
+              (QJsonArray{ QStringLiteral("Note"), QStringLiteral("Qty") }));
+    const QJsonArray rows = read.value(QStringLiteral("rows")).toArray();
+    ASSERT_EQ(rows.size(), 1);
+    const QJsonArray cells = rows.at(0).toObject().value(QStringLiteral("cells")).toArray();
+    ASSERT_EQ(cells.size(), 2);
+    EXPECT_EQ(cells.at(0).toObject().value(QStringLiteral("display")).toString(),
+              QStringLiteral("the answer"));
+    EXPECT_EQ(cells.at(1).toObject().value(QStringLiteral("display")).toString(),
+              QStringLiteral("420"));
+
+    const QString bad =
+            text(QStringLiteral("model_read"),
+                 { { QStringLiteral("object"), QStringLiteral("tableView") },
+                   { QStringLiteral("columns"), QJsonArray{ QStringLiteral("Price") } } });
+    EXPECT_TRUE(bad.contains(QStringLiteral(
+            "No column \"Price\". The columns are: 0 \"Name\", 1 \"Qty\", 2 \"Note\"")))
+            << bad.toStdString();
+}
+
+TEST_F(ModelTest, TreeRowsSayWhetherTheyAreExpanded)
+{
+    treeView->expand(tree->index(2, 0));
+    const QString t = text(QStringLiteral("model_read"),
+                           { { QStringLiteral("object"), QStringLiteral("treeView") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("1: folder 1  [+1 child rows, collapsed]")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("2: folder 2  [+2 child rows, expanded]")))
+            << t.toStdString();
+
+    // Read from the model itself, nothing knows.
+    tree->setObjectName(QStringLiteral("treeModel"));
+    const QString direct = text(QStringLiteral("model_read"),
+                                { { QStringLiteral("object"), QStringLiteral("treeModel") } });
+    EXPECT_TRUE(direct.contains(QStringLiteral("2: folder 2  [+2 child rows]")))
+            << direct.toStdString();
+}
+
+TEST_F(ModelTest, InvokeTakesACellForAModelIndex)
+{
+    EXPECT_FALSE(treeView->isExpanded(tree->index(1, 0)));
+    const QString t = text(QStringLiteral("object_invoke"),
+                           { { QStringLiteral("object"), QStringLiteral("treeView") },
+                             { QStringLiteral("method"), QStringLiteral("expand") },
+                             { QStringLiteral("args"),
+                               QJsonArray{ QJsonObject{ { QStringLiteral("row"), 1 } } } } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Invoked expand(QModelIndex)"))) << t.toStdString();
+    EXPECT_TRUE(treeView->isExpanded(tree->index(1, 0)));
+
+    // A child, by its parent path.
+    text(QStringLiteral("object_invoke"),
+         { { QStringLiteral("object"), QStringLiteral("treeView") },
+           { QStringLiteral("method"), QStringLiteral("setCurrentIndex") },
+           { QStringLiteral("args"),
+             QJsonArray{ QJsonObject{ { QStringLiteral("row"), 1 },
+                                      { QStringLiteral("parent"), QJsonArray{ 2 } } } } } });
+    EXPECT_EQ(treeView->currentIndex(), tree->index(1, 0, tree->index(2, 0)));
+
+    const QString outside = text(QStringLiteral("object_invoke"),
+                                 { { QStringLiteral("object"), QStringLiteral("treeView") },
+                                   { QStringLiteral("method"), QStringLiteral("expand") },
+                                   { QStringLiteral("args"),
+                                     QJsonArray{ QJsonObject{ { QStringLiteral("row"), 7 } } } } });
+    EXPECT_TRUE(outside.contains(
+            QStringLiteral("Cell (7, 0) is outside the model: 3 row(s) x 1 column(s)")))
+            << outside.toStdString();
 }
 
 TEST_F(ModelTest, ComboBoxesAndNonModels)
@@ -330,6 +449,32 @@ TEST_F(GuiTest, QuickViewsWithCppModels)
                                         .toObject();
     EXPECT_EQ(inTable.value(QStringLiteral("x")).toDouble(), 180); // 120 + one 60-pixel column
     EXPECT_EQ(inTable.value(QStringLiteral("y")).toDouble(), 20);
+}
+
+TEST_F(GuiTest, QuickTreeViewRowsSayWhetherTheyAreExpanded)
+{
+    QStandardItemModel tree;
+    for (int r = 0; r < 2; ++r) {
+        auto *top = new QStandardItem(QStringLiteral("folder %1").arg(r));
+        top->appendRow(new QStandardItem(QStringLiteral("file %1").arg(r)));
+        tree.appendRow(top);
+    }
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nTreeView { objectName: 'qtree'; width: 200; height: 200\n"
+                      "  delegate: Rectangle { implicitWidth: 200; implicitHeight: 20 } }",
+                      QUrl());
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    qobject_cast<QQuickItem *>(root.get())->setParentItem(quick->contentItem());
+    root->setProperty("model", QVariant::fromValue<QObject *>(&tree));
+    ASSERT_TRUE(QMetaObject::invokeMethod(root.get(), "expand", Q_ARG(int, 1)));
+
+    const QString t = text(QStringLiteral("model_read"),
+                           { { QStringLiteral("object"), QStringLiteral("qtree") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("0: folder 0  [+1 child rows, collapsed]")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("1: folder 1  [+1 child rows, expanded]")))
+            << t.toStdString();
 }
 
 TEST_F(GuiTest, QuickTableViewScrollsRowsIntoView)

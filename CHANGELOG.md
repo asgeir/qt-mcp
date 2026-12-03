@@ -5,7 +5,29 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
-Fixes from the [Wireshark field test](docs/field-tests/wireshark.md).
+Fixes from the [Wireshark field test](docs/field-tests/wireshark.md), and design
+[0037](docs/design/0037-reading-big-applications.md): reading and targeting in big
+applications. Nothing is removed or renamed. One thing behaves differently: a spec that
+matches several objects now picks a visible one first (see "Changed").
+
+### Added
+
+- `model_read` reads only the `columns` you name, by number or header text, and says
+  whether each row of a tree view is expanded (`[+12 child rows, expanded]`, and
+  `expanded` in its JSON).
+- `object_invoke` takes a cell, `{"row": 3, "column": 0, "parent": [2]}`, for a
+  `QModelIndex` or `QPersistentModelIndex` argument, so a view's `expand`, `collapse`,
+  `setCurrentIndex` and `edit` can be called.
+- `object_inspect` has a `filter`: only the properties and methods whose names contain it.
+- Object specs match part of a value with `*=`: `QLabel[text*=marked]` (any case, `&`
+  ignored).
+- `model_locate` finds header sections, with `header: "horizontal"` and a `column` (or
+  `"vertical"` and a `row`), for clicking a column header. A click on a header names the
+  section it hit in its delivery report.
+- `GuiIntegration::isExpanded()` and `GuiIntegration::headerGeometry()`, with
+  `Gui::isExpanded()` and `Gui::headerGeometry()`: new hooks, answered by the Widgets
+  integration (`QTreeView`, and the headers of `QTreeView` and `QTableView`) and, for
+  `isExpanded()`, by the Quick integration (`TreeView`).
 
 ### Fixed
 
@@ -21,6 +43,13 @@ Fixes from the [Wireshark field test](docs/field-tests/wireshark.md).
 
 ### Changed
 
+- When a part of an object spec matches several objects, the first **visible** one is
+  used; a hidden one only when nothing visible matches. Before, it was the first one found,
+  so `DisplayFilterEdit` in Wireshark found the find bar's hidden field. The reply then ends
+  with a note naming how many matched and the ids of up to three others.
+- `object_tree` counts each object's `QAction` children on one line instead of listing
+  them (Wireshark's main window has 321, 70% of the reply). `action_list` lists them, and
+  `className: "QAction"` still does.
 - Clearer descriptions: `window_screenshot` suggests cropping to an object (a whole window
   was most of an agent's output), and `state_wait`'s `equals` takes a plain JSON value, not
   JSON text in a string.
@@ -30,14 +59,16 @@ Fixes from the [Wireshark field test](docs/field-tests/wireshark.md).
 - tools.md: keys typed into a field with a completer can be delivered to its popup.
 - using.md: set the application's version, or Sonde reports `0.0.0`.
 
+- [docs/field-tests/wireshark.md](docs/field-tests/wireshark.md): a field test of Sonde on
+  Wireshark, with eight agent runs fixing planted bugs with and without Sonde, what it
+  showed and didn't, and what Sonde should change.
+- tools.md: the new arguments, the spec rules and the note, and clicking headers.
+
 ### Development
 
 - A notebook test no longer races its server's worker thread: it waits for `clientsChanged`
   and for the client to leave the list, instead of checking the moment the list changes.
-
-- [docs/field-tests/wireshark.md](docs/field-tests/wireshark.md): a field test of Sonde on
-  Wireshark, with eight agent runs fixing planted bugs with and without Sonde, what it
-  showed and didn't, and what Sonde should change.
+- The tool list's budget is 29,500 bytes, up from 29,000, for design 0037's arguments.
 
 ## 1.3.0 (2026-12-03)
 

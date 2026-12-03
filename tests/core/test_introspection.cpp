@@ -7,6 +7,7 @@
 #include "testobject.h"
 #include "testsupport.h"
 
+#include <QtCore/QJsonArray>
 #include <QtCore/QProperty>
 
 #include <gtest/gtest.h>
@@ -186,6 +187,60 @@ TEST_F(IntrospectionTest, Inspect)
     EXPECT_FALSE(noMethods.contains(QStringLiteral("signals:")));
     EXPECT_TRUE(fails(QStringLiteral("object_inspect"),
                       { { QStringLiteral("object"), QStringLiteral("nothing-here") } }));
+}
+
+TEST_F(IntrospectionTest, InspectFilterKeepsOnlyMatchingNames)
+{
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("target") },
+                             { QStringLiteral("filter"), QStringLiteral("NUM") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("inherits: SondeTest::TestObject"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("number: int = 0"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("readOnly"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("void poked()"))) << t.toStdString();
+
+    const QString methods = text(QStringLiteral("object_inspect"),
+                                 { { QStringLiteral("object"), QStringLiteral("target") },
+                                   { QStringLiteral("filter"), QStringLiteral("poke") } });
+    EXPECT_TRUE(methods.contains(QStringLiteral("void poked()"))) << methods.toStdString();
+    EXPECT_FALSE(methods.contains(QStringLiteral("properties:"))) << methods.toStdString();
+
+    const QString none = text(QStringLiteral("object_inspect"),
+                              { { QStringLiteral("object"), QStringLiteral("target") },
+                                { QStringLiteral("filter"), QStringLiteral("zzz") } });
+    EXPECT_TRUE(none.contains(QStringLiteral("No property or method name contains 'zzz'")))
+            << none.toStdString();
+}
+
+TEST_F(IntrospectionTest, ASpecMatchingSeveralObjectsAddsANote)
+{
+    const QJsonObject result = client->callTool(
+            QStringLiteral("object_inspect"),
+            { { QStringLiteral("object"), QStringLiteral("iroot/SondeTest::TestObject") },
+              { QStringLiteral("methods"), false } });
+    const QJsonArray content = result.value(QStringLiteral("content")).toArray();
+    ASSERT_EQ(content.size(), 2);
+    EXPECT_TRUE(content.at(0)
+                        .toObject()
+                        .value(QStringLiteral("text"))
+                        .toString()
+                        .startsWith(ObjectTree::describe(target)));
+    // A TestObject's "visible" is its own, so the one under the hidden one counts as shown.
+    EXPECT_EQ(content.at(1).toObject().value(QStringLiteral("text")).toString().toStdString(),
+              QStringLiteral("Note: 'SondeTest::TestObject' matched 3 objects (1 hidden); used %1, "
+                             "the first visible one. Others: %2 (hidden), %3. Give an id or a "
+                             "longer spec to pick another.")
+                      .arg(ObjectTree::idFor(target), ObjectTree::idFor(hidden),
+                           ObjectTree::idFor(hidden->findChild<QObject *>()))
+                      .toStdString());
+
+    // One match, no note.
+    EXPECT_EQ(client->callTool(QStringLiteral("object_inspect"),
+                               { { QStringLiteral("object"), QStringLiteral("#target") } })
+                      .value(QStringLiteral("content"))
+                      .toArray()
+                      .size(),
+              1);
 }
 
 TEST_F(IntrospectionTest, InspectMarksBindings)

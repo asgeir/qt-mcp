@@ -144,15 +144,15 @@ Every tool, in one line each:
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `window_screenshot` | An image of a window, or of one widget or Qt Quick item |
 | `object_at` | What object is at a window coordinate |
-| `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end |
+| `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end, and each object's actions are counted on one line |
 | `action_list` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
-| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods. `BINDABLE` properties set by a binding are marked `(bound)` |
+| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods, or only those whose names contain `filter`. `BINDABLE` properties set by a binding are marked `(bound)` |
 | `layout_explain` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
 | `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
 | `object_set` | Change a property |
-| `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method |
-| `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view |
-| `model_locate` | Where a cell is on screen, scrolling it into view, for the mouse tools |
+| `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method. A `QModelIndex` argument is given as a cell, `{"row": 2}` |
+| `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view, all columns or those you name |
+| `model_locate` | Where a cell or header section is on screen, scrolling it into view, for the mouse tools |
 | `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on |
 | `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, during the next stall |
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
@@ -192,11 +192,24 @@ Tools that act on an object take an *object spec*:
 | `QPushButton#save` | Class and objectName together |
 | `QPushButton[text=Save]` | Class plus a property value. `&` mnemonics are ignored, so `Save` matches `&Save`. |
 | `[text=Save]` | Any object with that property value |
+| `QLabel[text*=marked]` | Part of a value: the text contains `marked`, in any case, `&` ignored |
 | `settingsDialog/QPushButton[text=OK]` | A path: each part is searched below the previous match |
 
 Searches go breadth-first from the top-level windows, so "first" means the
-match closest to the top. Giving your important widgets and QML items an
-`objectName` makes them much easier to target.
+match closest to the top. A visible object comes before a hidden one: a
+hidden object is used only when nothing visible matches, so a class name
+finds the widget on screen, not one in a hidden find bar.
+
+When a spec matches more than one object, the reply ends with a note that
+says how many matched, which one was used, and the ids of up to three
+others:
+
+```
+Note: 'QLineEdit' matched 3 objects (1 hidden); used @0x7f8e4c00a0, the first visible one. Others: @0x7f8e4c01b0 (hidden), @0x7f8e4c02c0. Give an id or a longer spec to pick another.
+```
+
+Giving your important widgets and QML items an `objectName` makes them
+much easier to target.
 
 An id is only accepted while that object still exists. Sonde checks that the
 object is still in the tree before using it, so a stale id gives an error
@@ -257,8 +270,11 @@ columns: Sensor | Value (bar) | Updated
   names.
 - 50 rows by default. Page with `row` and `rows` (at most 500), or use
   `find: "text"` to get only the rows that contain it in some column.
+- `columns: ["Info", 0]` reads only those columns, by header text or
+  number. `find` still looks in every column.
 - For trees, `parent: [2, 0]` reads the children of the first child of row 2.
-  Rows with children say `[+N child rows]`.
+  Rows with children say `[+N child rows]`, and, read through a tree view,
+  whether they are expanded: `[+12 child rows, expanded]`.
 - In Qt Quick only C++ models (derived from `QAbstractItemModel`) can be
   read; a JavaScript array or a number as `model` can't.
 
@@ -273,6 +289,21 @@ Cell (1, 1) "4.1" is at (110, 113) 99x29 in @0x794eca760 QMainWindow "Pump Monit
 A Qt Quick view only creates delegates for the rows on screen, so there
 `model_locate` scrolls (`positionViewAtIndex`) and then asks the view for
 the delegate.
+
+To click a column header, to sort say, ask for the section with `header`:
+`{"object": "packetList", "header": "horizontal", "column": 6}`, or
+`"vertical"` with `row` for a row header. This works for widget views; in
+Qt Quick a `HorizontalHeaderView` is an ordinary item, found by spec. A
+click on a header says which section it hit in its delivery report.
+
+A view's own methods take cells too. Where a method wants a `QModelIndex`,
+`object_invoke` takes a cell of the view's model, with `column` and
+`parent` as in `model_read`:
+
+```json
+{"object": "treeView", "method": "expand", "args": [{"row": 3}]}
+{"object": "treeView", "method": "setCurrentIndex", "args": [{"row": 1, "parent": [3]}]}
+```
 
 ## Waiting for the application
 
@@ -550,8 +581,10 @@ sonde signal_trace_stop '{"trace": 1}'
 
 An application's commands are usually `QAction`s, in menus, tool bars and
 shortcuts. They are easy to miss: a closed menu is a hidden widget, and
-`object_tree` skips hidden subtrees by default. `action_list` lists them
-all:
+`object_tree` skips hidden subtrees by default. A main window can also have
+hundreds of them as children, so `object_tree` counts each object's actions
+on one line (`321 QAction children: action_list lists them`) instead of
+listing them. `action_list` lists them all:
 
 ```
 @0x8551dbfa0 QAction#clearAction "Clear history"  Ctrl+L  [File]

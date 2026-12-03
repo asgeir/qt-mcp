@@ -1,6 +1,7 @@
 /// @file introspectiontools.cpp
 /// @brief The object_tree / object_inspect / object_set / object_invoke tools.
 
+#include "modelargs_p.h"
 #include "server_p.h"
 
 #include <sonde/introspectiontools.h>
@@ -87,8 +88,20 @@ public:
         // With className, depth counts printed levels: QML trees are deep, and the
         // objects searched for are often well below the default depth.
         const int childDepth = print ? depth + 1 : depth;
-        for (QObject *child : kids)
-            visit(child, childDepth, print ? indent + 1 : indent);
+        // Without className, actions are counted on one line, not listed: a main
+        // window can have hundreds, and action_list lists them (design 0037).
+        qsizetype actions = 0;
+        for (QObject *child : kids) {
+            if (m_className.isEmpty() && child->inherits("QAction")) {
+                ++actions;
+            } else {
+                visit(child, childDepth, print ? indent + 1 : indent);
+            }
+        }
+        if (actions > 0 && !m_truncated && print) {
+            addText(QStringLiteral("%1 QAction children: action_list lists them").arg(actions),
+                    indent + 1);
+        }
     }
 
     /// @brief The printed tree, with notes about truncation and hidden objects.
@@ -154,13 +167,16 @@ private:
     };
 
     /// @brief Appends the line for @p o. @return False once the line limit is reached.
-    bool addLine(const QObject *o, int indent)
+    bool addLine(const QObject *o, int indent) { return addText(describe(o), indent); }
+
+    /// @brief Appends @p line, indented. @return False once the line limit is reached.
+    bool addText(const QString &line, int indent)
     {
         if (m_lines.size() >= m_maxNodes) {
             m_truncated = true;
             return false;
         }
-        m_lines << QString(static_cast<qsizetype>(indent) * 2, QLatin1Char(' ')) + describe(o);
+        m_lines << QString(static_cast<qsizetype>(indent) * 2, QLatin1Char(' ')) + line;
         return true;
     }
 
@@ -236,17 +252,23 @@ bool hasBinding(const QMetaProperty &p, QObject *o)
     return p.isBindable() && p.bindable(o).hasBinding();
 }
 
-/// @brief "  name: Type = value" lines for the static and dynamic properties of @p o.
+/// @brief "  name: Type = value" lines for the static and dynamic properties of @p o
+///        whose names contain @p filter (ignoring case; empty keeps them all).
 ///
 /// A BINDABLE property with a binding is marked "(bound)". Properties declared
 /// in QML aren't BINDABLE (the QML engine keeps their bindings itself); the
 /// qml_binding tool covers those.
-QStringList propertyLines(QObject *o)
+QStringList propertyLines(QObject *o, const QString &filter)
 {
     QStringList out;
     const QMetaObject *mo = o->metaObject();
+    const auto wanted = [&filter](const char *name) {
+        return QLatin1StringView(name).contains(filter, Qt::CaseInsensitive);
+    };
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
+        if (!wanted(p.name()))
+            continue;
         QString value = jsonText(variantToJson(p.read(o)));
         if (value.size() > 200)
             value = value.left(197) + QStringLiteral("...");
@@ -257,7 +279,7 @@ QStringList propertyLines(QObject *o)
     }
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
-        if (name.startsWith("_q_"))
+        if (name.startsWith("_q_") || !wanted(name.constData()))
             continue;
         out << QStringLiteral("  %1 (dynamic) = %2")
                         .arg(QString::fromLatin1(name),
@@ -266,15 +288,17 @@ QStringList propertyLines(QObject *o)
     return out;
 }
 
-/// @brief The "signals:", "slots:" and "invokables:" sections for @p mo (QObject's own methods omitted).
-QStringList methodLines(const QMetaObject *mo)
+/// @brief The "signals:", "slots:" and "invokables:" sections for @p mo (QObject's own
+///        methods omitted), with only the methods whose names contain @p filter.
+QStringList methodLines(const QMetaObject *mo, const QString &filter)
 {
     QStringList sigList;
     QStringList slotList;
     QStringList invokables;
     for (int i = QObject::staticMetaObject.methodCount(); i < mo->methodCount(); ++i) {
         const QMetaMethod m = mo->method(i);
-        if (m.access() == QMetaMethod::Private || m.name().startsWith("_q_"))
+        if (m.access() == QMetaMethod::Private || m.name().startsWith("_q_")
+            || !QLatin1StringView(m.name()).contains(filter, Qt::CaseInsensitive))
             continue;
         const QString sig = QString::fromLatin1(m.typeName()) + QLatin1Char(' ')
                 + QString::fromLatin1(m.methodSignature());
@@ -323,9 +347,18 @@ ToolResult objectInspect(const QJsonObject &args)
         out << QStringLiteral("parent: ") + describe(p);
     out << QStringLiteral("children: %1").arg(children(o).size());
     out << inspectLines(o);
-    out << QString() << QStringLiteral("properties:") << propertyLines(o);
-    if (args.value(QStringLiteral("methods")).toBool(true))
-        out << methodLines(o->metaObject());
+    const QString filter = args.value(QStringLiteral("filter")).toString();
+    const QStringList properties = propertyLines(o, filter);
+    const QStringList methods = args.value(QStringLiteral("methods")).toBool(true)
+            ? methodLines(o->metaObject(), filter)
+            : QStringList();
+    if (!filter.isEmpty() && properties.isEmpty() && methods.isEmpty()) {
+        out << QString() << QStringLiteral("No property or method name contains '%1'.").arg(filter);
+    } else {
+        if (!properties.isEmpty() || filter.isEmpty())
+            out << QString() << QStringLiteral("properties:") << properties;
+        out << methods;
+    }
     return ToolResult::text(out.join(QLatin1Char('\n')));
 }
 
@@ -348,6 +381,9 @@ void installObjectInspect(Server &server)
                               JsonType::Boolean,
                               QStringLiteral(
                                       "Include signals, slots and invokables (default true).")) },
+                    { QStringLiteral("filter"),
+                      Schema::property(JsonType::String,
+                                       QStringLiteral("Only names containing this, any case.")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
@@ -422,7 +458,9 @@ std::optional<ToolResult> tryInvoke(QObject *o, const QMetaMethod &m, const QJso
     QList<QVariant> values;
     QList<QByteArray> typeNames;
     for (int a = 0; a < m.parameterCount(); ++a) {
-        auto v = jsonToVariant(callArgs.at(a), m.parameterMetaType(a));
+        // A cell, {"row": r, ...}, for a QModelIndex (design 0037); else the usual conversion.
+        auto cell = ModelArgs::cellArgument(o, callArgs.at(a), m.parameterMetaType(a));
+        auto v = cell ? *std::move(cell) : jsonToVariant(callArgs.at(a), m.parameterMetaType(a));
         if (!v) {
             *conversionError = v.error().message;
             return std::nullopt;
@@ -503,7 +541,8 @@ void installObjectInvoke(Server &server)
     def.title = QStringLiteral("Invoke method");
     def.description = QStringLiteral(
             "Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or "
-            "'setCurrentIndex', with up to 10 arguments converted from JSON.");
+            "'setCurrentIndex', with up to 10 arguments converted from JSON. For a QModelIndex, "
+            "give a cell of the view's model: {row, column, parent}.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -528,8 +567,9 @@ void installIntrospectionTools(Server &server)
             "Tools that take an object accept an object spec: an id like '@0x7f..' from "
             "object_tree; an objectName or class name (a type written in QML matches by its QML "
             "name, e.g. 'ControlPanel'); 'Class#objectName'; 'Class[property=value]', e.g. "
-            "'QPushButton[text=OK]'; or a '/'-separated path of those, each part searched below "
-            "the previous one."));
+            "'QPushButton[text=OK]', or [text*=part] for part of a value; or a '/'-separated "
+            "path of those, each part searched below the previous one. Visible objects match "
+            "first."));
     installObjectTree(server);
     installObjectInspect(server);
     installObjectSetProperty(server);

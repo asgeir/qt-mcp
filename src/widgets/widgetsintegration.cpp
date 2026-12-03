@@ -13,9 +13,12 @@
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLayout>
 #include <QtWidgets/QScrollArea>
 #include <QtWidgets/QScroller>
+#include <QtWidgets/QTableView>
+#include <QtWidgets/QTreeView>
 #include <QtWidgets/QWidget>
 
 namespace Sonde {
@@ -121,6 +124,17 @@ QJsonArray sizeNotes(const QWidget *w)
     return notes;
 }
 
+/// @brief The header of @p view for @p orientation: a QTreeView's for columns, a
+///        QTableView's either, or nullptr.
+QHeaderView *headerOf(QAbstractItemView *view, Qt::Orientation orientation)
+{
+    if (const auto *tree = qobject_cast<QTreeView *>(view))
+        return orientation == Qt::Horizontal ? tree->header() : nullptr;
+    if (const auto *table = qobject_cast<QTableView *>(view))
+        return orientation == Qt::Horizontal ? table->horizontalHeader() : table->verticalHeader();
+    return nullptr;
+}
+
 /// @brief GuiIntegration for QWidget-based windows.
 class WidgetsIntegration : public GuiIntegration
 {
@@ -201,6 +215,64 @@ public:
         return ScreenRect{
             top->windowHandle(),
             QRectF(QRect(view->viewport()->mapTo(top, cell.topLeft()), cell.size())),
+        };
+    }
+
+    Expected<bool> isExpanded(QObject *object, const QModelIndex &index) override
+    {
+        const auto *view = qobject_cast<QTreeView *>(object);
+        if (!view)
+            return notHandled();
+        return view->isExpanded(index);
+    }
+
+    Expected<ScreenRect> headerGeometry(QObject *object, Qt::Orientation orientation, int section,
+                                        ScrollToCell scroll) override
+    {
+        auto *view = qobject_cast<QAbstractItemView *>(object);
+        if (!view)
+            return notHandled();
+        const QHeaderView *header = headerOf(view, orientation);
+        if (!header || !header->isVisible()) {
+            return failure(QStringLiteral("%1 shows no %2 header")
+                                   .arg(ObjectTree::describeBrief(view),
+                                        orientation == Qt::Horizontal ? QStringLiteral("column")
+                                                                      : QStringLiteral("row")));
+        }
+        const QAbstractItemModel *model = view->model();
+        const int count = orientation == Qt::Horizontal ? model->columnCount(view->rootIndex())
+                                                        : model->rowCount(view->rootIndex());
+        if (section < 0 || section >= count) {
+            return failure(QStringLiteral("There is no section %1: the header has %2")
+                                   .arg(section)
+                                   .arg(count));
+        }
+        if (header->isSectionHidden(section)) {
+            return failure(QStringLiteral("Section %1 of %2 is hidden")
+                                   .arg(section)
+                                   .arg(ObjectTree::describeBrief(header)));
+        }
+        if (scroll == ScrollToCell::Yes) {
+            const QModelIndex any = orientation == Qt::Horizontal
+                    ? model->index(0, section, view->rootIndex())
+                    : model->index(section, 0, view->rootIndex());
+            if (any.isValid())
+                view->scrollTo(any);
+        }
+        const int start = header->sectionViewportPosition(section);
+        const int size = header->sectionSize(section);
+        const QRect rect = orientation == Qt::Horizontal ? QRect(start, 0, size, header->height())
+                                                         : QRect(0, start, header->width(), size);
+        const QRect shown = rect.intersected(header->viewport()->rect());
+        const QWidget *top = view->window();
+        if (shown.isEmpty() || !top->windowHandle()) {
+            return failure(QStringLiteral("Section %1 of %2 is scrolled away")
+                                   .arg(section)
+                                   .arg(ObjectTree::describeBrief(header)));
+        }
+        return ScreenRect{
+            top->windowHandle(),
+            QRectF(QRect(header->viewport()->mapTo(top, shown.topLeft()), shown.size())),
         };
     }
 

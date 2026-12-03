@@ -373,6 +373,25 @@ public:
         return qobject_cast<QAbstractItemModel *>(object->property("model").value<QObject *>());
     }
 
+    Expected<bool> isExpanded(QObject *view, const QModelIndex &index) override
+    {
+        // TreeView's methods are Q_INVOKABLE, so its private header isn't needed.
+        if (!view->inherits("QQuickTreeView"))
+            return notHandled();
+        int row = -1;
+        if (!QMetaObject::invokeMethod(view, "rowAtIndex", Q_RETURN_ARG(int, row),
+                                       Q_ARG(QModelIndex, index))) {
+            return failure(QStringLiteral("%1 can't say which row a cell is in")
+                                   .arg(ObjectTree::describeBrief(view)));
+        }
+        if (row < 0)
+            return false; // not shown: below a collapsed row
+        bool expanded = false;
+        QMetaObject::invokeMethod(view, "isExpanded", Q_RETURN_ARG(bool, expanded),
+                                  Q_ARG(int, row));
+        return expanded;
+    }
+
     Expected<ScreenRect> cellGeometry(QObject *view, const QModelIndex &index,
                                       ScrollToCell scroll) override
     {

@@ -1,6 +1,8 @@
 /// @file modeltools.cpp
 /// @brief The model_read / model_locate tools: the data in item models, and where cells are shown.
 
+#include "modelargs_p.h"
+
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
 #include <sonde/objecttree.h>
@@ -13,6 +15,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <optional>
 
 namespace Sonde {
 
@@ -168,11 +172,11 @@ std::optional<QModelIndex> parentIndex(const QAbstractItemModel *model, const QJ
 }
 
 /// @brief The cells of one row as JSON objects {role: value}.
-QJsonArray rowCells(const QAbstractItemModel *model, int row, int columns,
+QJsonArray rowCells(const QAbstractItemModel *model, int row, const QList<int> &columns,
                     const QModelIndex &parent, const QList<Role> &roles)
 {
     QJsonArray cells;
-    for (int c = 0; c < columns; ++c) {
+    for (const int c : columns) {
         const QModelIndex index = model->index(row, c, parent);
         QJsonObject cell;
         for (const Role &r : roles) {
@@ -249,17 +253,62 @@ QList<int> selectRows(const QAbstractItemModel *model, const QJsonObject &args,
     return rows;
 }
 
-/// @brief The header labels of the first @p columns columns (empty if the model has none).
-QJsonArray headerLabels(const QAbstractItemModel *model, int columns)
+/// @brief The header labels of @p columns (empty if the model has none).
+QJsonArray headerLabels(const QAbstractItemModel *model, const QList<int> &columns)
 {
     QJsonArray headers;
     bool any = false;
-    for (int c = 0; c < columns; ++c) {
+    for (const int c : columns) {
         const QString h = model->headerData(c, Qt::Horizontal, Qt::DisplayRole).toString();
         any = any || !h.isEmpty();
         headers.append(h);
     }
     return any ? headers : QJsonArray{ };
+}
+
+/// @brief The columns 'columns' asks for, by number or header text (case and '&'
+///        ignored), or the first kMaxColumns if it is absent (design 0037).
+/// @return The columns, or std::nullopt with @p error set.
+std::optional<QList<int>> chooseColumns(const QAbstractItemModel *model, const QJsonArray &asked,
+                                        int columnCount, QString *error)
+{
+    QList<int> columns;
+    if (asked.isEmpty()) {
+        for (int c = 0; c < qMin(columnCount, kMaxColumns); ++c)
+            columns << c;
+        return columns;
+    }
+    const auto label = [model](int c) {
+        return model->headerData(c, Qt::Horizontal, Qt::DisplayRole)
+                .toString()
+                .remove(QLatin1Char('&'));
+    };
+    for (const auto &v : asked) {
+        int found = -1;
+        if (v.isDouble()) {
+            const double d = v.toDouble();
+            if (d >= 0 && d < columnCount && d == std::floor(d))
+                found = static_cast<int>(d);
+        } else {
+            const QString name = v.toString().remove(QLatin1Char('&'));
+            for (int c = 0; c < columnCount && found < 0; ++c) {
+                if (label(c).compare(name, Qt::CaseInsensitive) == 0)
+                    found = c;
+            }
+        }
+        if (found < 0) {
+            QStringList headers;
+            for (int c = 0; c < qMin(columnCount, kMaxColumns); ++c)
+                headers << QStringLiteral("%1 \"%2\"").arg(c).arg(label(c));
+            *error = QStringLiteral("No column %1. The columns are: %2")
+                             .arg(v.isDouble() ? QString::number(v.toDouble())
+                                               : QLatin1Char('"') + v.toString() + QLatin1Char('"'),
+                                  headers.join(QStringLiteral(", ")));
+            return std::nullopt;
+        }
+        columns << found;
+    }
+    return columns;
 }
 
 /// @brief Whether @p model answers for a row's children with the rows at @p parent again.
@@ -282,6 +331,53 @@ bool mirrorsItsLevel(const QAbstractItemModel *model, const QModelIndex &parent,
             && model->data(lastChild) == model->data(last);
 }
 
+/// @brief What model_read shows of each row.
+struct RowShape
+{
+    const QList<int> &columns; ///< The columns shown.
+    const QList<Role> &roles; ///< The roles read from each cell.
+    bool flat; ///< The model ignores parents (see mirrorsItsLevel()): no children.
+};
+
+/// @brief The "  [+N child rows, expanded]" note of a row (empty without children).
+QString childNote(int children, std::optional<bool> expanded)
+{
+    if (children == 0)
+        return { };
+    QString state;
+    if (expanded)
+        state = *expanded ? QStringLiteral(", expanded") : QStringLiteral(", collapsed");
+    return QStringLiteral("  [+%1 child rows%2]").arg(children).arg(state);
+}
+
+/// @brief Row @p r of @p model under @p parent, read through @p view: its line of text
+///        and its JSON.
+std::pair<QString, QJsonObject> readRow(const QAbstractItemModel *model, QObject *view, int r,
+                                        const QModelIndex &parent, const RowShape &shape)
+{
+    const QJsonArray cells = rowCells(model, r, shape.columns, parent, shape.roles);
+    const QModelIndex first = model->index(r, 0, parent);
+    const int children = !shape.flat && model->hasChildren(first) ? model->rowCount(first) : 0;
+    // Only a tree view knows whether a row is open (design 0037).
+    std::optional<bool> expanded;
+    if (children != 0 && view != model) {
+        if (const auto e = Gui::isExpanded(view, first))
+            expanded = *e;
+    }
+    QStringList texts;
+    for (const auto &c : cells)
+        texts << cellText(c.toObject());
+    QJsonObject row{ { QStringLiteral("row"), r }, { QStringLiteral("cells"), cells } };
+    if (children != 0)
+        row.insert(QStringLiteral("children"), children);
+    if (expanded)
+        row.insert(QStringLiteral("expanded"), *expanded);
+    return { QStringLiteral("%1: %2%3")
+                     .arg(r)
+                     .arg(texts.join(QStringLiteral(" | ")), childNote(children, expanded)),
+             row };
+}
+
 /// @brief The model_read tool.
 ToolResult modelRead(const QJsonObject &args)
 {
@@ -300,10 +396,15 @@ ToolResult modelRead(const QJsonObject &args)
 
     const int rowCount = model->rowCount(*parent);
     const int columnCount = model->columnCount(*parent);
-    const int columns = qMin(columnCount, kMaxColumns);
+    const auto columns = chooseColumns(model, args.value(QStringLiteral("columns")).toArray(),
+                                       columnCount, &error);
+    if (!columns)
+        return ToolResult::error(error);
+    const bool someColumns = args.contains(QStringLiteral("columns"));
     bool more = false;
-    const QList<int> rows = selectRows(model, args, *parent, columns, &more);
-    const QJsonArray headers = headerLabels(model, columns);
+    // 'find' looks in every column, not only those shown.
+    const QList<int> rows = selectRows(model, args, *parent, qMin(columnCount, kMaxColumns), &more);
+    const QJsonArray headers = headerLabels(model, *columns);
 
     QStringList lines{ QStringLiteral("%1: %2 row(s) x %3 column(s)%4")
                                .arg(describeBrief(model))
@@ -321,22 +422,9 @@ ToolResult modelRead(const QJsonObject &args)
     QJsonArray rowsJson;
     const bool flat = mirrorsItsLevel(model, *parent, rowCount);
     for (const int r : rows) {
-        const QJsonArray cells = rowCells(model, r, columns, *parent, *roles);
-        const int children = !flat && model->hasChildren(model->index(r, 0, *parent))
-                ? model->rowCount(model->index(r, 0, *parent))
-                : 0;
-        QStringList texts;
-        for (const auto &c : cells)
-            texts << cellText(c.toObject());
-        lines << QStringLiteral("%1: %2%3")
-                         .arg(r)
-                         .arg(texts.join(QStringLiteral(" | ")),
-                              children ? QStringLiteral("  [+%1 child rows]").arg(children)
-                                       : QString());
-        QJsonObject row{ { QStringLiteral("row"), r }, { QStringLiteral("cells"), cells } };
-        if (children)
-            row.insert(QStringLiteral("children"), children);
-        rowsJson.append(row);
+        const auto [line, json] = readRow(model, view, r, *parent, { *columns, *roles, flat });
+        lines << line;
+        rowsJson.append(json);
     }
     if (rows.isEmpty()) {
         lines << (args.contains(QStringLiteral("find")) ? QStringLiteral("(no row matches)")
@@ -344,16 +432,50 @@ ToolResult modelRead(const QJsonObject &args)
     }
     if (more)
         lines << QStringLiteral("... more rows (use 'row' and 'rows' to page, or 'find')");
-    if (columnCount > columns)
-        lines << QStringLiteral("(only the first %1 columns are shown)").arg(columns);
+    if (!someColumns && columnCount > columns->size())
+        lines << QStringLiteral("(only the first %1 columns are shown)").arg(columns->size());
 
-    return ToolResult::text(lines.join(QLatin1Char('\n')))
-            .setStructuredContent({ { QStringLiteral("model"), idFor(model) },
-                                    { QStringLiteral("rowCount"), rowCount },
-                                    { QStringLiteral("columnCount"), columnCount },
-                                    { QStringLiteral("headers"), headers },
-                                    { QStringLiteral("rows"), rowsJson },
-                                    { QStringLiteral("more"), more } });
+    QJsonObject structured{
+        { QStringLiteral("model"), idFor(model) },      { QStringLiteral("rowCount"), rowCount },
+        { QStringLiteral("columnCount"), columnCount }, { QStringLiteral("headers"), headers },
+        { QStringLiteral("rows"), rowsJson },           { QStringLiteral("more"), more }
+    };
+    if (someColumns) {
+        QJsonArray shown;
+        for (const int c : std::as_const(*columns))
+            shown << c;
+        structured.insert(QStringLiteral("columns"), shown);
+    }
+    return ToolResult::text(lines.join(QLatin1Char('\n'))).setStructuredContent(structured);
+}
+
+ToolResult located(const QString &what, const ScreenRect &where);
+
+/// @brief model_locate for a header section: 'header' is "horizontal" (the section
+///        of 'column') or "vertical" (of 'row'), design 0037.
+ToolResult locateHeader(const QAbstractItemModel *model, QObject *view, const QJsonObject &args)
+{
+    const bool horizontal =
+            args.value(QStringLiteral("header")).toString() == QLatin1StringView("horizontal");
+    const QString key = horizontal ? QStringLiteral("column") : QStringLiteral("row");
+    if (!args.contains(key)) {
+        return ToolResult::error(
+                QStringLiteral("A %1 header section needs '%2'")
+                        .arg(horizontal ? QStringLiteral("horizontal") : QStringLiteral("vertical"),
+                             key));
+    }
+    const int section = args.value(key).toInt(-1);
+    const Qt::Orientation orientation = horizontal ? Qt::Horizontal : Qt::Vertical;
+    const auto where = Gui::headerGeometry(view, orientation, section,
+                                           args.value(QStringLiteral("scroll")).toBool(true)
+                                                   ? ScrollToCell::Yes
+                                                   : ScrollToCell::No);
+    if (!where)
+        return ToolResult::error(where.error().message);
+    return located(QStringLiteral("Header section %1 \"%2\"")
+                           .arg(section)
+                           .arg(model->headerData(section, orientation).toString()),
+                   *where);
 }
 
 /// @brief The model_locate tool.
@@ -365,9 +487,18 @@ ToolResult modelLocate(const QJsonObject &args)
             resolveModel(args.value(QStringLiteral("object")).toString(), &view, &error);
     if (!model)
         return ToolResult::error(error);
+    if (args.contains(QStringLiteral("header"))) {
+        if (view == model) {
+            return ToolResult::error(QStringLiteral("%1 is a model; give the view that shows it")
+                                             .arg(describe(view)));
+        }
+        return locateHeader(model, view, args);
+    }
     const auto parent = parentIndex(model, args.value(QStringLiteral("parent")).toArray(), &error);
     if (!parent)
         return ToolResult::error(error);
+    if (!args.contains(QStringLiteral("row")))
+        return ToolResult::error(QStringLiteral("A cell needs 'row'"));
     const int row = args.value(QStringLiteral("row")).toInt(-1);
     const int column = args.value(QStringLiteral("column")).toInt(0);
     const QModelIndex index = model->index(row, column, *parent);
@@ -397,15 +528,23 @@ ToolResult modelLocate(const QJsonObject &args)
                         .arg(column)
                         .arg(describe(view)));
     }
-    const auto [window, rect] = *where;
+    return located(QStringLiteral("Cell (%1, %2) \"%3\"")
+                           .arg(row)
+                           .arg(column)
+                           .arg(model->data(index).toString()),
+                   *where);
+}
+
+/// @brief The reply for a cell or header section, @p what, found at @p where.
+ToolResult located(const QString &what, const ScreenRect &where)
+{
+    const auto [window, rect] = where;
     const QPointF c = rect.center();
     const QString windowId = idFor(window);
     return ToolResult::text(
-                   QStringLiteral("Cell (%1, %2) \"%3\" is at (%4, %5) %6x%7 in %8. Click it with "
-                                  "input_click {\"window\": \"%9\", \"x\": %10, \"y\": %11}.")
-                           .arg(row)
-                           .arg(column)
-                           .arg(model->data(index).toString())
+                   QStringLiteral("%1 is at (%2, %3) %4x%5 in %6. Click it with "
+                                  "input_click {\"window\": \"%7\", \"x\": %8, \"y\": %9}.")
+                           .arg(what)
                            .arg(rect.x())
                            .arg(rect.y())
                            .arg(rect.width())
@@ -442,6 +581,9 @@ QJsonObject commonProperties()
 
 void installModelTools(Server &server)
 {
+    // object_invoke takes cells for QModelIndex parameters of views, too (design 0037).
+    ModelArgs::setModelResolver(Gui::modelFor);
+
     server.appendInstructions(
             QStringLiteral("Tables, lists, trees and combo boxes show item models, whose data is "
                            "not in object_inspect: read it with "
@@ -473,6 +615,9 @@ void installModelTools(Server &server)
                             "Roles to read: display, edit, toolTip, checkState, decoration, ... or "
                             "the "
                             "model's own role names (default: display and the model's own).")));
+    readProps.insert(QStringLiteral("columns"),
+                     Schema::arrayProperty(
+                             { }, QStringLiteral("Only these columns, by number or header text.")));
     readProps.insert(QStringLiteral("find"),
                      Schema::property(JsonType::String,
                                       QStringLiteral("Only rows with this in some column's display "
@@ -491,14 +636,17 @@ void installModelTools(Server &server)
     QJsonObject locateProps = commonProperties();
     locateProps.insert(QStringLiteral("row"),
                        Schema::property(JsonType::Integer, QStringLiteral("Row.")));
+    locateProps.insert(
+            QStringLiteral("header"),
+            Schema::enumProperty({ QStringLiteral("horizontal"), QStringLiteral("vertical") },
+                                 QStringLiteral("A header section instead: column's or row's.")));
     locateProps.insert(QStringLiteral("column"),
                        Schema::property(JsonType::Integer, QStringLiteral("Column (default 0).")));
     locateProps.insert(
             QStringLiteral("scroll"),
             Schema::property(JsonType::Boolean,
                              QStringLiteral("Scroll it into view first (default true).")));
-    locate.inputSchema =
-            Schema::object(locateProps, { QStringLiteral("object"), QStringLiteral("row") });
+    locate.inputSchema = Schema::object(locateProps, { QStringLiteral("object") });
     server.addTool(locate, modelLocate);
 }
 

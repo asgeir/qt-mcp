@@ -284,6 +284,29 @@ Expected<ScreenRect> cellGeometry(QObject *view, const QModelIndex &index, Scrol
                            .arg(ObjectTree::describeBrief(view)));
 }
 
+Expected<bool> isExpanded(QObject *view, const QModelIndex &index)
+{
+    SONDE_CHECK_GUI_THREAD();
+    auto expanded = ask([view, &index](GuiIntegration &i) { return i.isExpanded(view, index); });
+    if (answered(expanded))
+        return expanded;
+    return failure(QStringLiteral("No integration knows whether %1 shows a tree")
+                           .arg(ObjectTree::describeBrief(view)));
+}
+
+Expected<ScreenRect> headerGeometry(QObject *view, Qt::Orientation orientation, int section,
+                                    ScrollToCell scroll)
+{
+    SONDE_CHECK_GUI_THREAD();
+    auto where = ask([view, orientation, section, scroll](GuiIntegration &i) {
+        return i.headerGeometry(view, orientation, section, scroll);
+    });
+    if (answered(where))
+        return where;
+    return failure(QStringLiteral("No integration knows where the header sections of %1 are")
+                           .arg(ObjectTree::describeBrief(view)));
+}
+
 Expected<QJsonObject> layoutInfo(QObject *object)
 {
     SONDE_CHECK_GUI_THREAD();

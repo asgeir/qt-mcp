@@ -179,6 +179,33 @@ public:
     /// @brief Fields this integration adds to app_info's answer, such as the state of a
     ///        feature it provides. Every integration is asked.
     virtual QJsonObject appInfo() { return { }; }
+
+    /// @brief Whether row @p index of tree view @p view is expanded (design 0037).
+    /// @return The answer, or notHandled() if @p view isn't a tree view this
+    ///         integration knows.
+    virtual Expected<bool> isExpanded(QObject *view, const QModelIndex &index)
+    {
+        Q_UNUSED(view);
+        Q_UNUSED(index);
+        return notHandled();
+    }
+
+    /// @brief Where header section @p section of view @p view is on screen (design 0037).
+    /// @param view The view.
+    /// @param orientation Qt::Horizontal for a column's header, Qt::Vertical for a row's.
+    /// @param section The column or row.
+    /// @param scroll Whether to scroll the view so the section is visible first.
+    /// @return Its window and rectangle, notHandled(), or a failure that says why the
+    ///         section isn't shown.
+    virtual Expected<ScreenRect> headerGeometry(QObject *view, Qt::Orientation orientation,
+                                                int section, ScrollToCell scroll)
+    {
+        Q_UNUSED(view);
+        Q_UNUSED(orientation);
+        Q_UNUSED(section);
+        Q_UNUSED(scroll);
+        return notHandled();
+    }
 };
 
 /// @brief Window lookup, grabbing and geometry, dispatched to the registered
@@ -229,6 +256,15 @@ SONDE_GUI_EXPORT QAbstractItemModel *modelFor(QObject *object);
 /// @return Its window and rectangle, or a failure that says why it isn't shown.
 SONDE_GUI_EXPORT Expected<ScreenRect> cellGeometry(QObject *view, const QModelIndex &index,
                                                    ScrollToCell scroll);
+
+/// @brief Whether row @p index of tree view @p view is expanded (see
+///        GuiIntegration::isExpanded()), or a failure if no integration knows.
+SONDE_GUI_EXPORT Expected<bool> isExpanded(QObject *view, const QModelIndex &index);
+
+/// @brief Where a header section of @p view is (see GuiIntegration::headerGeometry()).
+/// @return Its window and rectangle, or a failure that says why it isn't shown.
+SONDE_GUI_EXPORT Expected<ScreenRect> headerGeometry(QObject *view, Qt::Orientation orientation,
+                                                     int section, ScrollToCell scroll);
 
 /// @brief Layout facts about @p object (see GuiIntegration::layoutInfo()), or a
 ///        failure if no integration knows its layout.

@@ -115,6 +115,24 @@ TEST_F(ActionTest, ObjectTreeNamesTheClosedMenuFirst)
                         .contains(QStringLiteral("#undoAction")));
 }
 
+TEST_F(ActionTest, ObjectTreeFoldsAWindowsActionsIntoOneLine)
+{
+    for (int i = 0; i < 3; ++i)
+        form->addAction(new QAction(QStringLiteral("Window action %1").arg(i), form.get()));
+    const QString t = text(QStringLiteral("object_tree"),
+                           { { QStringLiteral("root"), QStringLiteral("form") } });
+    EXPECT_FALSE(t.contains(QStringLiteral("Window action"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("\n  3 QAction children: action_list lists them")))
+            << t.toStdString();
+
+    // Asked for by class, they are listed.
+    const QString actions = text(QStringLiteral("object_tree"),
+                                 { { QStringLiteral("root"), QStringLiteral("form") },
+                                   { QStringLiteral("className"), QStringLiteral("QAction") } });
+    EXPECT_TRUE(actions.contains(QStringLiteral("Window action 1"))) << actions.toStdString();
+    EXPECT_FALSE(actions.contains(QStringLiteral("action_list"))) << actions.toStdString();
+}
+
 TEST_F(GuiTest, ListsQuickControlsActions)
 {
     QQmlComponent component(&engine);

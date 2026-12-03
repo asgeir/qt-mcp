@@ -3,6 +3,8 @@
 
 #include <sonde/objecttree.h>
 
+#include "objectspec_p.h"
+
 #include "testobject.h"
 #include "testsupport.h"
 
@@ -123,6 +125,46 @@ TEST_F(ObjectTreeTest, FindBySpec)
     EXPECT_TRUE(whyNot(QStringLiteral("@0x1")).contains(QStringLiteral("No live object")));
     EXPECT_FALSE(find(QStringLiteral("@zz")));
     EXPECT_NE(find(QStringLiteral("nope")), nullptr); // an error equals no pointer, not even null
+}
+
+TEST_F(ObjectTreeTest, StarEqualsMatchesPartOfAValueIgnoringCase)
+{
+    EXPECT_EQ(find(QStringLiteral("root/[text*=ANC]")), cancel);
+    EXPECT_EQ(find(QStringLiteral("root/[text*=ok]")), ok);
+    ok->m_text = QStringLiteral("Sa&ve all");
+    EXPECT_EQ(find(QStringLiteral("root/[text*=save]")), ok); // mnemonic ignored
+    EXPECT_FALSE(find(QStringLiteral("root/[text*=nope]")));
+    EXPECT_FALSE(find(QStringLiteral("root/[text=ANC]"))); // '=' still wants the whole value
+}
+
+TEST_F(ObjectTreeTest, ASpecPrefersAVisibleObjectAndSaysWhenSeveralMatched)
+{
+    QStringList notes;
+    const MatchNotes collect([&](const QString &note) { notes << note; });
+
+    // One match: no note.
+    EXPECT_EQ(find(QStringLiteral("#cancel")), cancel);
+    EXPECT_TRUE(notes.isEmpty());
+
+    // Breadth-first, the hidden panel comes first; the visible ok wins.
+    panel->m_visible = false;
+    EXPECT_EQ(find(QStringLiteral("root/SondeTest::TestObject")), ok);
+    ASSERT_EQ(notes.size(), 1);
+    EXPECT_EQ(notes.first(),
+              QStringLiteral("Note: 'SondeTest::TestObject' matched 3 objects (1 hidden); used "
+                             "%1, the first visible one. Others: %2 (hidden), %3. Give an id or "
+                             "a longer spec to pick another.")
+                      .arg(idFor(ok), idFor(panel), idFor(cancel)));
+
+    // Only hidden objects match: the first of them, still.
+    notes.clear();
+    EXPECT_EQ(find(QStringLiteral("#panel")), panel);
+    ok->m_visible = false;
+    cancel->m_visible = false;
+    EXPECT_EQ(find(QStringLiteral("root/SondeTest::TestObject")), panel);
+    ASSERT_EQ(notes.size(), 1);
+    EXPECT_TRUE(notes.first().contains(
+            QStringLiteral("3 objects, all hidden; used %1, the first.").arg(idFor(panel))));
 }
 
 TEST_F(ObjectTreeTest, Describe)

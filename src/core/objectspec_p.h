@@ -2,11 +2,14 @@
 
 /// @file objectspec_p.h
 /// @brief Private: an object spec made from an object, the other way from
-///        ObjectTree::find(), for recording (design 0035).
+///        ObjectTree::find(), for recording (design 0035); and the notes find()
+///        writes when a spec matched more than one object (design 0037).
 
 #include <sonde/global.h>
 
 #include <QtCore/QString>
+
+#include <functional>
 
 QT_BEGIN_NAMESPACE
 class QObject;
@@ -23,5 +26,26 @@ SONDE_CORE_EXPORT QString uniqueSpecFor(const QObject *object);
 /// @brief The parent @p object is shown under in the tree: a Qt Quick item's visual
 ///        parent, else its QObject parent.
 SONDE_CORE_EXPORT QObject *treeParent(const QObject *object);
+
+/// @brief While one exists on this thread, find() tells its sink about each part of
+///        a spec that matched more than one object, as a sentence for the caller
+///        (design 0037). The server makes one around each tool handler. They nest:
+///        the newest one gets the notes.
+class SONDE_CORE_EXPORT MatchNotes
+{
+public:
+    /// @brief Sends this thread's notes to @p sink until destroyed.
+    explicit MatchNotes(std::function<void(const QString &)> sink);
+    /// @brief Gives the notes back to the one this replaced, if any.
+    ~MatchNotes();
+    Q_DISABLE_COPY_MOVE(MatchNotes)
+
+    /// @brief Gives @p note to this thread's newest MatchNotes; dropped if there is none.
+    static void report(const QString &note);
+
+private:
+    MatchNotes *m_previous; ///< The one this replaced on this thread.
+    std::function<void(const QString &)> m_sink; ///< Where the notes go.
+};
 
 } // namespace Sonde::ObjectTree

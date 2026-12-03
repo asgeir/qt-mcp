@@ -250,12 +250,14 @@ declare function layout_overflow(args: LayoutOverflowArgs): SondeResult;
 interface ModelLocateArgs {
     /** Column (default 0). */
     column?: number;
+    /** A header section instead: column's or row's. */
+    header?: "horizontal" | "vertical";
     /** Object spec of a view (item view, combo box, Qt Quick ListView, GridView or TableView) or of a model. */
     object: string;
     /** For trees: the row path to the parent, e.g. [2, 0] (default: the top level). */
     parent?: number[];
     /** Row. */
-    row: number;
+    row?: number;
     /** Scroll it into view first (default true). */
     scroll?: boolean;
 }
@@ -263,6 +265,8 @@ interface ModelLocateArgs {
 declare function model_locate(args: ModelLocateArgs): SondeResult;
 
 interface ModelReadArgs {
+    /** Only these columns, by number or header text. */
+    columns?: unknown[];
     /** Only rows with this in some column's display text (case-insensitive). */
     find?: string;
     /** Object spec of a view (item view, combo box, Qt Quick ListView, GridView or TableView) or of a model. */
@@ -291,6 +295,8 @@ interface ObjectAtArgs {
 declare function object_at(args: ObjectAtArgs): SondeResult;
 
 interface ObjectInspectArgs {
+    /** Only names containing this, any case. */
+    filter?: string;
     /** Include signals, slots and invokables (default true). */
     methods?: boolean;
     /** Object spec. */
@@ -307,7 +313,7 @@ interface ObjectInvokeArgs {
     /** Object spec. */
     object: string;
 }
-/** Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or 'setCurrentIndex', with up to 10 arguments converted from JSON. */
+/** Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or 'setCurrentIndex', with up to 10 arguments converted from JSON. For a QModelIndex, give a cell of the view's model: {row, column, parent}. */
 declare function object_invoke(args: ObjectInvokeArgs): SondeResult;
 
 interface ObjectSetArgs {
