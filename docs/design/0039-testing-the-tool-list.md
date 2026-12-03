@@ -5,7 +5,7 @@
 | **Status** | Accepted (the test is built; it hasn't run yet) |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
-| **Related** | [0027](0027-tool-names-and-token-cost.md) (names and the budget), [0037](0037-reading-big-applications.md) (raised the budget, asked for this), [0029](0029-randomised-tests.md) (tests in containers) |
+| **Related** | [0027](0027-tool-names-and-token-cost.md) (names and the budget), [0040](0040-what-the-model-sees.md) (found by the first run), [0037](0037-reading-big-applications.md) (raised the budget, asked for this), [0029](0029-randomised-tests.md) (tests in containers) |
 
 ## Summary
 
