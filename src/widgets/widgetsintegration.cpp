@@ -7,14 +7,21 @@
 #include <sonde/objecttree.h>
 
 #include "clickpoint_p.h"
+#include "showntext_p.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaEnum>
 #include <QtGui/QScreen>
+#include <QtGui/QTextDocument>
 #include <QtGui/QWindow>
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
+#include <QtWidgets/QGraphicsOpacityEffect>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QPlainTextEdit>
+#include <QtWidgets/QTextEdit>
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QStyleOptionButton>
@@ -460,6 +467,70 @@ std::optional<QPointF> checkableClickPoint(QObject *object)
     return QRectF(area).center();
 }
 
+/// @brief Whether @p w or an ancestor has a QGraphicsOpacityEffect at 0.
+bool transparent(const QWidget *w)
+{
+    for (; w; w = w->parentWidget()) {
+        const auto *effect = qobject_cast<const QGraphicsOpacityEffect *>(w->graphicsEffect());
+        if (effect && effect->isEnabled() && effect->opacity() <= 0)
+            return true;
+    }
+    return false;
+}
+
+/// @brief Where a QLabel's text is drawn, in its own coordinates: plain text measured, rich
+///        text its contents. An empty rectangle if it has no text.
+QRect labelText(const QLabel *label)
+{
+    const QString text = label->text();
+    if (text.isEmpty())
+        return { };
+    const int m = label->margin();
+    const QRect contents = label->contentsRect().adjusted(m, m, -m, -m);
+    const bool rich = label->textFormat() == Qt::RichText
+            || (label->textFormat() == Qt::AutoText && Qt::mightBeRichText(text));
+    if (rich)
+        return contents;
+    Qt::Alignment flags = label->alignment();
+    if (label->wordWrap())
+        flags |= Qt::Alignment(Qt::TextWordWrap);
+    return label->style()->itemTextRect(label->fontMetrics(), contents,
+                                        static_cast<int>(flags.toInt()), label->isEnabled(), text);
+}
+
+/// @brief Whether @p w is a field, editor or button with text (or a placeholder) to show.
+bool hasText(const QWidget *w)
+{
+    if (const auto *edit = qobject_cast<const QLineEdit *>(w))
+        return !edit->text().isEmpty() || !edit->placeholderText().isEmpty();
+    if (const auto *textEdit = qobject_cast<const QTextEdit *>(w))
+        return !textEdit->document()->isEmpty() || !textEdit->placeholderText().isEmpty();
+    if (const auto *plain = qobject_cast<const QPlainTextEdit *>(w))
+        return !plain->document()->isEmpty() || !plain->placeholderText().isEmpty();
+    if (const auto *button = qobject_cast<const QAbstractButton *>(w))
+        return !button->text().isEmpty();
+    return false;
+}
+
+/// @brief Where a widget that shows text draws it, in its window's coordinates: a QLabel's
+///        text, and the whole of a QLineEdit, QTextEdit, QPlainTextEdit or QAbstractButton
+///        that has text.
+std::optional<QRectF> widgetText(QObject *object)
+{
+    const auto *w = qobject_cast<const QWidget *>(object);
+    if (!w || !w->isVisible() || transparent(w))
+        return std::nullopt;
+    QRect r;
+    if (const auto *label = qobject_cast<const QLabel *>(w)) {
+        r = labelText(label) & w->rect();
+    } else if (hasText(w)) {
+        r = w->rect();
+    }
+    if (r.isEmpty())
+        return std::nullopt;
+    return QRectF(r.translated(w->mapTo(w->window(), QPoint(0, 0))));
+}
+
 } // namespace
 
 void installWidgetsIntegration()
@@ -467,6 +538,7 @@ void installWidgetsIntegration()
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
     static const bool once = [] {
         ClickPoint::addResolver(checkableClickPoint);
+        ShownText::addResolver(widgetText);
         return true;
     }();
     Q_UNUSED(once);
