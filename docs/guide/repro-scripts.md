@@ -62,3 +62,66 @@ built into `sonde`. A build with `-DSONDE_BUILD_SCRIPTING=OFF` has no
 On the command line, `sonde TOOL` exits with 4 too when a result says a
 condition was not met, so a shell script can check with `state_wait` or
 `event_wait`.
+
+## Recording a script: `sonde record`
+
+Instead of writing the steps, do them, and let Sonde write them down:
+
+```
+$ sonde record repro.js
+started pid 4127
+ready: local socket ..., http://127.0.0.1:.../mcp
+Recording. Use the application, and press Enter here when you're done. Closing the application ends the recording too.
+
+wrote repro.js: 3 steps; add a check where it says TODO
+It holds everything else you typed: read it before you share it.
+```
+
+```js
+// Recorded by `sonde record` on 2026-12-03.
+start();
+input_text({ object: "#couponEdit", text: "SAVE10" });
+input_click({ object: "#applyCoupon" });
+// sleep(2140);  // paused 2.1 s here while recording
+input_click({ object: "#placeOrder" });
+
+// TODO: check what should be true now. The application logged, after the last step:
+// check(event_wait({ contains: "Coupon applied: SAVE10", sinceSequence: 0, timeoutMs: 2000 }));
+```
+
+`sonde record` restarts the application first, so the recording starts
+where a script's `start()` does; `--no-restart` records from the
+application as it is, without `start()`. Press Enter (or Ctrl+D) to stop,
+or close the application: `sonde record` fetches the steps as you go, so
+they are written either way. Then read the script, add the check, and run
+it.
+
+- **What is recorded:** your clicks, typing (one `input_text` per field),
+  keys and shortcuts (`input_keys`, a key pressed again at once added to
+  the same line: `"Backspace, Backspace"`), drags, the mouse wheel, menu items
+  (as their action's `trigger`), window sizes, and clicks on cells of
+  tables, lists and trees (found with `model_locate`, by row and column).
+  Not hovering, and not the input tools' own events. Windows Sonde opened
+  (`ui_open`) are left out.
+- **How objects are named:** the shortest spec that finds the object and no
+  other: `#objectName`, then its text (`QPushButton[text=Save]`), then a
+  path below a named ancestor. Qt's own names (`qt_...`) aren't used, nor
+  an input field's text, which changes as the script runs. Where nothing names it, the click is
+  recorded in the coordinates of the nearest ancestor that has a name, with
+  a comment suggesting an `objectName`. A click near an object's middle is
+  recorded at the object; elsewhere, with `x` and `y` in it.
+- **Waiting:** a step on an object that wasn't there when the step before
+  it finished (a dialog, a result) gets a `state_wait` for it first. Your
+  pauses of a second or more are written as commented-out `sleep()`s, with
+  the time you waited: uncomment one when the bug depends on the timing.
+- **Checks:** Sonde can't know what should be true, so the script ends with
+  a `TODO`, and the application's own log lines after the last step as
+  commented-out checks to start from.
+- **Passwords** typed into a password field are never written, nor sent to
+  `sonde`: the script reads them from its arguments (`args[0]`), and its
+  first lines say so. Anything else you typed is in the script.
+- **A click goes to the object under the pointer,** as Qt delivered it,
+  even one you couldn't see. In acme-orders, after a coupon, a click on
+  Place order is recorded on `#toast`, the invisible label in front of it:
+  that is what happened, but name the button in the script, so it still
+  runs once the bug is fixed.

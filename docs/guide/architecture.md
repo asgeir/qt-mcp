@@ -59,7 +59,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/sonde/server.h` | The public `Server` class |
 | `src/core/server_p.h` | Internal declarations shared by the core `.cpp` files: `ServerPrivate`, `Session`, `ToolCallPrivate`, `EventFilter`, `HttpTransport`, `LocalTransport`, `JsonRpc` helpers |
 | `src/core/server.cpp` | `Server` methods, and `ServerPrivate`'s worker thread, sessions and notifications |
-| `src/core/dispatch.cpp` | JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call` with argument validation, resources, the published catalog, and the `JsonRpc` helpers |
+| `src/core/dispatch.cpp` | JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call` with argument validation, resources, Sonde's own methods (`addMethod()`, design 0035), the published catalog, and the `JsonRpc` helpers |
 | `src/core/toolcall.cpp` | `ToolCall` and `ToolCallPrivate`: one call's result, progress and cancellation |
 | `src/core/httpparser_p.h`, `httpparser.cpp` | `Sonde::Http`: the HTTP/1.1 request parser, chunked decoding and the constant-time token check. Pure functions with no sockets, so they can be unit-tested and fuzzed directly |
 | `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts |
@@ -102,6 +102,9 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/cli/commands.h`, `commands.cpp` | The command catalogue (design 0036): each command's forms, options, what completes its arguments, and the help's topics. `--help`, the parsing, the man pages and the completions all come from it |
 | `tools/cli/manpage.h`, `manpage.cpp` | The man pages, in roff, written by the hidden `sonde __man` at build time |
 | `tools/cli/script.h`, `script.cpp` | `sonde run` (design 0035): runs a JavaScript repro script in QuickJS. A prelude in JavaScript makes the globals over a few native functions; a Proxy on the global object's prototype turns any name with an underscore into a tool call; a failed check or start ends the script with an uncatchable error |
+| `tools/cli/record.h`, `record.cpp` | `sonde record` (design 0035, phase 2): restarts the application, starts and stops the recording, and writes its steps as JavaScript |
+| `src/gui/recorder.cpp` | The recorder behind `sonde/recordStart` and `sonde/recordStop`: an application event filter that turns the person's input into steps, leaving out the input tools' own (`Input::Injecting`) |
+| `src/core/objectspec_p.h` | `ObjectTree::uniqueSpecFor()`: the shortest spec that finds an object and no other, for the recorder |
 | `tools/cli/types.h`, `types.cpp` | `sonde types`: TypeScript declarations of the tools (from their input schemas) and the helpers, for editors |
 | `cmake/SondeQuickJS.cmake` | QuickJS (quickjs-ng) for `sonde run`: `find_package(qjs)`, or a pinned release fetched, built as a static library with its header as a system header |
 | `tools/cli/completion.h`, `completion.cpp` | `sonde completion bash\|zsh`, and the hidden `sonde __complete`, which the scripts ask for tool, template and container names |

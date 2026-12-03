@@ -81,6 +81,7 @@ void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods,
     const bool modifierOnly = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt
             || key == Qt::Key_Meta;
     DeliveryRecorder::mark(modifierOnly ? QEvent::None : type);
+    const Injecting injecting;
     qt_handleKeyEvent(w, type, key, mods, text, false, 1);
 }
 

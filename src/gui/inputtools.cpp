@@ -298,6 +298,7 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
         pointer().buttons &= ~button;
     }
     DeliveryRecorder::mark(type);
+    const Injecting injecting;
     qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), pointer().buttons,
                         type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
                         nextTimestamp(delta));
@@ -713,6 +714,7 @@ void installInputTools(Server &server)
             "(window_screenshot, object_inspect, event_wait) rather than assuming it worked."));
     installMouseTools(server);
     Input::installKeyboardTools(server);
+    installRecording(server);
 }
 
 } // namespace Sonde

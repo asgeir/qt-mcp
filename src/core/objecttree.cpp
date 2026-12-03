@@ -3,6 +3,8 @@
 
 #include <sonde/objecttree.h>
 
+#include "objectspec_p.h"
+
 #include "threadcheck_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -748,6 +750,115 @@ Expected<QVariant> jsonToVariant(const QJsonValue &json, QMetaType type)
     if (convertJson(json, type, &value, &error))
         return value;
     return failure(error);
+}
+
+namespace {
+
+/// @brief The specs that name @p o by itself, shortest first: objectName, then class and
+///        name, then class and a text property. A value with characters the spec syntax
+///        can't hold (a '/', a bracket, a newline) is left out.
+QStringList ownSpecs(const QObject *o)
+{
+    QStringList out;
+    const auto usable = [](const QString &v) {
+        return !v.isEmpty() && v.size() <= 80 && !v.contains(QLatin1Char('/'))
+                && !v.contains(QLatin1Char('[')) && !v.contains(QLatin1Char(']'))
+                && !v.contains(QLatin1Char('\n'));
+    };
+    const QString cls = withoutQmlSuffix(QLatin1StringView(o->metaObject()->className()));
+    // Names starting with "qt_" are Qt's own (a spin box's line edit), not the application's.
+    if (usable(o->objectName()) && !o->objectName().contains(QLatin1Char('#'))
+        && !o->objectName().startsWith(QLatin1StringView("qt_"))) {
+        out << QLatin1Char('#') + o->objectName();
+        out << cls + QLatin1Char('#') + o->objectName();
+    }
+    static constexpr std::array<const char *, 5> texts{ "text", "title", "windowTitle",
+                                                        "placeholderText", "accessibleName" };
+    // An input field's text is what the user typed, not a label: it changes as the script runs.
+    const bool editable = o->metaObject()->indexOfProperty("readOnly") >= 0;
+    for (const char *prop : texts) {
+        if (editable && qstrcmp(prop, "text") == 0)
+            continue;
+        const QVariant v = o->property(prop);
+        if (!v.isValid() || !v.canConvert<QString>())
+            continue;
+        QString value = v.toString();
+        value.remove(QLatin1Char('&')); // matching ignores mnemonics
+        if (usable(value))
+            out << QStringLiteral("%1[%2=%3]").arg(cls, QString::fromLatin1(prop), value);
+    }
+    return out;
+}
+
+/// @brief The objects in @p scope (and below) that @p spec's single segment matches, at
+///        most two (enough to tell one from several).
+QObjectList matchesIn(const QObjectList &scope, const QString &spec, const QObject *exclude)
+{
+    QObjectList found;
+    const auto seg = parseSegment(spec, nullptr);
+    if (!seg)
+        return found;
+    walk(scope, [&](QObject *o) {
+        if (o != exclude && matches(o, *seg))
+            found.append(o);
+        return found.size() >= 2;
+    });
+    return found;
+}
+
+/// @brief The first of @p o's own specs that matches it and nothing else in @p scope.
+QString uniqueIn(const QObject *o, const QObjectList &scope, const QObject *exclude)
+{
+    for (const QString &spec : ownSpecs(o)) {
+        const QObjectList found = matchesIn(scope, spec, exclude);
+        if (found.size() == 1 && found.first() == o)
+            return spec;
+    }
+    return { };
+}
+
+} // namespace
+
+QObject *treeParent(const QObject *object)
+{
+    if (!object)
+        return nullptr;
+    // A Qt Quick item's "parent" property is its visual parent, which the tree follows.
+    const QVariant visual = object->property("parent");
+    if (visual.isValid()) {
+        if (auto *p = visual.value<QObject *>())
+            return p;
+    }
+    return object->parent();
+}
+
+QString uniqueSpecFor(const QObject *object)
+{
+    SONDE_CHECK_GUI_THREAD();
+    if (!object)
+        return { };
+    if (QString spec = uniqueIn(object, roots(), nullptr); !spec.isEmpty())
+        return spec;
+    // A path: the nearest ancestor that has a spec of its own, then this object below it.
+    for (QObject *a = treeParent(object); a; a = treeParent(a)) {
+        const QString anchor = uniqueIn(a, roots(), nullptr);
+        if (anchor.isEmpty())
+            continue;
+        QString below = uniqueIn(object, children(a), a);
+        if (below.isEmpty()) {
+            // Below a named ancestor, the class alone may be enough.
+            const QString cls =
+                    withoutQmlSuffix(QLatin1StringView(object->metaObject()->className()));
+            const QObjectList found = matchesIn(children(a), cls, a);
+            if (found.size() == 1 && found.first() == object)
+                below = cls;
+        }
+        // Checked the way find() reads it, so the path finds exactly this object.
+        if (!below.isEmpty() && findObject(anchor + QLatin1Char('/') + below, nullptr) == object)
+            return anchor + QLatin1Char('/') + below;
+        return { }; // the nearest anchor doesn't tell it apart: a farther one won't either
+    }
+    return { };
 }
 
 } // namespace Sonde::ObjectTree

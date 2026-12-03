@@ -7,6 +7,7 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     overflowtools.cpp
     inputtools_p.h
     inputtools.cpp
+    recorder.cpp
     keyboardtools.cpp
     actiontools.cpp
     modeltools.cpp

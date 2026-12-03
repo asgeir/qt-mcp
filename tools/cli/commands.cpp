@@ -304,6 +304,26 @@ void addScriptCommands(QList<CommandDoc> &list)
                          "git bisect run sonde run --bisect repro.js finds the commit that broke "
                          "something.") });
 #endif
+    ArgumentSpec record = bare(QStringLiteral("record"));
+    record.flags.append(
+            { QStringLiteral("--no-restart"),
+              QStringLiteral("record from the application as it is, without start()") });
+    record.positional = QStringLiteral("script");
+    record.positionalOptional = true;
+    record.positionalHelp = QStringLiteral("the script to write");
+    add({ QStringLiteral("record"),
+          scripts,
+          { { QStringLiteral("record [--no-restart] SCRIPT"),
+              QStringLiteral("record what you do in the application as a repro script") } },
+          record,
+          Completion::Path,
+          { },
+          { },
+          QStringLiteral("Restarts the application (unless --no-restart), records your clicks, "
+                         "typing and keys until you press Enter, and writes them as a script for "
+                         "sonde run. A pause of a second or more is a commented-out sleep, a "
+                         "password is a script argument, and the end says where to add a "
+                         "check.") });
     const ArgumentSpec types = bare(QStringLiteral("types"));
     add({ QStringLiteral("types"),
           scripts,

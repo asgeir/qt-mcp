@@ -66,6 +66,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     httptransport.cpp
     localtransport.cpp
     objecttree.cpp
+    objectspec_p.h
     introspectiontools.cpp
     signaltools.cpp
     signaltrace.cpp

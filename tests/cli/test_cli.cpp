@@ -9,6 +9,7 @@
 #include "describe.h"
 #include "endpoints.h"
 #include "manpage.h"
+#include "record.h"
 #include "types.h"
 #include "instance_p.h"
 #include "migrate.h"
@@ -659,4 +660,60 @@ TEST(ScriptTypes, DeclaresEachToolFromItsSchema)
             d.contains(QStringLiteral("/**\n * Click.\n * Two lines, and a *\\/ inside.\n */\n")));
     EXPECT_TRUE(d.contains(
             QStringLiteral("declare function check<T>(value: T, message?: string): T;")));
+}
+
+// --- sonde record's script (design 0035, phase 2) ---------------------------------------
+
+TEST(RecordedScript, WritesEachStepAsTheCallThatDoesIt)
+{
+    const QJsonObject recording = QJsonDocument::fromJson(R"({
+        "steps": [
+            {"call": "input_text", "args": {"object": "#couponEdit", "text": "SAVE10"}},
+            {"call": "input_click", "args": {"object": "#applyCoupon"}},
+            {"call": "input_click", "args": {"object": "#placeOrder"}, "pauseMs": 2140},
+            {"call": "input_click", "args": {"object": "#dialog/QPushButton[text=OK]"}, "waitFor": "#dialog/QPushButton[text=OK]"},
+            {"call": "cell_click", "args": {"object": "#table", "row": 3, "column": 1, "count": 2}},
+            {"call": "input_click", "args": {"object": "#form", "x": 120, "y": 64}, "note": "No unique spec for this QLineEdit"},
+            {"call": "input_text", "args": {"object": "#passwordEdit", "text": ""}, "secret": 0}
+        ],
+        "loggedAfterLastStep": ["Order placed: quantity 1"],
+        "secrets": ["#passwordEdit"]
+    })")
+                                          .object();
+    const QString script =
+            Sonde::Cli::recordedScript(recording, QStringLiteral("2026-12-03"), true);
+    const QStringList expected{
+        QStringLiteral("// Recorded by `sonde record` on 2026-12-03."),
+        QStringLiteral("// Run it with the password typed while recording, in this order: sonde "
+                       "run SCRIPT PASSWORD1"),
+        QStringLiteral("start();"),
+        QStringLiteral(R"(input_text({ object: "#couponEdit", text: "SAVE10" });)"),
+        QStringLiteral(R"(input_click({ object: "#applyCoupon" });)"),
+        QStringLiteral("// sleep(2140);  // paused 2.1 s here while recording"),
+        QStringLiteral(R"(input_click({ object: "#placeOrder" });)"),
+        QStringLiteral(
+                R"(state_wait({ exists: "#dialog/QPushButton[text=OK]", timeoutMs: 10000 });)"),
+        QStringLiteral(R"(input_click({ object: "#dialog/QPushButton[text=OK]" });)"),
+        QStringLiteral(
+                R"({ const cell = model_locate({ object: "#table", column: 1, row: 3 }); input_click({ count: 2, window: cell.window, x: cell.centerX, y: cell.centerY }); })"),
+        QStringLiteral("// No unique spec for this QLineEdit"),
+        QStringLiteral(R"(input_click({ object: "#form", x: 120, y: 64 });)"),
+        QStringLiteral(
+                R"(input_text({ object: "#passwordEdit", text: args[0] /* the password for #passwordEdit */ });)"),
+        QString(),
+        QStringLiteral("// TODO: check what should be true now. The application logged, after the "
+                       "last step:"),
+        QStringLiteral(
+                R"(// check(event_wait({ contains: "Order placed: quantity 1", sinceSequence: 0, timeoutMs: 2000 }));)"),
+    };
+    EXPECT_EQ(script, expected.join(u'\n') + u'\n') << script.toStdString();
+}
+
+TEST(RecordedScript, WithoutARestartOrLogLines)
+{
+    const QString script =
+            Sonde::Cli::recordedScript(QJsonObject(), QStringLiteral("2026-12-03"), false);
+    EXPECT_FALSE(script.contains(QStringLiteral("start();")));
+    EXPECT_TRUE(
+            script.contains(QStringLiteral("// TODO: check what should be true now, for example")));
 }

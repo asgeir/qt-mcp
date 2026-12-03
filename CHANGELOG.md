@@ -3,6 +3,20 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **`sonde record`** (design [0035](docs/design/0035-repro-scripts.md),
+  phase 2) records what a person does in the application as a repro
+  script: clicks, typing, keys, drags, the wheel, menu items, window sizes
+  and table cells, each as the call that does the same, naming objects by
+  their shortest unique spec. A new object is waited for; a pause of a
+  second or more is a commented-out `sleep()`; passwords become script
+  arguments and are never written. The script ends with a `TODO` for the
+  check. [repro-scripts.md](docs/guide/repro-scripts.md#recording-a-script-sonde-record)
+  says how.
+
 ## 1.2.0 (2026-12-03)
 
 Repro scripts: a bug report as a JavaScript script that checks itself, run

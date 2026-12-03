@@ -234,7 +234,35 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
         startResourceRead(id, params, reply); // may answer later
         return;
     }
+    if (currentCatalog()->methods.contains(method)) {
+        startMethod(method, id, params, reply); // answers from the server's thread
+        return;
+    }
     reply(handleRequest(*session, method, id, params));
+}
+
+void ServerPrivate::addMethod(const QString &methodName, MethodHandler handler)
+{
+    ownMethods.insert(methodName, std::move(handler));
+    publishCatalog();
+}
+
+void ServerPrivate::startMethod(const QString &method, const QJsonValue &id,
+                                const QJsonObject &params, const ReplyFunction &reply)
+{
+    homeLink->run([this, method, id, params, reply, io = ioLink] {
+        const auto handler = ownMethods.constFind(method);
+        const QJsonObject response = handler == ownMethods.cend()
+                ? JsonRpc::error(id, JsonRpc::MethodNotFound,
+                                 QStringLiteral("Method not found: %1").arg(method))
+                : [&] {
+                      const Expected<QJsonObject> result = (*handler)(params);
+                      return result
+                              ? JsonRpc::result(id, *result)
+                              : JsonRpc::error(id, JsonRpc::InvalidParams, result.error().message);
+                  }();
+        io->run([reply, response] { reply(response); });
+    });
 }
 
 void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &params,
@@ -475,6 +503,8 @@ void ServerPrivate::publishCatalog()
         if (r.threadSafe)
             c->threadSafeResources.insert(r.definition.uri, { r.definition, r.reader });
     }
+    for (auto it = ownMethods.cbegin(); it != ownMethods.cend(); ++it)
+        c->methods.insert(it.key());
     const std::scoped_lock lock(catalogMutex);
     catalog = std::move(c);
 }

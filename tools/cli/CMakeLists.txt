@@ -39,6 +39,8 @@ add_library(sonde_cli STATIC
     symbolize.cpp
     trustcommand.h
     trustcommand.cpp
+    record.h
+    record.cpp
     types.h
     types.cpp
 )

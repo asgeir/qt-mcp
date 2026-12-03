@@ -8,6 +8,7 @@
 #include "stacksampler_p.h"
 
 #include <sonde/eventsource.h>
+#include <sonde/expected.h>
 #include <sonde/server.h>
 #include <sonde/stalleventsource.h>
 
@@ -394,6 +395,8 @@ struct Catalog
     QJsonArray resourcesList; ///< resources/list entries, by URI.
     /// @brief The resources read on the sessions' thread (see ServerPrivate::addThreadSafeResource()).
     QHash<QString, std::pair<ResourceDefinition, ResourceReader>> threadSafeResources;
+    /// @brief The names of Sonde's own JSON-RPC methods (see ServerPrivate::addMethod()).
+    QSet<QString> methods;
 };
 
 /// @brief Implementation of Server: registries, sessions, dispatch and events.
@@ -448,6 +451,16 @@ public:
     /// @brief Registers a resource whose reader runs on the sessions' thread, like
     ///        addThreadSafeTool(). It must not touch GUI objects.
     void addThreadSafeResource(const ResourceDefinition &definition, ResourceReader reader);
+    /// @brief A JSON-RPC method of Sonde's own, outside MCP and the tool list (design
+    ///        0035: `sonde/recordStart` and `sonde/recordStop`, which only `sonde` calls).
+    ///        It runs on the server's thread with the request's params, and returns the
+    ///        result, or an error message.
+    using MethodHandler = std::function<Expected<QJsonObject>(const QJsonObject &params)>;
+    /// @brief Registers @p handler as method @p methodName. Call on the server's thread.
+    void addMethod(const QString &methodName, MethodHandler handler);
+    /// @brief Answers a request for method @p method with its handler, on the server's thread.
+    void startMethod(const QString &method, const QJsonValue &id, const QJsonObject &params,
+                     const ReplyFunction &reply);
     /// @brief The app_status result. Call on the sessions' thread.
     ToolResult appStatus() const;
     /// @brief Server::httpUrl(), on the sessions' thread.
@@ -472,6 +485,7 @@ public:
     };
     QMap<QString, ToolEntry> tools; ///< Tools by name.
     QMap<QString, ResourceEntry> resources; ///< Resources by URI.
+    QHash<QString, MethodHandler> ownMethods; ///< Sonde's own methods by name (see addMethod()).
 
     QHash<QString, SessionPtr> sessions; ///< Live sessions by id.
     ServerLimits limits; ///< Resource limits.

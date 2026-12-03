@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (phase 1 released in 1.2.0); phase 2 decided, not yet implemented |
+| **Status** | Accepted (phase 1 released in 1.2.0; phase 2 implemented, not yet released) |
 | **Created** | 2026-12-02 |
 | **Updated** | 2026-12-03 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) and [0030](0030-sonde-command-in-cpp.md) (`sonde`'s commands), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0036](0036-man-pages-and-completions.md) (the command catalogue, completions) |
@@ -431,6 +431,55 @@ Phase 1, on the branch `repro-script`:
   each commit really builds. The bisect takes about ten seconds.
 - **Not done:** reading a script from a module (`import`), and a timeout
   for a whole script; a tool call's own timeout applies.
+
+Phase 2, on the branch `recording`:
+
+- **Sonde's own methods** are a registry on `ServerPrivate`
+  (`addMethod()`), next to the tools: dispatch looks there before answering
+  "method not found", and runs the handler on the server's thread, as it
+  does a tool. They need the session admitted, like any request but
+  `initialize` and `ping`. `installInputTools()` registers the two.
+- **The recorder** (`src/gui/recorder.cpp`) is an application event filter
+  that takes each spontaneous input event as its window receives it, in
+  window coordinates, and the object under it as `object_at` finds it. The
+  input tools' events are spontaneous too, to Qt, so the tools now mark
+  their injections (`Input::Injecting`) and the recorder skips those.
+- **What existed when a step finished** is a walk of the visible objects,
+  taken just after the step is handled. People are slow, so the walk's cost
+  doesn't show.
+- **Menu items:** the recorder listens to the `triggered()` of every action
+  it finds when recording starts, and records one only within a few seconds
+  of input in a menu. Actions created later, in menus built when they open,
+  aren't heard: their clicks are left out.
+- **The spec function** is `ObjectTree::uniqueSpecFor()`, private
+  (`objectspec_p.h`). It counts matches the way `find()` walks the tree, and
+  checks a path by finding it.
+- **A click goes to the object under the pointer,** even one the person
+  couldn't see: in acme-orders, the click on Place order after a coupon is
+  recorded on `#toast`. It is what Qt delivered, and the guide says to edit
+  it. Telling what the person meant would need the stacking order below an
+  object, which Sonde doesn't know in general.
+- **The recording outlives the application.** The maintainer's first
+  recording was lost: they closed the application before pressing Enter,
+  and the steps lived only in the application. A third method,
+  `sonde/recordSteps`, returns the steps so far without stopping;
+  `sonde record` fetches them every second, so closing the application ends
+  the recording and the script is still written, and the message says so.
+  Its "Recording." line is flushed at once, for anything reading `sonde`
+  through a pipe.
+- **From that recording, too:** Qt's own object names (`qt_spinbox_lineedit`)
+  aren't used in specs; an input field (one with a `readOnly` property) isn't
+  named by its `text`, which the script itself changes; a double-click is
+  merged only with a click at the same place; and a key pressed again at
+  once is added to the same `input_keys` (`"Backspace, Backspace"`).
+- **Stopping:** Enter, the end of the input (Ctrl+D), or closing the
+  application. Ctrl+C ends `sonde` without stopping the recording; the next
+  `sonde record`'s start is then refused until the application restarts,
+  which `sonde record` does by default.
+- **Tested** by `RecordingTest` in `sonde_gui_tests`, with a "person" that
+  calls Qt's own input entry points, as a mouse and keyboard do; by
+  `RecordedScript` in `sonde_cli_tests` for the JavaScript; and by the smoke
+  test, which records nothing and runs the script.
 
 ## Decisions
 

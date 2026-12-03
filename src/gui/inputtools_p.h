@@ -21,7 +21,29 @@ QT_BEGIN_NAMESPACE
 class QWindow;
 QT_END_NAMESPACE
 
+namespace Sonde {
+
+/// @brief Registers `sonde/recordStart` and `sonde/recordStop` (design 0035, phase 2), in
+///        recorder.cpp. installInputTools() calls it.
+void installRecording(Server &server);
+
+} // namespace Sonde
+
 namespace Sonde::Input {
+
+// --- injecting ----------------------------------------------------------------
+
+/// @brief Set while an input tool injects an event, so a recording (design 0035) leaves
+///        the tools' events out: to Qt they look like the person's.
+struct Injecting
+{
+    Injecting() { ++depth; }
+    ~Injecting() { --depth; }
+    Q_DISABLE_COPY_MOVE(Injecting)
+    /// @brief Whether a tool is injecting now.
+    static bool active() { return depth > 0; }
+    static inline int depth = 0; ///< Nested injections.
+};
 
 // --- delivery report -------------------------------------------------------
 

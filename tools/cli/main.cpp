@@ -15,6 +15,7 @@
 #include "run.h"
 #include "symbolize.h"
 #include "trustcommand.h"
+#include "record.h"
 #include "types.h"
 
 #ifdef SONDE_SCRIPTING
@@ -138,6 +139,8 @@ int run(QStringList args)
     } else if (command == QLatin1StringView("run")) {
         runScriptCommand(options, rest);
 #endif
+    } else if (command == QLatin1StringView("record")) {
+        recordCommand(options, rest);
     } else if (command == QLatin1StringView("types")) {
         typesCommand(options, rest);
     } else if (command == QLatin1StringView("completion")) {

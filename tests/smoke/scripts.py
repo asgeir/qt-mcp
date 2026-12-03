@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 from mcptest import EXE, ROOT, check
 from smoke.common import PORT, config_file, expect_sonde, program, sonde
@@ -76,6 +77,18 @@ log("done", { n: 1 });
                              '{"object": "#greetingLabel", "property": "text", "equals": "never", "timeoutMs": 0}')
     check(status == 4 and "Timed out" in out, f"sonde TOOL exits with 4 when a condition wasn't met (status {status})")
 
+    # sonde record (design 0035, phase 2): with nobody at the keyboard, Enter at once gives an
+    # empty recording, written as a script sonde run runs.
+    p = subprocess.run([program("sonde"), "record", "--no-restart", "recorded.js"], cwd=os.path.realpath(work),
+                       env=env, input="\n", capture_output=True, text=True, timeout=60)
+    path = os.path.join(work, "recorded.js")
+    written = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    check(p.returncode == 0 and "wrote recorded.js: 0 steps" in p.stdout and written.startswith("// Recorded by")
+          and "start();" not in written and "// TODO" in written,
+          f"sonde record writes a script (status {p.returncode}): {p.stdout} {p.stderr} {written[:200]}")
+    status, _, err = sonde(work, env, "run", "recorded.js")
+    check(status == 0, f"sonde run runs what sonde record wrote (status {status}): {err.strip()}")
+
     status, out, _ = sonde(work, env, "types")
     check(status == 0 and "declare function window_resize(args?: WindowResizeArgs): SondeResult;" in out
           and "declare function check<T>" in out and "interface InputClickArgs {" in out
@@ -115,6 +128,30 @@ def run_repro_example():
               f"repro.js finds acme-orders' bug: exit status 4 (status {status}): {out.strip()} {err.strip()}")
         expect_sonde(work, env, "status", what="the script stopped the application it started",
                      out=lambda t: t.startswith("not running"))
+
+        # Closing the application ends a recording, and the script is still written: sonde
+        # record fetches the steps as it goes (design 0035, phase 2).
+        record = subprocess.Popen([program("sonde"), "record", "closed.js"], cwd=os.path.realpath(work), env=env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        said = ""
+        try:
+            deadline = time.time() + 120
+            while time.time() < deadline and "Recording." not in said:
+                line = record.stdout.readline()
+                if not line:
+                    break
+                said += line
+            sonde(work, env, "stop")
+            out, _ = record.communicate(timeout=30)
+            said += out
+        finally:
+            if record.poll() is None:
+                record.kill()
+        path = os.path.join(work, "closed.js")
+        written = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+        check(record.returncode == 0 and "The application closed" in said and written.startswith("// Recorded by")
+              and "start();" in written,
+              f"closing the application ends a recording, and it is written (status {record.returncode}): {said}")
 
     if os.name == "nt" or not shutil.which("git") or not shutil.which("sh"):
         return
