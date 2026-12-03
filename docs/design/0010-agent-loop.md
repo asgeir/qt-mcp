@@ -7,7 +7,7 @@
 | **Updated** | 2026-11-29 |
 | **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0002](0002-core-server.md) (the bridge), [0006](0006-containers.md) |
-| **Updated by** | [0018](0018-endpoints-per-checkout.md) (an endpoint for each checkout) |
+| **Updated by** | [0018](0018-endpoints-per-checkout.md) (an endpoint for each checkout), [0038](0038-bridge-before-the-application.md) (a bridge started before the application) |
 | **Related** | [0014](0014-code-style-and-hooks.md) |
 
 ## Summary
