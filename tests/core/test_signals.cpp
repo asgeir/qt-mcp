@@ -391,13 +391,57 @@ TEST_F(TraceTest, EndsByItselfAndWithItsRoot)
 
 TEST_F(TraceTest, LimitsWhatItRecordsAsEvents)
 {
+    // Seven objects, each emitting 100 times: 500 of the 700 are recorded.
+    QList<TestObject *> emitters{ object };
+    for (int i = 0; i < 6; ++i)
+        emitters << new TestObject(object, QStringLiteral("child%1").arg(i));
     const QJsonObject t = start(QStringLiteral("emitter"));
-    for (int i = 0; i < 600; ++i)
-        Q_EMIT object->pinged(i, QString());
+    for (TestObject *e : std::as_const(emitters)) {
+        for (int i = 0; i < 100; ++i)
+            Q_EMIT e->pinged(i, QString());
+    }
     const QString s = summary(stop(t));
-    EXPECT_TRUE(s.contains(QStringLiteral("600x "))) << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("700 emission(s)"))) << s.toStdString();
     EXPECT_TRUE(s.contains(QStringLiteral("500 recorded as events"))) << s.toStdString();
-    EXPECT_TRUE(s.contains(QStringLiteral("(limit 500 per trace): 100."))) << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("(limit 100 per signal, 500 per trace): 200.")))
+            << s.toStdString();
+    EXPECT_FALSE(s.contains(QStringLiteral("Reached the limit"))) << s.toStdString();
+}
+
+TEST_F(TraceTest, AFrequentSignalLeavesRoomForTheRareOnes)
+{
+    const QJsonObject t = start(QStringLiteral("emitter"));
+    for (int i = 0; i < 300; ++i)
+        Q_EMIT object->pinged(i, QString());
+    object->poke();
+    object->poke();
+    const QJsonObject result = stop(t);
+    const QString s = summary(result);
+    EXPECT_TRUE(s.contains(QStringLiteral("300x "))) << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("102 recorded as events"))) << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("Reached the limit of 100 per signal: ")
+                           + ObjectTree::describeBrief(object)
+                           + QStringLiteral(" pinged(int,QString)")))
+            << s.toStdString();
+
+    const QJsonArray rows = result.value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("signals"))
+                                    .toArray();
+    ASSERT_EQ(rows.size(), 2);
+    for (const auto &v : rows) {
+        const QJsonObject row = v.toObject();
+        const bool pinged = row.value(QStringLiteral("signal")).toString().startsWith(u"pinged");
+        EXPECT_EQ(row.value(QStringLiteral("recorded")).toInt(), pinged ? 100 : 2);
+        EXPECT_EQ(row.value(QStringLiteral("capped")).toBool(), pinged);
+    }
+    // The rare signal's emissions are among the events.
+    const QString poked =
+            text(QStringLiteral("event_read"),
+                 { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("signals") } },
+                   { QStringLiteral("sinceSequence"), t.value(QStringLiteral("lastSequence")) },
+                   { QStringLiteral("regex"), QStringLiteral("poked") } });
+    EXPECT_EQ(poked.count(QStringLiteral("\"signal\":\"poked()\"")), 2) << poked.toStdString();
 }
 
 TEST_F(TraceTest, AtMostFourTracesAtOnce)

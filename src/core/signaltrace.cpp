@@ -38,6 +38,10 @@ constexpr int kMaxTraces = 4; ///< Most traces active at once.
 constexpr int kMaxObjects = 2000; ///< Most objects in one trace.
 constexpr int kMaxConnections = 20000; ///< Most signal connections in one trace.
 constexpr int kMaxRecorded = 500; ///< Most emissions of one trace recorded as events.
+/// @brief Most emissions of one signal of one object recorded as events, so a
+///        frequent signal leaves room for the rarer ones (design 0042).
+constexpr int kMaxRecordedPerSignal = 100;
+constexpr int kMaxCappedNamed = 5; ///< Most capped signals the summary's message names.
 constexpr int kDefaultDurationMs = 5000; ///< How long a trace lasts by default.
 constexpr int kMaxDurationMs = 60000; ///< Longest a trace can last.
 constexpr int kMaxSummaryRows = 200; ///< Most (object, signal) rows in a summary.
@@ -217,6 +221,10 @@ struct TraceRow
     qint64 count = 0; ///< Emissions.
     qint64 first = 0; ///< Number (within the trace) of the first emission.
     qint64 last = 0; ///< Number of the last emission.
+    qint64 recorded = 0; ///< Emissions recorded as events.
+
+    /// @brief Whether it was emitted more often than its share of events allows.
+    bool capped() const { return count > recorded && recorded >= kMaxRecordedPerSignal; }
 };
 
 /// @brief What a trace leaves behind: its summary, as text and as JSON.
@@ -299,7 +307,7 @@ public:
         auto it = m_rowIndex.constFind(key);
         if (it == m_rowIndex.cend()) {
             it = m_rowIndex.insert(key, static_cast<int>(m_rows.size()));
-            m_rows.push_back({ handler->brief(), handler->id(), signature, 0, number, number });
+            m_rows.push_back({ handler->brief(), handler->id(), signature, 0, number, number, 0 });
         }
         TraceRow &row = m_rows.at(static_cast<std::size_t>(it.value()));
         ++row.count;
@@ -309,11 +317,12 @@ public:
         if (signal.name() == "childrenChanged")
             scheduleRescan(handler->traced());
 
-        if (m_recorded >= kMaxRecorded) {
+        if (m_recorded >= kMaxRecorded || row.recorded >= kMaxRecordedPerSignal) {
             ++m_notRecorded;
             return;
         }
         ++m_recorded;
+        ++row.recorded;
         QStringList texts;
         const QJsonArray values = SignalCapture::toJson(args, &texts);
         m_events->emitEvent(LogLevel::Info,
@@ -443,6 +452,23 @@ private:
         }
     }
 
+    /// @brief The signals that reached their limit of recorded events, as
+    ///        "object signal", at most kMaxCappedNamed of them; empty if none did.
+    QString cappedNames() const
+    {
+        QStringList names;
+        qsizetype capped = 0;
+        for (const TraceRow &row : m_rows) {
+            if (!row.capped())
+                continue;
+            if (++capped <= kMaxCappedNamed)
+                names << row.object + QLatin1Char(' ') + row.signature;
+        }
+        if (capped > kMaxCappedNamed)
+            names << QStringLiteral("%1 more").arg(capped - kMaxCappedNamed);
+        return names.join(QStringLiteral(", "));
+    }
+
     /// @brief The summary, for the event and for signal_trace_stop.
     TraceSummary makeSummary(const QString &reason) const
     {
@@ -468,15 +494,19 @@ private:
             const QString numbers = row.count == 1
                     ? QStringLiteral("#%1").arg(row.first)
                     : QStringLiteral("#%1..#%2").arg(row.first).arg(row.last);
-            lines << QStringLiteral("  %1x %2 %3 (%4)")
+            lines << QStringLiteral("  %1x %2 %3 (%4%5)")
                              .arg(row.count)
-                             .arg(row.object, row.signature, numbers);
+                             .arg(row.object, row.signature, numbers,
+                                  row.capped() ? QStringLiteral(", %1 recorded").arg(row.recorded)
+                                               : QString());
             rows.append(QJsonObject{ { QStringLiteral("object"), row.objectId },
                                      { QStringLiteral("description"), row.object },
                                      { QStringLiteral("signal"), row.signature },
                                      { QStringLiteral("count"), row.count },
                                      { QStringLiteral("first"), row.first },
-                                     { QStringLiteral("last"), row.last } });
+                                     { QStringLiteral("last"), row.last },
+                                     { QStringLiteral("recorded"), row.recorded },
+                                     { QStringLiteral("capped"), row.capped() } });
         }
         notes << lines.constFirst();
         if (m_rows.size() > shown) {
@@ -489,9 +519,16 @@ private:
         }
         if (m_notRecorded > 0) {
             notes << QStringLiteral("Counted above but not recorded as events (limit %1 per "
-                                    "trace): %2.")
+                                    "signal, %2 per trace): %3.")
+                             .arg(kMaxRecordedPerSignal)
                              .arg(kMaxRecorded)
                              .arg(m_notRecorded);
+        }
+        if (const QString capped = cappedNames(); !capped.isEmpty()) {
+            notes << QStringLiteral("Reached the limit of %1 per signal: %2; 'exclude' leaves "
+                                    "such a signal out.")
+                             .arg(kMaxRecordedPerSignal)
+                             .arg(capped);
         }
         if (m_emissions == 0)
             notes << QStringLiteral("Nothing was emitted.");
