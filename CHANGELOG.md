@@ -113,6 +113,9 @@ its text (see "Changed").
 - using.md: set the application's version, or Sonde reports `0.0.0`.
 - [docs/field-tests/tool-list.md](docs/field-tests/tool-list.md): the tool-list test's
   two runs, what they found, and why Sonde's descriptions are short now.
+- The widgets-to-qml walkthrough selects a row and types into the filter by object: the
+  row's coordinates depended on the platform's fonts and selected the wrong part, and
+  typing with only `window` went nowhere once a click had moved the focus.
 - tools.md: what a result looks like; the examples show the new output. extending.md:
   data and a message in an application's own tools. repro-scripts.md, for-agents.md and
   reference.md: `$message`, `--json`.

@@ -335,7 +335,7 @@ The windows look alike now. The next question is whether they *work* alike.
 The agent selects C-10U in the QML window and clicks its *Restock +10*:
 
 ```bash
-mcp input_click '{"window": "Parts Bin (QML)", "x": 200, "y": 157}'
+mcp input_click '{"window": "Parts Bin (QML)", "object": "Label[text=C-10U]"}'
 mcp input_click '{"window": "Parts Bin (QML)", "object": "Button[text=Restock +10]"}'
 mcp model_read '{"object": "partsTable", "find": "C-10U", "roles": ["display"]}'
 ```
@@ -382,17 +382,19 @@ walkthrough worth taking to a real port.
 ### The filter belongs to the widgets table
 
 The draft filters by calling `setFilterFixedString()` on `inventoryFilter`.
-Type in the QML window's filter field (`window` matters here: Sonde never
-sends input to an agent's window by default):
+Type in the QML window's filter field. `window` matters here: Sonde never
+sends input to an agent's window by default. So does `object`: the Restock
+click left the focus on no field, and keys sent to the window alone would go
+nowhere:
 
 ```bash
-mcp input_text '{"window": "Parts Bin (QML)", "text": "led"}'
+mcp input_text '{"window": "Parts Bin (QML)", "object": "TextField[placeholderText=Filter by SKU or name]", "text": "led"}'
 mcp model_read '{"object": "partsTable", "roles": ["display"]}'
 mcp object_inspect '{"object": "filterEdit"}'
 ```
 
 ```
-@0x107b59d30 QSortFilterProxyModel#inventoryFilter, 2 row(s) x 5 column(s), shown by @0xb56c74c90 QTableView#partsTable.
+@0x1054b6c70 QSortFilterProxyModel#inventoryFilter, 2 row(s) x 5 column(s), shown by @0x88f030780 QTableView#partsTable.
 {
     ...
     "rowCount": 2,
