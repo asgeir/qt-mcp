@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (phase 1 released in 1.2.0; phase 2 to decide) |
+| **Status** | Accepted (phase 1 released in 1.2.0); phase 2 decided, not yet implemented |
 | **Created** | 2026-12-02 |
-| **Updated** | 2026-12-02 |
+| **Updated** | 2026-12-03 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) and [0030](0030-sonde-command-in-cpp.md) (`sonde`'s commands), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0036](0036-man-pages-and-completions.md) (the command catalogue, completions) |
 
 ## Summary
@@ -224,30 +224,137 @@ deterministic):
 `make-history.sh` makes its repository; it doesn't run the bisect, which
 builds every commit.
 
-### Phase 2: recording (to decide after phase 1)
+### Phase 2: recording
 
-A person uses the application with recording on, and Sonde writes the
-script. The questions, for later:
+A person uses the application while Sonde writes down what they did, as a
+script in phase 1's form, to read, edit, add a check to, and run. The
+example showed what such a script should look like: `start()`, a few
+steps naming objects by `objectName`, and a check on something the
+application logs or shows.
 
-- **Starting it:** a tool (`input_record_start`/`_stop`), a `sonde record`
-  command, or an environment variable, so a person can record without an
-  agent.
-- **What is recorded:** clicks, keys, text, drags and scrolls on objects,
-  as the input tools' arguments; window resizes; probably not hovers.
-- **Naming objects so the script survives a restart:** `#objectName`
-  paths where there are names, class-and-text specs where there aren't,
-  and never `@0x` ids. What to write when nothing names an object well.
-- **Merging:** keystrokes into `input_text`; a press, moves and a release
-  into `input_drag`.
-- **Timing:** whether to write waits (`state_wait` until an object exists)
-  where the person waited for something, and how to tell.
-- **Checks:** a recorder can't know what "right" is. Leave a marked place
-  for the check, or let the person add one while recording (say, a
-  shortcut that records the property under the pointer).
-- **Secrets:** text typed into a password field is written as a
-  placeholder.
-- **Where it runs:** in the application, as an event filter on the input
-  Qt delivers, like the delivery reports of the input tools.
+```
+$ sonde record repro.js
+restarted: local socket ..., http://127.0.0.1:.../mcp
+Recording. Use the application, then press Enter here.
+
+wrote repro.js: 4 steps; add a check where it says TODO
+```
+
+```js
+// Recorded by `sonde record` on 2026-12-03 from acme-orders.
+start();
+input_text({ object: "#couponEdit", text: "SAVE10" });
+input_click({ object: "#applyCoupon" });
+input_click({ object: "#placeOrder" });
+
+// TODO: check what should be true now. The application logged, after the last step:
+// check(event_wait({ contains: "Order placed", sinceSequence: 0, timeoutMs: 2000 }));
+```
+
+#### Starting and stopping: `sonde record`
+
+`sonde record [--no-restart] SCRIPT` restarts the application from the
+project's `.sonde/config.json`, so the recording starts from the same state
+a script's `start()` does, records until Enter (or Ctrl+C) in the terminal,
+and writes the script. `--no-restart` records from the application as it is,
+and leaves `start()` out.
+
+It talks to the application through two methods of Sonde's own,
+`sonde/recordStart` and `sonde/recordStop`, not tools: an agent never needs
+them (it knows its own calls already), so they cost no tokens in its tool
+list. `recordStop` returns the steps as JSON; `sonde` writes the
+JavaScript, so the library stays out of the script's form.
+
+#### What is recorded
+
+Only input from the person: spontaneous events in the application's own
+windows, not the input tools' events, and not windows Sonde opened
+(`ui_open`). Each becomes the call that does the same:
+
+| The person | The script |
+|---|---|
+| clicks, double-clicks | `input_click` (with `count`, `button`, `modifiers`) |
+| types into one field | `input_text`, one call per field, keystrokes merged |
+| presses Return, Tab, arrows, a shortcut | `input_keys` |
+| drags (press, a move past the drag distance, release) | `input_drag`, to an object where it lands on one |
+| turns the wheel | `input_scroll`, notches added up per object |
+| chooses a menu item, or a toolbar action | `object_invoke({ object: <the action>, method: "trigger" })`, from the action's `triggered`, instead of the clicks through the menus |
+| resizes a window | `window_resize` |
+| clicks a cell of a view | `model_locate` for the cell, then `input_click` at it |
+
+Hovering and focus changes are not recorded.
+
+#### Naming objects
+
+A step names its object with the shortest spec that finds that object and
+no other, from what survives a restart: `#objectName`, then
+`Class[text=...]` (or `title`, `placeholderText`, `accessibleName`), then a
+path below the nearest ancestor that has one (`#form/QLineEdit[placeholderText=Email]`).
+Never an `@0x` id. Where nothing works, the click is recorded in the
+coordinates of the nearest ancestor that has a spec, with a comment
+suggesting an `objectName`. This needs a function that makes a spec from an
+object, which Sonde doesn't have yet (`ObjectTree::find()` only goes the
+other way); each spec it makes is checked to find that object and no other.
+It stays private to start with. The comment where nothing is unique reads:
+
+```js
+// No unique spec for this QLineEdit; an objectName (setObjectName("...")) would make this line robust.
+input_click({ object: "#form", x: 120, y: 64 });
+```
+
+A click near the middle of its object (within the middle half each way) is
+recorded at the object; elsewhere, with `x` and `y` in it, for sliders,
+canvases and the like.
+
+#### Waiting
+
+A step whose object didn't exist (or wasn't visible) when the step before it
+finished gets a `state_wait({ exists: ... })` before it: a dialog, a page
+loaded, a result shown. The input tools already let the application settle
+after each step.
+
+The person's pauses aren't replayed by default, but they aren't lost: a
+pause of a second or more before a step is written above it as a wait,
+commented out, with the time measured (the maintainer's suggestion):
+
+```js
+input_click({ object: "#applyCoupon" });
+// sleep(2100);  // paused 2.1 s here while recording
+input_click({ object: "#placeOrder" });
+```
+
+A timing bug can depend on just that pause (acme-orders' click fails only
+once the toast has been cleared, 1.5 s after redeeming), so uncommenting it
+replays what the person saw. Shorter pauses, mostly reaction time, are left
+out, so the comments that matter stand out.
+
+#### Checks
+
+A recorder can't know what "right" is. The script ends with a `TODO`, and,
+commented out, `event_wait` checks for the application's own log lines (not
+Qt's `qt.*` categories) seen after the last step, the commonest check in
+the examples. The person picks one, or writes their own.
+
+#### Secrets
+
+Text typed into a password field (a `QLineEdit` in `Password` or
+`PasswordEchoOnEdit` mode, a Qt Quick `TextInput` or `TextField` with a
+password `echoMode`) is never written. The recorder drops the keystrokes in
+the application, so they never reach `sonde`, the terminal or the file. The
+step reads the password from the script's arguments, in the order typed:
+
+```js
+// Recorded by `sonde record` on 2026-12-03 from myapp.
+// Run with the password as an argument: sonde run login.js PASSWORD
+start();
+input_text({ object: "#userEdit", text: "ada" });
+input_text({ object: "#passwordEdit", text: args[0] /* the password for #passwordEdit */ });
+input_click({ object: "#signIn" });
+```
+
+Secrets in ordinary fields (a key pasted into a plain line edit) can't be
+told apart, so `sonde record` reminds the person that the script holds what
+they typed, to read before sharing it.
 
 ## Alternatives considered
 
@@ -272,6 +379,26 @@ script. The questions, for later:
 - **A failing tool result for unmet waits** (`isError` when `state_wait`
   times out): one rule, no `check()`, but it changes what agents see, and
   an error reads as "the call went wrong", not "the answer is no".
+
+Phase 2, recording:
+
+- **Recording tools** (`input_record_start`, `input_record_stop`): easy to
+  find, but a cost in every agent's tool list for something only people
+  use.
+- **An environment variable that records from start-up:** no clear end, and
+  nowhere to put the script.
+- **A "Stop recording" window in the application:** handy, but it is part
+  of the application's input, to be left out of the recording.
+- **An index in the spec syntax** (`QLineEdit:2`): always finds something,
+  but breaks as soon as the form changes, and changes the public syntax.
+- **Replaying every pause as a `sleep`:** faithful, slow, and hides which
+  pauses matter. **A `state_wait` for whatever changed in a pause:** a guess
+  at what the person waited for.
+- **A shortcut that records a check on the property under the pointer,** or
+  **checks from a `state_diff`:** a hotkey may clash with the
+  application's; a diff has dozens of irrelevant changes.
+- **A placeholder for a password,** or an environment variable: fails until
+  edited, or a second way of giving a script its input.
 
 ## Implementation notes
 
@@ -342,7 +469,46 @@ Discussed with the maintainer on 2026-12-02, one at a time:
    output. In the README's "See it in action". CI runs the script, not the
    bisect.
 
-Phase 2's decisions come after the example.
+Phase 2, discussed with the maintainer on 2026-12-03:
+
+7. **Starting and stopping:** `sonde record SCRIPT` restarts the
+   application first (`--no-restart` records from where it is, without
+   `start()`), records until Enter in the terminal, and writes the script.
+   It uses two methods of Sonde's own, `sonde/recordStart` and
+   `sonde/recordStop`, not tools, so agents pay nothing for it; the library
+   returns steps as JSON and `sonde` writes the JavaScript.
+
+8. **What is recorded:** only the person's input, in the application's
+   own windows, as the call that does the same (the table in "What is
+   recorded"): menu and toolbar items as their actions' `trigger`, cells
+   through `model_locate`, keystrokes merged per field; no hovering or
+   focus changes.
+
+9. **Naming objects:** the shortest spec that finds the object and no
+   other: `#objectName`, then `Class[text=...]` (or `title`,
+   `placeholderText`, `accessibleName`), then a path below the nearest
+   ancestor that has one; never an `@0x` id. Where none is unique, the
+   click is recorded in that ancestor's coordinates with a comment
+   suggesting an `objectName`. No index in the spec syntax. The function
+   that makes a spec stays private for now.
+
+10. **Waiting:** a step whose object didn't exist, or wasn't visible, when
+    the step before it finished gets `state_wait({ exists: ... })` first.
+    A pause of a second or more is written as a commented-out `sleep()`
+    with the time measured, the maintainer's suggestion, so a timing bug
+    can be replayed by uncommenting it. Nothing else waits.
+
+11. **Checks:** the script ends with a `TODO` for the check, and,
+    commented out, `event_wait` checks for the application's own log lines
+    (not `qt.*`) seen after the last step; `sonde record` says to add one.
+    No in-application shortcut for checks, and no checks made from
+    `state_diff`.
+
+12. **Secrets:** text typed into a password field (`QLineEdit`'s
+    `Password` or `PasswordEchoOnEdit`, a Qt Quick password `echoMode`)
+    becomes a script argument, `args[0]` and on, and is dropped in the
+    application, so it never reaches `sonde` or the file. `sonde record`
+    reminds the person that the script holds everything else they typed.
 
 ## References
 
