@@ -410,6 +410,15 @@ name and pressing Greet (some lines left out):
 Pass `ignore: ["geometry"]` to leave out noisy properties, or `to` to
 compare two snapshots. The server keeps the five most recent.
 
+What the objects in an object share with it is counted on its line, not
+listed one by one. A popup that opens is one line with its internals
+counted, `+ @0x... QListView (new, with 10 more objects in it)`, and a
+window that loses activation is one line for all its widgets, `~ @0x...
+QWidget#form: isActiveWindow true -> false (the same in 12 objects in
+it)`. `changes` still counts every change. To see what was folded, diff
+again with `root` on that object. Qt's own `QTimer::singleShot()` timers,
+which come and go by themselves, are left out of snapshots.
+
 ## Does it change smoothly? `state_record`
 
 Stutter, a jerky animation or a value that jumps are a matter of time: each

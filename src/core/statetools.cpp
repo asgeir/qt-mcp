@@ -215,6 +215,7 @@ struct ObjectState
     QByteArray
             className; ///< Class, so a new object at a freed address isn't taken for the old one.
     QMap<QString, QString> values; ///< Property name -> compact JSON text.
+    QString parent; ///< The id of the object it was reached from; empty for a root.
 };
 
 /// @brief A snapshot: objects by id, in tree order.
@@ -259,15 +260,24 @@ QMap<QString, QString> propertyValues(const QObject *o)
     return values;
 }
 
+/// @brief Whether @p o comes and goes on its own, so a diff would always report it: Qt's
+///        private object behind QTimer::singleShot().
+bool comesAndGoes(const QObject *o)
+{
+    return qstrcmp(o->metaObject()->className(), "QSingleShotTimer") == 0;
+}
+
 /// @brief Takes a snapshot of the objects under @p start (breadth-first, hidden ones included).
 Snapshot takeSnapshot(const QObjectList &start, int maxObjects)
 {
     Snapshot s;
     QSet<const QObject *> seen;
-    QObjectList queue = start;
+    QList<std::pair<QObject *, QString>> queue; // each object, and the id of its parent
+    for (QObject *o : start)
+        queue.append({ o, QString() });
     for (qsizetype i = 0; i < queue.size(); ++i) {
-        QObject *o = queue.at(i);
-        if (seen.contains(o))
+        QObject *o = queue.at(i).first;
+        if (seen.contains(o) || comesAndGoes(o))
             continue;
         if (s.order.size() >= maxObjects) {
             s.truncated = true;
@@ -276,8 +286,11 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects)
         seen.insert(o);
         const QString id = idFor(o);
         s.order << id;
-        s.objects.insert(id, { describeBrief(o), o->metaObject()->className(), propertyValues(o) });
-        queue << children(o);
+        s.objects.insert(id,
+                         { describeBrief(o), o->metaObject()->className(), propertyValues(o),
+                           queue.at(i).second });
+        for (QObject *child : children(o))
+            queue.append({ child, id });
     }
     return s;
 }
@@ -354,44 +367,148 @@ ToolResult stateSnapshot(Snapshots *snapshots, const QJsonObject &args)
     return ToolResult::structured(result).setMessage(text);
 }
 
-/// @brief Appends the changes of one object to @p lines, skipping @p ignore. @return How many.
-int objectChanges(const ObjectState &before, const ObjectState &after, const QSet<QString> &ignore,
-                  QStringList *lines)
+/// @brief Whether the object @p id is in @p from and @p to as the same object.
+bool inBoth(const Snapshot &from, const Snapshot &to, const QString &id)
 {
-    int n = 0;
-    for (auto it = after.values.cbegin(); it != after.values.cend(); ++it) {
-        if (ignore.contains(it.key()))
-            continue;
-        const QString old = before.values.value(it.key());
-        if (old == it.value())
-            continue;
-        *lines << QStringLiteral("~ %1: %2 %3 -> %4")
-                          .arg(after.description, it.key(), old, it.value());
-        ++n;
-    }
-    return n;
+    const auto before = from.objects.constFind(id);
+    const auto after = to.objects.constFind(id);
+    return before != from.objects.cend() && after != to.objects.cend()
+            && before->className == after->className;
 }
 
-/// @brief The "+", "-" and "~" lines from @p from to @p to. @return How many changes.
+/// @brief The outermost of @p id's ancestors in @p in for which @p folds holds all the way
+///        up from @p id, or @p id itself if its parent doesn't.
+template <typename Folds>
+QString outermost(const Snapshot &in, QString id, Folds folds)
+{
+    for (QString parent = in.objects.value(id).parent; !parent.isEmpty() && folds(parent);
+         parent = in.objects.value(parent).parent) {
+        id = parent;
+    }
+    return id;
+}
+
+/// @brief " (and 3 objects in it)" for @p n objects folded into a line, or "".
+QString foldedNote(int n, const char *what)
+{
+    return n == 0 ? QString()
+                  : QStringLiteral(", with %1 %2 in it").arg(n).arg(QLatin1StringView(what));
+}
+
+/// @brief How many objects of @p in for which @p folds holds are inside an outer one it
+///        holds for too, by the id of that outer one.
+template <typename Folds>
+QHash<QString, int> foldedInside(const Snapshot &in, Folds folds)
+{
+    QHash<QString, int> inside;
+    for (const QString &id : in.order) {
+        if (!folds(id))
+            continue;
+        if (const QString top = outermost(in, id, folds); top != id)
+            inside.insert(top, inside.value(top) + 1);
+    }
+    return inside;
+}
+
+/// @brief A changed value: (before, after).
+using Change = std::pair<QString, QString>;
+/// @brief Changed values by object id, then by property.
+using Changes = QHash<QString, QHash<QString, Change>>;
+
+/// @brief The values that changed, of the objects in both snapshots, skipping @p ignore.
+Changes changedValues(const Snapshot &from, const Snapshot &to, const QSet<QString> &ignore)
+{
+    Changes changed;
+    for (const QString &id : to.order) {
+        if (!inBoth(from, to, id))
+            continue;
+        const ObjectState &before = from.objects.value(id);
+        const ObjectState &after = to.objects.value(id);
+        QHash<QString, Change> own;
+        for (auto it = after.values.cbegin(); it != after.values.cend(); ++it) {
+            const QString old = before.values.value(it.key());
+            if (!ignore.contains(it.key()) && old != it.value())
+                own.insert(it.key(), { old, it.value() });
+        }
+        if (!own.isEmpty())
+            changed.insert(id, own);
+    }
+    return changed;
+}
+
+/// @brief The changes folded into an outer object that made the same change: how many each
+///        outer object stands for, by property (@p inside), and which were folded (@p folded).
+void foldChanges(const Snapshot &to, const Changes &changed,
+                 QHash<QString, QHash<QString, int>> *inside,
+                 QSet<std::pair<QString, QString>> *folded)
+{
+    for (auto own = changed.cbegin(); own != changed.cend(); ++own) {
+        for (auto it = own->cbegin(); it != own->cend(); ++it) {
+            const QString top = outermost(to, own.key(), [&](const QString &parent) {
+                const auto theirs = changed.constFind(parent);
+                return theirs != changed.cend() && theirs->contains(it.key())
+                        && theirs->value(it.key()) == it.value();
+            });
+            if (top == own.key())
+                continue;
+            QHash<QString, int> counts = inside->value(top);
+            counts.insert(it.key(), counts.value(it.key()) + 1);
+            inside->insert(top, counts);
+            folded->insert({ own.key(), it.key() });
+        }
+    }
+}
+
+/// @brief The "+", "-" and "~" lines from @p from to @p to, skipping the properties in
+///        @p ignore. What an object shares with its parent is folded into the parent's line:
+///        objects new or gone with it, and the same change of the same property, such as
+///        isActiveWindow on every widget of a window that lost activation.
+/// @return How many changes, folded ones included.
 int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ignore,
               QStringList *lines)
 {
+    const auto isNew = [&](const QString &id) { return !inBoth(from, to, id); };
+    const auto isGone = [&](const QString &id) { return !inBoth(from, to, id); };
+    const QHash<QString, int> newInside = foldedInside(to, isNew);
+    const QHash<QString, int> goneInside = foldedInside(from, isGone);
+    const Changes changed = changedValues(from, to, ignore);
+    QHash<QString, QHash<QString, int>> changedInside;
+    QSet<std::pair<QString, QString>> folded;
+    foldChanges(to, changed, &changedInside, &folded);
+
     int changes = 0;
     for (const QString &id : to.order) {
-        const ObjectState &after = to.objects.value(id);
-        const auto before = from.objects.constFind(id);
-        if (before == from.objects.cend() || before->className != after.className) {
-            *lines << QStringLiteral("+ %1 (new)").arg(after.description);
+        if (isNew(id)) {
             ++changes;
-        } else {
-            changes += objectChanges(*before, after, ignore, lines);
+            if (outermost(to, id, isNew) == id) {
+                *lines << QStringLiteral("+ %1 (new%2)")
+                                  .arg(to.objects.value(id).description,
+                                       foldedNote(newInside.value(id), "more objects"));
+            }
+            continue;
+        }
+        const QHash<QString, Change> own = changed.value(id);
+        for (auto it = own.cbegin(); it != own.cend(); ++it) {
+            ++changes;
+            if (folded.contains({ id, it.key() }))
+                continue;
+            const int inside = changedInside.value(id).value(it.key());
+            *lines << QStringLiteral("~ %1: %2 %3 -> %4%5")
+                              .arg(to.objects.value(id).description, it.key(), it->first,
+                                   it->second,
+                                   inside == 0 ? QString()
+                                               : QStringLiteral(" (the same in %1 objects in it)")
+                                                         .arg(inside));
         }
     }
     for (const QString &id : from.order) {
-        const auto after = to.objects.constFind(id);
-        if (after == to.objects.cend() || after->className != from.objects.value(id).className) {
-            *lines << QStringLiteral("- %1 (gone)").arg(from.objects.value(id).description);
-            ++changes;
+        if (!isGone(id))
+            continue;
+        ++changes;
+        if (outermost(from, id, isGone) == id) {
+            *lines << QStringLiteral("- %1 (gone%2)")
+                              .arg(from.objects.value(id).description,
+                                   foldedNote(goneInside.value(id), "more objects"));
         }
     }
     return changes;
@@ -443,6 +560,11 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
     QString text = changes == 0
             ? QStringLiteral("No changes from %1 to %2.").arg(from->name, toName)
             : QStringLiteral("%1 change(s) from %2 to %3.").arg(changes).arg(from->name, toName);
+    if (lines.size() < changes) {
+        text += QStringLiteral(" Listed in %1 lines: what the objects in an object share with "
+                               "it is counted on its line; diff with 'root' on it to see them.")
+                        .arg(lines.size());
+    }
     if (lines.size() > maxChanges) {
         text += QStringLiteral(" %1 more not listed (raise maxChanges, or 'ignore' noisy "
                                "properties).")

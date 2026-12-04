@@ -70,6 +70,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   mostly template wrappers, about 25 KB in one reply. A program that reads `frames` meets
   entries with `folded` and no `name`.
 
+- **`state_diff` folds what objects share with the object they are in:** a popup that
+  opens is one line with its internals counted, and a change every widget of a window
+  shares with it (such as `isActiveWindow`) is one line on the window. `changes` still
+  counts every change. Qt's own single-shot timers are left out of snapshots. On a large
+  application, one filter applied had given 1,810 lines (18.8 KB); a completer popup in
+  the tests goes from 29 lines to 5.
+
 ### Fixed
 
 - **Docs a reader follows step by step,** from a usability review of the website:
