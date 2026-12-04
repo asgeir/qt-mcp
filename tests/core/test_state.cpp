@@ -147,8 +147,12 @@ TEST_F(StateTest, RecordJoinsALatitudeAndLongitudeIntoMetres)
     ASSERT_FALSE(reply.value(QStringLiteral("isError")).toBool()) << replyOf(reply);
     const QJsonObject r = reply.value(QStringLiteral("structuredContent")).toObject();
     const QJsonObject series = r.value(QStringLiteral("series")).toArray().at(0).toObject();
+    // Named by what the paths share, once, then their ends; the paths themselves are kept.
     EXPECT_EQ(series.value(QStringLiteral("series")).toString(),
-              QStringLiteral("t.where.latitude+t.where.longitude"));
+              QStringLiteral("t.where.latitude+longitude"));
+    EXPECT_EQ(series.value(QStringLiteral("paths")).toArray(),
+              (QJsonArray{ QStringLiteral("t.where.latitude"),
+                           QStringLiteral("t.where.longitude") }));
     EXPECT_EQ(series.value(QStringLiteral("stepUnit")).toString(), QStringLiteral("metres"));
     EXPECT_NEAR(series.value(QStringLiteral("medianStep")).toDouble(), 1.24, 0.1) << dump(r);
     double largest = 0;

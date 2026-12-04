@@ -70,10 +70,34 @@ struct Sample
     QList<QVariant> values; ///< One per path of the series.
 };
 
+/// @brief The name of a series joined from @p paths: what they start with once, then their
+///        different ends joined with '+', such as "plane.coordinate.latitude+longitude"
+///        (each path is still in the series' `paths`).
+QString joinedName(const QStringList &paths)
+{
+    QList<QStringList> parts;
+    for (const QString &p : paths)
+        parts << p.split(QLatin1Char('.'));
+    // The steps all paths share, leaving each at least its last one.
+    qsizetype shared = 0;
+    for (;; ++shared) {
+        const bool same = std::all_of(parts.cbegin(), parts.cend(), [&](const QStringList &p) {
+            return shared + 1 < p.size() && p.at(shared) == parts.first().at(shared);
+        });
+        if (!same)
+            break;
+    }
+    QStringList ends;
+    for (const QStringList &p : parts)
+        ends << p.mid(shared).join(QLatin1Char('.'));
+    const QString start = parts.first().mid(0, shared).join(QLatin1Char('.'));
+    return (start.isEmpty() ? QString() : start + QLatin1Char('.')) + ends.join(QLatin1Char('+'));
+}
+
 /// @brief A series: one path, or several joined into one distance (decision 7).
 struct Series
 {
-    QString name; ///< The path, or the paths joined with '+'.
+    QString name; ///< The path, or joinedName() of the paths.
     QStringList paths; ///< The paths read.
     QList<Sample> samples; ///< Every change.
     bool missing = false; ///< A path couldn't be read.
@@ -172,6 +196,7 @@ QJsonObject summarise(const Series &s, QStringList *found)
         samples.append(row);
     }
     QJsonObject out{ { QStringLiteral("series"), s.name },
+                     { QStringLiteral("paths"), QJsonArray::fromStringList(s.paths) },
                      { QStringLiteral("changes"), qMax<qsizetype>(0, s.samples.size() - 1) },
                      { QStringLiteral("medianIntervalMs"), typicalInterval },
                      { QStringLiteral("hitches"), hitches },
@@ -255,7 +280,7 @@ std::shared_ptr<Recording> parseRecording(const QJsonObject &args, QString *erro
             *error = QStringLiteral("Each join is a list of two or more series");
             return nullptr;
         }
-        rec->series << Series{ paths.join(QLatin1Char('+')), paths, { }, false };
+        rec->series << Series{ joinedName(paths), paths, { }, false };
         joined << paths;
     }
     for (const auto &p : args.value(QStringLiteral("series")).toArray()) {

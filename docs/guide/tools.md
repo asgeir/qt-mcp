@@ -443,7 +443,10 @@ by default, at most 60) and reports how they changed:
   it moved too far at once). Its message says what it found first.
 - `join` measures several paths as one distance: in metres for a latitude
   and longitude, a straight line otherwise. A diagonal jump can hide in two
-  ordinary steps of x and y; joined, it can't.
+  ordinary steps of x and y; joined, it can't. A joined series is named by
+  what its paths share, once, then their ends
+  (`plane.coordinate.latitude+longitude`), and its `paths` give them in
+  full.
 - The last 200 samples come with it, to look at the moment of a hitch or
   jump.
 

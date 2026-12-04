@@ -77,6 +77,10 @@ documents in [docs/design/](docs/design/README.md) say why.
   application, one filter applied had given 1,810 lines (18.8 KB); a completer popup in
   the tests goes from 29 lines to 5.
 
+- **`state_record` names a joined series shortly:** by what its paths share, once, then
+  their ends, as in `plane.coordinate.latitude+longitude`, instead of every path in full.
+  Each series now also has `paths`, the paths in full.
+
 ### Fixed
 
 - **Docs a reader follows step by step,** from a usability review of the website:
