@@ -207,14 +207,20 @@ struct Segment
     QString property; ///< Property to compare.
     QString value; ///< Required property value (quotes removed).
     bool contains = false; ///< `*=`: the value contains it, ignoring case (design 0037).
+    bool hasOnly = false; ///< `[property]`: has it, not null, any value (design 0050).
+    bool up = false; ///< `^`: the nearest ancestor that matches (design 0050).
 };
 
 /// @brief Parses one spec segment ("Class#name[prop=value]" and its parts).
 std::optional<Segment> parseSegment(const QString &text, QString *error)
 {
     static const QRegularExpression re(QStringLiteral(
-            R"(^([A-Za-z_][\w:]*)?(?:#([^\[\]/]+))?(?:\[([A-Za-z_]\w*)(\*?)=(.*)\])?$)"));
-    const auto m = re.match(text.trimmed());
+            R"(^([A-Za-z_][\w:]*)?(?:#([^\[\]/]+))?(?:\[([A-Za-z_]\w*)(?:(\*?)(=)(.*))?\])?$)"));
+    QString trimmed = text.trimmed();
+    const bool up = trimmed.startsWith(QLatin1Char('^'));
+    if (up)
+        trimmed = trimmed.mid(1).trimmed();
+    const auto m = re.match(trimmed);
     if (!m.hasMatch()) {
         if (error)
             *error = QStringLiteral("Cannot parse object spec segment '%1'").arg(text);
@@ -228,9 +234,11 @@ std::optional<Segment> parseSegment(const QString &text, QString *error)
     } else {
         s.className = cls;
     }
+    s.up = up;
     s.property = m.captured(3);
     s.contains = !m.captured(4).isEmpty();
-    s.value = m.captured(5);
+    s.hasOnly = !s.property.isEmpty() && m.captured(5).isEmpty();
+    s.value = m.captured(6);
     if (s.value.size() >= 2
         && (s.value.startsWith(QLatin1Char('"')) || s.value.startsWith(QLatin1Char('\'')))
         && s.value.endsWith(s.value.front()))
@@ -242,6 +250,21 @@ std::optional<Segment> parseSegment(const QString &text, QString *error)
         return std::nullopt;
     }
     return s;
+}
+
+/// @brief Whether @p v holds nothing: a null pointer, a null variant, or JavaScript's null or
+///        undefined (a QML `var` property not set).
+bool isNullValue(const QVariant &v)
+{
+    if (v.isNull())
+        return true;
+    // A QJSValue (a QML var) has no conversion here unless Qt QML registered one; an unset
+    // one comes as an invalid variant, which isn't a property value at all.
+    if (qstrcmp(v.metaType().name(), "QJSValue") == 0) {
+        const QString js = v.toString();
+        return js == QLatin1StringView("undefined") || js == QLatin1StringView("null");
+    }
+    return false;
 }
 
 /// @brief Whether @p o matches @p s (ignoring mnemonic ampersands in property values).
@@ -257,6 +280,8 @@ bool matches(const QObject *o, const Segment &s)
         const QVariant v = o->property(s.property.toLatin1().constData());
         if (!v.isValid())
             return false;
+        if (s.hasOnly)
+            return !isNullValue(v);
         QString str = v.toString();
         if (s.contains) {
             if (str.contains(s.value, Qt::CaseInsensitive))
@@ -484,6 +509,71 @@ QObject *findThroughProperties(quintptr ptr)
     return nullptr;
 }
 
+/// @brief The object with id @p id ("@0x..."), if it is still in the tree or handed out by a
+///        property of an object in it (design 0042); never an arbitrary pointer.
+QObject *findById(const QString &id, QString *errorMessage)
+{
+    bool ok = false;
+    const quintptr ptr = id.mid(1).toULongLong(&ok, 0);
+    QObject *found = nullptr;
+    if (ok) {
+        walk(roots(), [&](QObject *o) {
+            if (reinterpret_cast<quintptr>(o) == ptr) {
+                found = o;
+                return true;
+            }
+            return false;
+        });
+        if (!found)
+            found = findThroughProperties(ptr);
+    }
+    if (!found && errorMessage) {
+        *errorMessage =
+                QStringLiteral("No live object with id %1 (it may have been destroyed)").arg(id);
+    }
+    return found;
+}
+
+/// @brief The nearest of @p from's ancestors in the tree that matches @p seg (design 0050).
+QObject *nearestAncestor(const QObject *from, const Segment &seg)
+{
+    for (QObject *o = treeParent(from); o; o = treeParent(o)) {
+        if (matches(o, seg))
+            return o;
+    }
+    return nullptr;
+}
+
+/// @brief One part of a path, from @p current (nullptr: from the top): down to the first
+///        match below it, or, for a '^' part, up to the nearest ancestor that fits.
+/// @return The match, or nullptr with @p errorMessage set.
+QObject *followPart(QObject *current, const QString &part, QString *errorMessage)
+{
+    const auto seg = parseSegment(part, errorMessage);
+    if (!seg)
+        return nullptr;
+    if (seg->up && !current) {
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("'%1' looks up from an object, so it can't start a "
+                                           "spec: put the object first, as in '#label/%1'")
+                                    .arg(part.trimmed());
+        }
+        return nullptr;
+    }
+    QObject *match = seg->up
+            ? nearestAncestor(current, *seg)
+            : matchPart(current ? children(current) : roots(), current, *seg, part);
+    if (!match && errorMessage) {
+        *errorMessage = seg->up
+                ? QStringLiteral("No ancestor of %1 matches '%2'")
+                          .arg(describe(current), part.trimmed())
+                : QStringLiteral("No object matches '%1'%2")
+                          .arg(part,
+                               current ? QStringLiteral(" below ") + describe(current) : QString());
+    }
+    return match;
+}
+
 /// @brief find(), writing why nothing matched to @p errorMessage.
 QObject *findObject(const QString &spec, QString *errorMessage)
 {
@@ -495,50 +585,18 @@ QObject *findObject(const QString &spec, QString *errorMessage)
         return nullptr;
     }
 
-    if (trimmed.startsWith(QLatin1Char('@'))) {
-        bool ok = false;
-        const quintptr ptr = trimmed.mid(1).toULongLong(&ok, 0);
-        QObject *found = nullptr;
-        if (ok) {
-            // Never dereference an arbitrary pointer: only accept objects that
-            // are currently reachable in the tree, or handed out by a property
-            // of one (design 0042).
-            walk(roots(), [&](QObject *o) {
-                if (reinterpret_cast<quintptr>(o) == ptr) {
-                    found = o;
-                    return true;
-                }
-                return false;
-            });
-            if (!found)
-                found = findThroughProperties(ptr);
-        }
-        if (!found && errorMessage) {
-            *errorMessage = QStringLiteral("No live object with id %1 (it may have been destroyed)")
-                                    .arg(trimmed);
-        }
-        return found;
-    }
-
-    QObjectList scope = roots();
+    QStringList parts = trimmed.split(QLatin1Char('/'), Qt::SkipEmptyParts);
     QObject *current = nullptr;
-    const QStringList parts = trimmed.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-    for (const QString &part : parts) {
-        const auto seg = parseSegment(part, errorMessage);
-        if (!seg)
+    // An id: alone, or where a path starts (design 0050: "@0x.../^[coordinate]").
+    if (!parts.isEmpty() && parts.first().trimmed().startsWith(QLatin1Char('@'))) {
+        current = findById(parts.takeFirst().trimmed(), errorMessage);
+        if (!current)
             return nullptr;
-        QObject *match = matchPart(scope, current, *seg, part);
-        if (!match) {
-            if (errorMessage) {
-                *errorMessage = QStringLiteral("No object matches '%1'%2")
-                                        .arg(part,
-                                             current ? QStringLiteral(" below ") + describe(current)
-                                                     : QString());
-            }
+    }
+    for (const QString &part : std::as_const(parts)) {
+        current = followPart(current, part, errorMessage);
+        if (!current)
             return nullptr;
-        }
-        current = match;
-        scope = children(match);
     }
     return current;
 }

@@ -95,6 +95,28 @@ TEST_F(ObjectTreeTest, ProvidersAddAndReplace)
     EXPECT_EQ(find(QStringLiteral("cancel")), cancel);
 }
 
+TEST_F(ObjectTreeTest, FindTheNearestAncestor)
+{
+    // Design 0050: '^' looks up from the previous match; '[property]' tests that it is there.
+    root->setProperty("coordinate", QStringLiteral("64.1,-21.9"));
+    panel->setProperty("coordinate", QVariant()); // there, but null: doesn't count
+    EXPECT_EQ(find(QStringLiteral("#ok/^[coordinate]")), root);
+    EXPECT_EQ(find(QStringLiteral("#ok/^#panel")), panel);
+    EXPECT_EQ(find(QStringLiteral("#ok/^SondeTest::TestObject")), panel); // nearest, not root
+    EXPECT_EQ(find(QStringLiteral("#ok/^#root/other")), other); // and down again
+    EXPECT_EQ(find(idFor(cancel) + QStringLiteral("/^#root")), root); // from an id
+    EXPECT_EQ(find(QStringLiteral("[coordinate]")), root);
+    const auto whyNot = [](const QString &spec) {
+        const auto found = find(spec);
+        return found ? QString() : found.error().message;
+    };
+    EXPECT_TRUE(whyNot(QStringLiteral("^#root")).contains(QStringLiteral("can't start a spec")));
+    EXPECT_TRUE(whyNot(QStringLiteral("#ok/^#nope"))
+                        .contains(QStringLiteral("No ancestor of ") + describe(ok)))
+            << whyNot(QStringLiteral("#ok/^#nope")).toStdString();
+    EXPECT_FALSE(find(QStringLiteral("#ok/^#ok"))); // it starts at the parent
+}
+
 TEST_F(ObjectTreeTest, FindBySpec)
 {
     EXPECT_EQ(find(QStringLiteral("ok")), ok);

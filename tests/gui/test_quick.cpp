@@ -443,3 +443,56 @@ TEST_F(FlickTest, SaysWhenAPressOnlyStoppedTheView)
     const QString clicked = click();
     EXPECT_EQ(pad->property("clicks").toInt(), 1) << clicked.toStdString();
 }
+
+TEST_F(GuiTest, NearestAncestorFollowsTheVisualParent)
+{
+    // Design 0050: '^' goes up the tree object_tree shows, a Qt Quick item's visual parent,
+    // and '[coordinate]' skips an item whose coordinate isn't set.
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        Window {
+            objectName: "ancestorWindow"
+            width: 200; height: 200; visible: true
+            Item {
+                objectName: "plane"
+                property var coordinate: ({ latitude: 64.1, longitude: -21.9 })
+                Item {
+                    objectName: "labelHolder"
+                    property var coordinate            // declared, never set
+                    Text { objectName: "altitudeLabel"; text: "FL350" }
+                }
+            }
+            Item {
+                id: elsewhere
+                objectName: "elsewhere"
+                property var coordinate: "elsewhere"
+            }
+            Item {
+                objectName: "planeTwo"
+                property var coordinate: "planeTwo"
+                // Shown under 'elsewhere', though declared (and owned) here.
+                Text { objectName: "movedLabel"; text: "FL200"; parent: elsewhere }
+            }
+        }
+    )",
+                      QUrl());
+    std::unique_ptr<QObject> window(component.create());
+    ASSERT_TRUE(window) << component.errorString().toStdString();
+    auto *plane = window->findChild<QObject *>(QStringLiteral("plane"));
+    auto *elsewhere = window->findChild<QObject *>(QStringLiteral("elsewhere"));
+    ASSERT_TRUE(plane && elsewhere);
+
+    const auto found = [](const QString &spec) {
+        const auto o = ObjectTree::find(spec);
+        return o ? *o : nullptr;
+    };
+    EXPECT_EQ(found(QStringLiteral("#altitudeLabel/^[coordinate]")), plane);
+    EXPECT_EQ(found(QStringLiteral("#movedLabel/^[coordinate]")), elsewhere);
+    // object_inspect takes it like any spec.
+    const QString t =
+            text(QStringLiteral("object_inspect"),
+                 { { QStringLiteral("object"), QStringLiteral("#altitudeLabel/^[coordinate]") },
+                   { QStringLiteral("filter"), QStringLiteral("coordinate") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("64.1"))) << t.toStdString();
+}

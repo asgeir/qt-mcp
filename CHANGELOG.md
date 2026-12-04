@@ -41,6 +41,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   when no URL is given. Over a socket each command is a session of its own. For agents
   whose MCP servers are fixed when their session starts.
 
+- **The nearest ancestor in a spec** (design
+  [0050](docs/design/0050-the-nearest-ancestor-in-a-spec.md)): in an object spec's path, a
+  part starting with `^` is the nearest ancestor of the previous match that fits it, as
+  `object_tree` shows ancestors, and `[property]` matches an object that has that property
+  with a value that isn't null: `#altitudeLabel/^[coordinate]`. A path can now start with
+  an id, `@0x.../^QDialog`. Every tool that takes a spec takes them.
+
 ### Changed
 
 - **`app_stall_arm` lasts** (design [0044](docs/design/0044-an-arming-that-lasts.md)): an

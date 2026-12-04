@@ -552,8 +552,9 @@ void installIntrospectionTools(Server &server)
             "object_tree; an objectName or class name (a type written in QML matches by its QML "
             "name, e.g. 'ControlPanel'); 'Class#objectName'; 'Class[property=value]', e.g. "
             "'QPushButton[text=OK]', or [text*=part] for part of a value; or a '/'-separated "
-            "path of those, each part searched below the previous one. Visible objects match "
-            "first."));
+            "path of those, each part searched below the previous one; a part starting with '^' "
+            "is the nearest ancestor that fits it, and [property] means it has that property: "
+            "'#label/^[coordinate]'. Visible objects match first."));
     installObjectTree(server);
     installObjectInspect(server);
     installObjectSetProperty(server);

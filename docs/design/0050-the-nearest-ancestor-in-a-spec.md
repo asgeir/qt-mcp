@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Find the nearest ancestor with ^ and [property] in a spec" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0037](0037-reading-big-applications.md) (object specs: `*=`, notes on several matches) |
@@ -98,6 +99,19 @@ null or undefined. It combines like the other parts: `QQuickItem[model]`,
 - `[property]` matches a declared, a dynamic and a QML property, and not a
   property whose value is null.
 - In `state_record`'s `objects` and in `object_inspect`.
+
+## Implementation notes
+
+- **A path can start with an id,** `@0x.../^[coordinate]`: an agent often
+  has an object's id, from `object_at` or `object_tree`, and wants what it
+  belongs to. Before, an id was accepted only as a whole spec.
+- **Null** is a null variant or pointer, or a QML `var` holding JavaScript's
+  `null` or `undefined`. A `var` that was never set comes back from
+  `QObject::property()` as no value at all, so it doesn't match either.
+- **No note on several matches** for a `^` part: the nearest is one object.
+- **Tests:** `FindTheNearestAncestor` (QObject parents, ids, errors) and
+  `NearestAncestorFollowsTheVisualParent` (a Text shown under another item
+  than its owner, a `var` left unset, through `object_inspect`).
 
 ## Decisions as proposed
 

@@ -207,6 +207,10 @@ Tools that act on an object take an *object spec*:
 | `[text=Save]` | Any object with that property value |
 | `QLabel[text*=marked]` | Part of a value: the text contains `marked`, in any case, `&` ignored |
 | `settingsDialog/QPushButton[text=OK]` | A path: each part is searched below the previous match |
+| `[callsign=ICE123]/FreeTextEditor` | The editor inside the object whose `callsign` is ICE123 |
+| `[coordinate]` | Any object that has a `coordinate` property, whose value isn't null |
+| `#altitudeLabel/^[coordinate]` | Up instead of down: a part starting with `^` is the nearest ancestor of the previous match that fits it, here the nearest one with a `coordinate`. "Ancestor" means as `object_tree` shows it: a Qt Quick item's visual parent. (design [0050](../design/0050-the-nearest-ancestor-in-a-spec.md)) |
+| `@0x7f8e4c00a0/^QDialog` | A path can start with an id: the dialog that object is in |
 
 Searches go breadth-first from the top-level windows, so "first" means the
 match closest to the top. A visible object comes before a hidden one: a
