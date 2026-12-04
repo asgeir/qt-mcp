@@ -4,8 +4,9 @@
 |---|---|
 | **Status** | Accepted (phase 1 implemented, released in 1.1.0; phase 2 to do) |
 | **Created** | 2026-11-29 |
-| **Updated** | 2026-12-02 |
+| **Updated** | 2026-12-04 |
 | **Updates** | [0015](0015-threaded-transport.md) (takes over its phase 6) |
+| **Updated by** | [0044](0044-an-arming-that-lasts.md) (an arming covers every stall until it runs out) |
 | **Related** | [0013](0013-models-state-and-layout.md) (the `stalls` source), [0023](0023-qml-template-library.md) (finding the project directory), [0027](0027-tool-names-and-token-cost.md) (tool names), [0031](0031-public-api-for-1-0.md) (the 1.x API rules) |
 
 ## Summary
