@@ -110,6 +110,8 @@ QString windowArgument(const QWindow *window)
 /// @brief Records while it is on; one per server.
 class Recorder : public QObject
 {
+    Q_OBJECT
+
 public:
     /// @brief A recorder for @p server, not recording yet.
     explicit Recorder(Server &server) : QObject(&server), m_server(&server)
@@ -191,8 +193,7 @@ public:
         // An action added to a widget after recording started, as in a menu built when it
         // opens (aboutToShow): listen to it too.
         if (m_on && event->type() == QEvent::ActionAdded) {
-            if (const auto *added = dynamic_cast<QActionEvent *>(event))
-                listenTo(added->action());
+            listenTo(static_cast<QActionEvent *>(event)->action());
             return false;
         }
         auto *window = qobject_cast<QWindow *>(watched);
@@ -202,22 +203,22 @@ public:
         }
         switch (event->type()) {
         case QEvent::MouseButtonPress:
-            pressed(window, dynamic_cast<QMouseEvent *>(event));
+            pressed(window, static_cast<QMouseEvent *>(event));
             break;
         case QEvent::MouseMove:
-            moved(dynamic_cast<QMouseEvent *>(event));
+            moved(static_cast<QMouseEvent *>(event));
             break;
         case QEvent::MouseButtonRelease:
-            released(window, dynamic_cast<QMouseEvent *>(event));
+            released(window, static_cast<QMouseEvent *>(event));
             break;
         case QEvent::MouseButtonDblClick:
             m_doubleClick = true;
             break;
         case QEvent::Wheel:
-            wheel(window, dynamic_cast<QWheelEvent *>(event));
+            wheel(window, static_cast<QWheelEvent *>(event));
             break;
         case QEvent::KeyPress:
-            keyPressed(window, dynamic_cast<QKeyEvent *>(event));
+            keyPressed(window, static_cast<QKeyEvent *>(event));
             break;
         case QEvent::Resize:
             // A person resizes windows; Qt sizes popups (menus, combo box lists) and tooltips.
@@ -288,8 +289,10 @@ private:
     ///        has focus.
     static bool onHandoverPanel(QWindow *window, QEvent *event)
     {
-        if (const auto *pointer = dynamic_cast<const QSinglePointEvent *>(event))
+        if (event->isSinglePointEvent()) {
+            const auto *pointer = static_cast<const QSinglePointEvent *>(event);
             return HandoverState::covers(window, pointer->position());
+        }
         if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
             return Gui::isHandoverPanel(QGuiApplication::focusObject());
         return false;
@@ -689,7 +692,7 @@ namespace {
 /// @brief @p server's recorder, or nullptr if recording isn't installed.
 Recorder *recorderOf(const Server &server)
 {
-    return dynamic_cast<Recorder *>(server.findChild<QObject *>(QStringLiteral("sondeRecorder"),
+    return qobject_cast<Recorder *>(server.findChild<QObject *>(QStringLiteral("sondeRecorder"),
                                                                 Qt::FindDirectChildrenOnly));
 }
 
@@ -732,3 +735,5 @@ void installRecording(Server &server)
 }
 
 } // namespace Sonde
+
+#include "recorder.moc"

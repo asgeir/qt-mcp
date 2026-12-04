@@ -6,6 +6,8 @@
 #           the install (tests/package_test.py)
 #   lint    formatting, clang-tidy, Doxygen and the documentation links, with the
 #           tool versions the pre-push hook uses
+#   no-rtti the libraries, programs and tests built as an application without RTTI or
+#           exceptions builds them (-fno-rtti -fno-exceptions), then the unit and smoke tests
 #   chaos   the chaos test, in a disposable container (design 0029)
 #   docker  Debian's packaged Qt 6.8, and the container workflows (tests/docker_test.py)
 
@@ -231,6 +233,46 @@ jobs:
         with:
           path: build/tidy-cache
           key: clang-tidy-llvm${{ env.LLVM_VERSION }}-${{ github.sha }}
+
+  # An application built without RTTI or exceptions builds Sonde with its flags too, through
+  # FetchContent or add_subdirectory. Everything is built with them, as there: the libraries,
+  # sonde-bridge, the examples and the tests (GoogleTest supports both). The sonde command
+  # turns exceptions back on for itself (tools/cli/CMakeLists.txt). Linux only: GCC is the
+  # strictest about both, and macOS runners are scarce.
+  no-rtti:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Ninja
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          # Use the Python above: by default it installs its own, newer one, first on PATH.
+          setup-python: false
+          version: "6.8.*"
+          cache: true
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: no-rtti-qt6.8
+          max-size: 500M
+
+      - name: Configure without RTTI and exceptions
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_FLAGS="-fno-rtti -fno-exceptions"
+
+      - name: Build, unit tests and smoke test
+        run: python tools/check.py test
 
   chaos:
     # Design 0029: random actions, only in disposable, locked-down containers.

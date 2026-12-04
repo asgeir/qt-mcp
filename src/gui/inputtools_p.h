@@ -44,6 +44,25 @@ QJsonObject stopForHandover(const Server &server);
 
 namespace Sonde::Input {
 
+/// @brief @p event as a QMouseEvent, or nullptr if it is another kind. By its type, not
+///        dynamic_cast, so it works in an application built without RTTI.
+inline const QMouseEvent *asMouseEvent(const QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
+    case QEvent::NonClientAreaMouseButtonPress:
+    case QEvent::NonClientAreaMouseButtonRelease:
+    case QEvent::NonClientAreaMouseButtonDblClick:
+    case QEvent::NonClientAreaMouseMove:
+        return static_cast<const QMouseEvent *>(event);
+    default:
+        return nullptr;
+    }
+}
+
 // --- injecting ----------------------------------------------------------------
 
 /// @brief Set while an input tool injects an event, so a recording (design 0035) leaves
@@ -207,7 +226,7 @@ public:
         if (receiver->objectName().startsWith(QLatin1StringView("qt_")) && receiver->parent()) {
             who += QStringLiteral(" of ") + ObjectTree::describeBrief(receiver->parent());
             // A click on a header names the section it hit (design 0037).
-            if (const auto *mouse = dynamic_cast<const QMouseEvent *>(event);
+            if (const auto *mouse = asMouseEvent(event);
                 mouse && receiver->parent()->inherits("QHeaderView"))
                 who += headerSectionAt(receiver->parent(), mouse->scenePosition());
         }

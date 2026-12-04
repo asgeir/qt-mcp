@@ -5,6 +5,8 @@
 # implicit bool conversion of QPointer/QFlags) or are purely stylistic.
 # '#pragma once' is supported by every compiler Qt supports, and enums keep
 # int size because they round-trip through QMetaType/QVariant as int.
+# Sonde builds without RTTI (an application may turn it off), so a downcast is a
+# static_cast after checking QEvent::type(), or qobject_cast: no dynamic_cast.
 Checks: >
   -*,
   bugprone-*,
@@ -28,6 +30,7 @@ Checks: >
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -cppcoreguidelines-pro-type-vararg,
   -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-static-cast-downcast,
   -cppcoreguidelines-special-member-functions,
   -cppcoreguidelines-non-private-member-variables-in-classes,
   -cppcoreguidelines-avoid-const-or-ref-data-members,
