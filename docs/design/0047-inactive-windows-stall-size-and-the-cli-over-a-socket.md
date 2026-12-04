@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Say when input went to an inactive window, and fold library frames" and "Call tools over a local socket or in a container, as design 0047 decided" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0040](0040-what-the-model-sees.md) (what the model sees), [0046](0046-feedback-when-asked.md) (feedback when asked) |
@@ -168,6 +169,21 @@ numbers and log levels carry over) isn't remembered.
   application's own binary are folded there only when named.
 - **The text** of a folded run reads "... 8 frames in libQt6Core.so.6,
   libc.so.6", with the modules' file names.
+
+- **The CLI** speaks to `--local` directly, one JSON message per line, and
+  to `--docker` through `docker exec -i ... sonde-bridge`, finding the
+  container as `sonde bridge --docker` does (that search is now shared). A
+  word after CONTAINER is its SOCKET unless it is an option, a command, or
+  a tool's name (one with an underscore). Shell completion takes `--docker`
+  as one value, so it doesn't know about SOCKET.
+- **`--wait`** also works with `--url`, retrying a refused connection; not
+  asked for by the design, but the same need. With `--docker` it waits for
+  the container, then passes what is left to the bridge.
+- **Precedence:** `--url`, `--local` and `--docker` exclude each other; then
+  `SONDE_URL`, then `SONDE_LOCAL`, then this checkout's endpoint, then the
+  default URL. `sonde start` sets `SONDE_LOCAL` only for the application,
+  so a checkout still reaches its own copy.
+- **`--user USER`** is a new option, used with `--docker` only.
 
 ## Decisions as proposed
 

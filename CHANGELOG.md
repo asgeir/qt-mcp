@@ -14,6 +14,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   user, who decides whether to send it. The agent instructions template points to it, only
   for when the user asks: an agent never brings it up on its own.
 
+- **The `sonde` command reaches a local socket or a container** (design
+  [0047](docs/design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)):
+  `sonde tools`, `describe`, `call`, `sonde TOOL` and `session --reset` take
+  `--local NAME`, or `--docker CONTAINER [SOCKET]` with `--user`, instead of `--url`, and
+  `--wait SECONDS` for the server (and the container) to be there. `SONDE_LOCAL` is used
+  when no URL is given. Over a socket each command is a session of its own. For agents
+  whose MCP servers are fixed when their session starts.
+
 ### Changed
 
 - **`app_stall_arm` lasts** (design [0044](docs/design/0044-an-arming-that-lasts.md)): an
