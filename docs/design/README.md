@@ -59,6 +59,7 @@ supersedes it.
 | [0044](0044-an-arming-that-lasts.md) | An arming that lasts | Implemented | 2026-12-04 |
 | [0045](0045-smaller-screenshots-by-default.md) | Smaller screenshots by default | Implemented | 2026-12-04 |
 | [0046](0046-feedback-when-asked.md) | Feedback when asked | Implemented | 2026-12-04 |
+| [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) | Inactive windows, stall size, and the CLI over a socket | Accepted | 2026-12-04 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
