@@ -51,6 +51,11 @@ target_include_directories(sonde_cli
     PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(sonde_cli PUBLIC Qt6::Core Qt6::Network Sonde::Core sonde_bridge_core)
 target_compile_definitions(sonde_cli PRIVATE SONDE_VERSION_STRING="${PROJECT_VERSION}")
+# The command ends with an exception (Exit, in common.h) that main() catches, so it is built
+# with exceptions even in an application built without them (-fno-exceptions, or MSVC without
+# /EHsc). PUBLIC: its program and its tests catch Exit too. RTTI it doesn't need.
+target_compile_options(sonde_cli PUBLIC
+    $<IF:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>,/EHsc,-fexceptions>)
 
 # `sonde run`: repro scripts in QuickJS (design 0035).
 if(SONDE_BUILD_SCRIPTING)

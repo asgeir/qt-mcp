@@ -178,6 +178,11 @@ they fail instead.
   Its `setup-python: false` keeps the pinned one.
 - **The first green run** of all five jobs took about 7 minutes; the Windows
   job is the slowest, mostly building.
+- **A job without RTTI or exceptions,** `no-rtti`, added in "Build Sonde in
+  an application without RTTI or exceptions" (2026-12-04): an application
+  that builds with `-fno-rtti -fno-exceptions` builds Sonde with them too.
+  It builds everything with those flags on Linux (GCC) and runs the unit and
+  smoke tests. The `sonde` command turns exceptions back on for itself.
 
 ## Decisions
 

@@ -17,6 +17,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **An application built without RTTI or exceptions can use Sonde:** the libraries no
+  longer use `dynamic_cast`, so they build and work with `-fno-rtti -fno-exceptions`
+  (MSVC: `/GR-`, no `/EHsc`), as does `sonde-bridge`. The `sonde` command, which uses
+  exceptions inside, turns them back on for its own sources, so the application's flags
+  don't break its build. A new CI job builds and tests everything this way.
 - **A bridge that gives up says why to the client:** requests outstanding when
   `sonde-bridge` can't connect, for a reason waiting won't change (permission, a fatal
   error), are answered with that reason, not left unanswered.

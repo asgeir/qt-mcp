@@ -32,6 +32,11 @@ Give it [for-agents.md](for-agents.md), the same in one condensed page.
 - Qt 6.8 or newer: QtCore and QtNetwork, plus QtGui for the GUI tools and
   QtWidgets or QtQuick if your application uses them.
 - CMake 3.24 or newer and a C++17 compiler.
+- RTTI and C++ exceptions are optional. An application built without them
+  (`-fno-rtti -fno-exceptions`, or MSVC's `/GR-` without `/EHsc`) builds the
+  Sonde libraries and `sonde-bridge` with its flags, and they work the same.
+  The `sonde` command uses exceptions inside, so it turns them back on for
+  its own sources; nothing it builds is linked into your application.
 
 > **Tested with:** Qt 6.12 (macOS, Apple clang), Qt 6.8 (Linux, GCC;
 > Windows, MSVC) and Qt 6.8.2 (Debian 13, GCC, in the container built by
