@@ -18,6 +18,9 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QGraphicsOpacityEffect>
+#include <QtWidgets/QGraphicsProxyWidget>
+#include <QtWidgets/QGraphicsScene>
+#include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPlainTextEdit>
@@ -51,6 +54,68 @@ QWidget *widgetForWindow(const QWindow *window)
             return w;
     }
     return nullptr;
+}
+
+/// @brief How many QGraphicsProxyWidgets deep shownIn() follows a widget (a view in a proxy in
+///        a view ...).
+constexpr int kMaxProxyDepth = 8;
+
+/// @brief Where @p rect, in @p w's coordinates, is shown.
+/// @details A widget's top-level widget is usually shown in its own window. One embedded in
+///          a scene with a QGraphicsProxyWidget isn't: its own window, if it has one, is never
+///          shown. The rectangle is mapped through the proxy into the scene, and from there to
+///          the first visible view that shows it, or else the first visible view; and on, if
+///          that view is itself in a proxy.
+/// @param w The widget @p rect is in.
+/// @param rect A rectangle in @p w's coordinates.
+/// @param why Set to why, when it isn't shown.
+/// @return The window and the rectangle in its coordinates; a null window if it isn't shown.
+ScreenRect shownIn(const QWidget *w, const QRectF &rect, QString *why)
+{
+    QRectF r = rect;
+    for (int depth = 0; depth <= kMaxProxyDepth; ++depth) {
+        const QWidget *top = w->window();
+        r.translate(QPointF(w->mapTo(top, QPoint(0, 0))));
+        const QGraphicsProxyWidget *proxy = top->graphicsProxyWidget();
+        if (!proxy) {
+            if (!top->windowHandle())
+                *why = QStringLiteral("%1 has no window yet").arg(ObjectTree::describeBrief(w));
+            return { top->windowHandle(), r };
+        }
+        if (!proxy->isVisible() || !proxy->scene()) {
+            *why = QStringLiteral("%1 is in a hidden graphics item")
+                           .arg(ObjectTree::describeBrief(w));
+            return { };
+        }
+        const QRectF inScene =
+                proxy->mapRectToScene(r.translated(proxy->subWidgetRect(top).topLeft()));
+        const QGraphicsView *shownBy = nullptr;
+        QRectF inView;
+        const auto views = proxy->scene()->views();
+        for (const QGraphicsView *view : views) {
+            if (!view->isVisible())
+                continue;
+            const QRectF mapped = view->viewportTransform().mapRect(inScene);
+            const bool shows = mapped.intersects(QRectF(view->viewport()->rect()));
+            if (!shownBy || shows) {
+                shownBy = view;
+                inView = mapped;
+            }
+            if (shows)
+                break;
+        }
+        if (!shownBy) {
+            *why = QStringLiteral("%1 is in a graphics scene no visible view shows")
+                           .arg(ObjectTree::describeBrief(w));
+            return { };
+        }
+        w = shownBy->viewport();
+        r = inView;
+    }
+    *why = QStringLiteral("%1 is in graphics proxies nested more than %2 deep")
+                   .arg(ObjectTree::describeBrief(w))
+                   .arg(kMaxProxyDepth);
+    return { };
 }
 
 /// @brief {"width": w, "height": h}.
@@ -227,16 +292,13 @@ public:
         const auto *w = qobject_cast<QWidget *>(object);
         if (!w)
             return notHandled();
-        const QWidget *top = w->window();
-        QWindow *handle = top->windowHandle();
         if (!w->isVisible())
             return failure(QStringLiteral("%1 is hidden").arg(ObjectTree::describeBrief(w)));
-        if (!handle) {
-            return failure(
-                    QStringLiteral("%1 has no window yet").arg(ObjectTree::describeBrief(w)));
-        }
-        return ScreenRect{ handle,
-                           QRectF(QPointF(w->mapTo(top, QPoint(0, 0))), QSizeF(w->size())) };
+        QString why;
+        const ScreenRect shown = shownIn(w, QRectF(w->rect()), &why);
+        if (!shown.window)
+            return failure(why);
+        return shown;
     }
 
     Expected<QObject *> objectForWindow(QWindow *window) override
@@ -279,16 +341,16 @@ public:
         if (scroll == ScrollToCell::Yes)
             view->scrollTo(index);
         const QRect cell = view->visualRect(index).intersected(view->viewport()->rect());
-        const QWidget *top = view->window();
-        if (cell.isEmpty() || !top->windowHandle()) {
+        if (cell.isEmpty()) {
             return failure(QStringLiteral("%1 doesn't show the cell (collapsed, filtered out, or "
                                           "scrolled away)")
                                    .arg(ObjectTree::describeBrief(view)));
         }
-        return ScreenRect{
-            top->windowHandle(),
-            QRectF(QRect(view->viewport()->mapTo(top, cell.topLeft()), cell.size())),
-        };
+        QString why;
+        const ScreenRect shown = shownIn(view->viewport(), QRectF(cell), &why);
+        if (!shown.window)
+            return failure(why);
+        return shown;
     }
 
     Expected<bool> isExpanded(QObject *object, const QModelIndex &index) override
@@ -337,16 +399,16 @@ public:
         const QRect rect = orientation == Qt::Horizontal ? QRect(start, 0, size, header->height())
                                                          : QRect(0, start, header->width(), size);
         const QRect shown = rect.intersected(header->viewport()->rect());
-        const QWidget *top = view->window();
-        if (shown.isEmpty() || !top->windowHandle()) {
+        if (shown.isEmpty()) {
             return failure(QStringLiteral("Section %1 of %2 is scrolled away")
                                    .arg(section)
                                    .arg(ObjectTree::describeBrief(header)));
         }
-        return ScreenRect{
-            top->windowHandle(),
-            QRectF(QRect(header->viewport()->mapTo(top, shown.topLeft()), shown.size())),
-        };
+        QString why;
+        const ScreenRect where = shownIn(header->viewport(), QRectF(shown), &why);
+        if (!where.window)
+            return failure(why);
+        return where;
     }
 
     Expected<QJsonObject> layoutInfo(QObject *object) override

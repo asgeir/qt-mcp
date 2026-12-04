@@ -22,6 +22,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   scaled down, the reply says by how much and how to get detail: `maxSize` up to 1568, or
   `object` to crop.
 
+### Fixed
+
+- **A widget in a graphics scene can be clicked and captured by `object`.** A widget
+  embedded with a `QGraphicsProxyWidget` is shown in the scene's view, but the input tools,
+  `window_screenshot` and the others that find an object's window looked for the widget's
+  own window. They answered "is not visible", naming that window. They now map the widget
+  through its proxy and the scene to the view that shows it, with the view's scale and
+  scroll, and the same for a model's cells and a header's sections in such a widget.
+
 ### Development
 
 - A weekly test against Qt's next release (design

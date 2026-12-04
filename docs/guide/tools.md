@@ -234,6 +234,10 @@ rather than a crash.
   the object's top-left corner. A `QCheckBox` or `QRadioButton` wider than its
   label ignores a click past the label's end, so for those, `object` alone
   clicks the box and label instead of the centre.
+- A widget embedded in a Graphics View scene with a `QGraphicsProxyWidget` is
+  in the window of the view that shows it: `object` targets it there, scaled
+  and scrolled as the view shows it. Other scene items aren't objects Sonde
+  sees.
 - `window_screenshot` returns the image at logical resolution, so on a high-DPI
   screen a pixel in the image is a pixel in window coordinates. If the window
   is larger than `maxSize` (default 1024 pixels on the long edge), the image is

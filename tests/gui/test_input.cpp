@@ -6,7 +6,11 @@
 
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
+#include <QtWidgets/QGraphicsProxyWidget>
+#include <QtWidgets/QGraphicsScene>
+#include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QLayout>
+#include <QtWidgets/QPushButton>
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QScrollBar>
 
@@ -342,6 +346,53 @@ TEST_F(GuiTest, WindowClosedWhileSettling)
                              { QStringLiteral("y"), 5 },
                              { QStringLiteral("settleMs"), 200 } });
     EXPECT_TRUE(t.contains(QStringLiteral("window closed"))) << t.toStdString();
+}
+
+TEST_F(GuiTest, ClickAWidgetInAGraphicsScene)
+{
+    // A widget embedded with a QGraphicsProxyWidget is shown in the scene's view, not in a
+    // window of its own. This one was shown on its own first, so it has a window, which is
+    // hidden once it is embedded; the click must go to the view's window instead.
+    auto *panel = new QWidget;
+    panel->resize(160, 80);
+    auto *proxied = new QPushButton(QStringLiteral("Proxied"), panel);
+    proxied->setObjectName(QStringLiteral("proxiedButton"));
+    proxied->setGeometry(20, 20, 100, 30);
+    int clicks = 0;
+    QObject::connect(proxied, &QPushButton::clicked, [&clicks] { ++clicks; });
+    panel->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(panel));
+    panel->hide();
+    ASSERT_NE(panel->windowHandle(), nullptr);
+
+    QGraphicsScene scene;
+    QGraphicsProxyWidget *proxy = scene.addWidget(panel); // takes the panel
+    proxy->setPos(40, 30);
+    panel->show(); // in the scene, now
+    QGraphicsView view(&scene);
+    view.setWindowTitle(QStringLiteral("Scene Window"));
+    view.setSceneRect(0, 0, 400, 300);
+    view.scale(1.5, 1.5);
+    view.resize(700, 500);
+    view.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&view));
+
+    const QString t = text(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("proxiedButton") },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(clicks, 1) << t.toStdString();
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Clicked at"))) << t.toStdString();
+
+    // A screenshot of it is cropped from the view's window, scaled with the view.
+    const QPoint origin =
+            view.viewport()->mapTo(&view, view.mapFromScene(proxy->mapToScene(QPointF(20, 20))));
+    const QString shot =
+            resultText(call(QStringLiteral("window_screenshot"),
+                            { { QStringLiteral("object"), QStringLiteral("proxiedButton") } }));
+    EXPECT_TRUE(shot.contains(QStringLiteral(", 150x45 px."))) << shot.toStdString();
+    EXPECT_TRUE(shot.contains(
+            QStringLiteral("(%1 + px / 1, %2 + py / 1)").arg(origin.x()).arg(origin.y())))
+            << shot.toStdString();
 }
 
 TEST_F(GuiTest, ClickReportsDelivery)
