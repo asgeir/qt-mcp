@@ -123,6 +123,32 @@ TEST_F(GuiTest, ScreenshotOfWindow)
     EXPECT_EQ(mime, QStringLiteral("image/png"));
     EXPECT_EQ(img.size(), form->size());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Image pixels are window coordinates")));
+    // Under the default size: not scaled, so no hint (design 0045).
+    EXPECT_FALSE(resultText(r).contains(QStringLiteral("Scaled to")));
+}
+
+TEST_F(GuiTest, ScreenshotOfALargeWindowIsSmallerByDefault)
+{
+    PlainWindow large;
+    large.setTitle(QStringLiteral("Large Window"));
+    large.resize(1280, 640);
+    large.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&large));
+    ASSERT_EQ(large.size(), QSize(1280, 640));
+
+    QJsonObject r = call(QStringLiteral("window_screenshot"),
+                         { { QStringLiteral("window"), QStringLiteral("Large Window") } });
+    EXPECT_EQ(imageOf(r).size(), QSize(1024, 512));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral(
+            "Scaled to 80%: pass maxSize (up to 1568), or object to crop, for detail.")))
+            << resultText(r).toStdString();
+
+    r = call(QStringLiteral("window_screenshot"),
+             { { QStringLiteral("window"), QStringLiteral("Large Window") },
+               { QStringLiteral("maxSize"), 1568 } });
+    EXPECT_EQ(imageOf(r).size(), QSize(1280, 640));
+    EXPECT_FALSE(resultText(r).contains(QStringLiteral("Scaled to")))
+            << resultText(r).toStdString();
 }
 
 TEST_F(GuiTest, ScreenshotNamesPopupsInTheirOwnWindow)

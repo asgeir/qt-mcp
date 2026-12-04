@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Make screenshots smaller by default" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0027](0027-tool-names-and-token-cost.md) (token cost), [0039](0039-testing-the-tool-list.md) (the tool-list budget), [Wireshark field test](../field-tests/wireshark.md) |
@@ -98,6 +99,19 @@ is looking at a smaller image.
 - A window over 1024 logical pixels wide gives a 1024-pixel image and the
   hint; with `maxSize` 1568, the full size and no hint.
 - A window under 1024 gives its own size, with no hint.
+
+## Implementation notes
+
+- **When the hint shows:** when the image was scaled down and `maxSize` is
+  under 1568, whether it was the default or passed. Asking for 1568 or more
+  is asking for detail, so a hint to ask for more would be wrong there. The
+  percentage is of logical size, rounded.
+- **Tests:** `ScreenshotOfALargeWindowIsSmallerByDefault` shows a 1280 × 640
+  window: by default the image is 1024 × 512 with the hint, and with
+  `maxSize` 1568 it is 1280 × 640 without it. `ScreenshotOfWindow` checks a
+  small window has no hint.
+- **Unchanged:** the schema, the description and the tool list's size;
+  `sonde.d.ts` has no defaults in it, so it was not written again.
 
 ## Decisions as proposed
 

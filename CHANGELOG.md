@@ -14,6 +14,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   a timer tick a few tens of milliseconds late, common on a busy Windows machine. The
   freeze was then sampled at the default pace. Short stalls on the way are now reported
   too, closely sampled; the freeze is the longest.
+- **Smaller screenshots by default** (design
+  [0045](docs/design/0045-smaller-screenshots-by-default.md)): `window_screenshot`
+  scales the image down to 1024 logical pixels on its long edge unless `maxSize` says
+  otherwise; it was 1568, the most a model sees. A large window costs a model about half
+  as many tokens, and a window under 1024 pixels doesn't change. When the image was
+  scaled down, the reply says by how much and how to get detail: `maxSize` up to 1568, or
+  `object` to crop.
 
 ### Development
 

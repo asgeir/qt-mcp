@@ -34,8 +34,10 @@ using namespace ObjectTree;
 
 namespace {
 
-/// @brief Default longest edge of a screenshot, in pixels.
-constexpr int kDefaultMaxScreenshotSize = 1568;
+/// @brief Default longest edge of a screenshot, in logical pixels (design 0045).
+constexpr int kDefaultMaxScreenshotSize = 1024;
+/// @brief The longest edge a model sees without scaling it down itself, named in the hint.
+constexpr int kDetailedScreenshotSize = 1568;
 
 /// @brief A rectangle as {x, y, width, height}.
 QJsonObject rectJson(const QRectF &r)
@@ -339,6 +341,13 @@ ToolResult screenshot(const QJsonObject &args)
                       .arg(crop.x())
                       .arg(scale)
                       .arg(crop.y());
+    // Scaled down below what a model would see: say how to get the detail (design 0045).
+    const QString hint = scale < 1.0 && maxSize < kDetailedScreenshotSize
+            ? QStringLiteral("\nScaled to %1%: pass maxSize (up to %2), or object to crop, "
+                             "for detail.")
+                      .arg(qRound(scale * 100))
+                      .arg(kDetailedScreenshotSize)
+            : QString();
     return ToolResult()
             .addImage(bytes, jpeg ? QStringLiteral("image/jpeg") : QStringLiteral("image/png"))
             .addText(QStringLiteral("%1, %2x%3 px. %4")
@@ -346,7 +355,7 @@ ToolResult screenshot(const QJsonObject &args)
                              .arg(image.width())
                              .arg(image.height())
                              .arg(mapping)
-                     + popupWindowsNote(capture->window));
+                     + hint + popupWindowsNote(capture->window));
 }
 
 /// @brief Registers screenshot.

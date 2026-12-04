@@ -236,9 +236,12 @@ rather than a crash.
   clicks the box and label instead of the centre.
 - `window_screenshot` returns the image at logical resolution, so on a high-DPI
   screen a pixel in the image is a pixel in window coordinates. If the window
-  is larger than `maxSize` (default 1568 pixels on the long edge), the image is
+  is larger than `maxSize` (default 1024 pixels on the long edge), the image is
   scaled down, and the text that comes with it says how to convert image
-  pixels back to window coordinates.
+  pixels back to window coordinates. It also says how much it was scaled, and
+  how to get more detail: pass `maxSize` up to 1568, the most a model like
+  Claude sees without scaling the image down itself, or pass `object` to crop
+  to one object at full size. A smaller image costs the model fewer tokens.
 - Screenshots are rendered by the application itself (`QWidget::grab()`,
   `QQuickWindow::grabWindow()`), so they work for windows that are covered by
   other windows, and need no screen-recording permission.
