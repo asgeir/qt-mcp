@@ -1,15 +1,19 @@
 #pragma once
 
 /// @file client.h
-/// @brief Calling tools from the command line over HTTP: `sonde tools`, `describe`, `call`
-///        (and `sonde TOOL`) and `session --reset`.
+/// @brief Calling tools from the command line: `sonde tools`, `describe`, `call` (and
+///        `sonde TOOL`) and `session --reset`, over HTTP, a local socket or a container's
+///        sonde-bridge (design 0047).
 
 #include "http.h"
+#include "stream.h"
 
+#include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
+#include <memory>
 #include <optional>
 
 namespace Sonde::Cli {
@@ -21,28 +25,55 @@ struct Options
     std::optional<QString> url; ///< `--url`, if given.
     std::optional<QString> token; ///< `--token`, if given.
     QString image; ///< `--image`, or empty.
+    std::optional<QString> local; ///< `--local`, if given (design 0047).
+    std::optional<QString> docker; ///< `--docker`'s CONTAINER, if given (design 0047).
+    QString dockerSocket; ///< `--docker`'s SOCKET, or empty.
+    QString user; ///< `--user`, with `--docker`, or empty.
+    std::optional<int> wait; ///< `--wait`, in seconds, if given.
 };
+
+/// @brief Takes the options before the command off the front of @p args. Fails on an option
+///        without its value, or a --wait that isn't a number of seconds from 0 to 3600.
+///
+/// `--docker CONTAINER` may be followed by the SOCKET: the next word is taken as the SOCKET
+/// unless it is an option, a command, or has an underscore as a tool's name has (then it is
+/// the SOCKET only if a command or a tool's name follows it).
+Options takeOptions(QStringList &args);
 
 /// @brief An MCP client of the server at a URL, whose session is remembered between runs
 ///        in a per-user directory, so consecutive commands share it (sequence numbers, log
-///        levels).
+///        levels); or of a server on a local socket or in a container, in a session of its
+///        own that ends with the client (design 0047).
 class Client
 {
 public:
     /// @brief A client of @p url, sending @p token if it isn't empty. With
     ///        @p expectedExecutable, a new session first checks that the server is that
-    ///        executable's.
-    Client(QString url, QString token, std::optional<QString> expectedExecutable);
+    ///        executable's. While nothing listens at the URL, it keeps trying for
+    ///        @p waitSeconds (`--wait`).
+    Client(QString url, QString token, std::optional<QString> expectedExecutable,
+           int waitSeconds = 0);
 
-    /// @brief The server's URL.
+    /// @brief A client of the server @p target names, over a local socket or a container's
+    ///        sonde-bridge.
+    explicit Client(const StreamTarget &target);
+
+    /// @brief The server's URL, or an empty string over a socket.
     QString url() const { return m_url; }
 
     /// @brief Gives up on an answer after @p ms (default: a little over five minutes, for tool
     ///        calls that wait); shell completion uses a second (design 0036).
     void setTimeoutMs(int ms) { m_timeoutMs = ms; }
 
+    /// @brief Whether the session is remembered between runs: over HTTP, not over a socket.
+    bool remembersSession() const { return !m_stream; }
+
     /// @brief The file the session's id is kept in (its directory created).
     QString sessionFile() const;
+
+    /// @brief What the server tells every client when it connects: kept from the session's
+    ///        initialize over HTTP; over a socket, from this one's.
+    QString instructions();
 
     /// @brief Sends JSON-RPC @p method with @p params in the remembered session, or a new
     ///        one; fails on an error.
@@ -72,11 +103,14 @@ private:
     QString m_token; ///< The bearer token, or empty.
     int m_timeoutMs = 330'000; ///< See setTimeoutMs().
     std::optional<QString> m_expectedExecutable; ///< The executable the server must be.
+    int m_waitSeconds = 0; ///< How long to keep trying while nothing listens at the URL.
+    std::optional<QDeadlineTimer> m_waitDeadline; ///< When waiting for the URL ends, once begun.
     Http m_http; ///< Makes the requests.
+    std::unique_ptr<Stream> m_stream; ///< Over a socket: the session; else nothing.
 };
 
-/// @brief The client `sonde` uses with @p options: --url, $SONDE_URL, this checkout's
-///        endpoint.json, or the default.
+/// @brief The client `sonde` uses with @p options: --url, --local or --docker (only one),
+///        $SONDE_URL, $SONDE_LOCAL, this checkout's endpoint.json, or the default.
 Client clientFrom(const Options &options);
 
 /// @brief What a tool result gave, once its images are saved.

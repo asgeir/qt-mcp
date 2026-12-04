@@ -9,6 +9,8 @@ add_library(sonde_cli STATIC
     bridgecommand.cpp
     client.h
     client.cpp
+    stream.h
+    stream.cpp
     common.h
     common.cpp
     describe.h

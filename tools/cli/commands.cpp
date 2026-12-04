@@ -11,6 +11,8 @@ namespace {
 constexpr qsizetype kSummaryColumn = 38;
 /// @brief The width --help wraps the summaries to.
 constexpr qsizetype kWidth = 94;
+/// @brief Where --help puts what each option before the command does.
+constexpr qsizetype kOptionColumn = 20;
 
 /// @brief A spec with nothing but its name: a command with no options.
 ArgumentSpec bare(const QString &command)
@@ -95,7 +97,8 @@ void addRunCommands(QList<CommandDoc> &list)
 void addToolCommands(QList<CommandDoc> &list)
 {
     const QString connect = QStringLiteral("Connect an MCP client (for .mcp.json)");
-    const QString tools = QStringLiteral("Call tools from the command line (HTTP)");
+    const QString tools = QStringLiteral(
+            "Call tools from the command line (HTTP; --local or --docker for a socket)");
     const ArgumentSpec bridge{
         QStringLiteral("sonde bridge"),
         { },
@@ -395,8 +398,26 @@ const QList<GlobalOptionDoc> &globalOptions()
                          "above)"),
           Completion::Path },
         { QStringLiteral("--url"), QStringLiteral("URL"),
-          QStringLiteral("server for tools/describe/call (default: $SONDE_URL, else this "
-                         "checkout's endpoint, else http://127.0.0.1:8765/mcp)"),
+          QStringLiteral("server for tools/describe/call (default: $SONDE_URL, else "
+                         "$SONDE_LOCAL as --local, else this checkout's endpoint, else "
+                         "http://127.0.0.1:8765/mcp)"),
+          Completion::None },
+        { QStringLiteral("--local"), QStringLiteral("NAME"),
+          QStringLiteral("instead of --url: the server's local socket, spoken to directly; "
+                         "each command is a session of its own"),
+          Completion::None },
+        { QStringLiteral("--docker"), QStringLiteral("CONTAINER [SOCKET]"),
+          QStringLiteral("instead of --url: the server in a container, through sonde-bridge "
+                         "run with docker exec; CONTAINER as for bridge --docker, SOCKET by "
+                         "default the configuration's \"local\"; each command is a session of "
+                         "its own"),
+          Completion::Container },
+        { QStringLiteral("--user"), QStringLiteral("USER"),
+          QStringLiteral("with --docker: the user to run sonde-bridge as (the application's)"),
+          Completion::None },
+        { QStringLiteral("--wait"), QStringLiteral("SECONDS"),
+          QStringLiteral("for tools/describe/call: wait up to SECONDS (at most 3600) for the "
+                         "server, and the container, to be there"),
           Completion::None },
         { QStringLiteral("--token"), QStringLiteral("TOKEN"),
           QStringLiteral("bearer token, if the server requires one (default: $SONDE_TOKEN)"),
@@ -482,7 +503,8 @@ const QList<std::pair<QString, QString>> &environment()
 {
     static const QList<std::pair<QString, QString>> list{
         { QStringLiteral("SONDE_URL"),
-          QStringLiteral("The server for tools, describe and call, unless --url is given.") },
+          QStringLiteral("The server for tools, describe and call, unless --url, --local or "
+                         "--docker is given.") },
         { QStringLiteral("SONDE_TOKEN"),
           QStringLiteral("The bearer token for that server, unless --token is given.") },
         { QStringLiteral("SONDE_QML_LIBRARY"),
@@ -491,7 +513,9 @@ const QList<std::pair<QString, QString>> &environment()
           QStringLiteral("The trust file, in place of ~/.config/sonde/trust.json.") },
         { QStringLiteral("SONDE_LOCAL, SONDE_HTTP"),
           QStringLiteral("Set by start for the application, from \"local\" and \"http\"; it "
-                         "listens where they say.") },
+                         "listens where they say. SONDE_LOCAL set for sonde is also the "
+                         "server for tools, describe and call, as --local is, when neither "
+                         "--url nor SONDE_URL is given.") },
     };
     return list;
 }
@@ -506,6 +530,9 @@ const QList<std::pair<QString, QString>> &examples()
           QStringLiteral("Call a tool; the screenshot is saved as sonde-1.png.") },
         { QStringLiteral("sonde describe object_inspect"),
           QStringLiteral("Read a tool's description and arguments.") },
+        { QStringLiteral("sonde --docker auto --wait 30 app_info"),
+          QStringLiteral("Call a tool of the application in a container, through sonde-bridge "
+                         "there, waiting up to 30 seconds for it.") },
         { QStringLiteral("sonde log -n 100"),
           QStringLiteral("The last 100 lines of the application's output.") },
         { QStringLiteral("claude mcp add myapp -- sonde bridge"),
@@ -542,7 +569,12 @@ QString usageText()
                           "Options, before the command:\n");
     for (const GlobalOptionDoc &o : globalOptions()) {
         const QString name = QStringLiteral("    %1 %2").arg(o.name, o.metavar);
-        out += name.leftJustified(20) + wrap(o.help, kWidth - 20, 20) + u'\n';
+        const QString help = wrap(o.help, kWidth - kOptionColumn, kOptionColumn);
+        if (name.size() < kOptionColumn) {
+            out += name.leftJustified(kOptionColumn) + help + u'\n';
+        } else {
+            out += name + u'\n' + QString(kOptionColumn, u' ') + help + u'\n';
+        }
     }
     for (const TopicDoc &t : topics())
         out += u'\n' + t.text + u'\n';

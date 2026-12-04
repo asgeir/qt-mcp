@@ -33,33 +33,6 @@ using namespace Sonde::Cli;
 
 namespace {
 
-/// @brief Takes the options before the command off the front of @p args.
-Options takeOptions(QStringList &args)
-{
-    Options options;
-    while (!args.isEmpty()) {
-        const QString option = args.first();
-        if (option != QLatin1StringView("--config") && option != QLatin1StringView("--url")
-            && option != QLatin1StringView("--token") && option != QLatin1StringView("--image")) {
-            break;
-        }
-        if (args.size() < 2)
-            fail(QStringLiteral("%1 needs a value").arg(option));
-        const QString value = args.at(1);
-        args.remove(0, 2);
-        if (option == QLatin1StringView("--config")) {
-            options.config = value;
-        } else if (option == QLatin1StringView("--url")) {
-            options.url = value;
-        } else if (option == QLatin1StringView("--token")) {
-            options.token = value;
-        } else {
-            options.image = value;
-        }
-    }
-    return options;
-}
-
 /// @brief Runs `sonde-<command>` from PATH with @p rest, as git does, and returns its exit
 ///        status. Fails if there is none.
 int runExternal(const QString &command, const QStringList &rest)

@@ -19,6 +19,8 @@
 #include <QtCore/QStandardPaths>
 #include <QtCore/QThread>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -26,6 +28,9 @@
 namespace Sonde::Cli {
 
 namespace {
+
+/// @brief How often to look again for a container while waiting for one, in milliseconds.
+constexpr qint64 kContainerPollMs = 1000;
 
 /// @brief The IDs of the running containers that pass docker ps filter @p filter (all of
 ///        them if it is empty).
@@ -79,41 +84,19 @@ QStringList findContainers(const QString &target, const QString &socket)
 
 /// @brief Becomes `docker exec -i <container> sonde-bridge --wait <socket>` for the running
 ///        container that @p target matches, waiting for one (up to @p timeout seconds, or for
-///        ever if 0). @p user, if not empty, is the user to run it as. With "auto", several
-///        containers with the socket is an error: which one is meant can't be told.
+///        ever if 0). @p user, if not empty, is the user to run it as.
 [[noreturn]] void dockerBridge(const QString &target, const QString &socket, const QString &user,
                                int timeout)
 {
-    if (QStandardPaths::findExecutable(QStringLiteral("docker")).isEmpty())
-        fail(QStringLiteral("docker is not on PATH"), 1);
-    const QString what = target == QLatin1StringView("auto")
-            ? QStringLiteral("with the socket '%1'").arg(socket)
-            : QStringLiteral("matching '%1'").arg(target);
-    int waited = 0;
-    bool announced = false;
-    QStringList found;
-    while ((found = findContainers(target, socket)).isEmpty()) {
-        if (timeout != 0 && waited >= timeout)
-            fail(QStringLiteral("no running container %1").arg(what), 1);
-        if (!announced) {
-            printError(QStringLiteral("sonde: waiting for a running container %1").arg(what));
-            announced = true;
-        }
-        QThread::sleep(1);
-        ++waited;
-    }
-    if (target == QLatin1StringView("auto") && found.size() > 1) {
-        fail(QStringLiteral("%1 running containers have the socket '%2' (%3); name one, or "
-                            "give a filter such as ancestor=IMAGE or label=KEY=VALUE")
-                     .arg(found.size())
-                     .arg(socket, found.join(QStringLiteral(", "))),
-             1);
-    }
-    printError(QStringLiteral("sonde: using container %1").arg(found.first()));
+    const QString found =
+            waitForContainer(target, socket,
+                             timeout == 0 ? QDeadlineTimer(QDeadlineTimer::Forever)
+                                          : QDeadlineTimer(std::chrono::seconds(timeout)));
+    printError(QStringLiteral("sonde: using container %1").arg(found));
     QStringList args{ QStringLiteral("exec"), QStringLiteral("-i") };
     if (!user.isEmpty())
         args << QStringLiteral("--user") << user;
-    args << found.first() << QStringLiteral("sonde-bridge") << QStringLiteral("--wait") << socket;
+    args << found << QStringLiteral("sonde-bridge") << QStringLiteral("--wait") << socket;
     replaceProcess(QStringLiteral("docker"), args);
 }
 
@@ -159,6 +142,40 @@ int secondsOption(const QString &name, const QString &text)
 }
 
 } // namespace
+
+QString waitForContainer(const QString &target, const QString &socket,
+                         const QDeadlineTimer &deadline)
+{
+    if (QStandardPaths::findExecutable(QStringLiteral("docker")).isEmpty())
+        fail(QStringLiteral("docker is not on PATH"), 1);
+    const QString what = target == QLatin1StringView("auto")
+            ? QStringLiteral("with the socket '%1'").arg(socket)
+            : QStringLiteral("matching '%1'").arg(target);
+    bool announced = false;
+    QStringList found;
+    while ((found = findContainers(target, socket)).isEmpty()) {
+        if (deadline.hasExpired())
+            fail(QStringLiteral("no running container %1").arg(what), 1);
+        if (!announced) {
+            printError(QStringLiteral("sonde: waiting for a running container %1").arg(what));
+            announced = true;
+        }
+        QThread::msleep(static_cast<unsigned long>(
+                deadline.isForever()
+                        ? kContainerPollMs
+                        : std::clamp<qint64>(deadline.remainingTime(), 0, kContainerPollMs)));
+    }
+    // With "auto", several containers with the socket is an error: which one is meant can't
+    // be told.
+    if (target == QLatin1StringView("auto") && found.size() > 1) {
+        fail(QStringLiteral("%1 running containers have the socket '%2' (%3); name one, or "
+                            "give a filter such as ancestor=IMAGE or label=KEY=VALUE")
+                     .arg(found.size())
+                     .arg(socket, found.join(QStringLiteral(", "))),
+             1);
+    }
+    return found.first();
+}
 
 void bridgeCommand(const Options &options, const QStringList &rest)
 {

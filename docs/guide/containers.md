@@ -209,6 +209,30 @@ The agent edits the code; you rebuild and relaunch from your IDE as usual.
 
 ## Other ways to connect
 
+### From the agent's shell with `sonde`
+
+Some agents can't add an MCP server once their session has started, or
+can't add one at all. They can still call the application's tools with the
+`sonde` command, which reaches a container the same way:
+
+```bash
+build/sonde --docker label=sonde.app=myapp myapp-mcp tools
+build/sonde --docker label=sonde.app=myapp myapp-mcp input_click '{"object": "saveButton"}'
+```
+
+`--docker CONTAINER [SOCKET]` names the container as `sonde bridge
+--docker` does (a name, `label=...`, `ancestor=...` or `auto`), and runs
+`docker exec -i <container> sonde-bridge SOCKET` for the one command. Leave
+out SOCKET to use `"local"` from the project's configuration. `--user USER`
+runs the bridge as the application's user, and `--wait SECONDS` waits that
+long for the container and the application to be there. `tools`,
+`describe`, `call`, `sonde TOOL` and `session --reset` all take these
+options, before the command.
+
+Each command is a session of its own: unlike over HTTP, nothing carries over
+from one command to the next. Use `event_read`'s `sinceSequence` to read
+only the events since an earlier call.
+
 ### HTTP
 
 Use this when your agent connects to HTTP servers and you'd rather not run a
@@ -312,6 +336,8 @@ then checks against real containers:
 - that requests wait while the application is stopped and are answered when
   it continues;
 - HTTP with a token, published on the loopback only;
-- the error for a bridge running as the wrong user.
+- the error for a bridge running as the wrong user;
+- `sonde --docker` with `tools` and a tool, waiting for a container that
+  starts later, and as the wrong user.
 
 It skips itself when Docker isn't available.

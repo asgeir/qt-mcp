@@ -1,30 +1,60 @@
 /// @file client.cpp
-/// @brief Calling tools from the command line over HTTP (was mcpcall.py).
+/// @brief Calling tools from the command line over HTTP (was mcpcall.py), or over a local
+///        socket or a container's sonde-bridge (design 0047).
 
 #include "client.h"
 
+#include "bridge.h"
+#include "commands.h"
 #include "common.h"
 #include "describe.h"
+#include "endpoints.h"
 #include "project.h"
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QThread>
 #include <QtCore/QTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 
+#include <chrono>
 #include <utility>
 
 namespace Sonde::Cli {
 
 namespace {
 
-/// @brief How long a request may take, in milliseconds: a tool may wait for up to 5 minutes.
-
 /// @brief The server `sonde` calls when nothing else names one.
 constexpr QLatin1StringView kDefaultUrl{ "http://127.0.0.1:8765/mcp" };
+
+/// @brief How often to try the URL again while waiting for it (--wait), in milliseconds.
+constexpr unsigned long kRetryIntervalMs = 500;
+
+/// @brief Whether @p word is one of `sonde`'s commands, the hidden ones included.
+bool isCommand(const QString &word)
+{
+    if (word == QLatin1StringView("help") || word == QLatin1StringView("__complete")
+        || word == QLatin1StringView("__man")) {
+        return true;
+    }
+    const CommandDoc *c = command(word);
+    return c != nullptr && !c->name.startsWith(u'-');
+}
+
+/// @brief Whether @p word, after `--docker CONTAINER`, is the SOCKET rather than the command:
+///        not an option or a command, and without an underscore (a tool's name has one)
+///        unless a command or a tool's name, @p next, follows it.
+bool isDockerSocket(const QString &word, const std::optional<QString> &next)
+{
+    if (word.startsWith(u'-') || isCommand(word))
+        return false;
+    if (!word.contains(u'_'))
+        return true;
+    return next && !next->startsWith(u'-') && (isCommand(*next) || next->contains(u'_'));
+}
 
 /// @brief A JSON-RPC request.
 QJsonObject rpc(int id, const QString &method, const QJsonObject &params)
@@ -182,10 +212,7 @@ void describeTools(Client &client, const QStringList &names)
     // Every tool: first what the server tells each client when it connects, which the tools'
     // descriptions take as read (object specs, waiting, checking results).
     if (names.isEmpty()) {
-        QFile kept(client.sessionFile() + QStringLiteral(".instructions"));
-        const QString instructions = kept.open(QIODevice::ReadOnly | QIODevice::Text)
-                ? QString::fromUtf8(kept.readAll()).trimmed()
-                : QString();
+        const QString instructions = client.instructions().trimmed();
         if (!instructions.isEmpty()) {
             out.append(QStringLiteral("What the server tells every client when it connects:\n\n")
                        + instructions);
@@ -201,11 +228,81 @@ void describeTools(Client &client, const QStringList &names)
 
 } // namespace
 
+Options takeOptions(QStringList &args)
+{
+    static const QStringList valued{ QStringLiteral("--config"), QStringLiteral("--url"),
+                                     QStringLiteral("--token"),  QStringLiteral("--image"),
+                                     QStringLiteral("--local"),  QStringLiteral("--docker"),
+                                     QStringLiteral("--user"),   QStringLiteral("--wait") };
+    Options options;
+    while (!args.isEmpty()) {
+        const QString option = args.first();
+        if (!valued.contains(option))
+            break;
+        if (args.size() < 2)
+            fail(QStringLiteral("%1 needs a value").arg(option));
+        const QString value = args.at(1);
+        args.remove(0, 2);
+        if (option == QLatin1StringView("--config")) {
+            options.config = value;
+        } else if (option == QLatin1StringView("--url")) {
+            options.url = value;
+        } else if (option == QLatin1StringView("--token")) {
+            options.token = value;
+        } else if (option == QLatin1StringView("--image")) {
+            options.image = value;
+        } else if (option == QLatin1StringView("--local")) {
+            options.local = value;
+        } else if (option == QLatin1StringView("--docker")) {
+            options.docker = value;
+            if (!args.isEmpty()
+                && isDockerSocket(args.first(),
+                                  args.size() > 1 ? std::optional(args.at(1)) : std::nullopt)) {
+                options.dockerSocket = args.takeFirst();
+            }
+        } else if (option == QLatin1StringView("--user")) {
+            options.user = value;
+        } else {
+            options.wait = Bridge::holdSeconds(value);
+            if (!options.wait)
+                fail(QStringLiteral("--wait needs a number of seconds (0 to 3600)"));
+        }
+    }
+    return options;
+}
+
 Client clientFrom(const Options &options)
 {
+    const QList<bool> given{ options.url.has_value(), options.local.has_value(),
+                             options.docker.has_value() };
+    if (given.count(true) > 1) {
+        fail(QStringLiteral("give only one of --url, --local and --docker"));
+    }
+    if (!options.user.isEmpty() && !options.docker)
+        fail(QStringLiteral("--user goes with --docker"));
+    const int wait = options.wait.value_or(0);
+    if (options.local)
+        return Client(StreamTarget{ *options.local, { }, { }, { }, wait });
+    if (options.docker) {
+        QString socket = options.dockerSocket;
+        if (socket.isEmpty()) {
+            const Project project = findProject(options.config);
+            socket = Endpoints(loadConfig(project), project.root).local();
+            if (socket.isEmpty()) {
+                fail(QStringLiteral("give the socket's name after --docker CONTAINER, or set "
+                                    "\"local\" in the configuration"));
+            }
+        }
+        return Client(StreamTarget{ { }, *options.docker, socket, options.user, wait });
+    }
     QString url = options.url.value_or(QString());
     if (url.isEmpty())
         url = qEnvironmentVariable("SONDE_URL");
+    // Set in the environment, as SONDE_URL is, it is meant before this checkout's endpoint.
+    if (const QString local = qEnvironmentVariable("SONDE_LOCAL").trimmed();
+        url.isEmpty() && !local.isEmpty()) {
+        return Client(StreamTarget{ local, { }, { }, { }, wait });
+    }
     std::optional<QString> expected;
     if (url.isEmpty()) {
         if (const auto record = endpointRecord()) {
@@ -216,14 +313,27 @@ Client clientFrom(const Options &options)
         }
     }
     const QString token = options.token ? *options.token : qEnvironmentVariable("SONDE_TOKEN");
-    return { url, token, expected };
+    return { url, token, expected, wait };
 }
 
-Client::Client(QString url, QString token, std::optional<QString> expectedExecutable)
+Client::Client(QString url, QString token, std::optional<QString> expectedExecutable,
+               int waitSeconds)
     : m_url(std::move(url)),
       m_token(std::move(token)),
-      m_expectedExecutable(std::move(expectedExecutable))
+      m_expectedExecutable(std::move(expectedExecutable)),
+      m_waitSeconds(waitSeconds)
 {
+}
+
+Client::Client(const StreamTarget &target) : m_stream(std::make_unique<Stream>(target)) { }
+
+QString Client::instructions()
+{
+    if (m_stream)
+        return m_stream->instructions(m_timeoutMs);
+    QFile kept(sessionFile() + QStringLiteral(".instructions"));
+    return kept.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(kept.readAll())
+                                                            : QString();
 }
 
 QString Client::sessionFile() const
@@ -256,9 +366,24 @@ Client::Answer Client::post(const QJsonObject &message, const QByteArray &sessio
         headers.append({ "Authorization", "Bearer " + m_token.toUtf8() });
     if (!session.isEmpty())
         headers.append({ "Mcp-Session-Id", session });
-    const HttpReply reply =
-            m_http.send("POST", url, headers, QJsonDocument(message).toJson(QJsonDocument::Compact),
-                        m_timeoutMs);
+    const QByteArray body = QJsonDocument(message).toJson(QJsonDocument::Compact);
+    HttpReply reply = m_http.send("POST", url, headers, body, m_timeoutMs);
+    // --wait: until the server is there.
+    while (reply.status == 0 && reply.error == QNetworkReply::ConnectionRefusedError
+           && m_waitSeconds > 0) {
+        if (!m_waitDeadline) {
+            m_waitDeadline = QDeadlineTimer(std::chrono::seconds(m_waitSeconds));
+            printError(QStringLiteral("sonde: waiting for %1").arg(m_url));
+        }
+        if (m_waitDeadline->hasExpired()) {
+            fail(QStringLiteral("nothing is listening at %1 (waited %2 s)")
+                         .arg(m_url)
+                         .arg(m_waitSeconds),
+                 1);
+        }
+        QThread::msleep(kRetryIntervalMs);
+        reply = m_http.send("POST", url, headers, body, m_timeoutMs);
+    }
     if (reply.status == 0) {
         if (reply.error == QNetworkReply::ConnectionRefusedError)
             fail(QStringLiteral("nothing is listening at %1").arg(m_url), 1);
@@ -350,6 +475,8 @@ void Client::checkExecutable(const QByteArray &session)
 
 QJsonObject Client::request(const QString &method, const QJsonObject &params)
 {
+    if (m_stream)
+        return m_stream->request(method, params, m_timeoutMs);
     QByteArray session;
     if (QFile f(sessionFile()); f.open(QIODevice::ReadOnly))
         session = f.readAll().trimmed();
@@ -380,6 +507,8 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
     if (command == QLatin1StringView("session")) {
         if (rest != QStringList{ QStringLiteral("--reset") })
             fail(QStringLiteral("usage: sonde session --reset"));
+        if (!client.remembersSession())
+            return; // over a socket, each command is a session of its own: nothing to forget
         QFile::remove(client.sessionFile());
         QFile::remove(client.sessionFile() + QStringLiteral(".instructions"));
         return;

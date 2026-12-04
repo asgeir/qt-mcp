@@ -29,6 +29,7 @@ optional.
 | Variable | Read by | Effect |
 |----------|---------|--------|
 | `SONDE_URL` | `sonde` calling tools (`call`, `tools`, `describe`) | The HTTP endpoint to call, instead of the one `.sonde/config.json` gives ([Trying it by hand](using.md#trying-it-by-hand)) |
+| `SONDE_LOCAL` | `sonde` calling tools | The local socket to call, as `--local` does, when neither `--url` nor `SONDE_URL` is given ([agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects)) |
 | `SONDE_TOKEN` | `sonde` calling tools | The bearer token to send; `--token` takes precedence |
 | `SONDE_QML_LIBRARY`, `SONDE_TRUST_FILE` | `sonde trust` (and the trust file, `sonde migrate`) | As in the application, so `sonde` reads and writes where the application does |
 

@@ -232,6 +232,21 @@ reads the nearest one. `SONDE_URL` or `--url` take precedence.
 - It uses HTTP on localhost. That is the agent's *shell* making the request,
   so it works even with agents whose MCP client refuses HTTP servers.
 
+If the application listens only on its local socket, give `sonde` the
+socket instead: `--local NAME`, or `SONDE_LOCAL` in the environment (used
+when neither `--url` nor `SONDE_URL` is). For an application in a
+container, `--docker CONTAINER [SOCKET]` runs `sonde-bridge` in it, as
+[containers.md](containers.md#from-the-agents-shell-with-sonde) describes.
+Add `--wait SECONDS` to wait for the application to be there. These go
+before the command:
+
+```bash
+build/sonde --local myapp-mcp --wait 10 app_info
+```
+
+Over a socket, each command is a session of its own: nothing is
+remembered between commands, as it is over HTTP.
+
 Either route works for both ways of running the application. You can set up
 both: the template in the next step tells the agent to use the MCP tools and
 to fall back on `sonde` only when they aren't connected.

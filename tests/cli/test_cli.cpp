@@ -3,6 +3,7 @@
 
 #include "arguments.h"
 #include "bridge.h"
+#include "client.h"
 #include "commands.h"
 #include "common.h"
 #include "completion.h"
@@ -28,14 +29,21 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QTimer>
 #include <QtCore/QtEndian>
 
 #include <gtest/gtest.h>
+
+#include <cstdio>
+#include <string>
+#include <tuple>
+#include <utility>
 
 using namespace Sonde::Cli;
 
@@ -769,4 +777,220 @@ TEST(Bridge, ServersSpeakEveryProtocolVersionTheBridgeAnswersWith)
                           .toStdString(),
                   version.toStdString());
     }
+}
+
+// --- The calling commands over a local socket (design 0047) --------------------------------
+
+namespace {
+
+/// @brief What @p f prints on stdout; its Exit's message if it fails.
+template <typename F>
+std::string printed(F f)
+{
+    testing::internal::CaptureStdout();
+    std::string failed;
+    try {
+        f();
+    } catch (const Exit &exit) {
+        failed = "(failed: " + exit.message.toStdString() + ")";
+    }
+    static_cast<void>(std::fflush(stdout));
+    return testing::internal::GetCapturedStdout() + failed;
+}
+
+/// @brief Makes @p server listen on local socket @p name, with a tool, test_echo, that gives
+///        its arguments back as its structured content.
+bool listenWithATool(Sonde::Server &server, const QString &name)
+{
+    Sonde::ToolDefinition echo;
+    echo.name = QStringLiteral("test_echo");
+    echo.description = QStringLiteral("Gives its arguments back.");
+    if (!server.hasTool(echo.name)) {
+        server.addTool(echo, [](const QJsonObject &arguments) {
+            return Sonde::ToolResult::structured(arguments);
+        });
+    }
+    return server.listenLocal(name);
+}
+
+/// @brief Sets an environment variable, or unsets it, for the object's lifetime, and then
+///        puts back what it was.
+class EnvironmentVariable
+{
+public:
+    /// @brief Sets @p name to @p value, or unsets it if @p value is null.
+    EnvironmentVariable(const char *name, const QByteArray &value)
+        : m_name(name), m_was(qgetenv(name)), m_wasSet(qEnvironmentVariableIsSet(name))
+    {
+        if (value.isNull()) {
+            qunsetenv(name);
+        } else {
+            qputenv(name, value);
+        }
+    }
+    /// @brief Puts back what the variable was.
+    ~EnvironmentVariable()
+    {
+        if (m_wasSet) {
+            qputenv(m_name, m_was);
+        } else {
+            qunsetenv(m_name);
+        }
+    }
+    EnvironmentVariable(const EnvironmentVariable &) = delete;
+    EnvironmentVariable &operator=(const EnvironmentVariable &) = delete;
+    EnvironmentVariable(EnvironmentVariable &&) = delete;
+    EnvironmentVariable &operator=(EnvironmentVariable &&) = delete;
+
+private:
+    const char *m_name; ///< The variable.
+    QByteArray m_was; ///< Its value before.
+    bool m_wasSet; ///< Whether it was set before.
+};
+
+/// @brief Options with --local @p name.
+Options localOptions(const QString &name)
+{
+    Options options;
+    options.local = name;
+    return options;
+}
+
+/// @brief The options takeOptions() takes from @p args, and the words it leaves.
+std::pair<Options, QStringList> takenFrom(QStringList args)
+{
+    const Options options = takeOptions(args);
+    return { options, args };
+}
+
+} // namespace
+
+TEST(LocalCalls, ToolsListsTheServersTools)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-tools"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    const std::string out =
+            printed([&] { toolsCommand(localOptions(name), QStringLiteral("tools"), { }); });
+    EXPECT_NE(out.find("test_echo              Gives its arguments back."), std::string::npos)
+            << out;
+}
+
+TEST(LocalCalls, CallCallsATool)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-call"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    const std::string out = printed([&] {
+        toolsCommand(localOptions(name), QStringLiteral("call"),
+                     { QStringLiteral("test_echo"), QStringLiteral(R"({"word": "hello"})"),
+                       QStringLiteral("--json") });
+    });
+    EXPECT_EQ(out, "{\"word\":\"hello\"}\n");
+    // A tool that isn't there: the server's error, as over HTTP.
+    EXPECT_EQ(failure([&] {
+                  toolsCommand(localOptions(name), QStringLiteral("call"),
+                               { QStringLiteral("no_such_tool") });
+              }),
+              QStringLiteral("Unknown tool: no_such_tool"));
+}
+
+TEST(LocalCalls, DescribeGivesTheInstructionsFromItsOwnSession)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-describe"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    server.setInstructions(QStringLiteral("Read this first."));
+    const std::string out =
+            printed([&] { toolsCommand(localOptions(name), QStringLiteral("describe"), { }); });
+    EXPECT_EQ(out.rfind("What the server tells every client when it connects:\n\nRead this first.",
+                        0),
+              0U)
+            << out;
+    // Nothing is remembered between runs, so there is nothing to forget.
+    EXPECT_EQ(failure([&] {
+                  toolsCommand(localOptions(name), QStringLiteral("session"),
+                               { QStringLiteral("--reset") });
+              }),
+              QStringLiteral("(no exit)"));
+}
+
+TEST(LocalCalls, SondeLocalIsTheServerWithoutAUrl)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-env"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    const EnvironmentVariable url("SONDE_URL", QByteArray());
+    const EnvironmentVariable local("SONDE_LOCAL", name.toUtf8());
+    const std::string out = printed([&] { toolsCommand(Options(), QStringLiteral("tools"), { }); });
+    EXPECT_NE(out.find("test_echo "), std::string::npos) << out;
+}
+
+TEST(LocalCalls, WaitsForAServerThatComesLater)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-later"));
+    // The client waits in an event loop, where the server starts listening.
+    bool listening = false;
+    QTimer::singleShot(300, &server,
+                       [&server, &listening, name] { listening = listenWithATool(server, name); });
+    Options options = localOptions(name);
+    options.wait = 30;
+    const std::string out = printed([&] { toolsCommand(options, QStringLiteral("tools"), { }); });
+    EXPECT_TRUE(listening);
+    EXPECT_NE(out.find("test_echo "), std::string::npos) << out;
+}
+
+TEST(LocalCalls, WaitGivesUpWithAClearError)
+{
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-nobody"));
+    Options options = localOptions(name);
+    EXPECT_EQ(failure([&] { toolsCommand(options, QStringLiteral("tools"), { }); }),
+              QStringLiteral("nothing is listening at the local socket '%1'").arg(name));
+    options.wait = 1;
+    QElapsedTimer waited;
+    waited.start();
+    EXPECT_EQ(
+            failure([&] { toolsCommand(options, QStringLiteral("tools"), { }); }),
+            QStringLiteral("nothing is listening at the local socket '%1' (waited 1 s)").arg(name));
+    EXPECT_GE(waited.elapsed(), 1000);
+}
+
+TEST(LocalCalls, OptionsBeforeTheCommand)
+{
+    auto [docker, rest] = takenFrom({ QStringLiteral("--docker"), QStringLiteral("label=a=b"),
+                                      QStringLiteral("app-mcp"), QStringLiteral("tools") });
+    EXPECT_EQ(docker.docker, QStringLiteral("label=a=b"));
+    EXPECT_EQ(docker.dockerSocket, QStringLiteral("app-mcp"));
+    EXPECT_EQ(rest, QStringList{ QStringLiteral("tools") });
+    // Without the SOCKET: the next word is the command, or a tool's name.
+    std::tie(docker, rest) = takenFrom(
+            { QStringLiteral("--docker"), QStringLiteral("c"), QStringLiteral("describe") });
+    EXPECT_EQ(docker.dockerSocket, QString());
+    EXPECT_EQ(rest, QStringList{ QStringLiteral("describe") });
+    std::tie(docker, rest) = takenFrom({ QStringLiteral("--docker"), QStringLiteral("c"),
+                                         QStringLiteral("app_info"), QStringLiteral("{}") });
+    EXPECT_EQ(docker.dockerSocket, QString());
+    EXPECT_EQ(rest, (QStringList{ QStringLiteral("app_info"), QStringLiteral("{}") }));
+    // A socket with an underscore, as a tool's name has: only when a tool's name follows.
+    std::tie(docker, rest) = takenFrom({ QStringLiteral("--docker"), QStringLiteral("c"),
+                                         QStringLiteral("my_app"), QStringLiteral("app_info") });
+    EXPECT_EQ(docker.dockerSocket, QStringLiteral("my_app"));
+    EXPECT_EQ(rest, QStringList{ QStringLiteral("app_info") });
+    std::tie(docker, rest) =
+            takenFrom({ QStringLiteral("--docker"), QStringLiteral("c"), QStringLiteral("app"),
+                        QStringLiteral("--user"), QStringLiteral("u"), QStringLiteral("--wait"),
+                        QStringLiteral("5"), QStringLiteral("tools") });
+    EXPECT_EQ(docker.dockerSocket, QStringLiteral("app"));
+    EXPECT_EQ(docker.user, QStringLiteral("u"));
+    EXPECT_EQ(docker.wait, 5);
+    EXPECT_EQ(rest, QStringList{ QStringLiteral("tools") });
+    EXPECT_EQ(failure([] { takenFrom({ QStringLiteral("--wait"), QStringLiteral("soon") }); }),
+              QStringLiteral("--wait needs a number of seconds (0 to 3600)"));
+    EXPECT_EQ(failure([] {
+                  Options both = localOptions(QStringLiteral("a"));
+                  both.url = QStringLiteral("http://127.0.0.1:1/mcp");
+                  static_cast<void>(clientFrom(both));
+              }),
+              QStringLiteral("give only one of --url, --local and --docker"));
 }

@@ -16,6 +16,8 @@ docs/guide/containers.md against real containers:
   * requests wait while the application is stopped (as in a debugger)
   * HTTP published on the host's loopback, with a bearer token
   * a bridge running as the wrong user gets a clear error
+  * the calling commands through `sonde --docker` (`tools`, `sonde TOOL`, `--wait`,
+    `--user`)
 
 Skips (exit 0) when Docker isn't available, or fails if SONDE_REQUIRE_TOOLS is
 set (as in CI). Uses only the standard library.
@@ -141,6 +143,39 @@ def test_wrong_user():
           "a bridge running as another user gets a clear error")
 
 
+def test_cli_calls():
+    print("calling tools with sonde --docker (design 0047)")
+    label = f"sonde.cli={os.getpid()}"
+
+    def sonde(*args, timeout=60):
+        return subprocess.run([SONDE, *args], capture_output=True, text=True, timeout=timeout)
+
+    out = sonde("--docker", f"label={label}", SOCKET, "tools")
+    check(out.returncode == 1 and "no running container matching" in out.stderr,
+          f"without --wait, no container is a clear error: {out.stderr.strip()}")
+
+    # Started before the container: --wait waits for it, and for the application in it.
+    waiting = subprocess.Popen([SONDE, "--docker", f"label={label}", SOCKET, "--wait", "60", "app_info"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(2)
+    container = run_container("--label", label)
+    try:
+        stdout, stderr = waiting.communicate(timeout=90)
+    except subprocess.TimeoutExpired:
+        waiting.kill()
+        stdout, stderr = waiting.communicate()
+    check(waiting.returncode == 0 and '"applicationName": "acme-orders"' in stdout,
+          f"--wait waits for the container and the application: {stderr.strip()[-500:]}")
+
+    out = sonde("--docker", container, SOCKET, "tools")
+    check(out.returncode == 0 and "window_screenshot" in out.stdout, "sonde tools through the container")
+    out = sonde("--docker", container, SOCKET, "input_click", json.dumps({"object": "QPushButton[text=Place order]"}))
+    check(out.returncode == 0, f"sonde TOOL through the container: {out.stderr.strip()}")
+    out = sonde("--docker", container, SOCKET, "--user", "nobody", "app_info")
+    check(out.returncode == 1 and "permission denied" in out.stderr,
+          f"sonde-bridge as another user gets a clear error: {out.stderr.strip()}")
+
+
 def main():
     if not shutil.which("docker") or docker("info").returncode != 0:
         if os.environ.get("SONDE_REQUIRE_TOOLS"):
@@ -165,6 +200,7 @@ def main():
         client.close()
         test_http()
         test_wrong_user()
+        test_cli_calls()
     finally:
         ids = docker("ps", "-aq", "--filter", f"label={LABEL}").stdout.split()
         if ids:
