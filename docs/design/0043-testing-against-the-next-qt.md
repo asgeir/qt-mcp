@@ -132,8 +132,10 @@ jobs' caches out. No macOS or Windows runner.
   `check.py` names build directories relative to it.
 - **First run,** on macOS (Apple silicon) on 2026-12-04, against `dev` at
   qtbase ff34808b1c51 (Qt 6.13.0): passed, with no compiler warnings, in 9
-  minutes, Qt's build included. The first run on GitHub's Linux runner is
-  still to come.
+  minutes, Qt's build included.
+- **First run on GitHub,** by hand on 2026-12-04 (run 47322702573): passed,
+  no compiler warnings, in 48 minutes on `ubuntu-24.04`, Qt's build
+  included: well under the two to three hours estimated above.
 
 ## Decisions as proposed
 

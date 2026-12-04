@@ -817,7 +817,7 @@ changes, months before the release that would bring the change
   qtshadertools and qtdeclarative, at the commits `qt5.git` pins, which Qt's
   own CI has tested together. Then it builds Sonde in `build-qt-next/` and
   runs the unit tests, the smoke test and the threaded smoke test. It takes
-  two to three hours. It isn't part of CI, so a failure never blocks a merge
+  about an hour. It isn't part of CI, so a failure never blocks a merge
   or a release.
 - **Warnings aren't errors** in this build: Qt deprecates functions on `dev`
   long before it removes them, and Sonde keeps using some while it supports
