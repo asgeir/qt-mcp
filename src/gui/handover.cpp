@@ -4,6 +4,8 @@
 
 #include "handover_p.h"
 
+#include "inputtools_p.h"
+
 #include "server_p.h"
 
 #include <sonde/eventsource.h>
@@ -12,6 +14,8 @@
 #include <sonde/server.h>
 
 #include <QtCore/QDateTime>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QSet>
 
@@ -95,11 +99,45 @@ void HandoverState::setByAgent(const QString &turn, const QString &message, bool
     Q_EMIT changed();
 }
 
+QString HandoverState::startRecording()
+{
+    QString why = Recording::startForHandover(*m_server);
+    if (!why.isEmpty())
+        return why;
+    m_recording = true;
+    Q_EMIT changed();
+    return { };
+}
+
+QJsonObject HandoverState::stopRecording()
+{
+    if (!m_recording)
+        return { };
+    m_recording = false;
+    return Recording::stopForHandover(*m_server);
+}
+
+void HandoverState::handToWithoutRecording(const QString &reply)
+{
+    if (!m_recording)
+        return;
+    stopRecording();
+    m_discarded = true;
+    handTo(QStringLiteral("agent"), reply);
+    m_discarded = false;
+}
+
 void HandoverState::handTo(const QString &to, const QString &reply)
 {
     const bool toAgent = to == QLatin1StringView("agent");
     if (toAgent == !userHasControl())
         return; // a second press, or a button that was already out of date
+    // What the user showed goes to the agent; a turn taken back is thrown away (0049).
+    QJsonObject recording = stopRecording();
+    if (!toAgent)
+        recording = QJsonObject();
+    if (m_discarded)
+        recording = QJsonObject{ { QStringLiteral("discarded"), true } };
     m_turn = toAgent ? QStringLiteral("agent") : QStringLiteral("user");
     if (toAgent) {
         m_message = QStringLiteral("Your turn ended; the agent is working.");
@@ -113,7 +151,7 @@ void HandoverState::handTo(const QString &to, const QString &reply)
     m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
     updateHeldTools();
     Q_EMIT changed();
-    Q_EMIT handedOver(m_turn, reply);
+    Q_EMIT handedOver(m_turn, reply, recording);
 }
 
 QWindow *HandoverState::window() const
@@ -142,6 +180,7 @@ QString HandoverState::showIn(QWindow *window)
     // A panel that goes with its window gives control back to the agent. No changed():
     // the panel is half destroyed when this runs, and nothing else shows the state.
     connect(m_panel, &QObject::destroyed, this, [this] {
+        stopRecording();
         m_turn = QStringLiteral("agent");
         updateHeldTools();
     });
@@ -150,6 +189,7 @@ QString HandoverState::showIn(QWindow *window)
 
 void HandoverState::close()
 {
+    stopRecording();
     if (m_panel) {
         disconnect(m_panel, nullptr, this, nullptr);
         delete m_panel;
@@ -181,6 +221,44 @@ void HandoverState::updateHeldTools()
 
 namespace {
 
+/// @brief Most steps of a recorded turn the event carries (design 0049).
+constexpr qsizetype kMaxShownSteps = 200;
+
+/// @brief Adds a recorded turn's steps to @p data, at most kMaxShownSteps.
+/// @return What the event's message adds: the steps, one call per line.
+QString showedSteps(const QJsonObject &recording, QJsonObject &data)
+{
+    const QJsonArray all = recording.value(QStringLiteral("steps")).toArray();
+    QJsonArray steps;
+    QStringList lines;
+    for (qsizetype i = 0; i < qMin(all.size(), kMaxShownSteps); ++i) {
+        const QJsonObject step = all.at(i).toObject();
+        steps.append(step);
+        if (const qint64 paused = step.value(QStringLiteral("pauseMs")).toInteger(); paused > 0) {
+            lines << QStringLiteral("  // paused %1 s")
+                             .arg(static_cast<double>(paused) / 1000.0, 0, 'f', 1);
+        }
+        lines << QStringLiteral("  %1(%2)")
+                         .arg(step.value(QStringLiteral("call")).toString(),
+                              QString::fromUtf8(
+                                      QJsonDocument(step.value(QStringLiteral("args")).toObject())
+                                              .toJson(QJsonDocument::Compact)));
+    }
+    data.insert(QStringLiteral("steps"), steps);
+    data.insert(QStringLiteral("loggedAfterLastStep"),
+                recording.value(QStringLiteral("loggedAfterLastStep")));
+    QString text = all.isEmpty()
+            ? QStringLiteral(", and showed you nothing: no steps were recorded.")
+            : QStringLiteral(", and showed you %1 step(s):\n%2")
+                      .arg(all.size())
+                      .arg(lines.join(QLatin1Char('\n')));
+    if (all.size() > kMaxShownSteps) {
+        data.insert(QStringLiteral("stepsLeftOut"), all.size() - kMaxShownSteps);
+        text += QStringLiteral("\n  (%1 later step(s) left out)").arg(all.size() - kMaxShownSteps);
+    }
+    return text;
+}
+
 /// @brief The state of @p server, created on first use.
 HandoverState *stateOf(Server *server)
 {
@@ -188,21 +266,28 @@ HandoverState *stateOf(Server *server)
     if (state)
         return state;
     state = new HandoverState(server);
-    QObject::connect(state, &HandoverState::handedOver, server,
-                     [server](const QString &to, const QString &reply) {
-                         EventSource *source = handoverSource(*server);
-                         if (!source)
-                             return;
-                         const bool toAgent = to == QLatin1StringView("agent");
-                         QString message = toAgent
-                                 ? QStringLiteral("The user handed control to the agent")
-                                 : QStringLiteral("The user took control back");
-                         if (!reply.isEmpty())
-                             message += QStringLiteral(": \"%1\"").arg(reply);
-                         source->emitEvent(LogLevel::Notice, message, { },
-                                           QJsonObject{ { QStringLiteral("to"), to },
-                                                        { QStringLiteral("reply"), reply } });
-                     });
+    QObject::connect(
+            state, &HandoverState::handedOver, server,
+            [server](const QString &to, const QString &reply, const QJsonObject &recording) {
+                EventSource *source = handoverSource(*server);
+                if (!source)
+                    return;
+                const bool toAgent = to == QLatin1StringView("agent");
+                QString message = toAgent ? QStringLiteral("The user handed control to the agent")
+                                          : QStringLiteral("The user took control back");
+                if (!reply.isEmpty())
+                    message += QStringLiteral(": \"%1\"").arg(reply);
+                QJsonObject data{ { QStringLiteral("to"), to },
+                                  { QStringLiteral("reply"), reply } };
+                if (recording.contains(QStringLiteral("steps")))
+                    message += showedSteps(recording, data);
+                if (recording.value(QStringLiteral("discarded")).toBool()) {
+                    message += QStringLiteral(
+                            ", and chose not to share what they did; it wasn't kept");
+                    data.insert(QStringLiteral("discarded"), true);
+                }
+                source->emitEvent(LogLevel::Notice, message, { }, data);
+            });
     return state;
 }
 
@@ -231,11 +316,24 @@ ToolResult handover(Server *server, const QJsonObject &args)
             return ToolResult::error(found.error().message);
         window = *found;
     }
+    const bool show = to == QLatin1StringView("show");
     if (const QString why = state->showIn(window); !why.isEmpty())
         return ToolResult::error(why);
+    if (show) {
+        if (const QString why = state->startRecording(); !why.isEmpty())
+            return ToolResult::error(why);
+    }
     const bool question = to == QLatin1StringView("question");
-    state->setByAgent(question ? QStringLiteral("user") : to,
+    state->setByAgent(question || show ? QStringLiteral("user") : to,
                       args.value(QStringLiteral("message")).toString(), question);
+    if (show) {
+        return ToolResult::text(
+                QStringLiteral("The user has control, and what they do is recorded; the panel "
+                               "in %1 says so. Wait: event_wait {\"sources\": [\"handover\"], "
+                               "\"timeoutMs\": 600000}; the event has the steps they showed "
+                               "you, as tool calls.")
+                        .arg(Gui::describeWindow(window)));
+    }
     if (to != QLatin1StringView("agent")) {
         return ToolResult::text(
                 QStringLiteral("The user has control; the panel in %1 shows your message. Tools "
@@ -263,13 +361,14 @@ void installHandoverTool(Server &server)
     def.name = QStringLiteral("app_handover");
     def.title = QStringLiteral("Take turns");
     def.description = QStringLiteral(
-            "Hand the user control with a message in a panel, or show what you are doing. "
-            "Wait on 'handover' events.");
+            "Hand the user control with a message in a panel ('show': record their turn), or "
+            "say what you are doing. Wait on 'handover' events.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("to"),
                       Schema::enumProperty({ QStringLiteral("user"), QStringLiteral("question"),
-                                             QStringLiteral("agent"), QStringLiteral("close") },
+                                             QStringLiteral("show"), QStringLiteral("agent"),
+                                             QStringLiteral("close") },
                                            QStringLiteral("Who has control.")) },
                     { QStringLiteral("message"),
                       Schema::property(JsonType::String, QStringLiteral("Shown.")) },

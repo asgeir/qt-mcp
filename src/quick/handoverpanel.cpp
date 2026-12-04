@@ -68,6 +68,13 @@ Rectangle {
                 width: 16; height: 16; radius: 8
                 color: panel.handover.turn === "agent" ? "#2e9d4f"
                      : panel.handover.turn === "question" ? "#e0a020" : "#d0423a"
+                // A white dot: the turn is recorded (design 0049).
+                Rectangle {
+                    visible: panel.handover.recording
+                    anchors.centerIn: parent
+                    width: 6; height: 6; radius: 3
+                    color: "white"
+                }
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: -4
@@ -79,7 +86,8 @@ Rectangle {
                 x: 24
                 anchors.verticalCenter: light.verticalCenter
                 font.bold: true
-                text: panel.handover.turn === "agent" ? "Agent working"
+                text: panel.handover.recording ? "Show me (recording)"
+                    : panel.handover.turn === "agent" ? "Agent working"
                     : panel.handover.turn === "question" ? "Question for you" : "Your turn"
             }
             Text {
@@ -97,6 +105,13 @@ Rectangle {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: panel.handover.message
+        }
+        Text {
+            objectName: "sondeHandoverRecording"
+            visible: !panel.handover.folded && panel.handover.recording
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: "Your clicks, keys and typing are recorded for the agent. Passwords aren't."
         }
         Rectangle {
             visible: !panel.handover.folded && panel.usersTurn
@@ -141,6 +156,29 @@ Rectangle {
                 id: buttonArea
                 anchors.fill: parent
                 onClicked: button.press()
+            }
+        }
+        Rectangle {
+            id: withoutButton
+            objectName: "sondeHandoverWithoutButton"
+            visible: !panel.handover.folded && panel.handover.recording
+            width: parent.width
+            height: 28
+            radius: 4
+            color: withoutArea.pressed ? "#d8d8d8" : "#e8e8e8"
+            border.color: "#9a9a9a"
+            Text {
+                anchors.centerIn: parent
+                text: "Hand back without it"
+            }
+            MouseArea {
+                id: withoutArea
+                anchors.fill: parent
+                onClicked: {
+                    const text = reply.text
+                    reply.text = ""
+                    panel.handover.handToWithoutRecording(text)
+                }
             }
         }
     }

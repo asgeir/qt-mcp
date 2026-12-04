@@ -67,6 +67,10 @@ protected:
         p.setPen(Qt::NoPen);
         p.setBrush(lightColor(m_state->turn()));
         p.drawEllipse(rect().adjusted(1, 1, -1, -1));
+        if (m_state->recording()) { // a white dot: recording (design 0049)
+            p.setBrush(Qt::white);
+            p.drawEllipse(QRectF(rect()).center(), kLight / 5.0, kLight / 5.0);
+        }
     }
     /// @brief Folds or unfolds the panel.
     void mousePressEvent(QMouseEvent *event) override
@@ -91,8 +95,10 @@ public:
           m_heading(new QLabel(this)),
           m_time(new QLabel(this)),
           m_message(new QLabel(this)),
+          m_recordingNote(new QLabel(this)),
           m_reply(new QLineEdit(this)),
-          m_button(new QPushButton(this))
+          m_button(new QPushButton(this)),
+          m_withoutButton(new QPushButton(this))
     {
         setObjectName(QStringLiteral("sondeHandoverPanel"));
         setProperty("sondeHandoverPanel", true);
@@ -105,9 +111,15 @@ public:
         m_message->setObjectName(QStringLiteral("sondeHandoverMessage"));
         m_message->setWordWrap(true);
         m_message->setTextFormat(Qt::PlainText);
+        m_recordingNote->setObjectName(QStringLiteral("sondeHandoverRecording"));
+        m_recordingNote->setWordWrap(true);
+        m_recordingNote->setText(QStringLiteral(
+                "Your clicks, keys and typing are recorded for the agent. Passwords aren't."));
         m_reply->setObjectName(QStringLiteral("sondeHandoverReply"));
         m_reply->setPlaceholderText(QStringLiteral("Reply (optional)"));
         m_button->setObjectName(QStringLiteral("sondeHandoverButton"));
+        m_withoutButton->setObjectName(QStringLiteral("sondeHandoverWithoutButton"));
+        m_withoutButton->setText(QStringLiteral("Hand back without it"));
 
         auto *grid = new QGridLayout(this);
         grid->setContentsMargins(8, 6, 8, 8);
@@ -115,8 +127,10 @@ public:
         grid->addWidget(m_heading, 0, 1);
         grid->addWidget(m_time, 0, 2, Qt::AlignRight);
         grid->addWidget(m_message, 1, 0, 1, 3);
-        grid->addWidget(m_reply, 2, 0, 1, 3);
-        grid->addWidget(m_button, 3, 0, 1, 3);
+        grid->addWidget(m_recordingNote, 2, 0, 1, 3);
+        grid->addWidget(m_reply, 3, 0, 1, 3);
+        grid->addWidget(m_button, 4, 0, 1, 3);
+        grid->addWidget(m_withoutButton, 5, 0, 1, 3);
         grid->setColumnStretch(1, 1);
 
         QObject::connect(m_button, &QPushButton::clicked, this, [this] {
@@ -125,6 +139,11 @@ public:
             m_state->handTo(m_state->userHasControl() ? QStringLiteral("agent")
                                                       : QStringLiteral("user"),
                             reply);
+        });
+        QObject::connect(m_withoutButton, &QPushButton::clicked, this, [this] {
+            const QString reply = m_reply->text();
+            m_reply->clear();
+            m_state->handToWithoutRecording(reply);
         });
         QObject::connect(m_reply, &QLineEdit::returnPressed, m_button, &QPushButton::click);
         QObject::connect(state, &HandoverState::changed, this, [this] { refresh(); });
@@ -185,7 +204,9 @@ private:
     {
         const QString turn = m_state->turn();
         const bool folded = m_state->folded();
-        m_heading->setText(heading(turn));
+        m_heading->setText(m_state->recording() ? QStringLiteral("Show me (recording)")
+                                                : heading(turn));
+        m_recordingNote->setVisible(!folded && m_state->recording());
         m_time->setText(m_state->time());
         m_message->setText(m_state->message());
         m_button->setText(m_state->userHasControl() ? QStringLiteral("Hand to agent")
@@ -195,6 +216,7 @@ private:
         m_message->setVisible(!folded && !m_state->message().isEmpty());
         m_reply->setVisible(!folded && m_state->userHasControl());
         m_button->setVisible(!folded);
+        m_withoutButton->setVisible(!folded && m_state->recording());
         m_light->update();
         if (folded) {
             setFixedSize(kLight + 16, kLight + 14);
@@ -226,8 +248,10 @@ private:
     QLabel *m_heading = nullptr; ///< "Your turn", ...
     QLabel *m_time = nullptr; ///< When the message was set.
     QLabel *m_message = nullptr; ///< The agent's message.
+    QLabel *m_recordingNote = nullptr; ///< That the turn is recorded (design 0049).
     QLineEdit *m_reply = nullptr; ///< The user's reply.
     QPushButton *m_button = nullptr; ///< "Hand to agent" or "Take back".
+    QPushButton *m_withoutButton = nullptr; ///< On a recorded turn: without the recording.
     std::optional<QPoint> m_dragFrom; ///< Where a drag started, in the panel.
 };
 

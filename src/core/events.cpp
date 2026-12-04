@@ -411,9 +411,8 @@ void ServerPrivate::registerEventTools()
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
     read.title = QStringLiteral("Read events");
-    read.description =
-            QStringLiteral("Read buffered application events (newest last), each with its "
-                           "sequence, time, level, source, category and message.");
+    read.description = QStringLiteral("Read buffered events (newest last), each with its "
+                                      "sequence, time, level, source, category and message.");
     read.inputSchema = Schema::object(readProps);
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     // Both read only the buffer, so they answer while the server's thread is blocked.

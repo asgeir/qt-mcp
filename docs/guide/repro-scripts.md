@@ -80,6 +80,11 @@ condition was not met, so a shell script can check with `state_wait` or
 
 ## Recording a script: `sonde record`
 
+(An agent working with you in the application can also ask you to show it,
+without a terminal: `app_handover` with `"to": "show"` records your turn and
+gives the agent the same steps. See
+[Taking turns with the user](tools.md#taking-turns-with-the-user).)
+
 Instead of writing the steps, do them, and let Sonde write them down:
 
 ```

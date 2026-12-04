@@ -253,7 +253,7 @@ interface EventReadArgs {
     /** Only these sources. */
     sources?: ("stalls" | "log" | "signals" | "handover")[];
 }
-/** Read buffered application events (newest last), each with its sequence, time, level, source, category and message. */
+/** Read buffered events (newest last), each with its sequence, time, level, source, category and message. */
 declare function event_read(args?: EventReadArgs): SondeResult;
 
 interface EventWaitArgs {
@@ -470,11 +470,11 @@ interface AppHandoverArgs {
     /** Shown. */
     message?: string;
     /** Who has control. */
-    to: "user" | "question" | "agent" | "close";
+    to: "user" | "question" | "show" | "agent" | "close";
     /** Window. */
     window?: string;
 }
-/** Hand the user control with a message in a panel, or show what you are doing. Wait on 'handover' events. */
+/** Hand the user control with a message in a panel ('show': record their turn), or say what you are doing. Wait on 'handover' events. */
 declare function app_handover(args: AppHandoverArgs): SondeResult;
 
 interface WindowResizeArgs {

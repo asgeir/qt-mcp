@@ -6,6 +6,7 @@
 
 #include <sonde/sonde_gui_export.h>
 
+#include <QtCore/QJsonObject>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
 #include <QtCore/QPointF>
@@ -34,6 +35,8 @@ class SONDE_GUI_EXPORT HandoverState : public QObject
     Q_PROPERTY(QString corner READ corner WRITE setCorner NOTIFY changed)
     /// @brief Whether the panel is folded to its light.
     Q_PROPERTY(bool folded READ folded WRITE setFolded NOTIFY changed)
+    /// @brief Whether the user's turn is being recorded for the agent (design 0049).
+    Q_PROPERTY(bool recording READ recording NOTIFY changed)
 
 public:
     /// @brief The state for @p server, whose tools it holds and releases.
@@ -54,16 +57,25 @@ public:
     /// @brief Folds or unfolds the panel.
     void setFolded(bool folded);
 
+    /// @brief See the property.
+    bool recording() const { return m_recording; }
+
     /// @brief Whether the user has control (turn "user" or "question").
     bool userHasControl() const { return m_turn != QLatin1StringView("agent"); }
 
     /// @brief The agent sets the turn and its message: "agent" (it works) or "user" (it
     ///        hands over; @p question makes it a question).
     void setByAgent(const QString &turn, const QString &message, bool question);
+    /// @brief Starts recording the user's turn (design 0049).
+    /// @return An empty string, or why it can't.
+    QString startRecording();
 
     /// @brief The panel's button: the user hands control to @p to ("agent" or "user"),
     ///        with @p reply, the text in the panel's box.
     Q_INVOKABLE void handTo(const QString &to, const QString &reply);
+    /// @brief The panel's second button on a recorded turn: the user hands control to the
+    ///        agent without what they did, which is thrown away (design 0049).
+    Q_INVOKABLE void handToWithoutRecording(const QString &reply);
 
     /// @brief The window the panel is in, or nullptr.
     QWindow *window() const;
@@ -81,8 +93,10 @@ public:
 Q_SIGNALS:
     /// @brief A property changed.
     void changed();
-    /// @brief The user pressed the panel's button: control goes to @p to, with @p reply.
-    void handedOver(const QString &to, const QString &reply);
+    /// @brief The user pressed the panel's button: control goes to @p to, with @p reply, and
+    ///        @p recording, what they showed (empty unless the turn was recorded and they
+    ///        handed it to the agent).
+    void handedOver(const QString &to, const QString &reply, const QJsonObject &recording);
 
 private:
     /// @brief Holds the acting tools while the user has control, or releases them.
@@ -94,6 +108,10 @@ private:
     QString m_time; ///< See the property.
     QString m_corner = QStringLiteral("bottomRight"); ///< See the property.
     bool m_folded = false; ///< See the property.
+    bool m_recording = false; ///< See the property.
+    bool m_discarded = false; ///< While handing over without the recording.
+    /// @brief Stops recording: @return the recording, or an empty object.
+    QJsonObject stopRecording();
     QPointer<QWindow> m_window; ///< The panel's window.
     QPointer<QObject> m_panel; ///< The panel.
 };

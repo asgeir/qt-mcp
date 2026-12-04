@@ -7,9 +7,12 @@
 #include "guifixture.h"
 
 #include <QtCore/QJsonArray>
+#include <QtCore/QPointer>
 #include <QtGui/QAction>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QMenuBar>
+#include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
 
 // qt_handleMouseEvent and qt_handleKeyEvent are declared by QtTest.
@@ -71,7 +74,11 @@ private:
     {
         qt_handleKeyEvent(w->window()->windowHandle(), type, k, mods, text, false, 1);
     }
-    int m_time = 1000; ///< Event timestamps: 100 ms apart, 1 s between clicks.
+    /// @brief Event timestamps: 100 ms apart, 1 s between clicks. A real mouse's count from
+    ///        when the machine started, far above the input tools' own clock, which counts
+    ///        from the first tool call; starting low, a click here could land within the
+    ///        double-click interval after a tool's and count as its second click.
+    int m_time = 1'000'000'000;
 };
 
 /// @brief A recording's steps, as "call args" lines, for comparing.
@@ -344,4 +351,98 @@ TEST_F(RecordingTest, TheStepsSoFarCanBeFetched)
     EXPECT_EQ(lines(soFar), QStringList{ R"(input_click {"object":"#button"})" });
     person.click(edit);
     EXPECT_EQ(lines(stop()).size(), 2); // still recording after a fetch
+}
+
+// --- Show me: recording the user's turn (design 0049) --------------------------------------
+
+TEST_F(RecordingTest, ShowMeRecordsTheUsersTurn)
+{
+    QString t = text(QStringLiteral("app_handover"),
+                     { { QStringLiteral("to"), QStringLiteral("show") },
+                       { QStringLiteral("message"), QStringLiteral("Show me the coupon") },
+                       { QStringLiteral("window"), QStringLiteral("form") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("what they do is recorded"))) << t.toStdString();
+    const QPointer<QWidget> panel =
+            form->findChild<QWidget *>(QStringLiteral("sondeHandoverPanel"));
+    ASSERT_TRUE(panel);
+    auto *note = panel->findChild<QLabel *>(QStringLiteral("sondeHandoverRecording"));
+    ASSERT_TRUE(note);
+    EXPECT_TRUE(note->isVisible());
+
+    // The user shows it, then hands control back with the panel's button: that click, and
+    // their reply, aren't steps.
+    person.click(edit);
+    person.type(edit, QStringLiteral("SAVE10"));
+    person.click(button);
+    auto *handBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
+    ASSERT_TRUE(handBack);
+    person.click(handBack);
+    EXPECT_FALSE(note->isVisible());
+
+    t = text(QStringLiteral("event_read"),
+             { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
+    EXPECT_TRUE(t.contains(QStringLiteral("and showed you 3 step(s)"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral(R"(input_click({\"object\":\"#edit\"}))")))
+            << t.toStdString();
+    EXPECT_TRUE(
+            t.contains(QStringLiteral(R"(input_text({\"object\":\"#edit\",\"text\":\"SAVE10\"}))")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral(R"(input_click({\"object\":\"#button\"}))")))
+            << t.toStdString();
+    EXPECT_EQ(buttonClicks, 1);
+    // The recorder is free again.
+    start();
+    stop();
+}
+
+TEST_F(RecordingTest, OneRecordingAtATime)
+{
+    // sonde record first: the agent can't record the user's turn.
+    start();
+    QJsonObject r = call(QStringLiteral("app_handover"),
+                         { { QStringLiteral("to"), QStringLiteral("show") },
+                           { QStringLiteral("window"), QStringLiteral("form") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("sonde record is recording")))
+            << resultText(r).toStdString();
+    stop();
+
+    // The user's turn first: sonde record says why it can't start.
+    const QString t = text(QStringLiteral("app_handover"),
+                           { { QStringLiteral("to"), QStringLiteral("show") },
+                             { QStringLiteral("window"), QStringLiteral("form") } });
+    ASSERT_TRUE(t.contains(QStringLiteral("recorded"))) << t.toStdString();
+    r = client->request(QStringLiteral("sonde/recordStart"));
+    EXPECT_TRUE(QString::fromUtf8(QJsonDocument(r).toJson())
+                        .contains(QStringLiteral("The user's turn is being recorded")))
+            << QJsonDocument(r).toJson().toStdString();
+
+    // Closing the panel throws the recording away and frees the recorder. Only the agent
+    // closes it, on its turn, so the user hands control back first.
+    auto *handBack = form->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
+    ASSERT_TRUE(handBack);
+    person.click(handBack);
+    text(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("close") } });
+    start();
+    stop();
+}
+
+TEST_F(RecordingTest, HandingBackWithoutTheRecordingKeepsNothing)
+{
+    text(QStringLiteral("app_handover"),
+         { { QStringLiteral("to"), QStringLiteral("show") },
+           { QStringLiteral("window"), QStringLiteral("form") } });
+    person.click(button);
+    auto *without = form->findChild<QPushButton *>(QStringLiteral("sondeHandoverWithoutButton"));
+    ASSERT_TRUE(without);
+    ASSERT_TRUE(without->isVisible());
+    person.click(without);
+    const QString t =
+            text(QStringLiteral("event_read"),
+                 { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
+    EXPECT_TRUE(t.contains(QStringLiteral("chose not to share what they did"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("input_click"))) << t.toStdString();
+    EXPECT_FALSE(without->isVisible());
+    start(); // the recorder is free again
+    stop();
 }

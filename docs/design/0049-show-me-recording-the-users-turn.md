@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Record the user's turn when the agent asks to be shown" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel), [0035](0035-repro-scripts.md) (repro scripts and `sonde record`) |
@@ -113,6 +114,31 @@ repro script with a check, and run it with `sonde run`.
 - Taking the turn back throws the recording away.
 - `"show"` while `sonde record` records is refused, and the other way round.
 - The tool list stays within its budget.
+
+## Implementation notes
+
+- **Taking the turn back, decision 4:** during the user's turn the user
+  already has control, so there is nothing to take back with the panel's
+  one button. A second button, "Hand back without it", shown only while
+  recording, ends the turn and throws the recording away; the event says
+  the user chose not to share it. Closing the panel, or its window, throws
+  it away too.
+- **The lines in the message** are each step's tool and its arguments as
+  compact JSON, `input_click({"object":"#edit"})`, with a comment line for
+  a pause of a second or more. The steps themselves, with `waitFor`,
+  `pauseMs` and notes, are in the event's data, with the log lines after
+  the last step.
+- **The recorder** is the same object `sonde/recordStart` uses; it knows
+  who started it, so each side says why it is busy.
+- **The tool list** stays within 23,100 bytes: `"show"` and a few words in
+  the description cost about 30 bytes, and `event_read` and `ui_open` say
+  the same in fewer words.
+- **A test that raced:** `TheToolsInputIsLeftOut` failed about one run in
+  twenty. Its person stamped events from 1,000 ms, and the input tools'
+  own clock, counting from the first tool call in the test program, could
+  be just below that, so Qt took the person's click as a double-click after
+  the tool's. The person now stamps from far above it, as a real mouse
+  does.
 
 ## Decisions as proposed
 

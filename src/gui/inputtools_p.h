@@ -30,6 +30,16 @@ namespace Sonde {
 ///        recorder.cpp. installInputTools() calls it.
 void installRecording(Server &server);
 
+/// @brief The recorder, for the hand-over panel's "show me" turns (design 0049).
+namespace Recording {
+/// @brief Starts recording the user's turn, if it isn't already.
+/// @return An empty string, or why it can't (`sonde record` is recording, say).
+QString startForHandover(const Server &server);
+/// @brief Stops recording the user's turn.
+/// @return The recording, as `sonde/recordStop` gives it; empty if it wasn't recording one.
+QJsonObject stopForHandover(const Server &server);
+} // namespace Recording
+
 } // namespace Sonde
 
 namespace Sonde::Input {

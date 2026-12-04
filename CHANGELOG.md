@@ -7,6 +7,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **"Show me": recording the user's turn** (design
+  [0049](docs/design/0049-show-me-recording-the-users-turn.md)): `app_handover` with
+  `"to": "show"` hands control to the user and records what they do, with the recorder
+  `sonde record` uses. The panel says so for the whole turn. When the user hands control
+  back, the `handover` event has the steps as tool calls, at most 200; "Hand back without
+  it" throws them away. One recording at a time: `"show"` and `sonde record` refuse while
+  the other records.
+
 - **Taking turns with the user: `app_handover`** (design
   [0048](docs/design/0048-handing-control-between-user-and-agent.md)): a panel in the
   application's window, drawn by the Widgets and Quick integrations, shows who has control

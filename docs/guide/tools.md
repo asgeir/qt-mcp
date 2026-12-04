@@ -637,8 +637,9 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   amber: a question for the user), the agent's latest message, a box for
   the user's reply, and one button: "Hand to agent" or "Take back".
 - `to` is `"user"` to hand over, `"question"` to hand over with a question,
-  `"agent"` to say what the agent is doing (the user can take control back
-  with the button), and `"close"` to remove the panel. `message` is what the
+  `"show"` to hand over and record what the user does (below), `"agent"` to
+  say what the agent is doing (the user can take control back with the
+  button), and `"close"` to remove the panel. `message` is what the
   panel shows, and `window` which window it is in.
 - When the user presses "Hand to agent", the `handover` source has an event
   with their reply: `The user handed control to the agent: "done, it
@@ -648,6 +649,26 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   tools, `object_set`, `object_invoke`, `qml_eval` and `window_resize`. The
   tools that read work as usual. Only the user hands control back; the agent
   closes the panel only on its own turn.
+- **"Show me"** (design
+  [0049](../design/0049-show-me-recording-the-users-turn.md)): with
+  `"to": "show"`, the user's turn is recorded, with the recorder `sonde
+  record` uses. The panel says so for the whole turn ("Show me
+  (recording)"), and that passwords aren't recorded. When the user presses
+  "Hand to agent", the `handover` event has what they did, one tool call
+  per line in its message, and as the recorder's steps in its data (at
+  most 200):
+
+  ```
+  The user handed control to the agent, and showed you 3 step(s):
+    input_click({"object":"#couponEdit"})
+    input_text({"object":"#couponEdit","text":"SAVE10"})
+    input_click({"object":"#applyCoupon"})
+  ```
+
+  Call the same tools to reproduce it, or put them in a
+  [repro script](repro-scripts.md) with a check. "Hand back without it"
+  ends the turn and throws the recording away. While `sonde record`
+  records, `"show"` is refused, and the other way round.
 - The panel is Sonde's, not the application's: `object_tree`, `object_at`,
   snapshots, the layout tools and the recorder leave it out. It is in
   screenshots, because the user sees it. The user can drag it to another

@@ -918,7 +918,7 @@ void addOpenTool(Server &server, QmlWindows *windows)
             { QStringLiteral("qml"),
               Schema::property(JsonType::String, QStringLiteral("QML document.")) },
             { QStringLiteral("template"),
-              Schema::property(JsonType::String, QStringLiteral("Name of a saved template.")) },
+              Schema::property(JsonType::String, QStringLiteral("A saved template.")) },
             { QStringLiteral("objects"),
               Schema::property(JsonType::Object,
                                QStringLiteral("Application objects to pass in.")) },
@@ -931,9 +931,8 @@ void addOpenTool(Server &server, QmlWindows *windows)
             { QStringLiteral("height"),
               Schema::property(JsonType::Integer, QStringLiteral("Height.")) },
             { QStringLiteral("replace"),
-              Schema::property(
-                      JsonType::String,
-                      QStringLiteral("Id or title of a window opened earlier to replace.")) },
+              Schema::property(JsonType::String,
+                               QStringLiteral("Id or title of a window to replace.")) },
             { QStringLiteral("acceptFocus"),
               Schema::property(JsonType::Boolean,
                                QStringLiteral("Let it take keyboard focus, for interactive "

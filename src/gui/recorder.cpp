@@ -112,15 +112,30 @@ class Recorder : public QObject
 {
 public:
     /// @brief A recorder for @p server, not recording yet.
-    explicit Recorder(Server &server) : QObject(&server), m_server(&server) { }
-
-    /// @brief `sonde/recordStart`.
-    Expected<QJsonObject> start()
+    explicit Recorder(Server &server) : QObject(&server), m_server(&server)
     {
-        if (m_on)
-            return failure(QStringLiteral("Already recording"));
+        setObjectName(QStringLiteral("sondeRecorder"));
+    }
+
+    /// @brief Whether it records.
+    bool on() const { return m_on; }
+    /// @brief Whether it records the user's turn for the hand-over panel (design 0049).
+    bool forHandover() const { return m_forHandover; }
+
+    /// @brief `sonde/recordStart`, or, with @p forHandover, the user's turn of the hand-over
+    ///        panel.
+    Expected<QJsonObject> start(bool forHandover = false)
+    {
+        if (m_on) {
+            return failure(
+                    m_forHandover
+                            ? QStringLiteral("The user's turn is being recorded for the agent "
+                                             "(app_handover \"show\"); try again when it ends")
+                            : QStringLiteral("Already recording"));
+        }
         reset();
         m_on = true;
+        m_forHandover = forHandover;
         m_clock.start();
         m_lastStepAt = 0;
         snapshot();
@@ -140,6 +155,7 @@ public:
             disconnect(c);
         m_actionConnections.clear();
         m_on = false;
+        m_forHandover = false;
         return recording();
     }
 
@@ -662,10 +678,46 @@ private:
     std::optional<Resize> m_pendingResize; ///< A resize not yet a step.
     qint64 m_menuUntil = 0; ///< Until then, an action triggered was chosen in a menu.
     bool m_doubleClick = false; ///< The press being released was a double-click's second.
+    bool m_forHandover = false; ///< Recording the user's turn for the hand-over panel.
     QList<QMetaObject::Connection> m_actionConnections; ///< To every action's triggered().
 };
 
 } // namespace
+
+namespace {
+
+/// @brief @p server's recorder, or nullptr if recording isn't installed.
+Recorder *recorderOf(const Server &server)
+{
+    return dynamic_cast<Recorder *>(server.findChild<QObject *>(QStringLiteral("sondeRecorder"),
+                                                                Qt::FindDirectChildrenOnly));
+}
+
+} // namespace
+
+QString Recording::startForHandover(const Server &server)
+{
+    Recorder *recorder = recorderOf(server);
+    if (!recorder)
+        return QStringLiteral("Recording isn't installed in this application");
+    if (recorder->on() && !recorder->forHandover()) {
+        return QStringLiteral(
+                "sonde record is recording; show the user's turn when it has finished");
+    }
+    if (recorder->on())
+        return { }; // already recording this turn
+    const auto started = recorder->start(true);
+    return started ? QString() : started.error().message;
+}
+
+QJsonObject Recording::stopForHandover(const Server &server)
+{
+    Recorder *recorder = recorderOf(server);
+    if (!recorder || !recorder->on() || !recorder->forHandover())
+        return { };
+    const auto stopped = recorder->stop();
+    return stopped ? *stopped : QJsonObject();
+}
 
 void installRecording(Server &server)
 {
