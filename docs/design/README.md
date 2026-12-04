@@ -62,6 +62,7 @@ supersedes it.
 | [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) | Inactive windows, stall size, and the CLI over a socket | Implemented | 2026-12-04 |
 | [0048](0048-handing-control-between-user-and-agent.md) | Handing control between user and agent | Implemented | 2026-12-04 |
 | [0049](0049-show-me-recording-the-users-turn.md) | Show me: recording the user's turn | Implemented | 2026-12-04 |
+| [0050](0050-the-nearest-ancestor-in-a-spec.md) | The nearest ancestor in a spec | Accepted | 2026-12-04 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
