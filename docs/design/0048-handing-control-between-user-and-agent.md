@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Take turns with the user through a panel in the window" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (inactive windows), [0034](0034-instruments.md) (instruments) |
@@ -130,6 +131,30 @@ agent can move it with `app_handover`'s `corner`.
 - Input tools refuse while the user has control, and work after the hand
   back; reading tools always work.
 - The panel isn't in `object_tree`, `object_at` or a snapshot.
+
+## Implementation notes
+
+- **The tool is smaller than designed,** to fit the budget: it cost about
+  500 bytes, not 250, with the `handover` source's name in the event tools.
+  `question` is a value of `to` (`"question"`), not an argument of its own,
+  and there is no `corner` argument: the user drags the panel, and it stays
+  in the corner they leave it in. `input_drag`, `state_wait` and
+  `event_wait` say the same in fewer words, so the list is 23,096 bytes,
+  within the 23,100 decided.
+- **Held tools:** besides the input tools, `object_set` and
+  `object_invoke`, also `qml_eval` (it can assign) and `window_resize`. The
+  server refuses them in one place, where a call starts, so a tool needs
+  nothing of its own (`ServerPrivate::holdTools()`).
+- **The hook:** `GuiIntegration::createHandoverPanel(window, state)` gets
+  the state as a QObject with properties, so an integration of the
+  application's own can draw a panel without Sonde's private headers.
+- **Qt Quick:** the panel is plain Qt Quick (no Controls, which the
+  application may not have), made with the window's QML engine, or one of
+  its own for a window made in C++.
+- **Left out:** the object tree drops the panel wherever it walks children;
+  Widgets hit-testing makes the panel transparent for the one `childAt()`;
+  Quick hit-testing skips it; the recorder ignores the user's clicks on it
+  and keys while it has focus.
 
 ## Decisions as proposed
 

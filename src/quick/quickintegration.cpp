@@ -9,6 +9,7 @@
 
 #include "jsvalues_p.h"
 #include "qmldebugclient_p.h"
+#include "handoverpanel_p.h"
 #include "quickintegration_p.h"
 #include "qmltemplates_p.h"
 #include "showntext_p.h"
@@ -47,8 +48,11 @@ QList<QQuickItem *> paintOrder(const QQuickItem *parent)
 /// Topmost visible item containing `scenePos`, depth first in paint order.
 QQuickItem *deepestItemAt(QQuickItem *item, const QPointF &scenePos)
 {
-    if (!item->isVisible() || item->opacity() <= 0)
+    // Sonde's hand-over panel isn't the application's (design 0048).
+    if (!item->isVisible() || item->opacity() <= 0
+        || item->property("sondeHandoverPanel").toBool()) {
         return nullptr;
+    }
     const auto kids = paintOrder(item);
     for (auto it = kids.crbegin(); it != kids.crend(); ++it) {
         if (QQuickItem *hit = deepestItemAt(*it, scenePos))
@@ -401,6 +405,14 @@ public:
             return list;
         }
         return notHandled();
+    }
+
+    Expected<QObject *> createHandoverPanel(QWindow *window, QObject *state) override
+    {
+        auto *qw = qobject_cast<QQuickWindow *>(window);
+        if (!qw)
+            return notHandled();
+        return createHandoverPanelItem(qw, state);
     }
 
     Expected<QObject *> objectAt(QWindow *window, const QPointF &pos) override

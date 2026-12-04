@@ -114,12 +114,18 @@ QObjectList roots()
 QObjectList children(QObject *object)
 {
     SONDE_CHECK_GUI_THREAD();
+    QObjectList list = object->children();
     for (const auto &[key, provider] : std::as_const(registry().children)) {
         Q_UNUSED(key);
-        if (auto list = provider(object))
-            return *list;
+        if (auto provided = provider(object)) {
+            list = *provided;
+            break;
+        }
     }
-    return object->children();
+    // Sonde's hand-over panel is drawn in the application's windows, but it isn't the
+    // application's (design 0048).
+    list.removeIf([](const QObject *o) { return o->property("sondeHandoverPanel").toBool(); });
+    return list;
 }
 
 QString idFor(const QObject *object)

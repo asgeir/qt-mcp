@@ -2,6 +2,7 @@
 /// @brief The app_info, window_list, window_resize, screenshot, object_at and layout_explain
 ///        tools, and installStandardTools().
 
+#include "handover_p.h"
 #include "instance_p.h"
 #include "overflowtools_p.h"
 
@@ -690,6 +691,7 @@ void installWindowTools(Server &server)
     installObjectAt(server);
     installObjectLayout(server);
     installLayoutOverflow(server);
+    installHandoverTool(server);
 }
 
 void installStandardTools(Server &server)

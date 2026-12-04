@@ -103,6 +103,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/cli/manpage.h`, `manpage.cpp` | The man pages, in roff, written by the hidden `sonde __man` at build time |
 | `tools/cli/script.h`, `script.cpp` | `sonde run` (design 0035): runs a JavaScript repro script in QuickJS. A prelude in JavaScript makes the globals over a few native functions; a Proxy on the global object's prototype turns any name with an underscore into a tool call; a failed check or start ends the script with an uncatchable error |
 | `tools/cli/record.h`, `record.cpp` | `sonde record` (design 0035, phase 2): restarts the application, starts and stops the recording, and writes its steps as JavaScript |
+| `src/gui/handover.cpp`, `handover_p.h` | `app_handover`, the `handover` event source, and the hand-over panel's state, which holds the tools that act while the user has control (design 0048) |
+| `src/widgets/handoverpanel.cpp`, `src/quick/handoverpanel.cpp` | The hand-over panel, drawn as a widget over a Qt Widgets window and as a plain Qt Quick item in a Qt Quick window |
 | `src/gui/recorder.cpp` | The recorder behind `sonde/recordStart` and `sonde/recordStop`: an application event filter that turns the person's input into steps, leaving out the input tools' own (`Input::Injecting`) |
 | `src/core/objectspec_p.h` | `ObjectTree::uniqueSpecFor()`: the shortest spec that finds an object and no other, for the recorder |
 | `tools/cli/types.h`, `types.cpp` | `sonde types`: TypeScript declarations of the tools (from their input schemas) and the helpers, for editors |

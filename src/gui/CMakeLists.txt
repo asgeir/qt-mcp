@@ -12,6 +12,8 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     showntext_p.h
     showntext.cpp
     recorder.cpp
+    handover_p.h
+    handover.cpp
     keyboardtools.cpp
     actiontools.cpp
     modeltools.cpp

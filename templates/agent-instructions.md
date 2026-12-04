@@ -79,6 +79,9 @@ so. If a screenshot and a property disagree, trust the property and take the
 screenshot again. If tool calls time out, the application may be paused at a
 breakpoint.
 
+When you need me to act in the application, or to look at it, give me control
+with `app_handover`, and wait for it back with `event_wait` on `handover`.
+
 If I ask you for feedback on Sonde, answer the questions in
 <https://raw.githubusercontent.com/asgeir/sonde/master/docs/guide/feedback.md>.
 Don't bring it up yourself.

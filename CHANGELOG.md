@@ -7,6 +7,17 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **Taking turns with the user: `app_handover`** (design
+  [0048](docs/design/0048-handing-control-between-user-and-agent.md)): a panel in the
+  application's window, drawn by the Widgets and Quick integrations, shows who has control
+  (a light), the agent's latest message, a box for the user's reply and one button. The
+  agent hands control over with `app_handover` and waits with `event_wait` on the new
+  `handover` source; while the user has control, the tools that act are refused. The
+  panel is left out of the object tree, `object_at`, snapshots, the layout tools and the
+  recorder. A new hook, `GuiIntegration::createHandoverPanel()`, draws it; an integration
+  of your own may implement it. The tool list's budget is 23,100 bytes (from 22,800):
+  `input_drag`, `state_wait` and `event_wait` say the same in fewer words.
+
 - **Feedback when asked** (design [0046](docs/design/0046-feedback-when-asked.md)): a
   guide, [feedback.md](docs/guide/feedback.md), of questions an agent answers when its
   user asks it for feedback on Sonde, about the session it just had. It leaves out the

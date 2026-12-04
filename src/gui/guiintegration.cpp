@@ -294,6 +294,26 @@ Expected<bool> isExpanded(QObject *view, const QModelIndex &index)
                            .arg(ObjectTree::describeBrief(view)));
 }
 
+Expected<QObject *> createHandoverPanel(QWindow *window, QObject *state)
+{
+    SONDE_CHECK_GUI_THREAD();
+    auto panel = ask(
+            [window, state](GuiIntegration &i) { return i.createHandoverPanel(window, state); });
+    if (answered(panel))
+        return panel;
+    return failure(QStringLiteral("No integration can show the hand-over panel in %1")
+                           .arg(describeWindow(window)));
+}
+
+bool isHandoverPanel(const QObject *object)
+{
+    for (const QObject *o = object; o; o = o->parent()) {
+        if (o->property("sondeHandoverPanel").toBool())
+            return true;
+    }
+    return false;
+}
+
 Expected<ScreenRect> headerGeometry(QObject *view, Qt::Orientation orientation, int section,
                                     ScrollToCell scroll)
 {

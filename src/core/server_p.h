@@ -566,6 +566,13 @@ public:
     static QJsonObject resourceResponse(const QJsonValue &id, const ResourceDefinition &definition,
                                         const ResourceContents &contents);
 
+    // --- tools held while the user has control (design 0048) ------------------------
+    /// @brief Refuses calls to @p names with @p why until called again with other names
+    ///        (none, to release them). Server's thread.
+    void holdTools(const QSet<QString> &names, const QString &why);
+    QSet<QString> heldTools; ///< Tools refused for now (server's thread).
+    QString heldWhy; ///< What a held tool answers (server's thread).
+
     // --- events (events.cpp)
 
     QList<QPointer<EventSource>> sources; ///< Added event sources (server's thread).

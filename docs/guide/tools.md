@@ -39,7 +39,7 @@ tokens in all:
 | `signal` | 4 | `installSignalTools()` | 450 |
 | `model` | 2 | `installModelTools()` | 350 |
 | `window` | 3 | `installWindowTools()` | 350 |
-| `app` | 3 | `installWindowTools()`, `installStateTools()` | 300 |
+| `app` | 4 | `installWindowTools()`, `installStateTools()` | 420 |
 | `layout` | 2 | `installWindowTools()` | 250 |
 | `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 250 |
 | `action` | 1 | `installActionTools()` | 150 |
@@ -140,6 +140,7 @@ property, and take the screenshot again.
 | Is it the same for every row, label or window? | A repro script (`sonde run`) that loops, not one command each |
 | What is the state in QML? | `qml_eval` |
 | Is this property still bound, or did an assignment break its binding? | `qml_binding`; `event_read` with `contains: "qt.qml.binding.removal"` for where it broke |
+| I need the user to do something in the application, or to look | `app_handover {"to": "user", "message": ...}`, then `event_wait` on `handover` |
 | Where was the main thread stuck? | The stack samples in the `stalls` event; `app_stall_arm` before an action you expect to freeze |
 | How can I watch something live? | An [instrument](qml-windows.md#instruments-windows-that-come-with-sonde) (`strip-chart`, `timeline`, `inspector`, `model-table`), or `ui_open` with a window of your own |
 | Is there a debugging window for this already? | `ui_template_list`, then `ui_open {"template": ...}` |
@@ -164,6 +165,7 @@ Every tool, in one line each:
 | `model_locate` | Where a cell or header section is on screen, scrolling it into view, for the mouse tools |
 | `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on; how busy the global thread pool is |
 | `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, for the next few seconds |
+| `app_handover` | Take turns with the user: a panel in the window shows who has control and your message, and the user hands control back with its button ([Taking turns with the user](#taking-turns-with-the-user)) |
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
@@ -614,6 +616,41 @@ How it works, and what it needs:
 - Sonde turns the `qt.qml.binding.removal` logging category on for itself
   only (`LogEventSource::captureCategory()`): its messages become events,
   but don't appear in your console unless your logging rules turn it on.
+
+## Taking turns with the user
+
+Some bugs need a person: a drag only they know how to make, a look at
+whether something "looks right", a sequence the agent can't guess. And
+focus behaves as in real use only while the application's window is active,
+so the application is in front, and the agent's own window, with everything
+it says, is behind it. `app_handover` shows a small panel in the
+application's window for taking turns (design
+[0048](../design/0048-handing-control-between-user-and-agent.md)):
+
+```
+app_handover {"to": "user", "message": "Fixed the caret. Type in the editor and tell me if it blinks."}
+event_wait {"sources": ["handover"], "timeoutMs": 600000}
+```
+
+- The panel has a light (green: the agent is working; red: the user's turn;
+  amber: a question for the user), the agent's latest message, a box for
+  the user's reply, and one button: "Hand to agent" or "Take back".
+- `to` is `"user"` to hand over, `"question"` to hand over with a question,
+  `"agent"` to say what the agent is doing (the user can take control back
+  with the button), and `"close"` to remove the panel. `message` is what the
+  panel shows, and `window` which window it is in.
+- When the user presses "Hand to agent", the `handover` source has an event
+  with their reply: `The user handed control to the agent: "done, it
+  blinks"`. Pressing the button is a click in the application's window, so
+  the window is active again, as it is in real use.
+- **While the user has control, the tools that act are refused:** the input
+  tools, `object_set`, `object_invoke`, `qml_eval` and `window_resize`. The
+  tools that read work as usual. Only the user hands control back; the agent
+  closes the panel only on its own turn.
+- The panel is Sonde's, not the application's: `object_tree`, `object_at`,
+  snapshots, the layout tools and the recorder leave it out. It is in
+  screenshots, because the user sees it. The user can drag it to another
+  corner, and fold it to its light by clicking the light.
 
 ## Native dialogs
 

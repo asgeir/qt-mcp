@@ -9,6 +9,7 @@
 /// needs around it (a pause, an object to wait for, a note). `sonde record` writes the steps
 /// as JavaScript; the library only describes them.
 
+#include "handover_p.h"
 #include "inputtools_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
@@ -180,7 +181,7 @@ public:
         }
         auto *window = qobject_cast<QWindow *>(watched);
         if (!m_on || !window || !event->spontaneous() || Input::Injecting::active()
-            || window->property("sondeCreatedWindow").toBool()) {
+            || window->property("sondeCreatedWindow").toBool() || onHandoverPanel(window, event)) {
             return false;
         }
         switch (event->type()) {
@@ -265,6 +266,18 @@ private:
     };
 
     // --- events ----------------------------------------------------------------------
+
+    /// @brief Whether @p event is the user using Sonde's hand-over panel, which isn't part
+    ///        of the application (design 0048): a pointer event over it, or a key while it
+    ///        has focus.
+    static bool onHandoverPanel(QWindow *window, QEvent *event)
+    {
+        if (const auto *pointer = dynamic_cast<const QSinglePointEvent *>(event))
+            return HandoverState::covers(window, pointer->position());
+        if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+            return Gui::isHandoverPanel(QGuiApplication::focusObject());
+        return false;
+    }
 
     /// @brief A press: remembered until its release (a menu's is left to its action).
     void pressed(QWindow *window, QMouseEvent *e)

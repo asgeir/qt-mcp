@@ -1,0 +1,137 @@
+// The hand-over panel, app_handover and the handover events (design 0048).
+
+#include "guifixture.h"
+
+#include <QtCore/QPointer>
+#include <QtQuick/QQuickItem>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QPushButton>
+
+using namespace Sonde;
+using namespace SondeTest;
+
+namespace {
+
+/// @brief Whether @p result is a tool error.
+bool isError(const QJsonObject &result)
+{
+    return result.value(QStringLiteral("isError")).toBool();
+}
+
+} // namespace
+
+TEST_F(GuiTest, HandoverPanelInAWidgetsWindow)
+{
+    QString t = text(QStringLiteral("app_handover"),
+                     { { QStringLiteral("to"), QStringLiteral("user") },
+                       { QStringLiteral("message"), QStringLiteral("Try typing in the field") },
+                       { QStringLiteral("window"), QStringLiteral("form") } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("The user has control"))) << t.toStdString();
+
+    const QPointer<QWidget> panel =
+            form->findChild<QWidget *>(QStringLiteral("sondeHandoverPanel"));
+    ASSERT_TRUE(panel);
+    EXPECT_TRUE(panel->isVisible());
+    EXPECT_EQ(panel->findChild<QLabel *>(QStringLiteral("sondeHandoverMessage"))->text(),
+              QStringLiteral("Try typing in the field"));
+    auto *button = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
+    ASSERT_TRUE(button);
+    EXPECT_EQ(button->text(), QStringLiteral("Hand to agent"));
+
+    // Sonde's, not the application's: not in the tree, and not what object_at finds.
+    t = text(QStringLiteral("object_tree"), { { QStringLiteral("root"), QStringLiteral("form") } });
+    EXPECT_FALSE(t.contains(QStringLiteral("sondeHandover"))) << t.toStdString();
+    const QPoint centre = panel->geometry().center();
+    t = text(QStringLiteral("object_at"),
+             { { QStringLiteral("window"), QStringLiteral("form") },
+               { QStringLiteral("x"), centre.x() },
+               { QStringLiteral("y"), centre.y() } });
+    EXPECT_FALSE(t.contains(QStringLiteral("sondeHandover"))) << t.toStdString();
+
+    // The user has control: tools that act are refused, tools that read are not.
+    QJsonObject r = call(QStringLiteral("input_click"),
+                         { { QStringLiteral("object"), QStringLiteral("button") } });
+    EXPECT_TRUE(isError(r));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("The user has control")))
+            << resultText(r).toStdString();
+    EXPECT_EQ(buttonClicks, 0);
+    EXPECT_TRUE(isError(call(QStringLiteral("object_set"),
+                             { { QStringLiteral("object"), QStringLiteral("button") },
+                               { QStringLiteral("property"), QStringLiteral("text") },
+                               { QStringLiteral("value"), QStringLiteral("x") } })));
+    EXPECT_FALSE(isError(call(QStringLiteral("app_info"))));
+    // Only the user hands control back.
+    r = call(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("agent") } });
+    EXPECT_TRUE(isError(r));
+
+    // The user replies and hands control to the agent.
+    panel->findChild<QLineEdit *>(QStringLiteral("sondeHandoverReply"))
+            ->setText(QStringLiteral("done"));
+    QTest::mouseClick(button, Qt::LeftButton);
+    t = text(QStringLiteral("event_read"),
+             { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
+    EXPECT_TRUE(t.contains(QStringLiteral("The user handed control to the agent: \\\"done\\\"")))
+            << t.toStdString();
+    EXPECT_EQ(button->text(), QStringLiteral("Take back"));
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("object"), QStringLiteral("button") },
+           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(buttonClicks, 1);
+
+    // The user takes control back.
+    QTest::mouseClick(button, Qt::LeftButton);
+    t = text(QStringLiteral("event_read"),
+             { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
+    EXPECT_TRUE(t.contains(QStringLiteral("The user took control back"))) << t.toStdString();
+    EXPECT_TRUE(isError(call(QStringLiteral("input_click"),
+                             { { QStringLiteral("object"), QStringLiteral("button") } })));
+    // Closing is the agent's, on its turn.
+    EXPECT_TRUE(isError(call(QStringLiteral("app_handover"),
+                             { { QStringLiteral("to"), QStringLiteral("close") } })));
+    QTest::mouseClick(button, Qt::LeftButton);
+    t = text(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("close") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("closed"))) << t.toStdString();
+    EXPECT_FALSE(panel);
+}
+
+TEST_F(GuiTest, HandoverPanelInAQuickWindow)
+{
+    const QString t = text(QStringLiteral("app_handover"),
+                           { { QStringLiteral("to"), QStringLiteral("question") },
+                             { QStringLiteral("message"), QStringLiteral("Does it blink?") },
+                             { QStringLiteral("window"), QStringLiteral("Quick Window") } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("The user has control"))) << t.toStdString();
+
+    auto *panel = quick->contentItem()->findChild<QQuickItem *>(
+            QStringLiteral("sondeHandoverPanel"), Qt::FindDirectChildrenOnly);
+    ASSERT_TRUE(panel);
+    EXPECT_TRUE(panel->isVisible());
+    EXPECT_TRUE(panel->property("usersTurn").toBool());
+    EXPECT_EQ(panel->findChild<QObject *>(QStringLiteral("sondeHandoverMessage"))
+                      ->property("text")
+                      .toString(),
+              QStringLiteral("Does it blink?"));
+
+    const QString tree = text(QStringLiteral("object_tree"),
+                              { { QStringLiteral("root"), QStringLiteral("quickWin") } });
+    EXPECT_FALSE(tree.contains(QStringLiteral("sondeHandover"))) << tree.toStdString();
+    const QPointF centre = panel->mapToScene(QPointF(panel->width() / 2, panel->height() / 2));
+    const QString at = text(QStringLiteral("object_at"),
+                            { { QStringLiteral("window"), QStringLiteral("Quick Window") },
+                              { QStringLiteral("x"), centre.x() },
+                              { QStringLiteral("y"), centre.y() } });
+    EXPECT_FALSE(at.contains(QStringLiteral("sondeHandover"))) << at.toStdString();
+
+    // The user presses "Hand to agent".
+    auto *button = panel->findChild<QQuickItem *>(QStringLiteral("sondeHandoverButton"));
+    ASSERT_TRUE(button);
+    const QPointF press = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+    QTest::mouseClick(quick.get(), Qt::LeftButton, { }, press.toPoint());
+    const QString events =
+            text(QStringLiteral("event_read"),
+                 { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
+    EXPECT_TRUE(events.contains(QStringLiteral("The user handed control to the agent")))
+            << events.toStdString();
+    EXPECT_FALSE(panel->property("usersTurn").toBool());
+}

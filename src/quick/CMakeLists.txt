@@ -5,6 +5,8 @@ qt_add_library(SondeQuick ${SONDE_LIBRARY_TYPE}
     sonde/qmltemplatetrust.h
     quickintegration_p.h
     quickintegration.cpp
+    handoverpanel_p.h
+    handoverpanel.cpp
     qmlwindowtools.cpp
     qmltemplatetools.cpp
     qmltools.cpp

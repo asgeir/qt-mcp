@@ -185,11 +185,11 @@ interface InputDragArgs {
     settleMs?: number;
     /** Intermediate moves. */
     steps?: number;
-    /** Object spec of the drop target. */
+    /** Drop target spec. */
     toObject?: string;
-    /** End X in window coordinates. */
+    /** End X. */
     toX?: number;
-    /** End Y in window coordinates. */
+    /** End Y. */
     toY?: number;
     /** Window. */
     window?: string;
@@ -219,17 +219,17 @@ interface InputMoveArgs {
 declare function input_move(args?: InputMoveArgs): SondeResult;
 
 interface StateWaitArgs {
-    /** Until the property contains this. */
+    /** Until it contains this. */
     contains?: unknown;
-    /** Until the property equals this plain JSON value. */
+    /** Until it equals this JSON value. */
     equals?: unknown;
     /** Until an object matches this spec. */
     exists?: string;
-    /** Until no object matches this spec. */
+    /** Until none matches this spec. */
     gone?: string;
-    /** Until the property differs from this value. */
+    /** Until it differs from this. */
     notEquals?: unknown;
-    /** Object spec whose property to watch. */
+    /** Object spec. */
     object?: string;
     /** Property name, e.g. 'enabled' or 'text'. */
     property?: string;
@@ -251,7 +251,7 @@ interface EventReadArgs {
     /** Only events after this sequence number, oldest first. */
     sinceSequence?: number;
     /** Only these sources. */
-    sources?: ("stalls" | "log" | "signals")[];
+    sources?: ("stalls" | "log" | "signals" | "handover")[];
 }
 /** Read buffered application events (newest last), each with its sequence, time, level, source, category and message. */
 declare function event_read(args?: EventReadArgs): SondeResult;
@@ -268,11 +268,11 @@ interface EventWaitArgs {
     /** Only events after this sequence number. */
     sinceSequence?: number;
     /** Only these sources. */
-    sources?: ("stalls" | "log" | "signals")[];
+    sources?: ("stalls" | "log" | "signals" | "handover")[];
     /** Longest wait. */
     timeoutMs?: number;
 }
-/** Wait until an event matching the filter occurs, and return the matching events: note lastSequence (from event_read or another tool's reply), act, then give it as sinceSequence. */
+/** Wait for events matching the filter, and return them: note lastSequence (from event_read or another tool's reply), act, then give it as sinceSequence. */
 declare function event_wait(args?: EventWaitArgs): SondeResult;
 
 interface ModelReadArgs {
@@ -465,6 +465,17 @@ interface AppStallArmArgs {
 }
 /** Before an action expected to freeze the main thread: sample its stack often, and from shorter stalls, for a few seconds. */
 declare function app_stall_arm(args?: AppStallArmArgs): SondeResult;
+
+interface AppHandoverArgs {
+    /** Shown. */
+    message?: string;
+    /** Who has control. */
+    to: "user" | "question" | "agent" | "close";
+    /** Window. */
+    window?: string;
+}
+/** Hand the user control with a message in a panel, or show what you are doing. Wait on 'handover' events. */
+declare function app_handover(args: AppHandoverArgs): SondeResult;
 
 interface WindowResizeArgs {
     /** New height. */

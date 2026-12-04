@@ -430,9 +430,8 @@ void ServerPrivate::registerEventTools()
     wait.name = QStringLiteral("event_wait");
     wait.title = QStringLiteral("Wait for an event");
     wait.description = QStringLiteral(
-            "Wait until an event matching the filter occurs, and return the matching events: note "
-            "lastSequence (from event_read or another tool's reply), act, then give it as "
-            "sinceSequence.");
+            "Wait for events matching the filter, and return them: note lastSequence (from "
+            "event_read or another tool's reply), act, then give it as sinceSequence.");
     wait.inputSchema = Schema::object(waitProps);
     wait.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     addThreadSafeTool(wait, [this](const ToolCall &call) { eventsWait(call); });

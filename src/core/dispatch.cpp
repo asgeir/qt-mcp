@@ -485,6 +485,10 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
         call->started = true;
         call->context = new QObject; // on the server's thread, where handlers use it
     }
+    if (heldTools.contains(call->toolName)) {
+        call->finish(ToolResult::error(heldWhy));
+        return;
+    }
     const AsyncToolHandler handler = it->handler; // copy: the tool may be removed by the call
     // Specs the handler looks up that match several objects add a note to its result.
     const ObjectTree::MatchNotes notes([weak = std::weak_ptr(call)](const QString &note) {
@@ -543,6 +547,7 @@ static const QStringList &sondeToolOrder()
         QStringLiteral("app_info"),
         QStringLiteral("app_status"),
         QStringLiteral("app_stall_arm"),
+        QStringLiteral("app_handover"),
         QStringLiteral("window_resize"),
         // QML
         QStringLiteral("qml_eval"),
@@ -632,6 +637,12 @@ QJsonObject ServerPrivate::resourceResponse(const QJsonValue &id,
     }
     return JsonRpc::result(id,
                            QJsonObject{ { QStringLiteral("contents"), QJsonArray{ content } } });
+}
+
+void ServerPrivate::holdTools(const QSet<QString> &names, const QString &why)
+{
+    heldTools = names;
+    heldWhy = why;
 }
 
 } // namespace Sonde

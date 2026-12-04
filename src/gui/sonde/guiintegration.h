@@ -206,6 +206,25 @@ public:
         Q_UNUSED(scroll);
         return notHandled();
     }
+
+    /// @brief Shows the hand-over panel in @p window (design 0048): a small panel over a
+    ///        corner of the window's contents, drawn by the toolkit, that shows who has
+    ///        control and lets the user pass it.
+    /// @param window The window to draw it in.
+    /// @param state Its state, to show and follow: the properties `turn` ("agent", "user"
+    ///        or "question"), `message`, `time`, `corner` ("bottomRight", "bottomLeft",
+    ///        "topRight", "topLeft") and `folded` (writable), with notify signals; the
+    ///        panel's button calls its invokable `handTo(to, reply)`. It outlives the panel.
+    /// @return The panel, which must have the dynamic property `sondeHandoverPanel` set
+    ///         to true so the tools leave it out; it is deleted to remove it. Or
+    ///         notHandled(), or a failure that says why it can't be shown.
+    /// @since 1.5
+    virtual Expected<QObject *> createHandoverPanel(QWindow *window, QObject *state)
+    {
+        Q_UNUSED(window);
+        Q_UNUSED(state);
+        return notHandled();
+    }
 };
 
 /// @brief Window lookup, grabbing and geometry, dispatched to the registered
@@ -265,6 +284,16 @@ SONDE_GUI_EXPORT Expected<bool> isExpanded(QObject *view, const QModelIndex &ind
 /// @return Its window and rectangle, or a failure that says why it isn't shown.
 SONDE_GUI_EXPORT Expected<ScreenRect> headerGeometry(QObject *view, Qt::Orientation orientation,
                                                      int section, ScrollToCell scroll);
+
+/// @brief Shows the hand-over panel in @p window (see GuiIntegration::createHandoverPanel()).
+/// @return The panel, or a failure if no integration can draw one in that window.
+/// @since 1.5
+SONDE_GUI_EXPORT Expected<QObject *> createHandoverPanel(QWindow *window, QObject *state);
+
+/// @brief Whether @p object is the hand-over panel or inside it (design 0048): Sonde's, not
+///        the application's, so the tools leave it out.
+/// @since 1.5
+SONDE_GUI_EXPORT bool isHandoverPanel(const QObject *object);
 
 /// @brief Layout facts about @p object (see GuiIntegration::layoutInfo()), or a
 ///        failure if no integration knows its layout.

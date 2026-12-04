@@ -7,6 +7,7 @@
 #include <sonde/objecttree.h>
 
 #include "clickpoint_p.h"
+#include "handoverpanel_p.h"
 #include "showntext_p.h"
 
 #include <QtCore/QJsonArray>
@@ -159,7 +160,9 @@ constexpr qsizetype kMaxDrawnOver = 10;
 ///        a native child window, which are out of scope), and visible.
 bool drawnInWindow(const QWidget *w)
 {
-    return !w->isWindow() && !w->testAttribute(Qt::WA_NativeWindow) && w->isVisible();
+    // Sonde's hand-over panel is drawn over the window, but it isn't the application's.
+    return !w->isWindow() && !w->testAttribute(Qt::WA_NativeWindow) && w->isVisible()
+            && !w->property("sondeHandoverPanel").toBool();
 }
 
 /// @brief Widgets drawn over a widget, without repeats, at most kMaxDrawnOver.
@@ -301,6 +304,17 @@ public:
         return shown;
     }
 
+    Expected<QObject *> createHandoverPanel(QWindow *window, QObject *state) override
+    {
+        QWidget *top = widgetForWindow(window);
+        if (!top)
+            return notHandled();
+        QObject *panel = createHandoverPanelWidget(top, state);
+        if (!panel)
+            return failure(QStringLiteral("The hand-over panel's state isn't Sonde's"));
+        return panel;
+    }
+
     Expected<QObject *> objectForWindow(QWindow *window) override
     {
         if (QWidget *w = widgetForWindow(window))
@@ -313,7 +327,19 @@ public:
         QWidget *top = widgetForWindow(window);
         if (!top)
             return notHandled();
+        // What is under Sonde's hand-over panel, not the panel (design 0048): childAt()
+        // passes over a widget that is transparent for mouse events.
+        QList<QWidget *> panels;
+        for (QWidget *w : top->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+            if (w->property("sondeHandoverPanel").toBool()
+                && !w->testAttribute(Qt::WA_TransparentForMouseEvents)) {
+                panels << w;
+                w->setAttribute(Qt::WA_TransparentForMouseEvents);
+            }
+        }
         QWidget *child = top->childAt(pos.toPoint());
+        for (QWidget *w : std::as_const(panels))
+            w->setAttribute(Qt::WA_TransparentForMouseEvents, false);
         return child ? child : top;
     }
 
