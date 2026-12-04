@@ -180,9 +180,10 @@ QVariantMap itemProperties(const QGraphicsItem *item)
 std::optional<QPointF> pointFrom(const QVariant &v)
 {
     const QVariantMap m = v.toMap();
-    if (m.contains(QStringLiteral("x")) && m.contains(QStringLiteral("y")))
+    if (m.contains(QStringLiteral("x")) && m.contains(QStringLiteral("y"))) {
         return QPointF(m.value(QStringLiteral("x")).toDouble(),
                        m.value(QStringLiteral("y")).toDouble());
+    }
     const QVariantList l = v.toList();
     if (l.size() == 2)
         return QPointF(l.at(0).toDouble(), l.at(1).toDouble());
