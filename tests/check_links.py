@@ -32,7 +32,7 @@ def anchors(text):
 
 def main():
     files = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "CHANGELOG.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md"]
-    for folder in ("notes", "templates", "examples"):
+    for folder in ("docs", "templates", "examples"):
         files += sorted((ROOT / folder).rglob("*.md"))
     broken = 0
     for f in files:

@@ -230,31 +230,35 @@ What you should do:
 
 ## Troubleshooting
 
-**The client can't connect.**
+### The client can't connect
+
 Check that the application printed no Sonde warning at startup. If you used
 `listenFromEnvironment()`, check that the variable is set in the application's
 environment, not just in your shell. Test the endpoint with the curl commands
 in [Trying it by hand](using.md#trying-it-by-hand).
 
-**`listenLocal()` fails with "in use by another process".**
+### `listenLocal()` fails with "in use by another process"
+
 Another running application is listening on that name. Choose a different
 name, or stop the other process. A stale socket file left by a crash is
 replaced automatically.
 
-**HTTP requests get 400 "Missing Mcp-Session-Id header" or 404 "Session not found".**
+### HTTP requests get 400 "Missing Mcp-Session-Id header" or 404 "Session not found"
+
 The client must call `initialize` first and send the `Mcp-Session-Id` it gets
 back on every later request. Sessions end on `DELETE /mcp`, when the server
 closes, or after 30 minutes without activity (unless the client has a
 notification stream open; change the time with
 `ServerLimits::sessionIdleTimeout`).
 
-**Requests fail with 503 "Too many sessions" or "Too many connections", or a
-tool says "Too many tool calls in progress".**
+### Requests fail with 503 "Too many sessions" or "Too many connections", or a tool says "Too many tool calls in progress"
+
 A `ServerLimits` limit was reached. Clients that never send `DELETE` leave
 their sessions open until they time out. Raise the limit with `setLimits()`
 if you really need more.
 
-**A tool says "The application's main thread has not responded for 5.0 s".**
+### A tool says "The application's main thread has not responded for 5.0 s"
+
 The server runs in WorkerThread mode and your GUI thread didn't start the
 call in time: it is busy or blocked. Call `app_status` to see how long it has
 been blocked, and read the `stalls` events once it recovers to see how long
@@ -262,54 +266,64 @@ the block lasted. If the application does long work on its GUI thread on
 purpose, raise `ServerLimits::guiResponseTimeout`, or set it to 0 to wait
 forever.
 
-**Clicks or keys seem to do nothing.**
+### Clicks or keys seem to do nothing
+
 Take a `window_screenshot` to check the target is visible and not covered by a dialog.
 Events to a window that is blocked by a modal dialog are ignored, just as for
 a real user. Use `object_at` to see what is under the point you clicked.
 For `QCheckBox` and `QRadioButton`, only the box and label react, so click
 near the left edge rather than the centre of a wide widget.
 
-**Keyboard input goes to the wrong place.**
+### Keyboard input goes to the wrong place
+
 Keys go to the focused object of the target window. Pass `object` to
 `input_keys` or `input_text` to focus a specific field first.
 
-**Screenshots fail for a plain `QWindow`.**
+### Screenshots fail for a plain `QWindow`
+
 Without a Widgets or Quick integration, Sonde falls back to
 `QScreen::grabWindow()`. That needs screen-recording permission on macOS and
 cannot capture covered windows on some platforms.
 
-**No log messages appear in `event_read`.**
+### No log messages appear in `event_read`
+
 Only one `LogEventSource` can be active per process. If something else (a
 second server, or your own code) installed one first, the second is inactive
 and the call to install it prints a warning. Also check your Qt logging rules.
 
-**`model_read` says "is not an item model and shows none".**
+### `model_read` says "is not an item model and shows none"
+
 Give the view (`QTableView`, `QListWidget`, `QComboBox`, a Qt Quick
 `ListView`...), or the model itself. A QML `ListModel` is fine: it is a
 `QAbstractItemModel`. But a Qt Quick view whose `model` is a JavaScript
 array, a number, or a list of QObjects has no model to read; use `qml_eval`
 on the view instead, for example `"model.length"` or `"model[3].name"`.
 
-**`model_locate` says a cell "is not shown".**
+### `model_locate` says a cell "is not shown"
+
 The row is in a collapsed tree item, filtered out by a proxy model, or the
 view is hidden. In Qt Quick, the view must be visible for its delegates to
 exist.
 
-**`state_wait` timed out.**
+### `state_wait` timed out
+
 That is a normal result, not an error: read its `state`, which says what it
 saw last. A property without a NOTIFY signal is still checked every 50 ms.
 If the object itself was never found, check the spec with `object_tree`.
 
-**`qml_eval` says "Interrupted after ... ms".**
+### `qml_eval` says "Interrupted after ... ms"
+
 The expression ran longer than `timeoutMs` (2 s by default), usually a loop
 that never ends. The engine works normally afterwards.
 
-**`state_diff` lists far too much.**
+### `state_diff` lists far too much
+
 Pass `ignore` for properties that change on their own (`geometry`,
 `cursorPosition`), or take the snapshot with `root` set to the part you
 care about.
 
-**Piping a script into `sonde-bridge`.**
+### Piping a script into `sonde-bridge`
+
 This works: `sonde-bridge myapp-mcp < requests.jsonl`. When stdin closes, the
 bridge delivers every request, waits for their responses (at most 30
 seconds), then exits.

@@ -23,18 +23,18 @@ application before saying they work.
   connection before answering" was cut off by a restart; send it again.
 - **Only if those tools aren't connected,** use
   `build/sonde <tool> '<json>'`. It finds
-  this checkout's copy by itself (`sonde endpoint` shows where). Run
+  this checkout's copy by itself (`build/sonde endpoint` shows where). Run
   `build/sonde describe` first: it gives what the server tells every client
   (object specs, waiting, checking results) and every tool's arguments.
   Screenshots are saved as PNG files you can open.
 - **Its output:** `build/sonde log -n 100`.
   `event_read` and `event_wait` give you the same Qt log, filterable.
-- **Stop it** when you are done: `sonde stop`.
+- **Stop it** when you are done: `build/sonde stop`.
 
 How to check a change:
 
 1. Reproduce the problem first, with the tools, and note exactly what you saw.
-2. Make the change, `sonde restart`, and repeat the same steps.
+2. Make the change, `build/sonde restart`, and repeat the same steps.
 3. Check the result at the Qt level, not only on screen (`layout_explain`
    explains a widget that is cut off or covered, `action_list` lists the
    menu commands): `object_inspect`

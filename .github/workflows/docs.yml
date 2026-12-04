@@ -57,12 +57,16 @@ jobs:
           wget -q "https://github.com/doxygen/doxygen/releases/download/$tag/doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz"
           tar xzf "doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz" -C "$RUNNER_TEMP"
 
-      # From the sources alone, as the docs target does; warnings fail it (Doxyfile).
+      # From the sources alone, as the docs target does; warnings fail it (Doxyfile). The
+      # docs target also reads tools/, examples/ and tests/, to check they are documented;
+      # the published reference is the library's alone, so its class list starts with Sonde.
       - name: Generate the API reference
         env:
           SONDE_DOCS_OUT: ${{ runner.temp }}/docs
           SONDE_DOCS_VERSION: ${{ env.REF }}
-        run: '"$RUNNER_TEMP/doxygen-$DOXYGEN_VERSION/bin/doxygen" Doxyfile'
+        run: |
+          { cat Doxyfile; echo "INPUT = docs/api-reference.md src"; } \
+            | "$RUNNER_TEMP/doxygen-$DOXYGEN_VERSION/bin/doxygen" -
 
       # Jekyll's output belongs to the container's user: copy it rather than add to it.
       - name: Put the site together

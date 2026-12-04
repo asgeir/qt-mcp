@@ -188,7 +188,7 @@ buttons calling `inventory.adjust()` and `inventory.removePart()`, the form
 calling `inventory.addPart()`, and a label bound to the totals. In a file,
 `draft.qml`:
 
-<details>
+<details markdown="1">
 <summary>draft.qml (75 lines)</summary>
 
 ```qml

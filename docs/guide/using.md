@@ -81,9 +81,21 @@ ones below it: `Widgets` and `Quick` include `Gui`, and `Gui` includes
 target_link_libraries(myapp PRIVATE Sonde::Widgets)
 ```
 
-The build also makes two programs: `sonde-bridge` (stdio to the local socket,
-for clients that only start servers as child processes) and `sonde`, the
-command for agents and you, at the top of the build directory.
+Sonde also builds two programs. Building your application's own target
+doesn't build them; build them once with
+`cmake --build build --target sonde-cli sonde-bridge`:
+
+- **`sonde`**, the command for agents and you, at the top of your build
+  directory: `build/sonde`.
+- **`sonde-bridge`**, stdio to the local socket, for clients that only
+  start servers as child processes. It is in Sonde's own part of the build
+  directory: `build/_deps/sonde-build/tools/bridge/sonde-bridge` when
+  Sonde is fetched with `FetchContent`, or below the directory you gave
+  `add_subdirectory()`, such as
+  `build/third_party/sonde/tools/bridge/sonde-bridge`. You seldom need its
+  path: `build/sonde bridge` runs the same bridge.
+
+An install puts both in its `bin/`.
 
 The libraries are static by default, so there is nothing extra to ship. Pass
 `-DBUILD_SHARED_LIBS=ON` if you want shared libraries.
@@ -267,12 +279,13 @@ claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ### Any client over the local socket
 
 Some clients only start servers as a child process and talk to them through
-stdin and stdout ("stdio"). `sonde-bridge`, built with Sonde, connects that
-pipe to your application's local socket:
+stdin and stdout ("stdio"). `sonde-bridge`, built with Sonde (where it is:
+[Step 1](#step-1-add-sonde-to-your-build)), connects that pipe to your
+application's local socket:
 
 ```bash
 SONDE_LOCAL=myapp-mcp ./myapp &
-claude mcp add myapp -- /path/to/build/tools/bridge/sonde-bridge --reconnect myapp-mcp
+claude mcp add myapp -- /path/to/sonde-bridge --reconnect myapp-mcp
 ```
 
 `--reconnect` waits until the application is running, keeps running when it

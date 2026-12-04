@@ -26,8 +26,9 @@ for people, with examples. The `ui_*` tools have a page of their own,
 Tool names are `<group>_<verb>`. The client sends every tool's description and
 schema to the model in each session, so each group costs tokens whether the
 agent uses it or not. Instead of `installStandardTools()`, an application can
-call only the install functions it wants. Measured for 1.4, about 5,450
-tokens in all:
+call only the install functions it wants. About 5,700 tokens in all
+(measured for 1.4, with `app_handover`'s added for 1.5), and about 600 more
+for the server's instructions:
 
 | Group | Tools | Install function | About (tokens) |
 |-------|------:|------------------|------:|

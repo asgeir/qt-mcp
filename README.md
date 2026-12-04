@@ -127,8 +127,10 @@ SONDE_HTTP=8765 ./myapp &
 claude mcp add --transport http myapp http://127.0.0.1:8765/mcp
 ```
 
-Any stdio client, over the local socket. `--reconnect` lets the client start
-before the app, and keeps the connection working when the app restarts:
+Any stdio client, over the local socket, through `sonde-bridge`
+([where it is built](docs/guide/using.md#step-1-add-sonde-to-your-build)).
+`--reconnect` lets the client start before the app, and keeps the
+connection working when the app restarts:
 
 ```bash
 SONDE_LOCAL=myapp-mcp ./myapp &
@@ -163,7 +165,9 @@ an application can leave out what it doesn't use (see
 
 The ideas the tools share (object specs, windows and coordinates, input
 targeting) are explained once, in the server's MCP instructions, rather than in
-every tool. All of it together costs an agent about 7,800 tokens per session.
+every tool. All of it together costs an agent about 6,300 tokens per session: about
+5,700 for the tools and 600 for the server's instructions
+([what each group costs](docs/guide/tools.md#groups-and-what-they-cost)).
 [tools.md](docs/guide/tools.md) says which tool answers which question.
 
 Your own tools, resources and event sources go in next to these:

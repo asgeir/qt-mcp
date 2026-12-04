@@ -46,8 +46,9 @@ rather than a rule to remember:
 if(MYAPP_ENABLE_MCP AND CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel|RelWithDebInfo)$")
     message(FATAL_ERROR "MYAPP_ENABLE_MCP is for debug builds only")
 endif()
-``` An MCP interface for users is a
-different job ([release.md](release.md)).
+```
+
+An MCP interface for users is a different job ([release.md](release.md)).
 
 ## 2. Start the server in `main()`
 
@@ -67,6 +68,7 @@ int main(int argc, char **argv)
     Sonde::Server mcp;                    // outlives the event loop
     Sonde::installWidgetsIntegration();   // Qt Quick: installQuickIntegration(), before the QML engine
     Sonde::installStandardTools(mcp);
+    // Qt Quick: also Sonde::installQmlTools(mcp), from <sonde/qmltools.h>, for qml_* and ui_*
     mcp.listenFromEnvironment();          // listens only if SONDE_HTTP or SONDE_LOCAL is set
 #endif
     // ... the application's own start-up, unchanged
@@ -77,6 +79,12 @@ int main(int argc, char **argv)
 This is safe in every debug build: nothing listens until `SONDE_HTTP` (a
 port) or `SONDE_LOCAL` (a socket name) is set.
 
+For a Qt Quick application, also call `Sonde::installQmlTools(mcp)` (from
+`<sonde/qmltools.h>`, in `Sonde::Quick`). It adds the tools that read and
+change QML state (`qml_eval`, `qml_binding`) and open windows of the
+agent's own (`ui_*`); `installStandardTools()` doesn't, because it can't
+assume Qt Quick is linked.
+
 Give the widgets you'll need to find an `objectName`
 (`setObjectName("saveButton")`) where they have none; tools find objects by
 it (`#saveButton`), and by class and text where there is none
@@ -84,9 +92,16 @@ it (`#saveButton`), and by class and text where there is none
 
 ## 3. Describe the application to `sonde`
 
-`sonde`, built with Sonde at the top of the build directory
-(`build/sonde`), builds, starts and restarts the application for you, and
-waits until it is ready. Create `.sonde/config.json` at the project's root:
+`sonde` is a program built with Sonde, at the top of the build directory
+(`build/sonde`). It builds, starts and restarts the application for you,
+and waits until it is ready. Building the application's own target doesn't
+build it; build it once:
+
+```bash
+cmake --build build --target sonde-cli
+```
+
+Then create `.sonde/config.json` at the project's root:
 
 ```json
 {

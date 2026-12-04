@@ -64,6 +64,16 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Docs a reader follows step by step,** from a usability review of the website:
+  for-agents.md's CMake block no longer swallows step 2 and `main()`; for-agents.md and
+  using.md say to build `sonde-cli` (and `sonde-bridge`) once, since building the
+  application's target doesn't; one account of where `sonde-bridge` is built, which the
+  README and agent-loop.md point to; one token figure (about 6,300 a session); for-agents.md
+  says a Qt Quick application also calls `installQmlTools()`; reference.md's troubleshooting
+  entries are headings, so links to them work; the widgets-to-qml page renders its QML; the
+  agent instructions template uses `build/sonde` throughout; the website's API reference
+  lists the library alone, not the tests and examples.
+
 - **A widget in a graphics scene can be clicked and captured by `object`.** A widget
   embedded with a `QGraphicsProxyWidget` is shown in the scene's view, but the input tools,
   `window_screenshot` and the others that find an object's window looked for the widget's
@@ -73,6 +83,8 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Development
 
+- The link check reads `docs/` again: since "Rename notes/ to docs/", it had checked the
+  README, templates and examples, but none of the guides.
 - A weekly test against Qt's next release (design
   [0043](docs/design/0043-testing-against-the-next-qt.md), `qt-next.yml`): builds Qt's
   `dev` branch from source on Linux, then builds Sonde against it and runs the unit tests

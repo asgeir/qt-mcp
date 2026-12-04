@@ -169,7 +169,8 @@ could have checked. The bridge also needs no HTTP. Put this in
 `sonde bridge` runs the bridge, as `sonde-bridge --reconnect` would, on
 this checkout's socket name, from `.sonde/config.json`, so the same
 `.mcp.json` works in every checkout. (With a fixed name, you can run the bridge directly instead:
-`"command": "build/third_party/sonde/tools/bridge/sonde-bridge"`,
+`"command"` the path of `sonde-bridge`
+([where it is built](using.md#step-1-add-sonde-to-your-build)), and
 `"args": ["--reconnect", "myapp-mcp"]`.)
 
 Claude Code reads `.mcp.json` when a session starts, from the folder it
