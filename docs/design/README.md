@@ -55,6 +55,7 @@ supersedes it.
 | [0040](0040-what-the-model-sees.md) | What the model sees of a tool's result | Implemented | 2026-12-03 |
 | [0041](0041-the-order-of-the-tool-list.md) | The order of the tool list | Implemented | 2026-12-03 |
 | [0042](0042-a-focused-set-of-tool-changes.md) | A focused set of tool changes | Implemented | 2026-12-03 |
+| [0043](0043-testing-against-the-next-qt.md) | Testing against the next Qt | Accepted | 2026-12-04 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
