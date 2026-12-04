@@ -69,9 +69,9 @@ protected:
         rect->setToolTip(QStringLiteral("pier"));
         title = scene->addText(QStringLiteral("Harbour"));
         title->setPos(10, 10);
-        auto *edit = new QLineEdit;
-        edit->setObjectName(QStringLiteral("sceneEdit"));
-        scene->addWidget(edit)->setPos(200, 200);
+        auto *sceneEdit = new QLineEdit;
+        sceneEdit->setObjectName(QStringLiteral("sceneEdit"));
+        scene->addWidget(sceneEdit)->setPos(200, 200);
         view = std::make_unique<QGraphicsView>(scene.get());
         view->setObjectName(QStringLiteral("harbourView"));
         view->setWindowTitle(QStringLiteral("Harbour View"));
@@ -202,7 +202,7 @@ TEST_F(GraphicsViewTest, AnApplicationsStandInsForPaintedParts)
     // The north buoy paints two lamps; the application gives them stand-ins.
     struct Lamp
     {
-        QString name;
+        QString lampName;
         QRectF rect;
         QString colour;
     };
@@ -219,12 +219,12 @@ TEST_F(GraphicsViewTest, AnApplicationsStandInsForPaintedParts)
                 for (std::size_t i = 0; i < lamps->size(); ++i) {
                     StandInFacts facts;
                     facts.className = QStringLiteral("Lamp");
-                    facts.objectName = lamps->at(i).name;
+                    facts.objectName = lamps->at(i).lampName;
                     facts.properties = [lamps, i] {
                         return QVariantMap{ { QStringLiteral("colour"), lamps->at(i).colour } };
                     };
-                    facts.setProperty = [lamps, i](const QString &name, const QVariant &value) {
-                        if (name != QLatin1StringView("colour"))
+                    facts.setProperty = [lamps, i](const QString &property, const QVariant &value) {
+                        if (property != QLatin1StringView("colour"))
                             return false;
                         lamps->at(i).colour = value.toString();
                         return true;
@@ -256,23 +256,38 @@ TEST_F(GraphicsViewTest, AnApplicationsStandInsForPaintedParts)
                                     [](QObject *) { return std::optional<QObjectList>(); });
 }
 
-TEST_F(GraphicsViewTest, ALargeSceneStaysQuick)
+TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
 {
-    for (int i = 0; i < 5000; ++i) {
-        auto *b = new Buoy;
-        const int row = i / 100; // whole rows of 100
-        b->setPos(i % 100 * 4.0, row * 6.0);
-        scene->addItem(b);
-    }
-    QElapsedTimer timer;
-    timer.start();
-    const QJsonObject r =
-            call(QStringLiteral("object_tree"),
-                 { { QStringLiteral("root"), QStringLiteral("harbourView") },
-                   { QStringLiteral("className"), QStringLiteral("QGraphicsRectItem") } });
-    const qint64 ms = timer.elapsed();
-    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("QGraphicsRectItem")))
-            << resultText(r).toStdString();
-    EXPECT_LT(ms, 1000) << "object_tree over 5,000 items took " << ms << " ms";
+    // object_tree over a scene of 5,000 items takes about five times as long as over 1,000,
+    // not 25 times: each item is checked in constant time, not against the scene's whole list
+    // (design 0052). Timed against the same machine, not a fixed limit, which a slow runner
+    // would miss.
+    const auto addBuoys = [this](int from, int to) {
+        for (int i = from; i < to; ++i) {
+            auto *b = new Buoy;
+            const int row = i / 100; // whole rows of 100
+            b->setPos(i % 100 * 4.0, row * 6.0);
+            scene->addItem(b);
+        }
+    };
+    const auto timeTree = [this] {
+        QElapsedTimer timer;
+        timer.start();
+        const QJsonObject r =
+                call(QStringLiteral("object_tree"),
+                     { { QStringLiteral("root"), QStringLiteral("harbourView") },
+                       { QStringLiteral("className"), QStringLiteral("QGraphicsRectItem") } });
+        EXPECT_TRUE(resultText(r).contains(QStringLiteral("QGraphicsRectItem")))
+                << resultText(r).toStdString();
+        return std::max<qint64>(timer.elapsed(), 1);
+    };
+    addBuoys(0, 1000);
+    timeTree(); // the first walk makes the stand-ins
+    const qint64 small = timeTree();
+    addBuoys(1000, 5000);
+    timeTree();
+    const qint64 large = timeTree();
+    // In step: about 5. Checking each item against the whole list: about 25.
+    EXPECT_LT(large, small * 10) << "1,000 items: " << small << " ms; 5,000 items: " << large
+                                 << " ms";
 }
