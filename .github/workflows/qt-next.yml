@@ -1,0 +1,60 @@
+# Sonde against Qt's next release, weekly (design 0043): builds Qt's dev branch from source
+# (qtbase, qtshadertools and qtdeclarative, at the commits qt5.git pins), then builds Sonde
+# against it and runs the unit tests and both smoke tests. tests/qt-next/run.py does the
+# work, and runs the same way on a developer's machine.
+#
+# Not part of CI: a failure here never blocks a merge or a release. The job summary says
+# which stage failed (Qt's build, Sonde's build, or the tests), the Qt commits, and the
+# compiler warnings, which don't fail the job. developing.md says what to do about a failure.
+
+name: Qt next
+
+on:
+  schedule:
+    - cron: "23 4 * * 6"   # Saturdays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  # Matches mise.toml and the CI.
+  PYTHON_VERSION: "3.13"
+  NINJA_VERSION: "1.13.*"
+
+jobs:
+  qt-next:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Ninja
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
+
+      # What Qt's build needs beyond the runner's own, as in tests/tsan/Dockerfile.
+      - name: Install Qt's build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libicu-dev
+
+      # A standard runner guarantees 14 GB; Qt's build tree needs more at its peak.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /usr/local/share/powershell
+          df -h /
+
+      - name: Build Qt's dev branch, then build and test Sonde against it
+        run: python tests/qt-next/run.py --work "$RUNNER_TEMP/qt-next"
+
+      - name: Disk space left
+        if: always()
+        run: df -h /

@@ -3,6 +3,17 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Development
+
+- A weekly test against Qt's next release (design
+  [0043](docs/design/0043-testing-against-the-next-qt.md), `qt-next.yml`): builds Qt's
+  `dev` branch from source on Linux, then builds Sonde against it and runs the unit tests
+  and both smoke tests, so a change in Qt shows up months before the release that brings
+  it. Not part of CI. Locally: `python3 tests/qt-next/run.py --work <dir>`. Making a
+  release now reads its latest run.
+
 ## 1.4.0 (2026-12-04)
 
 What a field test on Wireshark, a test of the tool list with agents, and a private test on a

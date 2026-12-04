@@ -122,6 +122,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. `repro-scripts` is a repro script for acme-orders' bug, with a throwaway history (`history/*.patch`) to bisect ([commit-that-broke](../examples/commit-that-broke.md)). |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
+| `tests/qt-next/run.py` | Builds Qt's `dev` branch from source, then builds and tests Sonde against it; run weekly by `qt-next.yml` (see [developing.md, "Qt's next release, weekly"](developing.md#qts-next-release-weekly)) |
 | `cmake/` | Coverage, clang-tidy and docs targets |
 | `.clang-format` | The Qt project's clang-format settings |
 | `mise.toml` | The development environment (pinned CMake, Ninja, Python for the tests, clang-format) and its tasks |

@@ -760,7 +760,9 @@ hooks.
   runs longer chaos tests under AddressSanitizer every night;
   [tsan.yml](../../.github/workflows/tsan.yml) runs the unit tests and the
   smoke test under ThreadSanitizer every week, against a Qt built with it
-  ([ThreadSanitizer, weekly](#threadsanitizer-weekly)); and
+  ([ThreadSanitizer, weekly](#threadsanitizer-weekly));
+  [qt-next.yml](../../.github/workflows/qt-next.yml) tests against Qt's
+  next release every week ([Qt's next release, weekly](#qts-next-release-weekly)); and
   [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
   website, <https://asgeir.github.io/sonde/>, when a release is published: the
   README, the guides, the walkthroughs and the changelog (laid out for Jekyll
@@ -801,6 +803,42 @@ hooks.
 
 Design: [0024](../design/0024-continuous-integration.md).
 
+### Qt's next release, weekly
+
+Sonde relies on a few parts of Qt that Qt doesn't promise to keep: the
+input functions `qt_handleMouseEvent` and `qt_handleKeyEvent`, the QML debug
+protocol behind `qml_binding`, and moc's table layout, which the signal
+tracer writes itself. The [Qt next workflow](../../.github/workflows/qt-next.yml)
+runs every Saturday, and by hand from the Actions tab, to find out when one
+changes, months before the release that would bring the change
+([design 0043](../design/0043-testing-against-the-next-qt.md)):
+
+- **The run** builds Qt's `dev` branch from source on Linux: qtbase,
+  qtshadertools and qtdeclarative, at the commits `qt5.git` pins, which Qt's
+  own CI has tested together. Then it builds Sonde in `build-qt-next/` and
+  runs the unit tests, the smoke test and the threaded smoke test. It takes
+  two to three hours. It isn't part of CI, so a failure never blocks a merge
+  or a release.
+- **Warnings aren't errors** in this build: Qt deprecates functions on `dev`
+  long before it removes them, and Sonde keeps using some while it supports
+  Qt 6.8. The summary lists them instead.
+- **The summary page** says which stage failed, links the Qt commits that
+  were built, and lists the warnings.
+- **Locally,** on Linux or macOS:
+  `python3 tests/qt-next/run.py --work <dir>`, where `<dir>` holds Qt's
+  sources, build and install (about 10 GB). A second run builds Qt again only
+  if the pinned commits changed.
+
+When it fails:
+- **Qt's own build failed:** Qt's `dev` is broken, or needs something the
+  runner lacks. It is usually fixed in Qt within days.
+- **Sonde's build or a test failed:** compare the Qt commits with the last
+  good run's. If Sonde relied on something Qt doesn't promise, change Sonde so
+  it works on both, guarded by `QT_VERSION` if needed. If Qt broke something it
+  does promise, report it to Qt. A break that can't be fixed yet goes in the
+  changelog's "Unreleased" section, under "Known issues with Qt's next
+  release", so it isn't forgotten before that release.
+
 ## Making a release
 
 Releases are made from `master`, once its CI is green:
@@ -817,15 +855,18 @@ Releases are made from `master`, once its CI is green:
    one pinned in `cmake/SondeQuickJS.cmake`, and its changelog for security
    fixes. Dependabot doesn't watch FetchContent. Update the URL and hash in
    a change of their own, before the release commit.
-4. **Make the release commit**, "Release X.Y.Z", with:
+4. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure
+   doesn't block the release, but each break it shows should be in the
+   changelog's known issues.
+5. **Make the release commit**, "Release X.Y.Z", with:
    - the version in the top-level `CMakeLists.txt`;
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
    - the versions in the README's, [using.md](using.md)'s and
      [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and
      `GIT_TAG vX.Y.Z` lines.
-5. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
+6. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
    tag together.
-6. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
+7. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
    Use the changelog section as the notes, with its links made absolute to
    the tag (`https://github.com/asgeir/sonde/blob/vX.Y.Z/...`). Publishing
    puts the documentation of that version on the website.

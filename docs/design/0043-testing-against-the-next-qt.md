@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Test weekly against Qt's next release" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0024](0024-continuous-integration.md) (CI), [0032](0032-threadsanitizer-in-ci.md) (a Qt built from source, weekly), [0004](0004-gui-integrations-and-input.md) (input), [0022](0022-qml-binding-inspection.md) (the QML debug service) |
@@ -110,9 +111,29 @@ jobs' caches out. No macOS or Windows runner.
 
 ### Guides
 
-- [developing.md](../guide/developing.md): a section beside "ThreadSanitizer,
-  weekly" on the new workflow, what a failure means, and the local command.
+- [developing.md](../guide/developing.md): a section under "Continuous
+  integration" on the new workflow, what a failure means, and the local
+  command; and a step in "Making a release".
 - The header comment of `qt-next.yml`, like the other workflows'.
+
+## Implementation notes
+
+- **Qt's top-level build.** `run.py` configures `qt5.git` itself with
+  `-submodules qtbase,qtshadertools,qtdeclarative`, one build for the three,
+  instead of a build per module as the TSan image does. qtdeclarative's
+  optional dependencies (qtimageformats, qtlanguageserver, qtsvg) aren't
+  fetched, and configure skips them.
+- **Linux only options.** The trimmed configure options (no OpenGL, xcb,
+  D-Bus, GLib or OpenSSL) apply on Linux; on macOS the defaults are used.
+  The tests run with `QT_QUICK_BACKEND=software` on both.
+- **Warnings.** Sonde is configured with `--compile-no-warning-as-error`,
+  which overrides the `COMPILE_WARNING_AS_ERROR` property its targets set.
+- **Sonde's build directory** is `build-qt-next/` in the checkout, because
+  `check.py` names build directories relative to it.
+- **First run,** on macOS (Apple silicon) on 2026-12-04, against `dev` at
+  qtbase ff34808b1c51 (Qt 6.13.0): passed, with no compiler warnings, in 9
+  minutes, Qt's build included. The first run on GitHub's Linux runner is
+  still to come.
 
 ## Decisions as proposed
 
