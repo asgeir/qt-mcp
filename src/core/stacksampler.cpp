@@ -93,17 +93,21 @@ void StackSampler::tick()
     m_lastTickMs.store(nowMs());
 }
 
-StackSampler::Settings StackSampler::settingsAt(qint64 now)
+bool StackSampler::armedFor(qint64 now, qint64 began) const
 {
-    if (m_armed && now > m_armedUntilMs)
-        m_armed = false;
-    return m_armed ? m_armedSettings : m_defaults;
+    // A stall that began while armed keeps the arming's settings until it ends (design 0044).
+    return m_armed && (now <= m_armedUntilMs || began + kTick.count() <= m_armedUntilMs);
+}
+
+StackSampler::Settings StackSampler::settingsAt(qint64 now, qint64 began) const
+{
+    return armedFor(now, began) ? m_armedSettings : m_defaults;
 }
 
 std::chrono::milliseconds StackSampler::effectiveThreshold() const
 {
     const std::scoped_lock lock(m_mutex);
-    if (m_armed && nowMs() <= m_armedUntilMs)
+    if (armedFor(nowMs(), m_previousTickMs))
         return qMin(m_defaults.threshold, m_armedSettings.threshold);
     return m_defaults.threshold;
 }
@@ -131,8 +135,6 @@ std::optional<StackSampler::Stall> StackSampler::takeStall(qint64 began)
     if (it != m_stalls.end()) {
         stall.samples = it->second.samples;
         stall.modules = it->second.modules;
-        if (m_armed && !stall.isEmpty())
-            m_armed = false; // an arming covers the next stall
     }
     // Older stalls are over too.
     m_stalls.erase(m_stalls.begin(), m_stalls.upper_bound(began));
@@ -158,7 +160,7 @@ void StackSampler::run()
     while (!m_stopping) {
         const qint64 now = nowMs();
         const qint64 began = m_lastTickMs.load();
-        const Settings settings = settingsAt(now);
+        const Settings settings = settingsAt(now, began);
         const auto it = m_stalls.find(began);
         // Attempts, not samples: a capture that failed is not retried at once.
         const int taken = it == m_stalls.end() ? 0 : it->second.attempts;

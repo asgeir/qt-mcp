@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Make an arming last until it runs out" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Updates** | [0016](0016-main-thread-stack-samples.md) (arming sampling for an expected stall) |
@@ -99,6 +100,25 @@ The tool and its arguments stay. What changes: an arming no longer ends
 with the first stall, and lasts 10 s by default. An agent that armed,
 acted and waited gets the same stall, sampled as it asked, and possibly
 short stalls before it. The changelog lists it under "Changed".
+
+## Implementation notes
+
+- **A stall that began while armed** keeps the arming's settings until it
+  ends: the sampler compares the arming's end with when the stall's tick
+  was due, not only with the time now. The reporting threshold does the
+  same for the stall that just ended, so a stall that outlasts its arming
+  is still reported.
+- **Nothing ends an arming early** inside the sampler any more:
+  `takeStall()` no longer clears it.
+- **What the agent reads:** the title is "Sample stalls closely"; the
+  description ends "for a few seconds" (shorter than proposed, to keep the
+  tool list within its 22,800 bytes); `forMs` reads "How long. Default
+  10000." `examples/repro-scripts/sonde.d.ts` was written again with
+  `sonde types`.
+- **The test of the race:** `AnArmingCoversEveryStallUntilItRunsOut` arms
+  through the tool, then blocks twice and checks both blocks are sampled,
+  then waits out `forMs` and checks a short block isn't reported. With an
+  arming ended by its first stall, as before, it fails on the second block.
 
 ## Decisions as proposed
 

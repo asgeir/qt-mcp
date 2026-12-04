@@ -68,24 +68,29 @@ public:
     /// @brief When the stall that just ended began: the tick before the last one (watched
     ///        thread only).
     qint64 endedStallBegan() const { return m_previousTickMs; }
-    /// @brief The samples of the stall that began at @p began, which has ended, and ends an
-    ///        arming that has samples; or nothing yet, while a sample of it is taken but not
-    ///        yet named. Never waits.
+    /// @brief The samples of the stall that began at @p began, which has ended; or nothing
+    ///        yet, while a sample of it is taken but not yet named. Never waits.
     std::optional<Stall> takeStall(qint64 began);
     /// @brief The samples of the stall in progress, if the watched thread is stalled now.
     Stall currentStall() const;
 
-    /// @brief Samples the next stall, or the stalls of the next @p duration, with
-    ///        @p settings instead of the defaults. Replaces an earlier arming.
+    /// @brief Samples the stalls of the next @p duration with @p settings instead of the
+    ///        defaults; a stall that began by then keeps them until it ends. Replaces an
+    ///        earlier arming (design 0044).
     void arm(Settings settings, std::chrono::milliseconds duration);
-    /// @brief The threshold in effect: lower while armed with a lower one.
+    /// @brief The threshold in effect for the stall that just ended: lower if it began while
+    ///        armed with a lower one (watched thread only, after tick()).
     std::chrono::milliseconds effectiveThreshold() const;
 
 private:
     /// @brief The sampler thread.
     void run();
-    /// @brief The settings in effect at @p nowMs (an arming that ran out is dropped).
-    Settings settingsAt(qint64 nowMs);
+    /// @brief Whether the arming applies at @p now to the stall that began at @p began
+    ///        (with m_mutex held).
+    bool armedFor(qint64 now, qint64 began) const;
+    /// @brief The settings in effect at @p now for the stall that began at @p began (with
+    ///        m_mutex held).
+    Settings settingsAt(qint64 now, qint64 began) const;
     /// @brief Milliseconds on a steady clock.
     static qint64 nowMs();
 
@@ -99,7 +104,7 @@ private:
     bool m_stopping = false; ///< stop() was called.
     bool m_armed = false; ///< arm() is in effect.
     Settings m_armedSettings; ///< The settings while armed.
-    qint64 m_armedUntilMs = 0; ///< When an arming without a stall runs out.
+    qint64 m_armedUntilMs = 0; ///< When the arming runs out.
     qint64 m_inFlight = 0; ///< The stall a sample is being taken of, until stored; 0 if none.
     /// @brief One stall's samples, by the tick it began after.
     struct Samples

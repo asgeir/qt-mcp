@@ -454,7 +454,7 @@ interface AppStatusArgs {
 declare function app_status(args?: AppStatusArgs): SondeResult;
 
 interface AppStallArmArgs {
-    /** Give up after. */
+    /** How long. Default 10000. */
     forMs?: number;
     /** Between samples. */
     intervalMs?: number;
@@ -463,7 +463,7 @@ interface AppStallArmArgs {
     /** From this long. */
     thresholdMs?: number;
 }
-/** Before an action expected to freeze the main thread: sample its stack often, and from shorter stalls, during the next stall. */
+/** Before an action expected to freeze the main thread: sample its stack often, and from shorter stalls, for a few seconds. */
 declare function app_stall_arm(args?: AppStallArmArgs): SondeResult;
 
 interface WindowResizeArgs {

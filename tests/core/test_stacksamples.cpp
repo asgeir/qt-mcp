@@ -63,13 +63,10 @@ protected:
         name = uniqueName(QStringLiteral("samples"));
     }
 
-    /// @brief Arms the samplers as app_stall_arm does, for the next stall.
+    /// @brief Arms the samplers directly, as app_stall_arm does, for 10 s.
     ///
-    /// An arming covers the next stall the sampler samples. Armed through the tool, it could
-    /// be taken by a late tick in blockAndReport()'s settling spin: on a busy machine (and
-    /// with Windows' coarse timers) the 100 ms tick is often more than 20 or 40 ms late. So
-    /// the tests arm here, from blockAndReport()'s beforeBlock, where no tick can come
-    /// between the arming and the block.
+    /// For tests of the sampler's pace rather than of the tool: called from
+    /// blockAndReport()'s beforeBlock, the arming is in place when the block begins.
     void armNow(std::chrono::milliseconds threshold, std::chrono::milliseconds interval,
                 int maxSamples)
     {
@@ -229,15 +226,35 @@ TEST_F(StackSamplesTest, ArmingSamplesAStallBelowTheThreshold)
     // A stall of 150 to 250 ms, below the source's 300 ms threshold: reported, and sampled,
     // only because armed. (How many samples fit depends on how soon a busy machine runs the
     // sampler thread; ManySamplesWhileTheThreadAllocates checks the pace, with room to spare.)
-    // The tool's reply says it read the arguments; the same arming again right before the
-    // block keeps a late tick from taking it first (see armNow()).
-    const Event e = blockAndReport(250, 5000, [this] { armNow(40ms, 20ms, 50); });
+    const Event e = blockAndReport(250);
     ASSERT_FALSE(e.message.isEmpty()) << "a stall below the threshold wasn't reported";
     EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
             << e.message.toStdString();
+}
 
-    // The arming covered that stall only: a short one later is not reported (in the 250 ms
-    // a reported one would take, when no sample is being named).
+TEST_F(StackSamplesTest, AnArmingCoversEveryStallUntilItRunsOut)
+{
+    // Design 0044: a stall on the way to the one armed for, such as a late tick or the
+    // click's own, doesn't take the arming.
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+    QElapsedTimer sinceArmed;
+    sinceArmed.start();
+    c.callToolText(QStringLiteral("app_stall_arm"),
+                   { { QStringLiteral("thresholdMs"), 40 },
+                     { QStringLiteral("intervalMs"), 20 },
+                     { QStringLiteral("forMs"), 2000 } });
+    for (int i = 0; i < 2; ++i) {
+        const Event e = blockAndReport(250);
+        ASSERT_FALSE(e.message.isEmpty()) << "stall " << i << " wasn't reported";
+        EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
+                << "stall " << i << ": " << e.message.toStdString();
+    }
+
+    // Once it has run out, a stall below the source's threshold isn't reported (in the
+    // 250 ms a reported one would take, when no sample is being named).
+    spin(static_cast<int>(qMax<qint64>(0, 2000 - sinceArmed.elapsed())));
     const Event after = blockAndReport(200, 250);
     EXPECT_TRUE(after.message.isEmpty()) << after.message.toStdString();
 }

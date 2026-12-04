@@ -163,7 +163,7 @@ Every tool, in one line each:
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view, all columns or those you name |
 | `model_locate` | Where a cell or header section is on screen, scrolling it into view, for the mouse tools |
 | `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on; how busy the global thread pool is |
-| `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, during the next stall |
+| `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, for the next few seconds |
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
 | `state_diff` | What changed since a snapshot: new and destroyed objects, changed values |
@@ -844,9 +844,11 @@ the only name it could give is the nearest exported function, often the
 wrong one. Install the library's debug symbols to name them.
 
 **A closer look at an expected freeze.** Before an action you expect to
-freeze the application, call `app_stall_arm`. The next stall, from 100 ms on,
-is sampled every 100 ms, up to 50 samples, then the defaults apply again.
-Then act, and `event_wait` on `stalls`:
+freeze the application, call `app_stall_arm`. For the next 10 seconds
+(`forMs`), every stall from 100 ms on is sampled every 100 ms, up to 50
+samples each; then the defaults apply again. Then act, and `event_wait` on
+`stalls`. Short stalls on the way, such as the click's own, are reported
+too, so look for the longest stall reported.
 
 ```bash
 sonde app_stall_arm

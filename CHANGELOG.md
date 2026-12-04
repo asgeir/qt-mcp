@@ -5,6 +5,16 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Changed
+
+- **`app_stall_arm` lasts** (design [0044](docs/design/0044-an-arming-that-lasts.md)): an
+  arming covers every stall until it runs out, not only the next one, and runs out after
+  10 s by default (`forMs`, at most 60 s as before). Before, anything between arming and
+  the freeze could take the arming: a short stall on the way, such as the click's own, or
+  a timer tick a few tens of milliseconds late, common on a busy Windows machine. The
+  freeze was then sampled at the default pace. Short stalls on the way are now reported
+  too, closely sampled; the freeze is the longest.
+
 ### Development
 
 - A weekly test against Qt's next release (design
@@ -13,11 +23,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   and both smoke tests, so a change in Qt shows up months before the release that brings
   it. Not part of CI. Locally: `python3 tests/qt-next/run.py --work <dir>`. Making a
   release now reads its latest run.
-- The armed stack-sample tests no longer race a late tick: armed through `app_stall_arm`,
-  a tick more than 20 or 40 ms late in the settling time before the block (common on a
-  busy Windows runner) was the stall the arming covered, so the block was sampled at the
-  default pace. They now arm the sampler again right before the block, with no event-loop
-  turn in between.
+- The stack-sample tests test what they say: the tool's test arms through the tool and
+  nothing else, a new test checks that an arming covers every stall until it runs out, and
+  the test of the sampler's pace arms the sampler directly, right before its block. A late
+  tick on a busy Windows runner had taken the tool's arming before the block (design
+  0044).
 
 ## 1.4.0 (2026-12-04)
 
