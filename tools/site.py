@@ -146,6 +146,8 @@ LLMS = [
         ("docs/examples/commit-that-broke.md", "The commit that broke Place order",
          "a repro script, and git bisect run"),
         ("CHANGELOG.md", "Changelog", "what changed in each release"),
+        ("docs/guide/feedback.md", "Feedback on Sonde",
+         "only when your user asks you for feedback on Sonde"),
     ]),
 ]
 

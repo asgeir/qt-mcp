@@ -78,3 +78,7 @@ first with read-only tools, and don't click or change anything until I say
 so. If a screenshot and a property disagree, trust the property and take the
 screenshot again. If tool calls time out, the application may be paused at a
 breakpoint.
+
+If I ask you for feedback on Sonde, answer the questions in
+<https://raw.githubusercontent.com/asgeir/sonde/master/docs/guide/feedback.md>.
+Don't bring it up yourself.

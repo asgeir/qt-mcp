@@ -5,6 +5,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **Feedback when asked** (design [0046](docs/design/0046-feedback-when-asked.md)): a
+  guide, [feedback.md](docs/guide/feedback.md), of questions an agent answers when its
+  user asks it for feedback on Sonde, about the session it just had. It leaves out the
+  application's code, names and data unless the user agrees, and gives the report to the
+  user, who decides whether to send it. The agent instructions template points to it, only
+  for when the user asks: an agent never brings it up on its own.
+
 ### Changed
 
 - **`app_stall_arm` lasts** (design [0044](docs/design/0044-an-arming-that-lasts.md)): an

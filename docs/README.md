@@ -29,6 +29,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
+| Have my agent write feedback on Sonde after using it       | [guide/feedback.md](guide/feedback.md) |
 | Find out *why* something is designed the way it is, or propose a change | [design/README.md](design/README.md): numbered design documents, RFC style |
 | See what Sonde can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
 | See an agent visualise live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
@@ -88,6 +89,7 @@ docs/
 │   ├── containers.md      applications in Docker containers, launched from an IDE
 │   ├── ticket-triage.md   an agent that triages bug tickets, in a disposable container
 │   ├── release.md         an MCP interface in a release build: what to do and not do
+│   ├── feedback.md        questions an agent answers when its user asks for feedback on Sonde
 │   └── images/            screenshots used by the guides
 ├── field-tests/
 │   └── wireshark.md       a field test: agents fixing bugs in Wireshark, with and without Sonde

@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Add a feedback guide for when the user asks" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [Wireshark field test](../field-tests/wireshark.md), [tool-list test](../field-tests/tool-list.md) |
@@ -115,6 +116,17 @@ its feedback guide"), read the report, and send what you want to share.
 
 - The server's instructions and the tool replies don't mention feedback.
 - for-agents.md says nothing new; it already points to the template.
+
+## Implementation notes
+
+- **The page's address for agents:** the template links to the raw Markdown
+  on GitHub's master branch, as `llms.txt` does for its pages, so an agent
+  reads it as text.
+- **Also listed:** in the documentation index, and in `llms.txt` under
+  "Optional", described as "only when your user asks you for feedback on
+  Sonde".
+- **For people:** `using.md` has a "Sending feedback" section, with the
+  sentence to say to the agent.
 
 ## Decisions as proposed
 

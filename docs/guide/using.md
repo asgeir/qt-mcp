@@ -355,6 +355,17 @@ curl -s -X POST http://127.0.0.1:8765/mcp \
 The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) can also
 be used (not yet tested with Sonde): choose the "Streamable HTTP" transport and enter the URL.
 
+## Sending feedback
+
+After a session in which your agent used Sonde, you can ask it for
+feedback: "Write feedback on Sonde, following its feedback guide." The
+[guide](feedback.md) gives it a fixed set of questions about that session,
+and tells it to leave out your application's code, names and data unless
+you agree, and to give the report to you. Read it, and send what you want
+to share as an [issue](https://github.com/asgeir/sonde/issues). The agent
+instructions template points agents to the guide, only for when you ask;
+an agent never brings it up on its own.
+
 ## Where next
 
 - [The built-in tools](tools.md): which tool answers which question, object
