@@ -11,7 +11,39 @@
 
 using namespace SondeTest;
 
-TEST_F(GuiTest, StateDiffFoldsWhatAPopupBrings)
+/// @brief The widget-only fixture, with a snapshot and a diff in one call each.
+class StateDiffFolding : public GuiTest
+{
+protected:
+    /// @brief Without the QML window.
+    bool withQuick() const override { return false; }
+
+    /// @brief A snapshot of everything; returns its name.
+    QString snapshot()
+    {
+        return call(QStringLiteral("state_snapshot"))
+                .value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("snapshot"))
+                .toString();
+    }
+    /// @brief The diff from @p snap to now: its lines, and @p changes its count.
+    QStringList diff(const QString &snap, int *changes)
+    {
+        const QJsonObject d =
+                call(QStringLiteral("state_diff"),
+                     { { QStringLiteral("from"), snap }, { QStringLiteral("maxChanges"), 1000 } })
+                        .value(QStringLiteral("structuredContent"))
+                        .toObject();
+        *changes = d.value(QStringLiteral("changes")).toInt();
+        QStringList lines;
+        for (const auto &l : d.value(QStringLiteral("changeList")).toArray())
+            lines << l.toString();
+        return lines;
+    }
+};
+
+TEST_F(StateDiffFolding, APopupIsOneLine)
 {
     auto *filter = new QLineEdit(form.get());
     filter->setObjectName(QStringLiteral("filter"));
@@ -21,40 +53,51 @@ TEST_F(GuiTest, StateDiffFoldsWhatAPopupBrings)
     auto *completer = new QCompleter(words, filter);
     filter->setCompleter(completer);
     filter->show();
-    const QString snap = call(QStringLiteral("state_snapshot"))
-                                 .value(QStringLiteral("structuredContent"))
-                                 .toObject()
-                                 .value(QStringLiteral("snapshot"))
-                                 .toString();
+    const QString snap = snapshot();
     filter->setFocus();
     completer->setCompletionPrefix(QStringLiteral("frame"));
-    completer->complete(); // a new popup, which takes activation from the form
+    completer->complete(); // a new popup, with its scroll bars, viewport and delegate
     ASSERT_TRUE(QTest::qWaitForWindowExposed(completer->popup()));
 
-    const QJsonObject diff =
-            call(QStringLiteral("state_diff"),
-                 { { QStringLiteral("from"), snap }, { QStringLiteral("maxChanges"), 1000 } })
-                    .value(QStringLiteral("structuredContent"))
-                    .toObject();
-    QStringList lines;
-    for (const auto &l : diff.value(QStringLiteral("changeList")).toArray())
-        lines << l.toString();
+    int changes = 0;
+    const QStringList lines = diff(snap, &changes);
     const std::string all = lines.join(u'\n').toStdString();
-
-    // The popup is one line, its internals counted on it.
-    const auto newLines = lines.filter(QStringLiteral(" (new"));
-    ASSERT_EQ(newLines.size(), 1) << all;
-    EXPECT_TRUE(newLines.first().contains(QStringLiteral("QListView (new, with "))) << all;
-    // The form's lost activation is one line, not one per widget.
-    const auto active = lines.filter(QStringLiteral("isActiveWindow"));
-    ASSERT_EQ(active.size(), 1) << all;
-    EXPECT_TRUE(active.first().contains(QStringLiteral("QWidget#form: isActiveWindow true -> false "
-                                                       "(the same in ")))
+    // The popup is one line, with its internals counted on it ...
+    const QString popup = Sonde::ObjectTree::describeBrief(completer->popup());
+    const auto popupLines = lines.filter(popup);
+    ASSERT_EQ(popupLines.size(), 1) << all;
+    EXPECT_TRUE(popupLines.first().startsWith(QStringLiteral("+ ") + popup
+                                              + QStringLiteral(" (new, with ")))
             << all;
+    // ... and none of them has a line of its own.
+    const auto inside = completer->popup()->findChildren<QObject *>();
+    ASSERT_FALSE(inside.isEmpty());
+    for (const QObject *o : inside) {
+        EXPECT_TRUE(lines.filter(Sonde::ObjectTree::idFor(o) + u' ').isEmpty())
+                << Sonde::ObjectTree::describeBrief(o).toStdString() << "\n"
+                << all;
+    }
     // What differs is still listed, and every change is counted.
     EXPECT_TRUE(lines.contains(QStringLiteral("~ ") + Sonde::ObjectTree::describeBrief(completer)
                                + QStringLiteral(": completionPrefix \"\" -> \"frame\"")))
             << all;
-    EXPECT_GT(diff.value(QStringLiteral("changes")).toInt(), lines.size());
+    EXPECT_GE(changes, lines.size() + static_cast<int>(inside.size()));
     EXPECT_TRUE(lines.filter(QStringLiteral("QSingleShotTimer")).isEmpty()) << all;
+}
+
+TEST_F(StateDiffFolding, AChangeAWindowSharesIsOneLine)
+{
+    // Disabling a window disables every widget in it: one line, on the window.
+    const QString snap = snapshot();
+    form->setEnabled(false);
+    int changes = 0;
+    const QStringList lines = diff(snap, &changes);
+    const std::string all = lines.join(u'\n').toStdString();
+    const auto enabled = lines.filter(QStringLiteral(": enabled true -> false"));
+    ASSERT_EQ(enabled.size(), 1) << all;
+    EXPECT_TRUE(enabled.first().startsWith(
+            QStringLiteral("~ ") + Sonde::ObjectTree::describeBrief(form.get())
+            + QStringLiteral(": enabled true -> false (the same in ")))
+            << all;
+    EXPECT_GT(changes, lines.size());
 }
