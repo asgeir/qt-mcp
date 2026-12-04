@@ -3,7 +3,30 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.5.0 (2026-12-04)
+
+What an agent's report from a Graphics View application, a usability review of the website
+and our own use showed. An agent and its user can now take turns in the application: a
+panel in the window says who has control and what the agent is doing, and the user can
+show the agent what they mean, recorded as steps (designs
+[0048](docs/design/0048-handing-control-between-user-and-agent.md) and
+[0049](docs/design/0049-show-me-recording-the-users-turn.md)). Replies cost less:
+screenshots are smaller by default (design
+[0045](docs/design/0045-smaller-screenshots-by-default.md)), stack samples fold library
+frames, and `state_diff` folds what a popup or a window shares with its contents. The
+`sonde` command reaches a local socket or a container (design
+[0047](docs/design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)), a
+spec can name the nearest ancestor (design
+[0050](docs/design/0050-the-nearest-ancestor-in-a-spec.md)), and an agent asked for
+feedback knows what to answer (design [0046](docs/design/0046-feedback-when-asked.md)).
+CI also tests weekly against Qt's next release (design
+[0043](docs/design/0043-testing-against-the-next-qt.md)).
+
+Nothing is removed or renamed. What behaves differently (see "Changed"): screenshots are
+at most 1024 pixels by default; an `app_stall_arm` arming covers every stall for 10 s;
+stack samples' `frames` have folded entries; input replies say when the window wasn't
+active; `state_diff` and `state_record` name things more briefly; and while the user has
+control through the panel, the tools that act are refused.
 
 ### Added
 
