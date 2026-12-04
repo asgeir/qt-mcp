@@ -275,7 +275,15 @@ QString windowText(QWindow *w);
 /// The summary is computed after the wait, so it reports the application's
 /// state after it reacted (and must cope with windows that closed meanwhile).
 /// With settleMs 0 the tool replies at once, and only reports views still scrolling.
-void finishAfterSettle(const ToolCall &call, std::function<QString()> summary);
+/// @param call The call to finish.
+/// @param summary The reply's text.
+/// @param inactive inactiveNote() for the window the events went to, when they were sent:
+///        if not empty, it is added to the text and the result gets `windowActive: false`.
+void finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
+                       const QString &inactive = QString());
+
+/// @brief A note that @p w isn't active, and what that changes; empty if it is (design 0047).
+QString inactiveNote(QWindow *w);
 
 /// @brief "Focus: <object>" for the current focus object.
 QString focusSummary();

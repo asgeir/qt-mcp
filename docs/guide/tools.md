@@ -658,6 +658,13 @@ How to read it:
   (a `QListView`) while it is open: a Return after `input_text` may show as
   delivered there. The popup usually passes it on, so check the result (the
   field's text, the filter applied) before deciding the key was lost.
+- **When the window wasn't active,** because the user was working in another
+  application or another of its windows was in front, the reply ends with a
+  note, and its structured content has `windowActive: false`. Clicks, moves
+  and hover arrive as usual, but keyboard focus and the text caret may not
+  be what a person would get: a field shown by a click may not get focus,
+  for example. The keyboard tools ask for the window to be activated first,
+  and the note says when that didn't happen.
 - The report lists receivers, not event filters. If an object's own event
   filter swallowed an event, the chain just ends at that object.
 
@@ -772,6 +779,10 @@ written with `qDebug()`, `qInfo()`, `qWarning()`, `qCritical()` and the
 categorized versions (`qCDebug(lcNetwork)` and so on). Your console output is
 not affected: messages are still passed to the previous handler.
 
+Each message's level is its Qt type: `qDebug()` is "debug", `qInfo()`
+"info", `qWarning()` "warning", `qCritical()` "error" and `qFatal()`
+"critical". So filter on "error" to see `qCritical()` messages.
+
 Which messages are captured follows the normal Qt logging rules. If a category
 is disabled, for example with `QT_LOGGING_RULES="myapp.net.debug=false"`, its
 messages never reach Sonde either.
@@ -825,8 +836,18 @@ Identical samples are folded into "the same": the thread was stuck there.
 Samples that differ mean it was busy, and show where the time went. The text
 shows the top 20 frames of each sample with their parameter lists elided;
 the event's JSON (`toJson()`, the `events://` resources, `app_status`'s
-`recentStalls`) has every frame, the full names, and for each module its
-path, load address and build ID.
+`recentStalls`) has the full names, and for each module its path, load
+address and build ID.
+
+**Library frames are folded** (design
+[0047](../design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)).
+Below the top 5 frames, which say what the thread was doing and are always
+kept, each run of two or more frames in Qt, in the system's libraries or in
+the C++ standard library (such as the `std::_Bind` wrappers that a
+`std::function` adds) becomes one line, `... 8 frames in libQt6Core.so.6,
+libc.so.6`. In the JSON it is one entry, `{"folded": 8, "modules": [...]}`,
+in place of the frames. The application's own frames, and the bottom frame,
+are all kept.
 
 **Names.** A frame is named only when the name can't be wrong; otherwise it
 shows as module and offset, such as `myapp+0x3d40`:

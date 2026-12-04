@@ -31,6 +31,18 @@ documents in [docs/design/](docs/design/README.md) say why.
   scaled down, the reply says by how much and how to get detail: `maxSize` up to 1568, or
   `object` to crop.
 
+- **Input to an inactive window says so** (design
+  [0047](docs/design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)):
+  when the window an input tool sent to wasn't active, its reply ends with a note that
+  keyboard focus and the text caret may differ from real use, and its structured content
+  has `windowActive: false`. Pointer events arrive as before.
+- **Stack samples fold library frames** (design 0047): below the top 5 frames, each run of
+  two or more frames in Qt, the system's libraries or the C++ standard library becomes
+  one line in the text and one entry, `{"folded": n, "modules": [...]}`, in the JSON.
+  The application's own frames and the bottom frame are kept. A stall's samples were
+  mostly template wrappers, about 25 KB in one reply. A program that reads `frames` meets
+  entries with `folded` and no `name`.
+
 ### Fixed
 
 - **A widget in a graphics scene can be clicked and captured by `object`.** A widget

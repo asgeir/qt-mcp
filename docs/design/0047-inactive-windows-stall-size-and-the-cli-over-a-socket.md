@@ -143,6 +143,32 @@ numbers and log levels carry over) isn't remembered.
 - The CLI: `sonde --local NAME tools` and `call` against a test server;
   `--docker` in the Docker test (`tests/docker_test.py`).
 
+## Implementation notes
+
+- **The note** is taken right after the events are sent, so it reports the
+  window as the events found it, not after the settle time. It names why
+  the window wasn't active: "the application is in the background" or
+  "another of its windows is". A reply with the note has structured
+  content, `{"windowActive": false, "$message": ...}`; a reply without it
+  is plain text, as before.
+- **Three checks changed what they matched:** in `ClickReportsDelivery`,
+  `QuickClickReportsDelivery` and a scroll test checked that no "Note:"
+  appeared, meaning the note that a press missed its target. The Quick
+  window in the test fixture isn't active, so the new note appeared there.
+  They now look for that missed-target note by its words, "did not reach".
+- **Folding** happens once, where a sample is taken (`StackSampler`), so
+  `app_status`, the `stalls` events and `sonde symbolize` all see the same
+  frames. A folded entry has no `module`, so `sonde symbolize` passes over
+  it. A library module is recognised by its file name (Qt, and the C and
+  C++ runtimes wherever they are installed) or by its directory (`/usr/lib`,
+  `/lib`, `/System`, `C:\Windows`). A standard library function is
+  recognised by its qualified name, which in a template's demangled name
+  comes after its return type. On Linux the application's frames are often
+  unnamed until `sonde symbolize` names them, so `std::` wrappers in the
+  application's own binary are folded there only when named.
+- **The text** of a folded run reads "... 8 frames in libQt6Core.so.6,
+  libc.so.6", with the modules' file names.
+
 ## Decisions as proposed
 
 1. **Inactive window: note or activate.** Settled; see below.

@@ -344,13 +344,14 @@ QString describeViews(const QObjectList &views)
 
 /// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started.
 void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
-                     const QElapsedTimer &waited, int maxWaitMs)
+                     const QElapsedTimer &waited, int maxWaitMs, const QString &inactive)
 {
     const QObjectList moving = movingViews();
     if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
-        QTimer::singleShot(kScrollPollMs, call.context(), [call, summary, waited, maxWaitMs] {
-            finishWhenStill(call, summary, waited, maxWaitMs);
-        });
+        QTimer::singleShot(kScrollPollMs, call.context(),
+                           [call, summary, waited, maxWaitMs, inactive] {
+                               finishWhenStill(call, summary, waited, maxWaitMs, inactive);
+                           });
         return;
     }
     QString text = summary();
@@ -361,7 +362,12 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     } else if (waited.elapsed() >= kScrollPollMs) {
         text += QStringLiteral("\nWaited %1 ms for scrolling to stop.").arg(waited.elapsed());
     }
-    call.finish(ToolResult::text(text));
+    if (inactive.isEmpty()) {
+        call.finish(ToolResult::text(text));
+        return;
+    }
+    call.finish(ToolResult::structured({ { QStringLiteral("windowActive"), false } })
+                        .setMessage(text + inactive));
 }
 
 /// @brief A note if the press at @p t lands on a view that is still scrolling, which
@@ -414,6 +420,7 @@ void mouseClick(const ToolCall &call)
         delivery = recorder.report() + missedTargetNote(recorder, *target) + scrolling;
     }
     nextTimestamp(dblInterval + 1); // never merge with the next click
+    const QString inactive = inactiveNote(target->window);
 
     static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
                                                QStringLiteral("Double-clicked"),
@@ -422,7 +429,8 @@ void mouseClick(const ToolCall &call)
             call,
             [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit, delivery] {
                 return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery;
-            });
+            },
+            inactive);
 }
 
 /// @brief The input_move tool.
@@ -437,10 +445,13 @@ void mouseMove(const ToolCall &call)
     }
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton,
           parseModifiers(args.value(QStringLiteral("modifiers"))));
-    finishAfterSettle(call, [t = *target] {
-        return QStringLiteral("Pointer at %1 over %2")
-                .arg(pointText(t), hitDescription(t.window, t.pos));
-    });
+    finishAfterSettle(
+            call,
+            [t = *target] {
+                return QStringLiteral("Pointer at %1 over %2")
+                        .arg(pointText(t), hitDescription(t.window, t.pos));
+            },
+            inactiveNote(target->window));
 }
 
 /// @brief Resolves both ends of a drag; the end is looked up in the start's window.
@@ -500,16 +511,20 @@ void mouseDrag(const ToolCall &call)
     }
     mouse(w, QEvent::MouseButtonRelease, to.pos, *button, mods);
     nextTimestamp(dblInterval + 1);
+    const QString inactive = inactiveNote(w);
 
-    finishAfterSettle(call, [a = from, b = to, delivery] {
-        return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
-                       .arg(a.pos.x())
-                       .arg(a.pos.y())
-                       .arg(b.pos.x())
-                       .arg(b.pos.y())
-                       .arg(windowText(b.window), hitDescription(b.window, b.pos))
-                + delivery;
-    });
+    finishAfterSettle(
+            call,
+            [a = from, b = to, delivery] {
+                return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
+                               .arg(a.pos.x())
+                               .arg(a.pos.y())
+                               .arg(b.pos.x())
+                               .arg(b.pos.y())
+                               .arg(windowText(b.window), hitDescription(b.window, b.pos))
+                        + delivery;
+            },
+            inactive);
 }
 
 /// @brief Reads a wheel delta argument (in notches) as an angle delta.
@@ -556,13 +571,17 @@ void mouseScroll(const ToolCall &call)
         QCoreApplication::sendEvent(w, &ev);
         delivery = recorder.report() + missedTargetNote(recorder, *target);
     }
-    finishAfterSettle(call, [t = *target, angle, delivery] {
-        return QStringLiteral("Scrolled (%1, %2) notches at %3 over %4")
-                       .arg(-angle.x() / static_cast<double>(kAnglePerNotch))
-                       .arg(-angle.y() / static_cast<double>(kAnglePerNotch))
-                       .arg(pointText(t), hitDescription(t.window, t.pos))
-                + delivery;
-    });
+    const QString inactive = inactiveNote(w);
+    finishAfterSettle(
+            call,
+            [t = *target, angle, delivery] {
+                return QStringLiteral("Scrolled (%1, %2) notches at %3 over %4")
+                               .arg(-angle.x() / static_cast<double>(kAnglePerNotch))
+                               .arg(-angle.y() / static_cast<double>(kAnglePerNotch))
+                               .arg(pointText(t), hitDescription(t.window, t.pos))
+                        + delivery;
+            },
+            inactive);
 }
 
 // --- registration ------------------------------------------------------------
@@ -652,7 +671,8 @@ QString Input::windowText(QWindow *w)
     return w ? Gui::describeWindow(w) : QStringLiteral("(window closed)");
 }
 
-void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary)
+void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
+                              const QString &inactive)
 {
     const int settle = qBound(
             0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
@@ -660,14 +680,27 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
     if (settle == 0) {
         QElapsedTimer waited;
         waited.start();
-        finishWhenStill(call, summary, waited, maxWait);
+        finishWhenStill(call, summary, waited, maxWait, inactive);
         return;
     }
-    QTimer::singleShot(settle, call.context(), [call, summary = std::move(summary), maxWait] {
-        QElapsedTimer waited;
-        waited.start();
-        finishWhenStill(call, summary, waited, maxWait);
-    });
+    QTimer::singleShot(settle, call.context(),
+                       [call, summary = std::move(summary), maxWait, inactive] {
+                           QElapsedTimer waited;
+                           waited.start();
+                           finishWhenStill(call, summary, waited, maxWait, inactive);
+                       });
+}
+
+QString Input::inactiveNote(QWindow *w)
+{
+    if (!w || w->isActive())
+        return { };
+    const bool background = QGuiApplication::applicationState() != Qt::ApplicationActive;
+    return QStringLiteral("\nNote: %1 wasn't active (%2), so keyboard focus and the text caret "
+                          "may differ from real use. Pointer events were delivered as usual.")
+            .arg(Gui::describeWindow(w),
+                 background ? QStringLiteral("the application is in the background")
+                            : QStringLiteral("another of its windows is"));
 }
 
 QString Input::focusSummary()

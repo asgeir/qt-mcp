@@ -196,6 +196,7 @@ void StackSampler::run()
         if (frames.isEmpty())
             continue;
         mergeModules(stall.modules, namer.modules(), frames);
+        frames = foldLibraryFrames(frames, stall.modules);
         stall.samples.append(QJsonObject{ { QStringLiteral("atMs"), at - began - kTick.count() },
                                           { QStringLiteral("frames"), frames } });
         // Only the current stall and the one that just ended are kept.

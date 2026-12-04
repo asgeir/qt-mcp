@@ -4,9 +4,13 @@
 #include "stackcapture_p.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStringList>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 
@@ -874,9 +878,73 @@ QString shortName(const QString &name)
     return name.left(open + 1) + QChar(0x2026) + name.mid(close);
 }
 
+/// @brief Whether @p module (an entry of FrameNamer::modules()) is Qt's or the system's.
+bool isLibraryModule(const QJsonObject &module)
+{
+    const QString name = module.value(QStringLiteral("name")).toString().toLower();
+    // Qt: libQt6Core.so.6, Qt6Core.dll, QtCore (in QtCore.framework).
+    static const QRegularExpression qt(QStringLiteral("^(lib)?qt\\d*[a-z]"));
+    if (qt.match(name).hasMatch())
+        return true;
+    // The C and C++ runtimes, wherever they are installed.
+    static const QRegularExpression runtime(QStringLiteral(
+            "^(libc\\+\\+|libc\\+\\+abi|libstdc\\+\\+|libgcc_s|libc|libm|libpthread|ld-linux|"
+            "msvcp\\d+|vcruntime\\d+|ucrtbase|libunwind)[._-]"));
+    if (runtime.match(name).hasMatch())
+        return true;
+    // The platform's own libraries.
+    const QString path =
+            QDir::fromNativeSeparators(module.value(QStringLiteral("path")).toString()).toLower();
+    static const std::array<QLatin1StringView, 6> systemDirs{
+        QLatin1StringView("/usr/lib/"),   QLatin1StringView("/lib/"),
+        QLatin1StringView("/lib64/"),     QLatin1StringView("/system/"),
+        QLatin1StringView("c:/windows/"), QLatin1StringView("/usr/lib64/"),
+    };
+    return std::any_of(systemDirs.cbegin(), systemDirs.cend(),
+                       [&path](QLatin1StringView dir) { return path.startsWith(dir); });
+}
+
+/// @brief Whether @p name (demangled) is a function in the C++ standard library's namespaces.
+bool isStandardLibraryFunction(const QString &name)
+{
+    // The qualified name is the last word before the parameter list, outside template
+    // arguments: a template's demangled name starts with its return type.
+    int angles = 0;
+    qsizetype wordStart = 0;
+    for (qsizetype i = 0; i < name.size(); ++i) {
+        const QChar c = name.at(i);
+        if (c == QLatin1Char('<')) {
+            ++angles;
+        } else if (c == QLatin1Char('>') && angles > 0) {
+            --angles;
+        } else if (angles == 0 && c == QLatin1Char(' ')) {
+            wordStart = i + 1;
+        } else if (angles == 0 && c == QLatin1Char('(')) {
+            break;
+        }
+    }
+    const QStringView qualified = QStringView(name).mid(wordStart);
+    static const std::array<QLatin1StringView, 4> prefixes{
+        QLatin1StringView("std::"),
+        QLatin1StringView("__gnu_cxx::"),
+        QLatin1StringView("__cxxabiv1::"),
+        QLatin1StringView("__cxx"),
+    };
+    return std::any_of(prefixes.cbegin(), prefixes.cend(),
+                       [&qualified](QLatin1StringView p) { return qualified.startsWith(p); });
+}
+
 /// @brief One frame as a line of text.
 QString frameLine(const QJsonObject &frame, const QJsonArray &modules)
 {
+    if (frame.contains(QStringLiteral("folded"))) {
+        QStringList names;
+        for (const auto &m : frame.value(QStringLiteral("modules")).toArray())
+            names << m.toString();
+        return QStringLiteral("... %1 frames in %2")
+                .arg(frame.value(QStringLiteral("folded")).toInt())
+                .arg(names.join(QStringLiteral(", ")));
+    }
     if (!frame.contains(QStringLiteral("module")))
         return frame.value(QStringLiteral("address")).toString();
     const QString module = modules.at(frame.value(QStringLiteral("module")).toInt())
@@ -903,6 +971,10 @@ QJsonArray frameKeys(const QJsonArray &frames)
     QJsonArray keys;
     for (const auto &f : frames) {
         const QJsonObject o = f.toObject();
+        if (o.contains(QStringLiteral("folded"))) {
+            keys.append(QStringLiteral("folded %1").arg(o.value(QStringLiteral("folded")).toInt()));
+            continue;
+        }
         keys.append(o.contains(QStringLiteral("address"))
                             ? o.value(QStringLiteral("address"))
                             : QJsonValue(QString::number(o.value(QStringLiteral("module")).toInt())
@@ -914,6 +986,51 @@ QJsonArray frameKeys(const QJsonArray &frames)
 }
 
 } // namespace
+
+QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules)
+{
+    const auto moduleOf = [&modules](const QJsonObject &frame) {
+        return modules.at(frame.value(QStringLiteral("module")).toInt()).toObject();
+    };
+    const auto isLibrary = [&](const QJsonObject &frame) {
+        if (!frame.contains(QStringLiteral("module")))
+            return false; // an address alone: unknown, so kept
+        return isLibraryModule(moduleOf(frame))
+                || isStandardLibraryFunction(frame.value(QStringLiteral("name")).toString());
+    };
+    QJsonArray out;
+    QJsonArray run; // library frames not yet added
+    const auto flush = [&] {
+        if (run.size() < 2) {
+            for (const auto &f : std::as_const(run))
+                out.append(f);
+        } else {
+            QStringList names;
+            for (const auto &f : std::as_const(run)) {
+                const QString name =
+                        moduleOf(f.toObject()).value(QStringLiteral("name")).toString();
+                if (!names.contains(name))
+                    names << name;
+            }
+            out.append(QJsonObject{
+                    { QStringLiteral("folded"), run.size() },
+                    { QStringLiteral("modules"), QJsonArray::fromStringList(names) } });
+        }
+        run = QJsonArray();
+    };
+    for (qsizetype i = 0; i < frames.size(); ++i) {
+        const QJsonObject frame = frames.at(i).toObject();
+        const bool keep = i < kTopFramesKept || i == frames.size() - 1 || !isLibrary(frame);
+        if (keep) {
+            flush();
+            out.append(frame);
+        } else {
+            run.append(frame);
+        }
+    }
+    flush();
+    return out;
+}
 
 QString formatSamples(const QJsonArray &samples, const QJsonArray &modules, int topFrames)
 {

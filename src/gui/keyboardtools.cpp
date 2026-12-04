@@ -223,15 +223,18 @@ void keyPress(const ToolCall &call)
             pressSequence(w, seq, repeat);
             delivery = recorder.report();
         }
-        finishAfterSettle(call,
-                          [pressed = seq.toString(QKeySequence::PortableText),
-                           where = windowText(w), repeat, delivery] {
-                              const QString times =
-                                      repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-                              return QStringLiteral("Pressed %1%2 in %3. %4")
-                                             .arg(pressed, times, where, focusSummary())
-                                      + delivery;
-                          });
+        const QString inactive = inactiveNote(w);
+        finishAfterSettle(
+                call,
+                [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
+                 delivery] {
+                    const QString times =
+                            repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
+                    return QStringLiteral("Pressed %1%2 in %3. %4")
+                                   .arg(pressed, times, where, focusSummary())
+                            + delivery;
+                },
+                inactive);
     });
 }
 
@@ -283,12 +286,16 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
         }
         delivery = recorder.report();
     }
-    finishAfterSettle(call, [typed, where = windowText(w), delivery] {
-        return QStringLiteral("Typed %1 character(s) in %2. %3")
-                       .arg(typed)
-                       .arg(where, focusSummary())
-                + delivery;
-    });
+    const QString inactive = inactiveNote(w);
+    finishAfterSettle(
+            call,
+            [typed, where = windowText(w), delivery] {
+                return QStringLiteral("Typed %1 character(s) in %2. %3")
+                               .arg(typed)
+                               .arg(where, focusSummary())
+                        + delivery;
+            },
+            inactive);
 }
 
 /// @brief The input_text tool.

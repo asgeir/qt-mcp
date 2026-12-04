@@ -171,7 +171,7 @@ TEST_F(GuiTest, QuickClickReportsDelivery)
             t.contains(QStringLiteral("press: ")
                        + ObjectTree::idFor(quick->findChild<QObject *>(QStringLiteral("boxArea")))))
             << t.toStdString();
-    EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("did not reach"))) << t.toStdString();
 }
 
 TEST_F(GuiTest, QmlEvalAndSourceLines)

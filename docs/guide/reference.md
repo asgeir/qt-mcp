@@ -336,6 +336,12 @@ seconds), then exits.
 
 ## Limitations
 
+- Input is sent inside Qt, not through the platform. It doesn't bring the
+  application to the front or make it active (the keyboard tools ask for
+  their window to be activated, which the platform may refuse while the
+  user works elsewhere), it doesn't open an input method, and it doesn't
+  change the platform's focus. An input tool's reply says when its window
+  wasn't active, and what that changes.
 - Native drag and drop (`QDrag::exec()`) can't be driven: it runs a platform
   event loop that waits for the real mouse.
 - In Qt Quick, `object_at` returns the topmost visible item, which can be a

@@ -72,6 +72,19 @@ private:
     QList<quintptr> m_bases; ///< Load address of each entry of m_modules.
 };
 
+/// @brief The frames at the top of a sample that foldLibraryFrames() always keeps.
+inline constexpr qsizetype kTopFramesKept = 5;
+
+/// @brief @p frames with each run of two or more library frames below the top
+///        kTopFramesKept folded into one entry, `{"folded": n, "modules": [names]}`; the
+///        application's frames and the bottom frame are kept (design 0047).
+/// @details A library frame is one in a Qt or system module, or a function in the C++
+///          standard library's namespaces (templates instantiated in the application's own
+///          binary, such as `std::_Bind`).
+/// @param frames A sample's frames, top first, as FrameNamer::frames() gives them.
+/// @param modules The modules their `module` fields index.
+SONDE_CORE_EXPORT QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules);
+
 /// @brief The samples of one stall as text, one frame per line: identical samples folded,
 ///        the top @p topFrames frames of each, and the rest summarised (design 0016).
 SONDE_CORE_EXPORT QString formatSamples(const QJsonArray &samples, const QJsonArray &modules,

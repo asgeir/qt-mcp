@@ -296,6 +296,81 @@ TEST(StackSamplesFormat, IdenticalSamplesAreFolded)
     EXPECT_TRUE(text.contains(QStringLiteral("app+0x99"))) << text.toStdString();
 }
 
+TEST(StackSamplesFormat, LibraryFramesAreFolded)
+{
+    const auto module = [](const char *name, const char *path) {
+        return QJsonObject{ { QStringLiteral("name"), QLatin1StringView(name) },
+                            { QStringLiteral("path"), QLatin1StringView(path) } };
+    };
+    const QJsonArray modules{
+        module("app", "/home/me/build/app"),
+        module("libQt6Core.so.6", "/opt/Qt/6.8.1/lib/libQt6Core.so.6"),
+        module("libc.so.6", "/usr/lib/x86_64-linux-gnu/libc.so.6"),
+    };
+    const auto frame = [](int moduleIndex, const char *name) {
+        return QJsonObject{ { QStringLiteral("module"), moduleIndex },
+                            { QStringLiteral("offset"), 0x10 },
+                            { QStringLiteral("name"), QLatin1StringView(name) } };
+    };
+    const QJsonArray frames{
+        // The top five are kept, whatever they are.
+        frame(2, "read"),
+        frame(1, "QIODevice::read(char*, long long)"),
+        frame(1, "QFile::readData(char*, long long)"),
+        frame(0, "Loader::readAll()"),
+        frame(1, "QObject::event(QEvent*)"),
+        // Two Qt frames: folded.
+        frame(1, "QCoreApplication::notify(QObject*, QEvent*)"),
+        frame(1, "QCoreApplicationPrivate::sendThroughObjectEventFilters(QObject*, QEvent*)"),
+        frame(0, "Loader::load(QString const&)"),
+        // One library frame between the application's: kept.
+        frame(1, "QMetaObject::activate(QObject*, int, void**)"),
+        frame(0, "Window::onOpen()"),
+        // Standard library templates in the application's own binary, one with a return
+        // type in its demangled name: folded.
+        frame(0,
+              "std::_Function_handler<void (), std::_Bind<void (Window::*(Window*))()> >::"
+              "_M_invoke(std::_Any_data const&)"),
+        frame(0,
+              "void std::__invoke_impl<void, void (Window::*&)(), Window*&>(std::__invoke_memfun_"
+              "deref, void (Window::*&)(), Window*&)"),
+        frame(0, "main"),
+        frame(1, "QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)"),
+        frame(1, "QCoreApplication::exec()"),
+        // The bottom frame is kept.
+        frame(2, "__libc_start_main"),
+    };
+    const QJsonArray folded = Detail::foldLibraryFrames(frames, modules);
+    QStringList shape;
+    for (const auto &v : folded) {
+        const QJsonObject f = v.toObject();
+        if (f.contains(QStringLiteral("folded"))) {
+            QStringList names;
+            for (const auto &m : f.value(QStringLiteral("modules")).toArray())
+                names << m.toString();
+            shape << QStringLiteral("[%1 in %2]")
+                             .arg(f.value(QStringLiteral("folded")).toInt())
+                             .arg(names.join(QLatin1Char(',')));
+        } else {
+            shape << f.value(QStringLiteral("name")).toString().section(QLatin1Char('('), 0, 0);
+        }
+    }
+    EXPECT_EQ(shape.join(QStringLiteral(" | ")),
+              QStringLiteral("read | QIODevice::read | QFile::readData | Loader::readAll | "
+                             "QObject::event | [2 in libQt6Core.so.6] | Loader::load | "
+                             "QMetaObject::activate | Window::onOpen | [2 in app] | main | "
+                             "[2 in libQt6Core.so.6] | __libc_start_main"));
+
+    // The text says the same.
+    const QString text =
+            Detail::formatSamples(QJsonArray{ QJsonObject{ { QStringLiteral("atMs"), 300 },
+                                                           { QStringLiteral("frames"), folded } } },
+                                  modules);
+    EXPECT_TRUE(text.contains(QStringLiteral("... 2 frames in libQt6Core.so.6")))
+            << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("... 2 frames in app"))) << text.toStdString();
+}
+
 #if defined(Q_OS_LINUX)
 namespace {
 void applicationHandler(int /*signal*/) { }

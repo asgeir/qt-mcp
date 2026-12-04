@@ -395,6 +395,43 @@ TEST_F(GuiTest, ClickAWidgetInAGraphicsScene)
             << shot.toStdString();
 }
 
+TEST_F(GuiTest, InputToAnInactiveWindowSaysSo)
+{
+    // Another window takes activation; input to the form still arrives, and the reply says
+    // the form wasn't active, and what that changes (design 0047).
+    QWidget other;
+    other.setWindowTitle(QStringLiteral("Other Window"));
+    other.resize(120, 80);
+    other.show();
+    other.activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&other, 2000));
+    ASSERT_FALSE(form->isActiveWindow());
+
+    QJsonObject r = call(QStringLiteral("input_click"),
+                         { { QStringLiteral("object"), QStringLiteral("button") },
+                           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(buttonClicks, 1);
+    QString t = resultText(r);
+    EXPECT_TRUE(t.contains(QStringLiteral("wasn't active (another of its windows is), so keyboard "
+                                          "focus and the text caret may differ from real use. "
+                                          "Pointer events were delivered as usual.")))
+            << t.toStdString();
+    EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("windowActive")),
+              QJsonValue(false));
+
+    // Active again: no note, and no structured content.
+    form->activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(form.get(), 2000));
+    r = call(QStringLiteral("input_move"),
+             { { QStringLiteral("object"), QStringLiteral("button") },
+               { QStringLiteral("settleMs"), 0 } });
+    t = resultText(r);
+    EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
+    EXPECT_FALSE(r.contains(QStringLiteral("structuredContent")));
+}
+
 TEST_F(GuiTest, ClickReportsDelivery)
 {
     const QString t = text(QStringLiteral("input_click"),
@@ -403,7 +440,7 @@ TEST_F(GuiTest, ClickReportsDelivery)
     EXPECT_TRUE(t.contains(QStringLiteral("Delivered to"))) << t.toStdString();
     EXPECT_TRUE(t.contains(QStringLiteral("press: ") + ObjectTree::idFor(button)))
             << t.toStdString();
-    EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("did not reach"))) << t.toStdString();
 }
 
 TEST_F(GuiTest, ClickThroughAnOverlayIsExplained)
@@ -447,7 +484,7 @@ TEST_F(GuiTest, ScrollAndKeysReportDelivery)
                                { { QStringLiteral("object"), QStringLiteral("list") },
                                  { QStringLiteral("deltaY"), 1 } });
     EXPECT_TRUE(wheel.contains(QStringLiteral("wheel: "))) << wheel.toStdString();
-    EXPECT_FALSE(wheel.contains(QStringLiteral("Note:"))) << wheel.toStdString();
+    EXPECT_FALSE(wheel.contains(QStringLiteral("did not reach"))) << wheel.toStdString();
 
     const QString typed = text(QStringLiteral("input_text"),
                                { { QStringLiteral("object"), QStringLiteral("edit") },
