@@ -133,6 +133,14 @@ public:
         show();
     }
 
+    /// @brief Stops following the state: when the window goes, the state hears of it while
+    ///        this panel is half destroyed.
+    ~Panel() override { QObject::disconnect(m_state, nullptr, this, nullptr); }
+    Panel(const Panel &) = delete; ///< Not copyable.
+    Panel &operator=(const Panel &) = delete; ///< Not copyable.
+    Panel(Panel &&) = delete; ///< Not movable.
+    Panel &operator=(Panel &&) = delete; ///< Not movable.
+
     /// @brief Keeps the panel in its corner, above the window's other widgets.
     bool eventFilter(QObject *watched, QEvent *event) override
     {

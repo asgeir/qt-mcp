@@ -139,11 +139,11 @@ QString HandoverState::showIn(QWindow *window)
     }
     m_panel = *panel;
     m_window = window;
-    // A panel that goes with its window gives control back to the agent.
+    // A panel that goes with its window gives control back to the agent. No changed():
+    // the panel is half destroyed when this runs, and nothing else shows the state.
     connect(m_panel, &QObject::destroyed, this, [this] {
         m_turn = QStringLiteral("agent");
         updateHeldTools();
-        Q_EMIT changed();
     });
     return { };
 }
