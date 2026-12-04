@@ -3,6 +3,8 @@ qt_add_library(SondeWidgets ${SONDE_LIBRARY_TYPE}
     widgetsintegration.cpp
     handoverpanel_p.h
     handoverpanel.cpp
+    graphicsitems_p.h
+    graphicsitems.cpp
 )
 add_library(Sonde::Widgets ALIAS SondeWidgets)
 

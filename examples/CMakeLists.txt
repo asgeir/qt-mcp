@@ -14,6 +14,7 @@ endif()
 if(TARGET SondeWidgets)
     add_subdirectory(widgets)
     add_subdirectory(acme-orders)
+    add_subdirectory(graphics-scene)
     # Chores has bugs planted on purpose, for the ticket-triage example's agent to find.
     add_subdirectory(ticket-triage/app)
 endif()

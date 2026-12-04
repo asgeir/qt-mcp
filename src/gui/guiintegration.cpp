@@ -133,6 +133,13 @@ QObject *objectAt(QWindow *window, const QPointF &pos)
     return o ? *o : nullptr;
 }
 
+QObjectList objectsAt(QWindow *window, const QPointF &pos)
+{
+    SONDE_CHECK_GUI_THREAD();
+    const auto list = ask([window, pos](GuiIntegration &i) { return i.objectsAt(window, pos); });
+    return list ? *list : QObjectList();
+}
+
 Expected<QImage> grabWindow(QWindow *window)
 {
     SONDE_CHECK_GUI_THREAD();

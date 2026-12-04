@@ -1,0 +1,278 @@
+// Graphics View items as stand-ins, and the stand-in API (design 0052).
+
+#include "guifixture.h"
+
+#include <sonde/objecttree.h>
+#include <sonde/standin.h>
+#include <sonde/widgetsintegration.h>
+
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QPointer>
+#include <QtGui/QPainter>
+#include <QtWidgets/QGraphicsProxyWidget>
+#include <QtWidgets/QGraphicsRectItem>
+#include <QtWidgets/QGraphicsScene>
+#include <QtWidgets/QGraphicsTextItem>
+#include <QtWidgets/QGraphicsView>
+#include <QtWidgets/QLineEdit>
+
+#include <memory>
+
+using namespace Sonde;
+using namespace SondeTest;
+
+namespace {
+
+/// @brief An item of the test's own, a plain QGraphicsItem, with a registered class name.
+class Buoy : public QGraphicsItem
+{
+public:
+    /// @brief Its type(), which the test names "Buoy".
+    static constexpr int kType = UserType + 71;
+    /// @brief See kType.
+    int type() const override { return kType; }
+    /// @brief A 20 x 20 square around its position.
+    QRectF boundingRect() const override { return { -10, -10, 20, 20 }; }
+    /// @brief Draws it.
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem * /*option*/,
+               QWidget * /*widget*/) override
+    {
+        painter->drawRect(boundingRect());
+    }
+};
+
+/// @brief A scene in a view of its own window: two buoys, a rectangle, a text item and a
+///        proxied line edit.
+class GraphicsViewTest : public GuiTest
+{
+protected:
+    /// @brief Without the QML window.
+    bool withQuick() const override { return false; }
+
+    /// @brief Builds and shows the scene.
+    void SetUp() override
+    {
+        GuiTest::SetUp();
+        nameGraphicsItemType(Buoy::kType, QStringLiteral("Buoy"));
+        scene = std::make_unique<QGraphicsScene>(0, 0, 400, 300);
+        buoy = new Buoy;
+        buoy->setToolTip(QStringLiteral("north"));
+        buoy->setPos(100, 100);
+        buoy->setFlag(QGraphicsItem::ItemIsSelectable);
+        scene->addItem(buoy);
+        other = new Buoy;
+        other->setToolTip(QStringLiteral("south"));
+        other->setPos(105, 105); // overlaps the north buoy, below it
+        other->setZValue(-1);
+        scene->addItem(other);
+        rect = scene->addRect(250, 50, 40, 30);
+        rect->setToolTip(QStringLiteral("pier"));
+        title = scene->addText(QStringLiteral("Harbour"));
+        title->setPos(10, 10);
+        auto *edit = new QLineEdit;
+        edit->setObjectName(QStringLiteral("sceneEdit"));
+        scene->addWidget(edit)->setPos(200, 200);
+        view = std::make_unique<QGraphicsView>(scene.get());
+        view->setObjectName(QStringLiteral("harbourView"));
+        view->setWindowTitle(QStringLiteral("Harbour View"));
+        view->resize(500, 400);
+        view->show();
+        ASSERT_TRUE(QTest::qWaitForWindowExposed(view.get()));
+    }
+    /// @brief Destroys the view before the scene, and both before the server.
+    void TearDown() override
+    {
+        view.reset();
+        scene.reset();
+        GuiTest::TearDown();
+    }
+    /// @brief Window coordinates of @p item's centre.
+    QPoint centreOf(const QGraphicsItem *item) const
+    {
+        const QPoint inViewport = view->mapFromScene(item->sceneBoundingRect().center());
+        return view->viewport()->mapTo(view.get(), inViewport);
+    }
+
+    std::unique_ptr<QGraphicsScene> scene; ///< The scene.
+    std::unique_ptr<QGraphicsView> view; ///< Its view, a window of its own.
+    Buoy *buoy = nullptr; ///< "north": selectable.
+    Buoy *other = nullptr; ///< "south", under the north buoy.
+    QGraphicsRectItem *rect = nullptr; ///< "pier".
+    QGraphicsTextItem *title = nullptr; ///< "Harbour", a QGraphicsObject.
+};
+
+/// @brief The object a spec finds, or nullptr.
+QObject *found(const QString &spec)
+{
+    const auto o = ObjectTree::find(spec);
+    return o ? *o : nullptr;
+}
+
+} // namespace
+
+TEST_F(GraphicsViewTest, ItemsAreInTheTreeUnderTheirView)
+{
+    const QString tree = text(QStringLiteral("object_tree"),
+                              { { QStringLiteral("root"), QStringLiteral("harbourView") },
+                                { QStringLiteral("depth"), 4 } });
+    EXPECT_TRUE(tree.contains(QStringLiteral(" Buoy"))) << tree.toStdString();
+    EXPECT_TRUE(tree.contains(QStringLiteral(" QGraphicsRectItem"))) << tree.toStdString();
+    EXPECT_TRUE(tree.contains(QStringLiteral(" QGraphicsTextItem"))) << tree.toStdString();
+    EXPECT_TRUE(tree.contains(QStringLiteral("QLineEdit#sceneEdit"))) << tree.toStdString();
+
+    // Found by class (the registered name, and Qt's from type()), with properties read live.
+    QObject *north = found(QStringLiteral("Buoy[toolTip=north]"));
+    ASSERT_TRUE(north);
+    EXPECT_TRUE(ObjectTree::isStandIn(north));
+    EXPECT_TRUE(ObjectTree::isOfClass(north, QStringLiteral("QGraphicsItem")));
+    EXPECT_EQ(found(QStringLiteral("QGraphicsRectItem[toolTip=pier]")),
+              found(QStringLiteral("QGraphicsItem[toolTip=pier]")));
+    const QString inspected =
+            text(QStringLiteral("object_inspect"),
+                 { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") } });
+    EXPECT_TRUE(inspected.contains(QStringLiteral("inherits: Buoy > QGraphicsItem")))
+            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("pos (dynamic) = {\"x\":100,\"y\":100}")))
+            << inspected.toStdString();
+    // The same stand-in each time, and '^' up to its view.
+    EXPECT_EQ(found(QStringLiteral("Buoy[toolTip=north]")), north);
+    EXPECT_EQ(found(ObjectTree::idFor(north) + QStringLiteral("/^QGraphicsView")), view.get());
+}
+
+TEST_F(GraphicsViewTest, ItemsCanBeChangedClickedAndCaptured)
+{
+    // object_set writes through to the item.
+    text(QStringLiteral("object_set"),
+         { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") },
+           { QStringLiteral("property"), QStringLiteral("pos") },
+           { QStringLiteral("value"),
+             QJsonObject{ { QStringLiteral("x"), 150 }, { QStringLiteral("y"), 120 } } } });
+    EXPECT_EQ(buoy->pos(), QPointF(150, 120));
+
+    // A click by spec, through a scaled view, reaches the item.
+    view->scale(1.5, 1.5);
+    const QString clicked =
+            text(QStringLiteral("input_click"),
+                 { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") },
+                   { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(buoy->isSelected()) << clicked.toStdString();
+    EXPECT_FALSE(clicked.contains(QStringLiteral("did not reach"))) << clicked.toStdString();
+
+    // A screenshot by spec is the item, scaled with the view.
+    const QString shot =
+            text(QStringLiteral("window_screenshot"),
+                 { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") } });
+    EXPECT_TRUE(shot.contains(QStringLiteral(", 31x31 px."))
+                || shot.contains(QStringLiteral(", 30x30 px.")))
+            << shot.toStdString();
+}
+
+TEST_F(GraphicsViewTest, ObjectAtNamesTheItemsUnderThePoint)
+{
+    buoy->setPos(100, 100);
+    const QPoint at = centreOf(buoy) + QPoint(4, 4); // where both buoys are
+    const QString t = text(QStringLiteral("object_at"),
+                           { { QStringLiteral("window"), QStringLiteral("Harbour View") },
+                             { QStringLiteral("x"), at.x() },
+                             { QStringLiteral("y"), at.y() } });
+    EXPECT_TRUE(t.startsWith(ObjectTree::describe(found(QStringLiteral("Buoy[toolTip=north]")))))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("also under it: ")
+                           + ObjectTree::describe(found(QStringLiteral("Buoy[toolTip=south]")))))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("in ") + ObjectTree::describe(view.get())))
+            << t.toStdString();
+}
+
+TEST_F(GraphicsViewTest, AGoneItemsIdIsNoLongerFound)
+{
+    QObject *pier = found(QStringLiteral("QGraphicsRectItem[toolTip=pier]"));
+    ASSERT_TRUE(pier);
+    const QString id = ObjectTree::idFor(pier);
+    delete rect;
+    rect = nullptr;
+    ObjectTree::children(view.get()); // a walk notices
+    QCoreApplication::processEvents(); // the stand-in goes with deleteLater()
+    const auto again = ObjectTree::find(id);
+    EXPECT_FALSE(again);
+}
+
+TEST_F(GraphicsViewTest, AnApplicationsStandInsForPaintedParts)
+{
+    // The north buoy paints two lamps; the application gives them stand-ins.
+    struct Lamp
+    {
+        QString name;
+        QRectF rect;
+        QString colour;
+    };
+    const auto lamps = std::make_shared<std::array<Lamp, 2>>(std::array<Lamp, 2>{ {
+            { QStringLiteral("top"), QRectF(-10, -10, 20, 10), QStringLiteral("red") },
+            { QStringLiteral("bottom"), QRectF(-10, 0, 20, 10), QStringLiteral("green") },
+    } });
+    ObjectTree::addChildrenProvider(
+            QStringLiteral("test.buoy-lamps"), [lamps](QObject *o) -> std::optional<QObjectList> {
+                if (!ObjectTree::isOfClass(o, QStringLiteral("Buoy"))
+                    || o->property("toolTip").toString() != QLatin1StringView("north"))
+                    return std::nullopt;
+                QObjectList parts;
+                for (std::size_t i = 0; i < lamps->size(); ++i) {
+                    StandInFacts facts;
+                    facts.className = QStringLiteral("Lamp");
+                    facts.objectName = lamps->at(i).name;
+                    facts.properties = [lamps, i] {
+                        return QVariantMap{ { QStringLiteral("colour"), lamps->at(i).colour } };
+                    };
+                    facts.setProperty = [lamps, i](const QString &name, const QVariant &value) {
+                        if (name != QLatin1StringView("colour"))
+                            return false;
+                        lamps->at(i).colour = value.toString();
+                        return true;
+                    };
+                    facts.rect = [lamps, i] { return lamps->at(i).rect; };
+                    parts << ObjectTree::standIn(o, i, facts);
+                }
+                return parts;
+            });
+    buoy->setPos(100, 100);
+
+    QObject *bottom = found(QStringLiteral("Buoy[toolTip=north]/Lamp#bottom"));
+    ASSERT_TRUE(bottom);
+    EXPECT_EQ(bottom->property("colour").toString(), QStringLiteral("green"));
+    text(QStringLiteral("object_set"),
+         { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]/Lamp#bottom") },
+           { QStringLiteral("property"), QStringLiteral("colour") },
+           { QStringLiteral("value"), QStringLiteral("white") } });
+    EXPECT_EQ(lamps->at(1).colour, QStringLiteral("white"));
+
+    // object_at reaches the painted part under the point.
+    const QPoint at = view->viewport()->mapTo(view.get(), view->mapFromScene(QPointF(100, 104)));
+    const QString t = text(QStringLiteral("object_at"),
+                           { { QStringLiteral("window"), QStringLiteral("Harbour View") },
+                             { QStringLiteral("x"), at.x() },
+                             { QStringLiteral("y"), at.y() } });
+    EXPECT_TRUE(t.startsWith(ObjectTree::describe(bottom))) << t.toStdString();
+    ObjectTree::addChildrenProvider(QStringLiteral("test.buoy-lamps"),
+                                    [](QObject *) { return std::optional<QObjectList>(); });
+}
+
+TEST_F(GraphicsViewTest, ALargeSceneStaysQuick)
+{
+    for (int i = 0; i < 5000; ++i) {
+        auto *b = new Buoy;
+        const int row = i / 100; // whole rows of 100
+        b->setPos(i % 100 * 4.0, row * 6.0);
+        scene->addItem(b);
+    }
+    QElapsedTimer timer;
+    timer.start();
+    const QJsonObject r =
+            call(QStringLiteral("object_tree"),
+                 { { QStringLiteral("root"), QStringLiteral("harbourView") },
+                   { QStringLiteral("className"), QStringLiteral("QGraphicsRectItem") } });
+    const qint64 ms = timer.elapsed();
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("QGraphicsRectItem")))
+            << resultText(r).toStdString();
+    EXPECT_LT(ms, 1000) << "object_tree over 5,000 items took " << ms << " ms";
+}

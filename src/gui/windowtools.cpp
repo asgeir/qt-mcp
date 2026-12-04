@@ -14,6 +14,7 @@
 #include <sonde/objecttree.h>
 #include <sonde/schema.h>
 #include <sonde/stalleventsource.h>
+#include <sonde/standin.h>
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDir>
@@ -585,7 +586,11 @@ ToolResult objectAt(const QJsonObject &args)
                                         .arg(Gui::describeWindow(window)));
     }
     QStringList lines{ describe(o) };
-    for (const QObject *p = o->parent(); p && lines.size() < 30; p = p->parent())
+    // Up through QObject parents, and a stand-in's owner (design 0052).
+    const auto up = [](const QObject *x) -> const QObject * {
+        return x->parent() ? x->parent() : ObjectTree::standInParent(x);
+    };
+    for (const QObject *p = up(o); p && lines.size() < 30; p = up(p))
         lines << QStringLiteral("  in ") + describe(p);
     if (const auto where = Gui::objectGeometry(o)) {
         const QRectF r = where->rect;
@@ -596,6 +601,16 @@ ToolResult objectAt(const QJsonObject &args)
                              .arg(r.width())
                              .arg(r.height()));
     }
+    // Other things under the point that an integration lists, such as the items of a
+    // Graphics View below the topmost (design 0052).
+    constexpr qsizetype kMaxOthers = 5;
+    QStringList others;
+    for (const QObject *other : Gui::objectsAt(window, pos)) {
+        if (other == o || others.size() == kMaxOthers)
+            continue;
+        others << QStringLiteral("  also under it: ") + describe(other);
+    }
+    lines << others;
     return ToolResult::text(lines.join(QLatin1Char('\n')));
 }
 

@@ -15,6 +15,7 @@
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
 #include <sonde/objecttree.h>
+#include <sonde/standin.h>
 #include <sonde/schema.h>
 
 #include <QtCore/QCoreApplication>
@@ -279,6 +280,11 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
 QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
 {
     if (target.description.isEmpty() || recorder.firstChainReachedTarget())
+        return { };
+    // A Graphics View item gets its events from the scene, not as a QObject, so the report
+    // only sees the view; that isn't a miss (design 0052).
+    if (target.object
+        && (ObjectTree::isStandIn(target.object) || target.object->inherits("QGraphicsObject")))
         return { };
     return QStringLiteral("\nNote: the %1 did not reach %2 or anything inside it; "
                           "something else is receiving input at that point.")

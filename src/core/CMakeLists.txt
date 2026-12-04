@@ -46,6 +46,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     sonde/eventsource.h
     sonde/logeventsource.h
     sonde/objecttree.h
+    sonde/standin.h
     sonde/introspectiontools.h
     sonde/schema.h
     sonde/stalleventsource.h
@@ -66,6 +67,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     httptransport.cpp
     localtransport.cpp
     objecttree.cpp
+    standin_p.h
+    standin.cpp
     objectspec_p.h
     jsvalues_p.h
     modelargs.cpp

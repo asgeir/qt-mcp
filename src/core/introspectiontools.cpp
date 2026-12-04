@@ -4,8 +4,11 @@
 #include "modelargs_p.h"
 #include "server_p.h"
 
+#include "standin_p.h"
+
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
+#include <sonde/standin.h>
 #include <sonde/schema.h>
 
 #include <QtCore/QJsonArray>
@@ -331,13 +334,20 @@ ToolResult objectInspect(const QJsonObject &args)
         return ToolResult::error(error);
 
     QStringList chain;
-    for (const QMetaObject *mo = o->metaObject(); mo; mo = mo->superClass())
-        chain << QString::fromLatin1(mo->className());
+    if (ObjectTree::isStandIn(o)) {
+        chain = ObjectTree::standInClasses(o); // what it stands for, and its bases (0052)
+    } else {
+        for (const QMetaObject *mo = o->metaObject(); mo; mo = mo->superClass())
+            chain << QString::fromLatin1(mo->className());
+    }
 
     QStringList out{ describe(o),
                      QStringLiteral("inherits: ") + chain.join(QStringLiteral(" > ")) };
-    if (const QObject *p = o->parent())
+    if (const QObject *p = o->parent()) {
         out << QStringLiteral("parent: ") + describe(p);
+    } else if (const QObject *owner = ObjectTree::standInParent(o)) {
+        out << QStringLiteral("stands below: ") + describe(owner);
+    }
     out << QStringLiteral("children: %1").arg(children(o).size());
     out << inspectLines(o);
     const QString filter = args.value(QStringLiteral("filter")).toString();
@@ -391,6 +401,7 @@ ToolResult objectSetProperty(const QJsonObject &args)
         return ToolResult::error(error);
     const QByteArray name = args.value(QStringLiteral("property")).toString().toLatin1();
     const QJsonValue value = args.value(QStringLiteral("value"));
+    Detail::applicationMayHaveRun(); // a setter may change what Sonde has learnt (0052)
     const int idx = o->metaObject()->indexOfProperty(name.constData());
     if (idx < 0) {
         o->setProperty(name.constData(), value.toVariant()); // dynamic property
@@ -490,6 +501,7 @@ ToolResult objectInvoke(const QJsonObject &args)
         return ToolResult::error(error);
     const QByteArray name = args.value(QStringLiteral("method")).toString().toLatin1();
     const QJsonArray callArgs = args.value(QStringLiteral("args")).toArray();
+    Detail::applicationMayHaveRun(); // the method may change what Sonde has learnt (0052)
     if (callArgs.size() > kMaxInvokeArguments) {
         return ToolResult::error(
                 QStringLiteral("At most %1 arguments are supported").arg(kMaxInvokeArguments));

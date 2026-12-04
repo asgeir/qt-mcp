@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Show Graphics View items, and things that aren't QObjects, as stand-ins" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0050](0050-the-nearest-ancestor-in-a-spec.md) (specs), [0048](0048-handing-control-between-user-and-agent.md) (the Graphics View report) |
@@ -182,6 +183,38 @@ proxied line edit. Tests:
 - an application's stand-ins with the API;
 - a scene of 5,000 items: `object_tree` with a `className` stays within its
   limits and answers in under a second.
+
+## Implementation notes
+
+- **`nameGraphicsItemType()`** is in Sonde::Widgets (`<sonde/widgetsintegration.h>`),
+  not `ObjectTree`: the core knows nothing of Graphics View.
+- **A stand-in's properties** are dynamic properties, refreshed on each walk
+  of the tree; `object_set` writes one, and the stand-in passes it on and
+  reads the thing again. `isOfClass()`, `describe()`, the "shown first"
+  rule, `^` (through `treeParent()`), `object_inspect`'s class line and
+  `object_at`'s parents all know stand-ins.
+- **Children, taken together:** for a stand-in, every children provider's
+  answer is used, so an application can add its painted parts below
+  Sonde's stand-in for an item. Other objects keep the first answer.
+- **No pointer from a number:** an item's stand-in is keyed by the item's
+  address, which is turned back into a pointer only once the scene is known
+  to hold an item there. To make that check cheap for thousands of items,
+  each scene's set of items is kept while `Detail::applicationTick()`
+  stays the same: it changes on every event the application gets (except
+  Sonde's own, to stand-ins) and when `object_set`, `object_invoke` or
+  `qml_eval` call the application's code, the only times an item can be
+  deleted. 5,000 items: `object_tree` in about 0.35 s here.
+- **`object_at`** asks a new hook, `GuiIntegration::objectsAt()`, for what
+  else is under the point. An application's painted parts are found one
+  level below their item.
+- **The input tools' delivery report** no longer says a press "did not
+  reach" an item: items get events from the scene, which the report can't
+  follow.
+- **No RTTI:** classes come from a registered name first; RTTI is used only
+  where the compiler says it is on (`__cpp_rtti`, `__GXX_RTTI`,
+  `_CPPRTTI`); text items are told by `type()`, proxies with
+  `toGraphicsObject()` and `qobject_cast`. Building all of Sonde without
+  RTTI is a task of its own (References).
 
 ## Decisions as proposed
 

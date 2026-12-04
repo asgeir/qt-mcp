@@ -5,6 +5,9 @@
 
 #include "jsvalues_p.h"
 #include "objectspec_p.h"
+#include "standin_p.h"
+
+#include <sonde/standin.h>
 
 #include "threadcheck_p.h"
 
@@ -115,16 +118,29 @@ QObjectList children(QObject *object)
 {
     SONDE_CHECK_GUI_THREAD();
     QObjectList list = object->children();
+    // A stand-in's children are what every provider gives, together: Sonde knows an item's
+    // child items, the application the parts it paints (design 0052). Otherwise the first
+    // provider that answers decides.
+    const bool together = Detail::asStandIn(object) != nullptr;
     for (const auto &[key, provider] : std::as_const(registry().children)) {
         Q_UNUSED(key);
-        if (auto provided = provider(object)) {
+        const auto provided = provider(object);
+        if (!provided)
+            continue;
+        if (!together) {
             list = *provided;
             break;
+        }
+        for (QObject *o : *provided) {
+            if (!list.contains(o))
+                list << o;
         }
     }
     // Sonde's hand-over panel is drawn in the application's windows, but it isn't the
     // application's (design 0048).
     list.removeIf([](const QObject *o) { return o->property("sondeHandoverPanel").toBool(); });
+    // Stand-ins the providers no longer give go (design 0052).
+    Detail::forgetStandInsNotIn(object, list);
     return list;
 }
 
@@ -188,6 +204,13 @@ bool isOfClass(const QObject *object, QStringView className)
 {
     if (!object || className.isEmpty())
         return false;
+    // A stand-in is of the class it stands for, and its bases (design 0052).
+    if (const auto *stand = Detail::asStandIn(object)) {
+        const StandInFacts &facts = stand->facts();
+        return className == facts.className
+                || std::any_of(facts.bases.cbegin(), facts.bases.cend(),
+                               [className](const QString &b) { return className == b; });
+    }
     for (const QMetaObject *mo = object->metaObject(); mo; mo = mo->superClass()) {
         const QLatin1StringView name(mo->className());
         if (className == name || className == withoutQmlSuffix(name))
@@ -341,8 +364,9 @@ MatchNotes *&currentMatchNotes()
 ///        and windows says whether it is on screen), or true if it has none.
 bool isShown(const QObject *o)
 {
-    const int vis = o->metaObject()->indexOfProperty("visible");
-    return vis < 0 || o->metaObject()->property(vis).read(o).toBool();
+    // property() reads a declared property and a stand-in's dynamic one alike.
+    const QVariant visible = o->property("visible");
+    return !visible.isValid() || visible.toBool();
 }
 
 /// @brief Which of @p found a spec means: the first one shown, else the first
@@ -630,7 +654,10 @@ Expected<QObject *> find(const QString &spec)
 QString describeBrief(const QObject *o)
 {
     SONDE_CHECK_GUI_THREAD();
-    QString s = idFor(o) + QLatin1Char(' ') + QString::fromLatin1(o->metaObject()->className());
+    const auto *stand = Detail::asStandIn(o);
+    QString s = idFor(o) + QLatin1Char(' ')
+            + (stand ? stand->facts().className
+                     : QString::fromLatin1(o->metaObject()->className()));
     if (!o->objectName().isEmpty())
         s += QLatin1Char('#') + o->objectName();
     return s;
@@ -644,10 +671,11 @@ QString describe(const QObject *o)
     static constexpr std::array<const char *, 5> interesting{ "text", "title", "windowTitle",
                                                               "placeholderText", "currentText" };
     for (const char *prop : interesting) {
-        const int idx = o->metaObject()->indexOfProperty(prop);
-        if (idx < 0)
+        // property() reads a declared property and a stand-in's dynamic one alike.
+        const QVariant read = o->property(prop);
+        if (!read.isValid())
             continue;
-        QString value = o->metaObject()->property(idx).read(o).toString();
+        QString value = read.toString();
         if (value.isEmpty())
             continue;
         if (value.size() > 60)
@@ -656,11 +684,11 @@ QString describe(const QObject *o)
         s += QStringLiteral(" %1=\"%2\"").arg(QString::fromLatin1(prop), value);
         break;
     }
-    const int vis = o->metaObject()->indexOfProperty("visible");
-    if (vis >= 0 && !o->metaObject()->property(vis).read(o).toBool())
+    const QVariant visible = o->property("visible");
+    if (visible.isValid() && !visible.toBool())
         s += QStringLiteral(" (hidden)");
-    const int en = o->metaObject()->indexOfProperty("enabled");
-    if (en >= 0 && !o->metaObject()->property(en).read(o).toBool())
+    const QVariant enabled = o->property("enabled");
+    if (enabled.isValid() && !enabled.toBool())
         s += QStringLiteral(" (disabled)");
     return s;
 }
@@ -1126,6 +1154,9 @@ QObject *treeParent(const QObject *object)
 {
     if (!object)
         return nullptr;
+    // A stand-in's parent is what it stands below (design 0052).
+    if (QObject *owner = ObjectTree::standInParent(object))
+        return owner;
     // A Qt Quick item's "parent" property is its visual parent, which the tree follows.
     const QVariant visual = object->property("parent");
     if (visual.isValid()) {

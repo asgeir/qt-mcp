@@ -7,6 +7,7 @@
 #include <sonde/objecttree.h>
 
 #include "clickpoint_p.h"
+#include "graphicsitems_p.h"
 #include "handoverpanel_p.h"
 #include "showntext_p.h"
 
@@ -292,6 +293,16 @@ public:
 
     Expected<ScreenRect> objectGeometry(QObject *object) override
     {
+        // A Graphics View item, or a stand-in for one (design 0052).
+        if (const auto in = Graphics::viewportGeometry(object)) {
+            if (!in->viewport)
+                return failure(in->why);
+            QString why;
+            const ScreenRect shown = shownIn(in->viewport, in->rect, &why);
+            if (!shown.window)
+                return failure(why);
+            return shown;
+        }
         const auto *w = qobject_cast<QWidget *>(object);
         if (!w)
             return notHandled();
@@ -340,7 +351,29 @@ public:
         QWidget *child = top->childAt(pos.toPoint());
         for (QWidget *w : std::as_const(panels))
             w->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        // In a Graphics View, the item under the point (design 0052).
+        if (child) {
+            if (auto *view = qobject_cast<QGraphicsView *>(child->parentWidget());
+                view && view->viewport() == child) {
+                const QObjectList items =
+                        Graphics::objectsAt(view, QPointF(child->mapFrom(top, pos.toPoint())));
+                if (!items.isEmpty())
+                    return items.first();
+            }
+        }
         return child ? child : top;
+    }
+
+    Expected<QObjectList> objectsAt(QWindow *window, const QPointF &pos) override
+    {
+        const QWidget *top = widgetForWindow(window);
+        if (!top)
+            return notHandled();
+        const QWidget *child = top->childAt(pos.toPoint());
+        auto *view = child ? qobject_cast<QGraphicsView *>(child->parentWidget()) : nullptr;
+        if (!view || view->viewport() != child)
+            return notHandled();
+        return Graphics::objectsAt(view, QPointF(child->mapFrom(top, pos.toPoint())));
     }
 
     Expected<QAbstractItemModel *> model(QObject *object) override
@@ -625,6 +658,7 @@ void installWidgetsIntegration()
 {
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
     static const bool once = [] {
+        Graphics::install();
         ClickPoint::addResolver(checkableClickPoint);
         ShownText::addResolver(widgetText);
         return true;

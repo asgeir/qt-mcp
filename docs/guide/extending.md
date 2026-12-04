@@ -164,3 +164,60 @@ destroy a source while another thread may still emit on it.
 The agent can then call `event_wait` with `sources: ["network"]` and
 `minLevel: "warning"`. Set the description before calling `addEventSource`,
 because it is copied into the tool descriptions at that point.
+
+## Showing things that aren't QObjects
+
+The tools see QObjects. To show something that isn't one, such as the
+parts an item paints, an entity in a system of your own, or a message
+decoded from your protocol, give it a **stand-in**: a QObject that Sonde
+keeps for it, with its class, name, properties and place on screen (design
+[0052](../design/0052-objects-that-arent-qobjects.md)). Every tool then
+works on it: `object_tree`, specs, `object_inspect`, `object_set`,
+`object_at`, the input tools and screenshots.
+
+Return stand-ins from a children provider, below the object they belong
+to:
+
+```cpp
+#include <sonde/objecttree.h>
+#include <sonde/standin.h>
+
+Sonde::ObjectTree::addChildrenProvider("myapp.label-fields", [](QObject *o) -> std::optional<QObjectList> {
+    Label *label = labelFor(o);          // your own lookup; std::nullopt if o isn't a label
+    if (!label)
+        return std::nullopt;
+    QObjectList fields;
+    for (const Field &f : label->fields()) {
+        Sonde::StandInFacts facts;
+        facts.className = "LabelField";
+        facts.objectName = f.name;
+        facts.properties = [label, id = f.id] { return QVariantMap{{"text", label->text(id)}}; };
+        facts.setProperty = [label, id = f.id](const QString &name, const QVariant &v) {
+            return name == "text" && label->setText(id, v.toString());
+        };
+        facts.rect = [label, id = f.id] { return label->rectOf(id); }; // in the label's coordinates
+        fields << Sonde::ObjectTree::standIn(o, f.id, facts);
+    }
+    return fields;
+});
+```
+
+- `standIn(parent, key, facts)` gives the same stand-in each time while
+  the thing lives, so its id stays the same. When your provider stops
+  returning it, it goes, and its id is no longer found.
+- `properties` is read each time the tree is walked; `setProperty` is
+  what `object_set` calls; `rect` places it within its parent, so the
+  input tools can click it and `object_at` find it.
+- A stand-in's children are what every provider gives for it, together:
+  you can add your own below Sonde's stand-ins for Graphics View items.
+- Nothing in it needs RTTI or exceptions.
+
+**Graphics View items** get stand-ins from Sonde. To name an item class of
+yours (without RTTI, Sonde can't know it), register its `type()`:
+
+```cpp
+Sonde::nameGraphicsItemType(FlightLabel::Type, "FlightLabel");
+```
+
+[examples/graphics-scene](../../examples/graphics-scene/) does both.
+

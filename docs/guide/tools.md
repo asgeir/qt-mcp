@@ -690,6 +690,36 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   screenshots, because the user sees it. The user can drag it to another
   corner, and fold it to its light by clicking the light.
 
+## Graphics View, and things that aren't QObjects
+
+Most of a Graphics View scene isn't QObjects: its items are
+`QGraphicsItem`s. Sonde shows each as a **stand-in**, a QObject it keeps
+for the item, under the view that shows it (design
+[0052](../design/0052-objects-that-arent-qobjects.md)):
+
+- **In the tree and in specs,** by class: the name the application
+  registered for the item's `type()`, else its C++ class where the
+  application has RTTI, else the Qt item class (`QGraphicsRectItem`), and
+  always `QGraphicsItem` as a base. `Boat[toolTip=Skadi]`, `QGraphicsItem`,
+  and `^QGraphicsView` up from an item, all work. `QGraphicsObject`s are
+  QObjects already and appear as they are; a proxy item shows its widget.
+- **Properties,** read live: `pos`, `scenePos`, `zValue`, `visible`,
+  `enabled`, `opacity`, `selected`, `hasFocus`, `flags`, `toolTip`,
+  `boundingRect`, `sceneBoundingRect`, `type`, `data` and a text item's
+  `text`. `object_set` writes `pos` (`{"x": .., "y": ..}`), `zValue`,
+  `visible`, `enabled`, `opacity`, `selected` and `toolTip`.
+- **`object_at`** in a view gives the topmost item under the point, and
+  names up to five others: `also under it: ...`.
+- **The input tools and screenshots** take an item by spec, through the
+  view's scale and scroll. An item gets its events from the scene, not as a
+  QObject, so the delivery report shows the view's viewport.
+- **Parts an application paints itself,** such as the fields of a label,
+  appear below their item when the application gives them stand-ins
+  ([extending.md](extending.md#showing-things-that-arent-qobjects)).
+
+A large scene is narrowed as a large widget tree is: `object_tree` with
+`root`, `className`, `visibleOnly` and `depth`.
+
 ## Native dialogs
 
 File and colour dialogs normally come from the platform. They are outside

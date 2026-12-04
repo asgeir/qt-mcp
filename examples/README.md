@@ -10,6 +10,7 @@ shows, how to run it and where to read more.
 | [quick](quick/) | The same for Qt Quick | [README](quick/README.md) |
 | [acme-orders](acme-orders/) | A button that stops working, found with the object tree and the log, not the screen | [The button that stopped working](../docs/examples/invisible-overlay.md) |
 | [pump-monitor](pump-monitor/) | A network timing bug, found by the agent drawing its own chart inside the application | [The alarm that wouldn't clear](../docs/examples/packet-lag.md) |
+| [graphics-scene](graphics-scene/) | A harbour chart in a Graphics View: items that aren't QObjects, and the parts an item paints, shown as stand-ins | None yet: the [README](graphics-scene/README.md) has commands to try |
 | [parts-bin](parts-bin/) | An agent porting a Qt Widgets window to Qt Quick while the application runs | [From widgets to QML](../docs/examples/widgets-to-qml.md) |
 | [repro-scripts](repro-scripts/) | A bug report as a script that checks itself, run by `sonde run`, and `git bisect run` finding the commit that broke it; no agent | [The commit that broke Place order](../docs/examples/commit-that-broke.md) |
 | [ticket-triage](ticket-triage/) | An agent that reproduces, cuts down and tries to fix bug tickets on its own, in a disposable container | [ticket-triage.md](../docs/guide/ticket-triage.md) |

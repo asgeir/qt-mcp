@@ -122,6 +122,17 @@ public:
         return notHandled();
     }
 
+    /// @brief Everything at @p pos (window coordinates) that the integration can list, topmost
+    ///        first, such as the items of a Graphics View under the point (design 0052), or
+    ///        notHandled().
+    /// @since 1.6
+    virtual Expected<QObjectList> objectsAt(QWindow *window, const QPointF &pos)
+    {
+        Q_UNUSED(window);
+        Q_UNUSED(pos);
+        return notHandled();
+    }
+
     /// @brief The item model @p object shows (it is a view, combo box, ...), or notHandled().
     virtual Expected<QAbstractItemModel *> model(QObject *object)
     {
@@ -245,6 +256,11 @@ SONDE_GUI_EXPORT Expected<QWindow *> findWindow(const QString &spec);
 
 /// @brief All visible top-level windows.
 SONDE_GUI_EXPORT QList<QWindow *> visibleWindows();
+
+/// @brief Everything at @p pos that an integration lists, topmost first (see
+///        GuiIntegration::objectsAt()); empty if none does.
+/// @since 1.6
+SONDE_GUI_EXPORT QObjectList objectsAt(QWindow *window, const QPointF &pos);
 
 /// @brief Where @p object is on screen (see GuiIntegration::objectGeometry()).
 ///        A QWindow is its own window with its full rectangle.

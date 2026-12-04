@@ -1,6 +1,8 @@
 /// @file qmltools.cpp
 /// @brief The qml_eval tool.
 
+#include "standin_p.h"
+
 #include <sonde/objecttree.h>
 #include <sonde/qmltools.h>
 #include <sonde/qmlwindowtools.h>
@@ -151,6 +153,7 @@ Evaluation evaluate(QQmlEngine *engine, QQmlContext *context, QObject *scope, co
 /// @brief The qml_eval tool.
 ToolResult qmlEval(const QJsonObject &args)
 {
+    Detail::applicationMayHaveRun(); // the script may change what Sonde has learnt (0052)
     const auto found = find(args.value(QStringLiteral("object")).toString());
     if (!found)
         return ToolResult::error(found.error().message);

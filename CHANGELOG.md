@@ -5,6 +5,18 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **Graphics View items, and things that aren't QObjects** (design
+  [0052](docs/design/0052-objects-that-arent-qobjects.md)): items of a `QGraphicsView`
+  appear under it as *stand-ins*, QObjects Sonde keeps for them, so `object_tree`, specs,
+  `object_inspect`, `object_set`, `object_at` (which also names the other items under the
+  point), the input tools and screenshots all work on them, plain `QGraphicsItem`s
+  included. An application gives stand-ins to anything else, such as the parts an item
+  paints, with `ObjectTree::standIn()` (`<sonde/standin.h>`), and names its item classes
+  with `nameGraphicsItemType()`, which works without RTTI. A new hook,
+  `GuiIntegration::objectsAt()`. A new example, `examples/graphics-scene`.
+
 ### Changed
 
 - **`sonde bridge --docker` stays** (design
