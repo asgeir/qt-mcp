@@ -4,7 +4,9 @@
 #include <sonde/server.h>
 #include <sonde/stalleventsource.h>
 
+#include "server_p.h"
 #include "stackcapture_p.h"
+#include "stacksampler_p.h"
 #include "testsupport.h"
 
 #include <QtCore/QCoreApplication>
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <csignal>
+#include <functional>
 
 #include <gtest/gtest.h>
 
@@ -60,16 +63,40 @@ protected:
         name = uniqueName(QStringLiteral("samples"));
     }
 
+    /// @brief Arms the samplers as app_stall_arm does, for the next stall.
+    ///
+    /// An arming covers the next stall the sampler samples. Armed through the tool, it could
+    /// be taken by a late tick in blockAndReport()'s settling spin: on a busy machine (and
+    /// with Windows' coarse timers) the 100 ms tick is often more than 20 or 40 ms late. So
+    /// the tests arm here, from blockAndReport()'s beforeBlock, where no tick can come
+    /// between the arming and the block.
+    void armNow(std::chrono::milliseconds threshold, std::chrono::milliseconds interval,
+                int maxSamples)
+    {
+        Detail::StackSampler::Settings settings;
+        settings.threshold = threshold;
+        settings.interval = interval;
+        settings.maxSamples = maxSamples;
+        const auto samplers = ServerPrivate::get(&server)->stackSamplers().first;
+        ASSERT_FALSE(samplers.empty());
+        for (const auto &sampler : samplers)
+            sampler->arm(settings, 10s);
+    }
+
     /// @brief Blocks the main thread for @p ms, then waits up to @p waitMs for the stall to
     ///        be reported; returns the stall event, or an empty one.
     ///
     /// The event may come a tick or more after the block: it waits for a sample still being
     /// named (the first names on Windows load the PDBs).
-    Event blockAndReport(int ms, int waitMs = 5000)
+    /// @p beforeBlock, if given, runs right before the block, with no event-loop turn
+    /// between them.
+    Event blockAndReport(int ms, int waitMs = 5000, const std::function<void()> &beforeBlock = { })
     {
         events.clear();
         spin(250);
         events.clear();
+        if (beforeBlock)
+            beforeBlock();
         sondeTestBlockTheMainThread(ms);
         const auto isTheStall = [ms](const Event &e) {
             return e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
@@ -202,7 +229,9 @@ TEST_F(StackSamplesTest, ArmingSamplesAStallBelowTheThreshold)
     // A stall of 150 to 250 ms, below the source's 300 ms threshold: reported, and sampled,
     // only because armed. (How many samples fit depends on how soon a busy machine runs the
     // sampler thread; ManySamplesWhileTheThreadAllocates checks the pace, with room to spare.)
-    const Event e = blockAndReport(250);
+    // The tool's reply says it read the arguments; the same arming again right before the
+    // block keeps a late tick from taking it first (see armNow()).
+    const Event e = blockAndReport(250, 5000, [this] { armNow(40ms, 20ms, 50); });
     ASSERT_FALSE(e.message.isEmpty()) << "a stall below the threshold wasn't reported";
     EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
             << e.message.toStdString();
@@ -220,13 +249,7 @@ TEST_F(StackSamplesTest, ManySamplesWhileTheThreadAllocates)
     // sanitizer builds above all, where a sample taken at the wrong moment would deadlock or
     // be reported.
     ASSERT_TRUE(server.listenLocal(name));
-    LocalClient c(name);
-    c.initialize();
-    c.callToolText(QStringLiteral("app_stall_arm"),
-                   { { QStringLiteral("thresholdMs"), 20 },
-                     { QStringLiteral("intervalMs"), 10 },
-                     { QStringLiteral("maxSamples"), 100 } });
-    const Event e = blockAndReport(1500);
+    const Event e = blockAndReport(1500, 5000, [this] { armNow(20ms, 10ms, 100); });
     ASSERT_FALSE(e.message.isEmpty());
     EXPECT_GE(e.data.value(QStringLiteral("samples")).toArray().size(), 20);
 }

@@ -13,6 +13,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   and both smoke tests, so a change in Qt shows up months before the release that brings
   it. Not part of CI. Locally: `python3 tests/qt-next/run.py --work <dir>`. Making a
   release now reads its latest run.
+- The armed stack-sample tests no longer race a late tick: armed through `app_stall_arm`,
+  a tick more than 20 or 40 ms late in the settling time before the block (common on a
+  busy Windows runner) was the stall the arming covered, so the block was sampled at the
+  default pace. They now arm the sampler again right before the block, with no event-loop
+  turn in between.
 
 ## 1.4.0 (2026-12-04)
 
