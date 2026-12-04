@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -353,3 +354,105 @@ def run_answer_early(env, project=False):
               f"(status {piped.returncode}, {len(answered)} answer(s))")
     if work:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def run_docker_relay(env):
+    """sonde bridge --docker as a relay (design 0051), with a stand-in docker whose `exec`
+    runs the real sonde-bridge: a client that starts before the container, the container
+    coming, restarting, and an old sonde-bridge in it. POSIX only, for the stand-in."""
+    if os.name == "nt":
+        return
+    print("sonde bridge --docker, before and across the container")
+    work = tempfile.mkdtemp()
+    local = LOCAL + "-relay"
+    bin_dir = os.path.join(work, "bin")
+    os.makedirs(bin_dir)
+    mark = os.path.join(work, "container-running")
+    pid_file = os.path.join(work, "bridge.pid")
+    log = os.path.join(work, "docker.log")
+    # `ps` lists abc123 while the marker exists; `exec -i [--user U] ID sonde-bridge ARGS`
+    # runs the real sonde-bridge with ARGS, as the same process, so its pid can be killed
+    # to stand for the container stopping; with $OLD_BRIDGE, a sonde-bridge from before 1.4.
+    with open(os.path.join(bin_dir, "docker"), "w") as f:
+        f.write(f"""#!/bin/sh
+echo "$@" >> '{log}'
+case "$1" in
+ps) [ -f '{mark}' ] && echo abc123; exit 0 ;;
+exec) if [ -n "$OLD_BRIDGE" ]; then echo "sonde-bridge: Unknown option 'answer-after'." >&2; exit 1; fi
+      shift 2
+      if [ "$1" = --user ]; then shift 2; fi
+      shift 2
+      echo $$ > '{pid_file}'
+      exec '{program(BRIDGE)}' "$@" ;;
+esac
+""")
+    os.chmod(os.path.join(bin_dir, "docker"), 0o755)
+    docker_env = dict(env, PATH=bin_dir + os.pathsep + env.get("PATH", ""))
+    command = [program("sonde"), "bridge", "--docker", "label=app=1", local, "--answer-after", "0"]
+    bridge = StdioClient(command, stderr=subprocess.DEVNULL, cwd=work, env=docker_env)
+    send, receive = bridge.send, bridge.receive
+    demo = None
+    try:
+        send(initialize("smoke", protocol="2025-06-18"))
+        r, _ = receive(lambda m: m.get("id") == 1)
+        check(r is not None and "isn't running yet" in r.get("result", {}).get("instructions", ""),
+              f"with no container, the relay answers initialize itself ({r})")
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+        demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        open(mark, "w").close()
+        r, _ = receive(lambda m: m.get("method") == "notifications/tools/list_changed", timeout=30)
+        check(r is not None, "when the container and the application are up, the tool list changes")
+        send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+              "params": {"name": "window_list", "arguments": {}}})
+        r, _ = receive(lambda m: m.get("id") == 2)
+        check(r is not None and "Sonde Widgets Demo" in json.dumps(r),
+              "and the application's tools work through it")
+
+        # The container stops (docker exec ends) and comes back: the same client goes on.
+        with open(pid_file) as f:
+            first = int(f.read())
+        os.kill(first, signal.SIGKILL)
+        r, _ = receive(lambda m: m.get("method") == "notifications/tools/list_changed", timeout=30)
+        check(r is not None, "after the container restarts, the relay finds it again")
+        with open(pid_file) as f:
+            check(int(f.read()) != first, "with a new docker exec")
+        send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+              "params": {"name": "window_list", "arguments": {}}})
+        r, _ = receive(lambda m: m.get("id") == 3)
+        check(r is not None and "Sonde Widgets Demo" in json.dumps(r),
+              "and the tools work again, without a new initialize from the client")
+    finally:
+        status = bridge.close()
+        if demo:
+            demo.terminate()
+            demo.wait(5)
+    check(status == 0, f"the relay exits cleanly when stdin closes (status {status})")
+    with open(log) as f:
+        calls = f.read().splitlines()
+    expected = f"exec -i abc123 sonde-bridge --reconnect --hold 15 --answer-after 3600 {local}"
+    check(calls.count(expected) == 2, f"docker exec runs sonde-bridge --reconnect inside: {sorted(set(calls))}")
+
+    # A sonde-bridge older than 1.4 in the container: the client hears which version is needed
+    # (with the default --answer-after, which the failure comes well before).
+    old = StdioClient(command[:-2], stderr=subprocess.DEVNULL, cwd=work,
+                      env=dict(docker_env, OLD_BRIDGE="1"))
+    try:
+        old.send(initialize("smoke", protocol="2025-06-18"))
+        r, _ = old.receive(lambda m: m.get("id") == 1)
+        check(r is not None and "Sonde 1.4 or newer" in r.get("error", {}).get("message", ""),
+              f"an old sonde-bridge in the container: the client hears the version needed ({r})")
+    finally:
+        status = old.close()
+    check(status == 1, f"and the relay exits with status 1 (status {status})")
+
+    # The client leaves right after an early answer, while docker exec is still starting: the
+    # relay ends its child without hearing from it as it goes (it used to crash here).
+    early = StdioClient(command, stderr=subprocess.DEVNULL, cwd=work, env=dict(docker_env, OLD_BRIDGE="1"))
+    early.send(initialize("smoke", protocol="2025-06-18"))
+    r, _ = early.receive(lambda m: m.get("id") == 1)
+    status = early.close()
+    check(r is not None and status in (0, 1),
+          f"a client that leaves while the container's bridge starts: a clean exit (status {status})")
+

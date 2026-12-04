@@ -127,20 +127,25 @@ there knows how to reach the application:
 
 `sonde` is the program Sonde builds on the host, at the top of the build
 directory (or in `bin/` if you installed Sonde): change `build/` to yours.
-`sonde bridge --docker` waits until a
-running container matches the label, then hands over to
-`docker exec -i <container> sonde-bridge --wait myapp-mcp`. Inside the
-container, `--wait` then waits for the application to start listening, and
-answers the client's `initialize` itself meanwhile, so the agent's MCP
-client doesn't time out (see
-[agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects)). The
-application can start after the agent.
+`sonde bridge --docker` stays between the client and the container
+(design [0051](../design/0051-a-docker-bridge-that-stays.md)). It runs
+`docker exec -i <container> sonde-bridge --reconnect myapp-mcp` in the
+running container that matches the label, and copies the client's messages
+to it and back. Whatever starts first, nothing has to be reconnected by hand:
+- **The agent before the container:** the client's `initialize` is answered
+  after 2 seconds, with no tools, so the client doesn't time out. When the
+  container and the application in it are up, the client is told its tool
+  list changed, and gets the application's tools.
+- **The application restarts** inside the container: `sonde-bridge
+  --reconnect` there keeps the connection, as it does on the host.
+- **The container restarts** or is rebuilt: calls in progress get an error,
+  new ones are held (15 seconds, `--hold`), and the bridge finds the
+  container that matches the label again, with a new id if it is new.
 
-The container should be running before the agent's session starts. While
-`sonde bridge --docker` waits for it, nothing answers the client yet, and
-the client may give up (Claude Code then needs Reconnect in `/mcp`). A
-container is usually started once, and the application in it many times,
-so this rarely matters.
+The container needs `sonde-bridge` from Sonde 1.4 or newer; an older one
+gives an error that says so. `--timeout SECONDS` gives up if no container
+comes for the first time within that long; after that the bridge waits for
+as long as the client is connected.
 
 Claude Code asks you to approve servers from a project's `.mcp.json` the
 first time you start `claude` there. Until you do, `claude mcp list` shows the

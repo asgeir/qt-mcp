@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Keep sonde bridge --docker running as a relay" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 | **Related** | [0038](0038-bridge-before-the-application.md) (the bridge answers before the application), [0030](0030-sonde-command-in-cpp.md) (`sonde bridge`), [0006](0006-containers.md) (containers) |
@@ -118,6 +119,35 @@ In `tests/docker_test.py`, which already runs containers:
 
 And a unit test of the bridge with a child process as its server (a small
 stub program), so the holding and replay are tested without Docker.
+
+## Implementation notes
+
+- **Connected, decision 3:** the relay sends `ping`, with an id of its own,
+  through `docker exec` as soon as it starts. `sonde-bridge` inside holds it
+  until the application is there; the answer, even an error, means the
+  application is up. The relay then replays the client's handshake. A
+  server answers `ping` before `initialize`, so the probe can't upset it.
+- **One bridge:** `bridge.cpp` has an `Upstream`, a local socket or a child
+  process, behind the holding, replay and answering early, which are as
+  before. `Bridge::run()` takes either a socket name or a function that
+  finds the command to run, called on every connection attempt, so a
+  restarted container is looked up again.
+- **Two fixes on the way:** a bridge that gives up for good now answers
+  the requests outstanding with the reason, which is how the client hears
+  that the container's `sonde-bridge` is too old. And an upstream no longer
+  tells the bridge anything while it is destroyed: a `QProcess` destroyed
+  while it ran said it had finished, to a bridge half gone, and crashed
+  when a client left during an early answer. The smoke test checks both.
+- **Messages:** the upstream names itself, `'myapp-mcp'` for a socket, as
+  before, and `myapp-mcp in container 3f2a...` or `a container matching
+  'label=...'` for the relay: "waiting for a container matching
+  'label=app' (none is running)".
+- **Tests:** instead of a unit test with a stub child, the smoke test runs
+  `sonde bridge --docker` with a stand-in `docker` whose `exec` runs the
+  real `sonde-bridge`: before the container, the container coming,
+  restarting (its `sonde-bridge` killed), an old `sonde-bridge`, and a
+  client that leaves early. POSIX only, for the stand-in. The Docker test
+  restarts a real container under a connected client.
 
 ## Decisions as proposed
 

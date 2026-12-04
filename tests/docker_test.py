@@ -70,9 +70,18 @@ def test_stdio_and_tools():
     client.send(initialize("docker-test"))
     time.sleep(2)
     container = run_container()
+    # The relay answers initialize itself if there is still no container after 2 seconds
+    # (design 0051), and the application's tools come with tools/list_changed once it is
+    # up. If the container wins that race, the application answers initialize itself.
     init = client.wait(1, 60)
-    check(init is not None and "serverInfo" in init["result"], "client started before the container connects once it runs")
+    check(init is not None and "serverInfo" in init["result"], "a client started before the container is answered")
     client.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    if init["result"]["serverInfo"].get("name") == "sonde-bridge":
+        changed, _ = client.receive(lambda m: m.get("method") == "notifications/tools/list_changed",
+                                    timeout=60)
+        check(changed is not None, "the relay answered: then the tools change once the application is up")
+    else:
+        check(True, f"the application answered, through the container ({init['result']['serverInfo']})")
 
     info = json.loads(text_of(client.call("app_info")))
     major, minor = (int(x) for x in info["qtVersion"].split(".")[:2])
@@ -100,15 +109,19 @@ def test_paused(client, container):
     docker("exec", container, "kill", "-CONT", pid)
     check(client.wait(50, 10) is not None, "and are answered once it continues")
 
-    # When the application is the container's main process, its exit stops the container,
-    # and Docker kills processes still running in it. So the bridge either notices the
-    # disconnect first (status 0) or is killed (137): what matters is that it ends.
-    docker("exec", container, "kill", pid)
-    try:
-        client.proc.wait(15)
-    except subprocess.TimeoutExpired:
-        pass
-    check(client.proc.returncode is not None, f"the bridge ends when the application exits (status {client.proc.returncode})")
+
+
+def test_restart(client, container):
+    print("the container restarts under a connected client")
+    # The relay (design 0051) keeps the client's connection: docker exec ends with the
+    # container, and the relay finds it again when it is back.
+    docker("restart", "-t", "1", container)
+    check(wait_for_socket(container, 60), "the container is back")
+    changed, _ = client.receive(lambda m: m.get("method") == "notifications/tools/list_changed", timeout=60)
+    check(changed is not None, "the client is told the tools changed again")
+    info = json.loads(text_of(client.call("app_info")))
+    check(info.get("platform") == "offscreen", "and the tools work, with no new initialize from the client")
+    check(client.proc.poll() is None, "the relay kept running through the restart")
 
 
 def test_http():
@@ -197,7 +210,8 @@ def main():
     try:
         client, container = test_stdio_and_tools()
         test_paused(client, container)
-        client.close()
+        test_restart(client, container)
+        check(client.close() == 0, "the relay exits cleanly when the client goes")
         test_http()
         test_wrong_user()
         test_cli_calls()

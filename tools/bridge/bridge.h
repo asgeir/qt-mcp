@@ -9,6 +9,8 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
+#include <functional>
+
 #include <optional>
 #include <utility>
 
@@ -60,6 +62,20 @@ std::optional<int> holdSeconds(const QString &text);
 ///        first: those every Sonde 1.x server speaks.
 QStringList protocolVersions();
 
+/// @brief A command that reaches the server through its stdin and stdout, such as
+///        `docker exec -i <container> sonde-bridge ...` (design 0051).
+struct FoundCommand
+{
+    QStringList command; ///< The program and its arguments; empty if there is none (yet).
+    QString name; ///< What it reaches, for messages, found or not: "a container matching
+    ///< 'label=app'", "myapp-mcp in container 3f2a...".
+    QString why; ///< With no command: why not.
+    bool fatal = false; ///< With no command: it won't come by waiting.
+};
+
+/// @brief Gives the command to run, each time the bridge tries to connect.
+using FindCommand = std::function<FoundCommand()>;
+
 /// @brief Connects to the local server @p name and copies lines between it and stdin and
 ///        stdout, as @p policy says, until it is done.
 ///
@@ -67,5 +83,11 @@ QStringList protocolVersions();
 /// so the caller ends the process with std::_Exit() afterwards.
 /// @return The exit status: 0 when done, 1 if the connection failed.
 int run(const QString &name, const RetryPolicy &policy);
+
+/// @brief Like run(name, policy), but the server is reached through a child process, the
+///        command @p find gives (design 0051). It counts as connected once the server
+///        answers through it, and when the child ends, it is found and started again, as
+///        @p policy says.
+int run(FindCommand find, const RetryPolicy &policy);
 
 } // namespace Sonde::Bridge

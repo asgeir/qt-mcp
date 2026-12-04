@@ -173,9 +173,10 @@ class StdioClient:
     """An MCP client talking to a command (sonde-bridge, sonde bridge --docker) over stdin and
     stdout. Every message read is kept: responses by id, and all of them in order."""
 
-    def __init__(self, command, stderr=subprocess.PIPE, cwd=None):
+    def __init__(self, command, stderr=subprocess.PIPE, cwd=None, env=None):
         self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=stderr, text=True, encoding="utf-8", bufsize=1, cwd=cwd)
+                                     stderr=stderr, text=True, encoding="utf-8", bufsize=1, cwd=cwd,
+                                     env=env)
         self.responses = {}
         self._messages = queue.Queue()
         self.next_id = 100

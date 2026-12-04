@@ -3,6 +3,24 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Changed
+
+- **`sonde bridge --docker` stays** (design
+  [0051](docs/design/0051-a-docker-bridge-that-stays.md)): instead of handing over to
+  `docker exec`, it relays the client to `sonde-bridge --reconnect` in the container. A
+  client started before the container is answered, and told its tool list changed when the
+  container and the application are up; a container that restarts is found again. The
+  container needs `sonde-bridge` 1.4 or newer, and says so if it is older. `--timeout`
+  now applies to the first wait only.
+
+### Fixed
+
+- **A bridge that gives up says why to the client:** requests outstanding when
+  `sonde-bridge` can't connect, for a reason waiting won't change (permission, a fatal
+  error), are answered with that reason, not left unanswered.
+
 ## 1.5.0 (2026-12-04)
 
 What an agent's report from a Graphics View application, a usability review of the website

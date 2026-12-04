@@ -111,7 +111,7 @@ void addToolCommands(QList<CommandDoc> &list)
           { QStringLiteral("--user"), QStringLiteral("USER"),
             QStringLiteral("with --docker: the user the application runs as"), false },
           { QStringLiteral("--timeout"), QStringLiteral("TIMEOUT"),
-            QStringLiteral("with --docker: seconds to wait"), true } },
+            QStringLiteral("with --docker: seconds to wait for the first container"), true } },
         true,
         QStringLiteral("with --docker: the socket name")
     };
@@ -145,8 +145,9 @@ void addToolCommands(QList<CommandDoc> &list)
           { { QStringLiteral("--docker"), Completion::Container } },
           QStringLiteral("An MCP client starts it, as a stdio server, in .mcp.json: it keeps "
                          "running when the application restarts, and holds requests while it "
-                         "is away (--hold seconds). With --docker it waits for the container, "
-                         "then runs sonde-bridge inside it with docker exec.") });
+                         "is away (--hold seconds). With --docker it runs sonde-bridge inside "
+                         "the container with docker exec, answers the client while there is "
+                         "no container, and finds it again when it restarts.") });
 
     add({ QStringLiteral("tools"),
           tools,

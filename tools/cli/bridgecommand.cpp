@@ -82,24 +82,6 @@ QStringList findContainers(const QString &target, const QString &socket)
                                                               : QStringList{ target };
 }
 
-/// @brief Becomes `docker exec -i <container> sonde-bridge --wait <socket>` for the running
-///        container that @p target matches, waiting for one (up to @p timeout seconds, or for
-///        ever if 0). @p user, if not empty, is the user to run it as.
-[[noreturn]] void dockerBridge(const QString &target, const QString &socket, const QString &user,
-                               int timeout)
-{
-    const QString found =
-            waitForContainer(target, socket,
-                             timeout == 0 ? QDeadlineTimer(QDeadlineTimer::Forever)
-                                          : QDeadlineTimer(std::chrono::seconds(timeout)));
-    printError(QStringLiteral("sonde: using container %1").arg(found));
-    QStringList args{ QStringLiteral("exec"), QStringLiteral("-i") };
-    if (!user.isEmpty())
-        args << QStringLiteral("--user") << user;
-    args << found << QStringLiteral("sonde-bridge") << QStringLiteral("--wait") << socket;
-    replaceProcess(QStringLiteral("docker"), args);
-}
-
 /// @brief The seconds in option @p name's value @p text (see Bridge::holdSeconds()); exits
 ///        with status 2 if it isn't a number from 0 to 3600.
 int secondsOption(const QString &name, const QString &text)
@@ -111,6 +93,65 @@ int secondsOption(const QString &name, const QString &text)
         exitWith(2);
     }
     return *seconds;
+}
+
+/// @brief Seconds the sonde-bridge inside a container waits before answering the client
+///        itself: never, in practice, since the relay outside does (design 0051).
+constexpr int kInsideAnswerAfterSeconds = 3600;
+
+/// @brief Relays the MCP client to `docker exec -i <container> sonde-bridge --reconnect
+///        <socket>` in the running container that @p target matches (design 0051): it
+///        answers the client while there is no container, and finds the container again when
+///        it restarts. Waits for the first one up to @p timeout seconds (0: for ever), as
+///        @p user if not empty, holding requests @p hold seconds (empty: the default).
+[[noreturn]] void dockerBridge(const QString &target, const QString &socket, const QString &user,
+                               int timeout, const QString &hold, const QString &answerAfter)
+{
+    if (QStandardPaths::findExecutable(QStringLiteral("docker")).isEmpty())
+        fail(QStringLiteral("docker is not on PATH"), 1);
+    Bridge::RetryPolicy policy;
+    policy.retry = true;
+    policy.reconnect = true;
+    policy.seconds = timeout; // the first wait only; afterwards for as long as the client is there
+    if (!hold.isEmpty())
+        policy.holdSeconds = secondsOption(QStringLiteral("--hold"), hold);
+    if (!answerAfter.isEmpty())
+        policy.answerAfterSeconds = secondsOption(QStringLiteral("--answer-after"), answerAfter);
+    const QString what = target == QLatin1StringView("auto")
+            ? QStringLiteral("a container with the socket '%1'").arg(socket)
+            : QStringLiteral("a container matching '%1'").arg(target);
+    const int holdInside = policy.holdSeconds;
+    const auto find = [=] {
+        Bridge::FoundCommand found;
+        found.name = what;
+        const QStringList ids = findContainers(target, socket);
+        if (ids.isEmpty()) {
+            found.why = QStringLiteral("none is running");
+            return found;
+        }
+        // With "auto", several containers with the socket: which one is meant can't be told.
+        if (target == QLatin1StringView("auto") && ids.size() > 1) {
+            found.why = QStringLiteral("%1 running containers have the socket '%2' (%3); name "
+                                       "one, or give a filter such as ancestor=IMAGE or "
+                                       "label=KEY=VALUE")
+                                .arg(ids.size())
+                                .arg(socket, ids.join(QStringLiteral(", ")));
+            found.fatal = true;
+            return found;
+        }
+        found.name = QStringLiteral("%1 in container %2").arg(socket, ids.first().left(12));
+        found.command = { QStringLiteral("docker"), QStringLiteral("exec"), QStringLiteral("-i") };
+        if (!user.isEmpty())
+            found.command << QStringLiteral("--user") << user;
+        found.command << ids.first() << QStringLiteral("sonde-bridge")
+                      << QStringLiteral("--reconnect") << QStringLiteral("--hold")
+                      << QString::number(holdInside) << QStringLiteral("--answer-after")
+                      << QString::number(kInsideAnswerAfterSeconds) << socket;
+        return found;
+    };
+    const int status = Bridge::run(find, policy);
+    static_cast<void>(std::fflush(stdout));
+    std::_Exit(status); // the thread reading stdin may still be blocked
 }
 
 /// @brief Runs the bridge on this checkout's socket, @p local, holding requests @p hold
@@ -193,7 +234,9 @@ void bridgeCommand(const Options &options, const QStringList &rest)
         dockerBridge(docker, socket, arguments.values.value(QStringLiteral("--user")),
                      arguments.values.value(QStringLiteral("--timeout"), QStringLiteral("0"))
                              .trimmed()
-                             .toInt());
+                             .toInt(),
+                     arguments.values.value(QStringLiteral("--hold")),
+                     arguments.values.value(QStringLiteral("--answer-after")));
     }
     const Project project = findProject(options.config);
     const QJsonObject config = loadConfig(project);

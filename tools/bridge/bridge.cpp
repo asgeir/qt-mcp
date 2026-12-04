@@ -37,9 +37,13 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QHash>
+#include <QtCore/QProcess>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <QtNetwork/QLocalSocket>
+
+#include <functional>
+#include <memory>
 
 #include <cstdio>
 #include <iostream>
@@ -188,23 +192,265 @@ private:
     int m_nextId = 0; ///< Counter for the bridge's own request ids.
 };
 
-/// @brief Copies lines between stdin/stdout and a QLocalSocket.
+/// @brief Why a connection attempt failed.
+struct Failure
+{
+    bool transient = false; ///< Worth waiting for: the server isn't there yet.
+    bool accessDenied = false; ///< The socket is there, but this user may not use it.
+    QString message; ///< What went wrong.
+};
+
+/// @brief What the bridge talks to: a local socket, or a child process that talks to one
+///        (design 0051). Reports through the callbacks the bridge sets.
+class Upstream
+{
+public:
+    Upstream() = default;
+    Upstream(const Upstream &) = delete; ///< Not copyable.
+    Upstream &operator=(const Upstream &) = delete; ///< Not copyable.
+    Upstream(Upstream &&) = delete; ///< Not movable.
+    Upstream &operator=(Upstream &&) = delete; ///< Not movable.
+    virtual ~Upstream() = default;
+
+    /// @brief What it is, for messages: the socket's name in quotes, or the container.
+    virtual QString name() const = 0;
+    /// @brief Starts a connection attempt: opened() or failed() follows.
+    virtual void open() = 0;
+    /// @brief Whether lines can be written and read.
+    virtual bool isOpen() const = 0;
+    /// @brief Writes @p data.
+    virtual void write(const QByteArray &data) = 0;
+    /// @brief What has arrived.
+    virtual QByteArray readAll() = 0;
+    /// @brief How much is written but not yet sent.
+    virtual qint64 bytesToWrite() const = 0;
+
+    std::function<void()> opened; ///< Connected.
+    std::function<void(const Failure &)> failed; ///< A connection attempt failed.
+    std::function<void()> closed; ///< The connection closed after it opened.
+    std::function<void()> readyRead; ///< Data arrived.
+    std::function<void()> bytesWritten; ///< Data was sent.
+};
+
+/// @brief A Sonde local socket server.
+class LocalUpstream : public Upstream
+{
+public:
+    /// @brief The local server @p name.
+    explicit LocalUpstream(QString name) : m_name(std::move(name))
+    {
+        QObject::connect(&m_socket, &QLocalSocket::connected, [this] { opened(); });
+        QObject::connect(&m_socket, &QLocalSocket::disconnected, [this] { closed(); });
+        QObject::connect(&m_socket, &QLocalSocket::readyRead, [this] { readyRead(); });
+        QObject::connect(&m_socket, &QLocalSocket::bytesWritten, [this] { bytesWritten(); });
+        QObject::connect(&m_socket, &QLocalSocket::errorOccurred,
+                         [this](QLocalSocket::LocalSocketError error) {
+                             // A closed connection is reported by disconnected().
+                             if (m_socket.state() == QLocalSocket::ConnectedState
+                                 || error == QLocalSocket::PeerClosedError)
+                                 return;
+                             // Only "not there (yet)" is worth waiting for.
+                             Failure f;
+                             f.transient = error == QLocalSocket::ServerNotFoundError
+                                     || error == QLocalSocket::ConnectionRefusedError
+                                     || error == QLocalSocket::SocketTimeoutError;
+                             f.accessDenied = error == QLocalSocket::SocketAccessError;
+                             f.message = m_socket.errorString();
+                             failed(f);
+                         });
+    }
+    /// @brief Closes the connection without telling the bridge, which is going too.
+    ~LocalUpstream() override { m_socket.disconnect(); }
+    LocalUpstream(const LocalUpstream &) = delete; ///< Not copyable.
+    LocalUpstream &operator=(const LocalUpstream &) = delete; ///< Not copyable.
+    LocalUpstream(LocalUpstream &&) = delete; ///< Not movable.
+    LocalUpstream &operator=(LocalUpstream &&) = delete; ///< Not movable.
+
+    QString name() const override
+    {
+        return u'\'' + (m_socket.fullServerName().isEmpty() ? m_name : m_socket.fullServerName())
+                + u'\'';
+    }
+    void open() override { m_socket.connectToServer(m_name); }
+    bool isOpen() const override { return m_socket.state() == QLocalSocket::ConnectedState; }
+    void write(const QByteArray &data) override { m_socket.write(data); }
+    QByteArray readAll() override { return m_socket.readAll(); }
+    qint64 bytesToWrite() const override { return m_socket.bytesToWrite(); }
+
+private:
+    QString m_name; ///< Server name or socket path.
+    QLocalSocket m_socket; ///< The connection.
+};
+
+/// @brief The id of the request a child process's server is probed with.
+constexpr QLatin1StringView kProbeId("sonde-bridge:probe");
+/// @brief The most of a child's stderr kept, to say why it failed.
+constexpr qsizetype kMaxChildStderr = 4096;
+
+/// @brief A child process, such as `docker exec -i <container> sonde-bridge ...`, that
+///        talks to the server on its stdin and stdout (design 0051). It counts as open once
+///        the server answers a probe through it, not when it starts: inside, a bridge may
+///        still be waiting for the application.
+class ProcessUpstream : public Upstream
+{
+public:
+    /// @brief A child that @p find gives the command of, each time a connection is tried.
+    explicit ProcessUpstream(FindCommand find) : m_find(std::move(find)) { }
+    /// @brief Ends the child without telling the bridge, which is going too: a QProcess
+    ///        destroyed while it runs kills it and says it finished.
+    ~ProcessUpstream() override { stopChild(); }
+    ProcessUpstream(const ProcessUpstream &) = delete; ///< Not copyable.
+    ProcessUpstream &operator=(const ProcessUpstream &) = delete; ///< Not copyable.
+    ProcessUpstream(ProcessUpstream &&) = delete; ///< Not movable.
+    ProcessUpstream &operator=(ProcessUpstream &&) = delete; ///< Not movable.
+
+    QString name() const override { return m_name; }
+    void open() override
+    {
+        const FoundCommand found = m_find();
+        m_name = found.name;
+        if (found.command.isEmpty()) {
+            Failure f;
+            f.transient = !found.fatal;
+            f.message = found.why;
+            failed(f);
+            return;
+        }
+        m_open = false;
+        m_early.clear();
+        m_stderr.clear();
+        stopChild(); // the one before, which has ended
+        m_process = std::make_unique<QProcess>();
+        QProcess *process = m_process.get();
+        QObject::connect(process, &QProcess::started, [this] {
+            m_process->write(jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                                        { QStringLiteral("id"), kProbeId },
+                                        { QStringLiteral("method"), QStringLiteral("ping") } }));
+        });
+        QObject::connect(process, &QProcess::readyReadStandardOutput, [this] { onOutput(); });
+        QObject::connect(process, &QProcess::readyReadStandardError, [this] {
+            const QByteArray err = m_process->readAllStandardError();
+            (void)std::fwrite(err.constData(), 1, static_cast<size_t>(err.size()), stderr);
+            if (m_stderr.size() < kMaxChildStderr)
+                m_stderr += err;
+        });
+        QObject::connect(process, &QProcess::bytesWritten, [this] {
+            if (m_open)
+                bytesWritten();
+        });
+        QObject::connect(process, &QProcess::finished, [this] { onFinished(); });
+        QObject::connect(process, &QProcess::errorOccurred,
+                         [this, program = found.command.first()](QProcess::ProcessError e) {
+                             if (e != QProcess::FailedToStart)
+                                 return; // the rest end in finished()
+                             Failure f;
+                             f.message = QStringLiteral("can't run %1: %2")
+                                                 .arg(program, m_process->errorString());
+                             failed(f);
+                         });
+        process->start(found.command.first(), found.command.mid(1));
+    }
+    bool isOpen() const override { return m_open; }
+    void write(const QByteArray &data) override
+    {
+        if (m_process)
+            m_process->write(data);
+    }
+    QByteArray readAll() override
+    {
+        QByteArray data = std::exchange(m_early, { });
+        if (m_process)
+            data += m_process->readAllStandardOutput();
+        return data;
+    }
+    qint64 bytesToWrite() const override { return m_process ? m_process->bytesToWrite() : 0; }
+
+private:
+    /// @brief Forgets the child, without its signals: ending it says nothing to the bridge.
+    void stopChild()
+    {
+        if (!m_process)
+            return;
+        m_process->disconnect();
+        m_process->kill();
+        m_process->waitForFinished(1000);
+        m_process = nullptr;
+    }
+
+    /// @brief Before the probe's answer, looks for it; after, passes the output on.
+    void onOutput()
+    {
+        if (m_open) {
+            readyRead();
+            return;
+        }
+        m_early += m_process->readAllStandardOutput();
+        qsizetype start = 0;
+        for (qsizetype nl = m_early.indexOf('\n'); nl >= 0; nl = m_early.indexOf('\n', start)) {
+            const QByteArray line = m_early.mid(start, nl - start);
+            if (QJsonDocument::fromJson(line).object().value(QStringLiteral("id")).toString()
+                == kProbeId) {
+                m_early.remove(start, nl - start + 1); // the answer is the bridge's own
+                m_open = true;
+                opened();
+                if (!m_early.isEmpty())
+                    readyRead();
+                return;
+            }
+            start = nl + 1;
+        }
+    }
+    /// @brief The child ended: closed, or, before it opened, a failed attempt.
+    void onFinished()
+    {
+        if (m_open) {
+            m_open = false;
+            closed();
+            return;
+        }
+        Failure f;
+        const QString last = QString::fromLocal8Bit(m_stderr).trimmed().section(u'\n', -1);
+        // What waiting won't change: the bridge inside isn't allowed to use the socket, or
+        // is older than 1.4 and doesn't know --answer-after (design 0038).
+        if (m_stderr.contains("permission denied")) {
+            f.message = last.section(QLatin1StringView("sonde-bridge: "), -1);
+        } else if (m_stderr.contains("answer-after")) {
+            f.message = QStringLiteral(
+                    "the sonde-bridge in the container is older than 1.4 and doesn't know "
+                    "--answer-after: use a container built with Sonde 1.4 or newer");
+        } else {
+            f.transient = true; // most likely the container stopping
+            f.message = last.isEmpty() ? QStringLiteral("it ended") : last;
+        }
+        failed(f);
+    }
+
+    FindCommand m_find; ///< Gives the command to run, when there is one.
+    QString m_name; ///< What the command reaches, for messages.
+    std::unique_ptr<QProcess> m_process; ///< The child, once started.
+    bool m_open = false; ///< Whether the probe was answered.
+    QByteArray m_early; ///< Output read while looking for the probe's answer.
+    QByteArray m_stderr; ///< The child's stderr, to say why it failed.
+};
+
+/// @brief Copies lines between stdin/stdout and an Upstream.
 class Bridge : public QObject
 {
 public:
-    /// @brief A bridge to the local server @p name.
-    Bridge(QString name, RetryPolicy policy) : m_name(std::move(name)), m_policy(policy)
+    /// @brief A bridge to @p upstream.
+    Bridge(std::unique_ptr<Upstream> upstream, RetryPolicy policy)
+        : m_up(std::move(upstream)), m_policy(policy)
     {
         m_retry.setSingleShot(true);
         m_retry.setInterval(kRetryIntervalMs);
         connect(&m_retry, &QTimer::timeout, this, &Bridge::connectNow);
-        connect(&m_socket, &QLocalSocket::connected, this, &Bridge::onConnected);
-        connect(&m_socket, &QLocalSocket::errorOccurred, this, &Bridge::onError);
-        connect(&m_socket, &QLocalSocket::disconnected, this, &Bridge::onDisconnected);
+        m_up->opened = [this] { onConnected(); };
+        m_up->failed = [this](const Failure &f) { onFailed(f); };
+        m_up->closed = [this] { onDisconnected(); };
+        m_up->readyRead = [this] { onReadyRead(); };
+        m_up->bytesWritten = [this] { finishIfDone(); };
         m_holdCheck.setInterval(250);
         connect(&m_holdCheck, &QTimer::timeout, this, &Bridge::expireHeld);
-        connect(&m_socket, &QLocalSocket::readyRead, this, &Bridge::onReadyRead);
-        connect(&m_socket, &QLocalSocket::bytesWritten, this, &Bridge::finishIfDone);
         m_answerTimer.setSingleShot(true);
         connect(&m_answerTimer, &QTimer::timeout, this, &Bridge::answerEarly);
     }
@@ -229,8 +475,8 @@ public:
                     || m.value(QStringLiteral("method")).toString()
                             == QLatin1StringView("initialize");
         }
-        if (m_socket.state() == QLocalSocket::ConnectedState) {
-            m_socket.write(line);
+        if (m_up->isOpen()) {
+            m_up->write(line);
         } else if (m_answeredEarly) {
             answerLocally(line); // the application isn't there yet (design 0038)
         } else if (m_everConnected) {
@@ -251,7 +497,7 @@ public:
             QCoreApplication::exit(0); // everything was answered here; the application never came
             return;
         }
-        if (m_everConnected && m_socket.state() != QLocalSocket::ConnectedState) {
+        if (m_everConnected && !m_up->isOpen()) {
             // Reconnecting, and the client has gone: answer what is held, then stop.
             for (Held &h : m_held)
                 h.deadline = QDeadlineTimer(0);
@@ -269,7 +515,7 @@ public:
 
 private:
     /// @brief Starts a connection attempt.
-    void connectNow() { m_socket.connectToServer(m_name); }
+    void connectNow() { m_up->open(); }
 
     /// @brief Sends what arrived on stdin before the connection; after a reconnection,
     ///        replays the handshake first and tells the client its lists may have changed.
@@ -277,7 +523,7 @@ private:
     {
         (void)std::fprintf(stderr, "sonde-bridge: %s %s\n",
                            m_everConnected ? "reconnected to" : "connected to",
-                           qPrintable(m_socket.fullServerName()));
+                           qPrintable(m_up->name()));
         // After answering the client itself, the application is set up as after a restart.
         const bool reconnected = m_everConnected || m_answeredEarly;
         m_everConnected = true;
@@ -287,9 +533,9 @@ private:
         if (reconnected) {
             m_holdCheck.stop();
             if (!m_handshake.isEmpty())
-                m_socket.write(m_handshake.replay(&m_ownIds));
+                m_up->write(m_handshake.replay(&m_ownIds));
             for (const Held &h : std::exchange(m_held, { }))
-                m_socket.write(h.line);
+                m_up->write(h.line);
             if (!m_handshake.isEmpty()) {
                 for (const char *list : { "notifications/tools/list_changed",
                                           "notifications/resources/list_changed" }) {
@@ -300,7 +546,7 @@ private:
             }
         }
         if (!m_pending.isEmpty())
-            m_socket.write(std::exchange(m_pending, { }));
+            m_up->write(std::exchange(m_pending, { }));
         finishIfDone();
     }
 
@@ -308,7 +554,7 @@ private:
     ///        client here, and go on answering it until the application connects (design 0038).
     void answerEarly()
     {
-        if (m_socket.state() == QLocalSocket::ConnectedState)
+        if (m_up->isOpen())
             return;
         (void)std::fprintf(stderr,
                            "sonde-bridge: answering the client until the application is there\n");
@@ -450,48 +696,40 @@ private:
         m_held = std::move(keep);
     }
 
-    /// @brief Retries (if the policy allows) or exits with status 1.
-    void onError(QLocalSocket::LocalSocketError error)
+    /// @brief Retries (if the policy allows), or answers what is outstanding with the
+    ///        reason and exits with status 1.
+    void onFailed(const Failure &failure)
     {
-        // A closed connection is handled by onDisconnected().
-        if (m_socket.state() == QLocalSocket::ConnectedState
-            || error == QLocalSocket::PeerClosedError)
-            return;
-        // Only "not there (yet)" is worth waiting for; a permission error won't go away.
-        const bool transient = error == QLocalSocket::ServerNotFoundError
-                || error == QLocalSocket::ConnectionRefusedError
-                || error == QLocalSocket::SocketTimeoutError;
         const bool timedOut = !m_everConnected && m_policy.seconds > 0
                 && m_waited.elapsed() >= qint64{ m_policy.seconds } * 1000;
-        // After a successful connection, --reconnect keeps retrying for as long as the client is there.
+        // After a successful connection, --reconnect keeps retrying for as long as the client
+        // is there.
         const bool retry = m_everConnected ? m_policy.reconnect : m_policy.retry;
-        if (retry && transient && !timedOut) {
+        if (retry && failure.transient && !timedOut) {
             if (!m_announcedWait) {
-                (void)std::fprintf(stderr, "sonde-bridge: waiting for '%s' (%s)\n",
-                                   qPrintable(m_name), qPrintable(m_socket.errorString()));
+                (void)std::fprintf(stderr, "sonde-bridge: waiting for %s (%s)\n",
+                                   qPrintable(m_up->name()), qPrintable(failure.message));
                 m_announcedWait = true;
             }
             m_retry.start();
             return;
         }
-        if (error == QLocalSocket::SocketAccessError) {
-            (void)std::fprintf(
-                    stderr,
-                    "sonde-bridge: permission denied for '%s': the bridge must run as the "
-                    "same user as the application (or as root)\n",
-                    qPrintable(m_name));
-            QCoreApplication::exit(1);
-            return;
-        }
-        (void)std::fprintf(stderr, "sonde-bridge: cannot connect to '%s': %s\n", qPrintable(m_name),
-                           qPrintable(m_socket.errorString()));
+        const QString why = failure.accessDenied
+                ? QStringLiteral("permission denied for %1: the bridge must run as the same "
+                                 "user as the application (or as root)")
+                          .arg(m_up->name())
+                : QStringLiteral("cannot connect to %1: %2").arg(m_up->name(), failure.message);
+        (void)std::fprintf(stderr, "sonde-bridge: %s\n", qPrintable(why));
+        // The client hears why, not only that the server went away.
+        for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it)
+            writeStdout(notConnectedError(it.value(), why));
         QCoreApplication::exit(1);
     }
 
     /// @brief Copies complete lines from the socket to stdout and notes which requests were answered.
     void onReadyRead()
     {
-        m_buffer += m_socket.readAll();
+        m_buffer += m_up->readAll();
         const qsizetype lastNl = m_buffer.lastIndexOf('\n');
         if (lastNl < 0)
             return;
@@ -527,8 +765,7 @@ private:
     /// @brief Exits once stdin is closed, everything was written and every request answered.
     void finishIfDone()
     {
-        const bool delivered = m_socket.state() == QLocalSocket::ConnectedState
-                && m_pending.isEmpty() && m_socket.bytesToWrite() == 0;
+        const bool delivered = m_up->isOpen() && m_pending.isEmpty() && m_up->bytesToWrite() == 0;
         if (m_stdinClosed && delivered && m_outstanding.isEmpty())
             QCoreApplication::exit(0);
     }
@@ -541,9 +778,8 @@ private:
         QDeadlineTimer deadline; ///< When to give up on it.
     };
 
-    QString m_name; ///< Server name or socket path.
+    std::unique_ptr<Upstream> m_up; ///< What the bridge talks to.
     RetryPolicy m_policy; ///< Whether and how long to retry.
-    QLocalSocket m_socket; ///< Connection to the application.
     QByteArray m_pending; ///< Stdin data received before the first connection.
     QList<Held> m_held; ///< Stdin lines received while reconnecting.
     QByteArray m_buffer; ///< Socket data not yet ending in a newline.
@@ -614,10 +850,11 @@ std::optional<int> holdSeconds(const QString &text)
     return seconds;
 }
 
-int run(const QString &name, const RetryPolicy &policy)
-{
-    Bridge bridge(name, policy);
+namespace {
 
+/// @brief Runs @p bridge until it is done: reads stdin on a thread of its own.
+int runBridge(Bridge &bridge)
+{
     // Portable blocking stdin reader; lines are handed to the main thread.
     std::thread reader([&bridge] {
         std::string line;
@@ -638,6 +875,20 @@ int run(const QString &name, const RetryPolicy &policy)
     const int rc = QCoreApplication::exec();
     (void)std::fflush(stdout);
     return rc;
+}
+
+} // namespace
+
+int run(const QString &name, const RetryPolicy &policy)
+{
+    Bridge bridge(std::make_unique<LocalUpstream>(name), policy);
+    return runBridge(bridge);
+}
+
+int run(FindCommand find, const RetryPolicy &policy)
+{
+    Bridge bridge(std::make_unique<ProcessUpstream>(std::move(find)), policy);
+    return runBridge(bridge);
 }
 
 } // namespace Sonde::Bridge
