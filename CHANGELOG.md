@@ -3,16 +3,26 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.4.0 (2026-12-04)
 
-Fixes from the [Wireshark field test](docs/field-tests/wireshark.md), and design
-[0037](docs/design/0037-reading-big-applications.md): reading and targeting in big
-applications, and design [0038](docs/design/0038-bridge-before-the-application.md): an
-agent started before the application, and design
-[0040](docs/design/0040-what-the-model-sees.md): what the model sees of a tool's result.
-Nothing is removed or renamed. Two things behave differently: a spec that matches several
-objects now picks a visible one first, and a tool with structured content sends that as
-its text (see "Changed").
+What a field test on Wireshark, a test of the tool list with agents, and a private test on a
+multithreaded Qt Quick application showed. Agents now see all of a tool's answer: Claude
+Code shows the model a result's structured content, which now carries everything, with
+what a tool says beyond its data in `$message` (design
+[0040](docs/design/0040-what-the-model-sees.md)). The tool list is a quarter smaller
+([the report](docs/field-tests/tool-list.md)) and in a useful order (designs
+[0039](docs/design/0039-testing-the-tool-list.md) and
+[0041](docs/design/0041-the-order-of-the-tool-list.md)). New: reading and targeting in big
+applications (design [0037](docs/design/0037-reading-big-applications.md)), a bridge
+started before the application (design
+[0038](docs/design/0038-bridge-before-the-application.md)), `state_record` for stutter and
+animations, overlapping texts and background work (design
+[0042](docs/design/0042-a-focused-set-of-tool-changes.md)).
+
+Nothing is removed or renamed. What behaves differently: a spec that matches several
+objects picks a visible one first; a tool with structured content sends it as its text,
+with its prose in `$message`; the tool descriptions are shorter; and the tool list is in
+the order of a typical session (see "Changed").
 
 ### Added
 

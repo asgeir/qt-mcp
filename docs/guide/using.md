@@ -52,7 +52,7 @@ Or fetch it at configure time:
 include(FetchContent)
 FetchContent_Declare(sonde
     GIT_REPOSITORY https://github.com/asgeir/sonde.git
-    GIT_TAG        v1.3.0)
+    GIT_TAG        v1.4.0)
 FetchContent_MakeAvailable(sonde)
 ```
 
@@ -121,7 +121,7 @@ cmake --install sonde/build --prefix ~/opt/sonde
 
 ```cmake
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
-find_package(Sonde 1.3 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
+find_package(Sonde 1.4 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
 ```
 
 Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to know:
@@ -131,8 +131,8 @@ Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to kno
 - **Find Qt first.** Sonde's package then finds the same Qt for its
   components, and checks it is at least the version Sonde was built with:
   Sonde built against Qt 6.12 can't be used with Qt 6.8.
-- **The version you ask for must match the minor version** (`1.3` finds
-  1.3.x, not 1.4): the binary interface may change between minor versions.
+- **The version you ask for must match the minor version** (`1.4` finds
+  1.4.x, not 1.5): the binary interface may change between minor versions.
   What stays the same is in [Stability](reference.md#stability).
 - **On Windows, install a Debug and a Release build into the same prefix.**
   MSVC can't link a debug library into a release application, so Debug
