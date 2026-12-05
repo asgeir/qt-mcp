@@ -3,6 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **`object_tree` over a large Graphics View scene grew faster than the scene:** each
+  item's stand-in was looked for in a list of all of them, so 16,000 items took three
+  times as long as they should (1.7 s, now 0.5 s), and more as the scene grew. Since 1.6.0.
+  The test that should have caught it compared sizes too close together to tell linear
+  from worse on a fast machine; it now compares 2,000 items with 16,000.
+
 ## 1.7.0 (2026-12-05)
 
 A documentation and maintenance release. Every feature is now explained in a guide, not

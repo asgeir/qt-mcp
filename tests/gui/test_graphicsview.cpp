@@ -258,10 +258,11 @@ TEST_F(GraphicsViewTest, AnApplicationsStandInsForPaintedParts)
 
 TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
 {
-    // object_tree over a scene of 5,000 items takes about five times as long as over 1,000,
-    // not 25 times: each item is checked in constant time, not against the scene's whole list
-    // (design 0052). Timed against the same machine, not a fixed limit, which a slow runner
-    // would miss.
+    // object_tree over a scene of 16,000 items takes about eight times as long as over 2,000:
+    // each item costs the same, however many there are (design 0052). Checking each item
+    // against a list of all of them would make it 64 times; even a part of the walk doing
+    // that made it about 21. Timed against the same machine, not a fixed limit, which a slow
+    // runner would miss; eight times as many items, so linear and worse are far apart.
     const auto addBuoys = [this](int from, int to) {
         for (int i = from; i < to; ++i) {
             auto *b = new Buoy;
@@ -281,13 +282,13 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
                 << resultText(r).toStdString();
         return std::max<qint64>(timer.elapsed(), 1);
     };
-    addBuoys(0, 1000);
+    addBuoys(0, 2000);
     timeTree(); // the first walk makes the stand-ins
     const qint64 small = timeTree();
-    addBuoys(1000, 5000);
+    addBuoys(2000, 16000);
     timeTree();
     const qint64 large = timeTree();
-    // In step: about 5. Checking each item against the whole list: about 25.
-    EXPECT_LT(large, small * 10) << "1,000 items: " << small << " ms; 5,000 items: " << large
+    // In step: about 8. Twice that is the limit.
+    EXPECT_LT(large, small * 16) << "2,000 items: " << small << " ms; 16,000 items: " << large
                                  << " ms";
 }

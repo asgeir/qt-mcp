@@ -8,6 +8,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDynamicPropertyChangeEvent>
 #include <QtCore/QHash>
+#include <QtCore/QSet>
 
 #include <atomic>
 
@@ -114,8 +115,11 @@ void forgetStandInsNotIn(const QObject *owner, const QObjectList &children)
     const auto it = registry().find(owner);
     if (it == registry().end())
         return;
+    // A set, not children.contains(): a view of n items has n stand-ins, and searching the
+    // list for each made every walk of a large scene quadratic.
+    const QSet<const QObject *> current(children.cbegin(), children.cend());
     for (auto s = it->begin(); s != it->end();) {
-        if (children.contains(s.value())) {
+        if (current.contains(s.value())) {
             ++s;
             continue;
         }
