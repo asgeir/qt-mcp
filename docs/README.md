@@ -15,6 +15,7 @@ release; [guide/release.md](guide/release.md) explains how.
 
 | I want to...                                               | Read |
 |------------------------------------------------------------|------|
+| See everything Sonde can do                                | [guide/features.md](guide/features.md): every feature, grouped, with where it is explained |
 | Add Sonde to my application and connect a client to it     | [guide/using.md](guide/using.md) |
 | Have a coding agent add Sonde to my application (the page to give it) | [guide/for-agents.md](guide/for-agents.md) |
 | Find the right tool for a question ("what is in this table?", "did it finish?") | [guide/tools.md, "Which tool answers my question?"](guide/tools.md#which-tool-answers-my-question) |
@@ -30,7 +31,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |
 | Have my agent write feedback on Sonde after using it       | [guide/feedback.md](guide/feedback.md) |
-| Find out *why* something is designed the way it is, or propose a change | [design/README.md](design/README.md): numbered design documents, RFC style |
+| Find out *why* something is designed the way it is, or propose a change | [design/README.md](design/README.md): numbered design documents, RFC style, also on the website |
 | See what Sonde can do, on a real bug, step by step         | [examples/invisible-overlay.md](examples/invisible-overlay.md) |
 | See an agent visualise live data in its own QML window to find a timing bug | [examples/packet-lag.md](examples/packet-lag.md) |
 | See an agent port a Qt Widgets window to QML, against the running application | [examples/widgets-to-qml.md](examples/widgets-to-qml.md) |

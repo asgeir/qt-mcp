@@ -201,7 +201,7 @@ TEST_F(GuiTest, DocsListEveryToolAndNoOther)
         int column; ///< Which column names the tools (0 is the first).
     };
     const QList<Table> tables{
-        { QStringLiteral("README.md"), QStringLiteral("| Group | Tools | What they do |"), 1 },
+        { QStringLiteral("README.md"), QStringLiteral("| Group | Tools |"), 1 },
         { QStringLiteral("docs/guide/tools.md"), QStringLiteral("| Tool | Purpose |"), 0 },
     };
     for (const auto &table : tables) {

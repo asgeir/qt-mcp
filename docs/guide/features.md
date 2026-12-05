@@ -1,0 +1,213 @@
+# Features
+
+Everything Sonde can do, grouped by what it is for, each with a link to
+where it is explained. New in a release? The [changelog](../../CHANGELOG.md)
+says what changed; this page says what there is.
+
+- [Seeing the application](#seeing-the-application)
+- [Driving it](#driving-it)
+- [Watching it over time](#watching-it-over-time)
+- [QML, and windows of the agent's own](#qml-and-windows-of-the-agents-own)
+- [Taking turns with the user](#taking-turns-with-the-user)
+- [Repro scripts](#repro-scripts)
+- [Running and connecting](#running-and-connecting)
+- [Security and sessions](#security-and-sessions)
+- [Extending it](#extending-it)
+- [Building and packaging](#building-and-packaging)
+
+## Seeing the application
+
+- **The object tree:** QObjects, widgets and Qt Quick items, narrowed by
+  root, depth, class and visibility, naming the hidden parts it skips
+  (`object_tree`; [menus](tools.md#menus-toolbars-and-shortcuts))
+- **An object's state:** properties, signals, slots and invokables, which
+  properties are bound, and where a QML object is declared
+  (`object_inspect`; [which tool](tools.md#which-tool-answers-my-question))
+- **What is at a point,** and what else is under it (`object_at`;
+  [which tool](tools.md#which-tool-answers-my-question))
+- **Object specs:** naming objects by id, name, class, QML type, property
+  values, part of a value, the nearest ancestor and paths
+  ([object specs](tools.md#object-specs))
+- **Screenshots** rendered by the application itself, at logical
+  resolution, of a window or one object, PNG or JPEG, small by default
+  (`window_screenshot`; [coordinates and screenshots](tools.md#coordinates-and-screenshots))
+- **The data in item models:** tables, lists, trees and combo boxes, by
+  column, with expanded rows, and where a cell or header is on screen
+  (`model_read`, `model_locate`; [tables](tools.md#tables-lists-and-trees))
+- **Why something has its size and place:** hints, policies, layouts,
+  anchors, clipping, and what is drawn over it (`layout_explain`;
+  [sizes](tools.md#why-is-it-that-size))
+- **What sticks out** of a panel or window, and text drawn over other text
+  (`layout_overflow`; [what sticks out](tools.md#what-sticks-out))
+- **Every action,** with its menu path, shortcut and state, closed menus
+  included (`action_list`; [menus](tools.md#menus-toolbars-and-shortcuts))
+- **Graphics View items,** and anything else that isn't a QObject, as
+  stand-ins every tool works on
+  ([Graphics View](tools.md#graphics-view-and-things-that-arent-qobjects))
+- **Where focus really is,** through scenes and proxied widgets
+  (`app_info`; [where is focus?](tools.md#where-is-focus))
+- **The application and its build:** name, version, Qt, platform, screens,
+  executable, instance key and endpoints (`app_info`;
+  [which tool](tools.md#which-tool-answers-my-question))
+- **Native dialogs** made Qt's own, so the tools can drive them
+  (`SONDE_NON_NATIVE_DIALOGS`; [native dialogs](tools.md#native-dialogs))
+- **Results with data and a message,** for clients that show the model
+  only structured content ([what a result looks like](tools.md#what-a-result-looks-like))
+
+## Driving it
+
+- **Setting properties and calling slots,** with enums by name, geometry,
+  colours, object pointers and gadgets (`object_set`, `object_invoke`;
+  [driving the application](tools.md#driving-the-application))
+- **Pointer input:** click, double click, move, drag and scroll, at a point
+  or on an object, with modifiers (`input_click`, `input_move`,
+  `input_drag`, `input_scroll`; [driving the application](tools.md#driving-the-application))
+- **Keys and text,** with shortcuts that fire (`input_keys`, `input_text`;
+  [driving the application](tools.md#driving-the-application))
+- **Where the input went:** which objects received each press, and a note
+  when the target didn't ([where did the input go?](tools.md#where-did-the-input-go))
+- **Waiting for the application to settle** after input, scrolling views
+  included ([where did the input go?](tools.md#where-did-the-input-go))
+- **Hover:** which items the pointer entered and left
+  ([where is focus?](tools.md#where-is-focus))
+- **Windows at other sizes** (`window_resize`;
+  [driving the application](tools.md#driving-the-application))
+- **Input to a window that isn't active,** and what that changes
+  ([where did the input go?](tools.md#where-did-the-input-go))
+
+## Watching it over time
+
+- **Waiting for a condition:** a property value, an object appearing or
+  going (`state_wait`; [waiting](tools.md#waiting-for-the-application))
+- **What an action changed** (`state_snapshot`, `state_diff`;
+  [what changed](tools.md#what-did-that-change))
+- **How values change over time,** with hitches and jumps (`state_record`;
+  [does it change smoothly?](tools.md#does-it-change-smoothly-state_record))
+- **Whether a signal fired,** and with what (`signal_watch`;
+  [did the signal fire?](tools.md#did-the-signal-fire))
+- **Every signal a subtree emits** while you act (`signal_trace_start`;
+  [what fired?](tools.md#what-fired-signal_trace_start))
+- **The application's log as events,** from before the agent connected
+  (`event_read`, `event_wait`; [events](tools.md#the-application-log-and-other-events))
+- **Stalls:** each time the main thread was blocked, and for how long
+  ([events](tools.md#the-application-log-and-other-events))
+- **Where the main thread was** during a stall: stack samples, library
+  frames folded, `sonde symbolize` for the rest
+  ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
+- **Sampling an expected freeze closely** (`app_stall_arm`;
+  [stack samples](tools.md#where-the-main-thread-was-stack-samples))
+- **Whether the main thread is responding,** answered during a freeze in
+  WorkerThread mode, and how busy the thread pool is (`app_status`;
+  [WorkerThread mode](reference.md#if-the-main-thread-blocks-workerthread-mode))
+- **Focus changes as events,** with the reason
+  ([where is focus?](tools.md#where-is-focus))
+
+## QML, and windows of the agent's own
+
+- **Evaluating JavaScript** in a QML object's context (`qml_eval`;
+  [QML state](tools.md#qml-state-qml_eval))
+- **Which properties are still bound,** to find a binding an assignment
+  broke (`qml_binding`; [is it still bound?](tools.md#is-it-still-bound-qml_binding))
+- **Windows the agent writes in QML,** bound to live objects and
+  hot-reloaded as it edits them (`ui_open`;
+  [QML windows](qml-windows.md#windows-the-agent-writes-in-qml))
+- **Saved templates,** in the project or the user's library
+  (`ui_template_save`; [templates](qml-windows.md#saved-windows-templates))
+- **Trusting templates** before they run, from the command or inside the
+  application (`sonde trust`; [trusting templates](qml-windows.md#trusting-templates))
+- **Instruments that come with Sonde:** a strip chart, a timeline, an
+  inspector and a model table
+  ([instruments](qml-windows.md#instruments-windows-that-come-with-sonde))
+
+## Taking turns with the user
+
+- **A panel in the window** that says who has control and what the agent
+  is doing (`app_handover`; [taking turns](tools.md#taking-turns-with-the-user))
+- **Asking the user a question,** and waiting for the answer
+  ([taking turns](tools.md#taking-turns-with-the-user))
+- **"Show me":** the user's turn recorded as steps
+  ([taking turns](tools.md#taking-turns-with-the-user))
+- **Feedback on Sonde,** when the user asks for it ([feedback](feedback.md))
+
+## Repro scripts
+
+- **A bug report as a script that checks itself,** in JavaScript, with the
+  tools as functions (`sonde run`; [repro scripts](repro-scripts.md))
+- **Recording a script** as you use the application (`sonde record`;
+  [recording](repro-scripts.md#recording-a-script-sonde-record))
+- **Finding the commit that broke it** (`sonde run --bisect` with
+  `git bisect run`; [walkthrough](../examples/commit-that-broke.md))
+- **Declarations for an editor** (`sonde types`; [repro scripts](repro-scripts.md))
+- **An agent that triages bug tickets** ([ticket triage](ticket-triage.md))
+
+## Running and connecting
+
+- **HTTP and a local socket,** switched on by environment variables
+  ([switch it on](using.md#step-3-switch-it-on))
+- **Building, starting and stopping the application** for the agent
+  (`sonde start`, `sonde stop`, `sonde status`, `sonde log`;
+  [describe the application](agent-loop.md#2-describe-the-application-to-sonde))
+- **Several checkouts at once,** each with its own endpoints
+  ([several checkouts](agent-loop.md#several-checkouts))
+- **A bridge that reconnects** while the application restarts
+  (`sonde bridge`, `sonde-bridge --reconnect`;
+  [how the agent connects](agent-loop.md#3-choose-how-the-agent-connects))
+- **Applications in Docker containers,** with a bridge that stays while the
+  container restarts (`sonde bridge --docker`; [containers](containers.md))
+- **Calling tools from the command line** (`sonde tools`, `sonde call`,
+  `sonde TOOL`; [trying it by hand](using.md#trying-it-by-hand))
+- **VS Code and CLion templates** ([VS Code](agent-loop.md#vs-code),
+  [CLion](agent-loop.md#clion))
+- **Instructions for the agent:** sent on connecting, and a template for
+  your project's agent file
+  ([tell the agent](agent-loop.md#4-tell-the-agent))
+- **WorkerThread mode,** for answers while the main thread is blocked
+  ([WorkerThread mode](reference.md#if-the-main-thread-blocks-workerthread-mode))
+- **Man pages and shell completions** for `sonde`
+  ([the sonde command](reference.md#the-sonde-command-man-pages-and-completions))
+- **Commands of your own:** `sonde NAME` runs `sonde-NAME`
+  ([the sonde command](reference.md#the-sonde-command-man-pages-and-completions))
+- **The MCP versions and features supported** ([protocol](reference.md#protocol))
+
+## Security and sessions
+
+- **Who Sonde keeps out, and who not**
+  ([security](reference.md#who-sonde-protects-you-from-and-who-not))
+- **Loopback only, web pages refused, the socket for its user only, and a
+  bearer token** ([security](reference.md#security))
+- **Limits** on sessions, connections, request size and time
+  ([security](reference.md#security))
+- **Approving each client,** and listing and disconnecting them
+  ([security](reference.md#security))
+- **Debug builds only,** and an MCP interface for release builds done
+  safely ([debug builds](using.md#only-in-debug-builds),
+  [release builds](release.md))
+
+## Extending it
+
+- **Tools of your own,** synchronous or asynchronous, with argument
+  checking ([your own tools](extending.md#adding-your-own-tools))
+- **Resources** ([resources](extending.md#adding-resources))
+- **Event sources of your own** ([event sources](extending.md#adding-your-own-event-sources))
+- **Stand-ins** for what isn't a QObject
+  ([stand-ins](extending.md#showing-things-that-arent-qobjects))
+- **Sonde's helpers** in your own tools, and results that are a value or an
+  error ([helpers](extending.md#using-sondes-helpers-and-toolkits-of-your-own))
+- **A toolkit of your own** the built-in tools understand
+  ([toolkits](extending.md#teaching-the-tools-a-toolkit-of-your-own))
+- **Only the tool groups you want,** and what each costs an agent
+  ([groups](tools.md#groups-and-what-they-cost))
+
+## Building and packaging
+
+- **Adding it to a build,** with FetchContent or as a subdirectory, and
+  choosing the libraries and programs to build
+  ([step 1](using.md#step-1-add-sonde-to-your-build))
+- **Installing it once** as a CMake package
+  ([install](using.md#or-install-sonde-once))
+- **Without RTTI or exceptions** ([requirements](using.md#requirements))
+- **Source compatible within 1.x,** with deprecation macros and version
+  checks ([stability](reference.md#stability))
+- **The documentation for agents:** [for-agents.md](for-agents.md), and on
+  the website `llms.txt` and `llms-full.txt`
+  ([documentation](../../README.md#documentation))

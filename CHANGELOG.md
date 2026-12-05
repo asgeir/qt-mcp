@@ -3,6 +3,40 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Every feature in one list** (design
+  [0054](docs/design/0054-every-feature-in-a-guide.md)): [features.md](docs/guide/features.md)
+  lists everything Sonde can do, grouped, each with a link to where it is explained, and
+  the README has a short version. Features that were only in the changelog are now
+  explained in the guides: Sonde's helpers and writing a toolkit integration of your own
+  ([extending.md](docs/guide/extending.md#using-sondes-helpers-and-toolkits-of-your-own)),
+  approving and listing clients, `sonde --version` and commands of your own, the build
+  options, and the pointer tools' and `object_set`'s arguments
+  ([tools.md](docs/guide/tools.md#driving-the-application)).
+- **The documentation in one file for agents** (design
+  [0054](docs/design/0054-every-feature-in-a-guide.md)): the website has `llms-full.txt`,
+  the user guides in one Markdown file, most needed first, for an agent that can fetch
+  only one page ([for-agents.md](docs/guide/for-agents.md#where-to-read-more)). The design
+  documents are on the website too.
+
+### Changed
+
+- The README's tool table names each group's tools; what they do is in the new Features
+  section and in [tools.md](docs/guide/tools.md).
+- New checks, run before every push and in CI: every public header, `sonde` command,
+  environment variable and CMake option is named in a user guide, each new changelog
+  entry under "Added" links to one, and the website's agent file is whole
+  ([developing.md](docs/guide/developing.md)).
+
+### Fixed
+
+- Guide text that 1.4 to 1.6 had made wrong: containers.md said the bridge ends when
+  the container restarts, tools.md that scene items aren't objects Sonde sees, and
+  reference.md that a check box must be clicked near its left edge.
+
 ## 1.6.0 (2026-12-05)
 
 What an agent's report from a Graphics View application asked for. Graphics View items,

@@ -13,9 +13,13 @@ for people, with examples. The `ui_*` tools have a page of their own,
 - [What a typical agent session looks like](#what-a-typical-agent-session-looks-like)
 - Questions, one section each: [tables](#tables-lists-and-trees),
   [waiting](#waiting-for-the-application), [what changed](#what-did-that-change),
+  [changing smoothly](#does-it-change-smoothly-state_record),
   [sizes](#why-is-it-that-size), [what sticks out](#what-sticks-out),
   [QML state](#qml-state-qml_eval), [bindings](#is-it-still-bound-qml_binding),
+  [taking turns with the user](#taking-turns-with-the-user),
+  [Graphics View](#graphics-view-and-things-that-arent-qobjects),
   [native dialogs](#native-dialogs), [where input went](#where-did-the-input-go),
+  [where focus is](#where-is-focus),
   [signals](#did-the-signal-fire), [what fired](#what-fired-signal_trace_start),
   [menus and shortcuts](#menus-toolbars-and-shortcuts)
 - [The application log and other events](#the-application-log-and-other-events),
@@ -151,10 +155,10 @@ Every tool, in one line each:
 
 | Tool | Purpose |
 |------|---------|
-| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object, and where focus really is (`focus`); which build it is (executable, working directory, instance key, endpoints) |
+| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object, and where focus really is (`focus`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
 | `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
-| `window_screenshot` | An image of a window, or of one widget or Qt Quick item |
+| `window_screenshot` | An image of a window, or of one widget or Qt Quick item: PNG, or JPEG (`format`, `quality`) for photographs and gradients |
 | `object_at` | What object is at a window coordinate |
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end, and each object's actions are counted on one line |
 | `action_list` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
@@ -165,7 +169,7 @@ Every tool, in one line each:
 | `object_invoke` | Call a slot, signal or `Q_INVOKABLE` method. A `QModelIndex` argument is given as a cell, `{"row": 2}` |
 | `model_read` | The data in an item model (tables, lists, trees, combo boxes), through its view, all columns or those you name |
 | `model_locate` | Where a cell or header section is on screen, scrolling it into view, for the mouse tools |
-| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on; how busy the global thread pool is |
+| `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on; how busy the global thread pool is (`threadPool`: the threads at work, where `QtConcurrent::run` sends work, and the most there may be) |
 | `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, for the next few seconds |
 | `app_handover` | Take turns with the user: a panel in the window shows who has control and your message, and the user hands control back with its button ([Taking turns with the user](#taking-turns-with-the-user)) |
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
@@ -244,8 +248,8 @@ rather than a crash.
   clicks the box and label instead of the centre.
 - A widget embedded in a Graphics View scene with a `QGraphicsProxyWidget` is
   in the window of the view that shows it: `object` targets it there, scaled
-  and scrolled as the view shows it. Other scene items aren't objects Sonde
-  sees.
+  and scrolled as the view shows it. Other scene items are stand-ins
+  ([Graphics View](#graphics-view-and-things-that-arent-qobjects)).
 - `window_screenshot` returns the image at logical resolution, so on a high-DPI
   screen a pixel in the image is a pixel in window coordinates. If the window
   is larger than `maxSize` (default 1024 pixels on the long edge), the image is
@@ -413,7 +417,9 @@ name and pressing Greet (some lines left out):
 
 `+` is an object that is new, `-` one that is gone, and `~` a changed value.
 Pass `ignore: ["geometry"]` to leave out noisy properties, or `to` to
-compare two snapshots. The server keeps the five most recent.
+compare two snapshots. The server keeps the five most recent. A snapshot
+stops at 2000 objects (`maxObjects`, at most 10 000); in a large
+application, give `root`.
 
 What the objects in an object share with it is counted on its line, not
 listed one by one. A popup that opens is one line with its internals
@@ -539,7 +545,9 @@ QML context, as a binding on it would:
 }
 ```
 
-Assignments work too, and change the application. An expression that runs
+A JavaScript array or object in a `property var` reads as what it holds,
+in `qml_eval` and `object_inspect` alike. Assignments work too, and change
+the application. An expression that runs
 longer than `timeoutMs` (2 s by default) is interrupted, so a runaway loop
 can't freeze the application. For objects declared in QML, `object_inspect`
 shows where: `qml: qrc:/qt/qml/MyApp/Main.qml, id: inner`.
@@ -728,6 +736,41 @@ Qt, so the tools can't see or drive them, and an agent that opens one is
 stuck. Set `SONDE_NON_NATIVE_DIALOGS=1` in the environment (debug builds),
 and `installStandardTools()` makes them Qt's own widget dialogs instead.
 
+## Driving the application
+
+**Changing state.** `object_set` writes a property as the application's
+own code would, so its change signal is emitted and bindings update. The
+value is JSON, converted to the property's type: an enum or flag by its
+name (`"AlignLeft"`, or `"AlignLeft|AlignTop"` for flags), a geometry as
+`{"x": 10, "y": 20, "width": 200, "height": 30}`, a colour as `"#ff8000"`,
+an object pointer as an object spec (or `null`), and a gadget (a
+`Q_GADGET` value) as an object of its properties. `object_invoke` calls a slot or `Q_INVOKABLE`.
+
+**Pointer input.** Each pointer tool takes a point in the window
+(`window`, `x`, `y`), or an object (`object`, and `x`, `y` within it, or
+its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
+- `input_click`: `button` (`left`, the default, `right`, `middle`, `back`,
+  `forward`), and `count` 2 or 3 for a double or triple click.
+- `input_move` moves the pointer there, for hover and tooltips.
+- `input_drag` presses at the start, moves to the end (`toX`, `toY`, or
+  `toObject`'s centre) in `steps` moves (10 by default), and releases: for
+  sliders, scroll bars, splitters, selections and dragging items within the
+  application. A native drag and drop, between applications, can't be
+  driven ([Limitations](reference.md#limitations)).
+- `input_scroll` turns the wheel `deltaY` (and `deltaX`) notches: positive
+  scrolls down (or right), towards the end, as on a page.
+- All of them take `modifiers` held during it (`shift`, `ctrl`, `alt`,
+  `meta`).
+
+**Keys.** `input_keys` takes a `QKeySequence` (`"Ctrl+S"`, `"Down Down
+Return"`), so shortcuts fire; `input_text` types text. Both go to the
+focused object of the window, or focus `object` first.
+
+**The window's size.** `window_resize` resizes a top-level window, waits
+for its layouts to settle, and replies with the size before and after: to
+check the application at other sizes, then with `layout_overflow`,
+`window_screenshot` or `layout_explain`.
+
 ## Where did the input go?
 
 Input tools wait 100 ms by default (`settleMs`) before replying, so the
@@ -773,6 +816,9 @@ How to read it:
   and the note says when that didn't happen.
 - The report lists receivers, not event filters. If an object's own event
   filter swallowed an event, the chain just ends at that object.
+- One of Qt's own helper widgets is named with the widget it belongs to:
+  `QWidget#qt_scrollarea_viewport of QHeaderView...`, not the viewport
+  alone.
 
 ## Where is focus?
 
@@ -1003,7 +1049,8 @@ shows as module and offset, such as `myapp+0x3d40`:
 - **Linux** names only exported functions, so mostly Qt's: the
   application's own frames are module and offset.
 - **Windows** names frames from the PDBs it finds beside the modules, with
-  file and line; a module without one is module and offset. Qt's PDBs come
+  file and line; a module without one is module and offset. Samples are
+  taken on x64 only, not on arm64. Qt's PDBs come
   with its debug information, which the installer leaves out by default.
 
 `sonde symbolize` names the rest, with `addr2line` (or `llvm-symbolizer`) on

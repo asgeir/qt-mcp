@@ -102,6 +102,13 @@ doesn't build them; build them once with
 
 An install puts both in its `bin/`.
 
+To build less, set these before Sonde is added (all on by default):
+`SONDE_BUILD_GUI`, `SONDE_BUILD_WIDGETS` and `SONDE_BUILD_QUICK` for the
+libraries (Widgets and Quick are skipped anyway when Qt has no such
+module), `SONDE_BUILD_BRIDGE` for `sonde-bridge`, `SONDE_BUILD_CLI` for
+`sonde`, and `SONDE_BUILD_SCRIPTING` for `sonde run`
+([repro scripts](repro-scripts.md)).
+
 The libraries are static by default, so there is nothing extra to ship. Pass
 `-DBUILD_SHARED_LIBS=ON` if you want shared libraries.
 
@@ -346,6 +353,13 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
 ```
 
 [The walkthrough](../examples/invisible-overlay.md) uses it throughout.
+
+- **Images** from a tool are saved as `sonde-N.png` (or `.jpg`), with the
+  lowest N not taken in the current directory; `--image PATH` names the
+  file. The reply says where it went.
+- **The session** is kept between calls, one per server URL, in
+  `$XDG_RUNTIME_DIR` (or `~/.cache/sonde`), so calls share it as an
+  agent's would. `sonde session --reset` forgets it and starts a new one.
 
 `man sonde` describes every command, and `man sonde-bridge` the bridge; bash
 and zsh complete commands, options and tool names

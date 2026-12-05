@@ -10,7 +10,7 @@ Commands:
     unit          the unit tests alone (after a build)
     smoke         the smoke test alone (after a build)
     smoke-threaded  the smoke test with SONDE_THREADED=1 (after test)
-    lint          clang-tidy, Doxygen and the documentation link check
+    lint          clang-tidy, Doxygen, the documentation link check and the guide coverage check
     pre-commit    what the pre-commit hook runs (see below)
     pre-push      what the pre-push hook runs: format-check, test, the smoke test
                   again with SONDE_THREADED=1, and lint
@@ -22,6 +22,9 @@ pre-commit checks what is being committed:
       changes too; then the commit stops
     - staged Python files compile
     - if Markdown is staged, the documentation links resolve
+    - if Markdown, code or build files are staged, every feature is in a guide
+      and the website's agent files and design pages are whole (tests/check_coverage.py,
+      tests/check_site.py)
     - if code or build files are staged: build, unit tests, smoke test
 
 Environment:
@@ -366,9 +369,15 @@ def links():
     return done(start, run([sys.executable, "tests/check_links.py"]))
 
 
+def coverage():
+    start = step("every feature in a guide")
+    ok = run([sys.executable, "tests/check_coverage.py"])
+    return done(start, run([sys.executable, "tests/check_site.py"]) and ok)
+
+
 def lint():
     return (cmake_target("clang-tidy", "clang-tidy") and cmake_target("docs", "Doxygen (warnings are errors)", crash_retries=2)
-            and links())
+            and links() and coverage())
 
 
 # --- hooks ---------------------------------------------------------------------------
@@ -402,6 +411,8 @@ def pre_commit():
         ok = python_compiles(python) and ok
     if any(f.endswith(".md") for f in staged):
         ok = links() and ok
+    if any(f.endswith(".md") or f.startswith(CODE_PATHS) for f in staged):
+        ok = coverage() and ok
     if ok and any(f.startswith(CODE_PATHS) for f in staged):
         if git("diff", "--name-only").strip():
             print("    note: there are unstaged changes; the build and tests include them")

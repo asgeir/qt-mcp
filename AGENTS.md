@@ -62,7 +62,11 @@ are errors, in the compiler, clang-tidy and Doxygen alike.
   longer description, may need words cut elsewhere.
 - **Say what changed:** the changelog's "Unreleased" section, the guides
   the change touches, and a design document's "Implementation notes" when
-  you implement one.
+  you implement one. A new feature is explained in the guide it belongs in,
+  gets a line in [docs/guide/features.md](docs/guide/features.md), and its
+  changelog entry links to that guide: `tests/check_coverage.py` checks the
+  link, and that every header, command, environment variable and CMake
+  option is in a guide ([0054](docs/design/0054-every-feature-in-a-guide.md)).
 - **Commit and push only when asked,** on a branch, never on `master`.
   macOS CI runners are scarce: push in batches, not each commit.
 

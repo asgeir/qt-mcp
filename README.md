@@ -20,7 +20,9 @@ debugger: look at what is really there, poke at it, and check what happened.
 called QtMcp until 0.5; see [design 0026](docs/design/0026-renaming-to-sonde.md).)
 
 > **Coding agents:** to add Sonde to an application, follow
-> [docs/guide/for-agents.md](docs/guide/for-agents.md), one page in order. To
+> [docs/guide/for-agents.md](docs/guide/for-agents.md), one page in order.
+> All of the user guides in one file:
+> [llms-full.txt](https://asgeir.github.io/sonde/llms-full.txt). To
 > work on Sonde itself, read [AGENTS.md](AGENTS.md).
 
 ## Why
@@ -47,6 +49,34 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
   written by hand, for a regression test or `git bisect run`.
 - **It takes a few lines to add.** It stays switched off unless a `SONDE_*`
   environment variable is set, and the core needs only QtCore and QtNetwork.
+
+## Features
+
+- **Seeing the application:** the object tree and each object's state,
+  object specs, screenshots, the data in item models, why something has its
+  size, what sticks out, every action, Graphics View items and other things
+  that aren't QObjects, and where focus really is.
+- **Driving it:** properties and slots, clicks, drags, scrolling, keys and
+  text, each reply saying which objects received the input and what hover
+  entered.
+- **Watching it over time:** waiting for a condition, what an action
+  changed, how values change, signals, the application's log as events,
+  stalls with stack samples of where the main thread was.
+- **QML:** JavaScript in an object's context, broken bindings, and windows
+  the agent writes in QML, bound to live objects, saved as templates you
+  trust.
+- **Taking turns with the user:** a panel in the window says who has
+  control; the agent can ask, and the user can show it what they mean.
+- **Repro scripts:** a bug report as a script that checks itself, recorded
+  or written, for a regression test or `git bisect run`.
+- **Running and connecting:** `sonde` builds, starts and stops the
+  application for the agent; a bridge that stays connected while it
+  restarts, on the host or in a Docker container; several checkouts at
+  once.
+- **Extending it:** tools, resources and event sources of your own,
+  stand-ins for what isn't a QObject, and toolkits of your own.
+
+[Every feature](docs/guide/features.md), with where it is explained.
 
 ## See it in action
 
@@ -148,27 +178,28 @@ Tool names are `<group>_<verb>`. Each group comes from one install function, so
 an application can leave out what it doesn't use (see
 [design 0027](docs/design/0027-tool-names-and-token-cost.md)).
 
-| Group | Tools | What they do |
-|-------|-------|--------------|
-| `app` | `app_info`, `app_status`, `app_stall_arm`, `app_handover` | name, version, pid, Qt version, platform, screens, focus, which build this is; whether the main thread is responding (answers during a freeze in WorkerThread mode), and where it is stuck (stack samples); sampling an expected freeze closely; taking turns with the user, through a panel in the window |
-| `window` | `window_list`, `window_resize`, `window_screenshot` | top-level windows; resize one and wait for its layouts; a PNG/JPEG of a window or one widget/item, at logical resolution so image pixels are window coordinates |
-| `object` | `object_tree`, `object_at`, `object_inspect`, `object_set`, `object_invoke` | the QObject / widget / Quick item tree (naming the hidden subtrees it skips); hit-testing; properties, signals, slots and invokables, filtered by name; writing a property (enums by name, geometry as `{x,y,width,height}`, gadgets as an object of their properties); calling a slot or `Q_INVOKABLE` |
-| `layout` | `layout_explain`, `layout_overflow` | why a widget or item has its size and place (hints, policies, layouts, anchors, clipping, what covers it); what sticks out of a panel or window, and why |
-| `model` | `model_read`, `model_locate` | the data in tables, lists, trees and combo boxes (item models), by column, with trees' expanded rows; where a cell or header section is on screen |
-| `action` | `action_list` | every `QAction` (and Quick Controls `Action`) with menu path, shortcut and state, closed menus included |
-| `input` | `input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text` | pointer and keyboard input at coordinates or on an object (`QKeySequence` syntax, shortcuts fire); each reports which objects actually received the event |
-| `state` | `state_wait`, `state_snapshot`, `state_diff`, `state_record` | wait for a property value or an object to appear or go; what an action changed; how values changed over time |
-| `signal` | `signal_watch`, `signal_unwatch`, `signal_trace_start`, `signal_trace_stop` | record each emission of one signal as an event; record every signal a subtree emits while you act, and summarize what fired |
-| `event` | `event_read`, `event_wait` | read the event buffer (log, stalls, signals, your own sources), or wait for a matching event |
-| `qml` | `qml_eval`, `qml_binding` | evaluate JavaScript in a QML object's context; which properties are bound now, to find a binding an assignment broke (Sonde::Quick) |
-| `ui` | `ui_open`, `ui_close`, `ui_template_list`, `ui_template_save`, `ui_template_delete` | a window of the agent's own, written in QML and bound to live objects; saved as templates in the project or user library, opened by name once the user trusts them (Sonde::Quick, `installQmlTools()`) |
+| Group | Tools |
+|-------|-------|
+| `app` | `app_info`, `app_status`, `app_stall_arm`, `app_handover` |
+| `window` | `window_list`, `window_resize`, `window_screenshot` |
+| `object` | `object_tree`, `object_at`, `object_inspect`, `object_set`, `object_invoke` |
+| `layout` | `layout_explain`, `layout_overflow` |
+| `model` | `model_read`, `model_locate` |
+| `action` | `action_list` |
+| `input` | `input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text` |
+| `state` | `state_wait`, `state_snapshot`, `state_diff`, `state_record` |
+| `signal` | `signal_watch`, `signal_unwatch`, `signal_trace_start`, `signal_trace_stop` |
+| `event` | `event_read`, `event_wait` |
+| `qml` | `qml_eval`, `qml_binding` |
+| `ui` | `ui_open`, `ui_close`, `ui_template_list`, `ui_template_save`, `ui_template_delete` |
 
 The ideas the tools share (object specs, windows and coordinates, input
 targeting) are explained once, in the server's MCP instructions, rather than in
 every tool. All of it together costs an agent about 6,300 tokens per session: about
 5,700 for the tools and 600 for the server's instructions
 ([what each group costs](docs/guide/tools.md#groups-and-what-they-cost)).
-[tools.md](docs/guide/tools.md) says which tool answers which question.
+[tools.md](docs/guide/tools.md) says what each does, and which tool answers
+which question.
 
 Your own tools, resources and event sources go in next to these:
 [extending.md](docs/guide/extending.md).
@@ -193,7 +224,13 @@ What changed in each release is in [CHANGELOG.md](CHANGELOG.md); upgrading
 from 0.4 (QtMcp) is covered there (go through 0.5). From 1.0, code that builds
 with one 1.x release builds with every later one:
 [Stability](docs/guide/reference.md#stability) says what stays the same. The
-guides live in [docs/](docs/README.md):
+guides live in [docs/](docs/README.md), and on the
+[website](https://asgeir.github.io/sonde/), which also has `llms.txt` and,
+for an agent that reads one page, `llms-full.txt`: the user guides in one
+Markdown file, most needed first.
+
+- [Every feature](docs/guide/features.md), grouped, with where each is
+  explained
 
 - [Using the library](docs/guide/using.md): adding Sonde and connecting a
   client; then [the tools](docs/guide/tools.md),

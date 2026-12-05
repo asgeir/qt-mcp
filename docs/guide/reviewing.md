@@ -230,6 +230,12 @@ description, schema and results, so these are the user interface.
 - [ ] Guides in `docs/` and the README are updated when behaviour they
       describe changes: tool tables, options, environment variables,
       commands.
+- [ ] A new feature is explained in the guide a reader would look in (not
+      only in a table row), has a line in [features.md](features.md), and its
+      changelog entry links to the guide. `tests/check_coverage.py` catches a
+      name no guide mentions and an entry with no link; whether the
+      explanation is enough is for the reviewer
+      ([0054](../design/0054-every-feature-in-a-guide.md)).
 
 ## Problems we have actually hit
 

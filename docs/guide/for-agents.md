@@ -185,6 +185,10 @@ client when it connects.
 
 ## Where to read more
 
+On the website, [llms-full.txt](https://asgeir.github.io/sonde/llms-full.txt)
+has all of the user guides in one Markdown file, most needed first, for when
+you can fetch only one page.
+
 - [tools.md](tools.md): every tool, which answers which question, object
   specs, events; [qml-windows.md](qml-windows.md): windows of your own and
   Sonde's instruments; [reference.md](reference.md): environment variables,

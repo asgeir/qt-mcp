@@ -105,6 +105,15 @@ eval "$(build/sonde completion bash)"   # or: completion zsh
 
 (`eval` works with macOS's bash 3.2, where `source <(...)` reads nothing.)
 
+Besides tool names, they complete the templates `sonde trust` can trust
+and, after `--docker`, the running containers. To leave the man pages and
+completions out of an installed package, configure with
+`-DSONDE_INSTALL_SHELL_FILES=OFF`.
+
+`sonde --version` prints the version. A command `sonde` doesn't know, such
+as `sonde lint`, runs `sonde-lint` from `PATH` with the rest of the
+arguments, as git does, so a project can add commands of its own.
+
 ## Stability
 
 From 1.0, Sonde keeps these promises within a major version (design
@@ -115,12 +124,15 @@ could change anything; the changelog says how to move from each to the next.
   every 1.x, without new warnings unless it uses something deprecated. A
   minor release may deprecate something, with `[[deprecated]]` and a note that
   says what to use instead; it is removed only in the next major version.
-  Define `SONDE_DISABLE_DEPRECATED_BEFORE` (for example to
+  Define `SONDE_DISABLE_DEPRECATED_BEFORE` (`<sonde/global.h>`, which
+  every header includes; for example to
   `SONDE_VERSION_CHECK(1, 2, 0)`) to remove what was deprecated up to that
   version from the headers, and check that your code doesn't use it.
 - **Rebuild for a new minor version.** The binary interface stays the same
   only within a minor version (1.2.0 to 1.2.5, not 1.2 to 1.3), so the
-  package only finds the minor version you ask for.
+  package only finds the minor version you ask for. Classes keep their data
+  in a private part (`Sonde::PrivatePtr`, `<sonde/privateptr.h>`), which
+  lets a patch release fix them without changing their size.
 - **Structs only grow at the end.** `ToolDefinition`, `ServerLimits`,
   `Event` and the other plain structs may get new fields after the existing
   ones, with defaults that keep the old behaviour, so code that fills them
@@ -192,6 +204,15 @@ What Sonde does to protect you:
   rebinding. Requests from `localhost` pages are allowed.
 - The local socket can only be opened by the user who started the application.
 - `SONDE_TOKEN` or `setHttpAuthToken()` adds a bearer token to HTTP.
+- **Approving clients** (`<sonde/session.h>`): with `setSessionApproval()`,
+  set before listening, each new client waits until your handler calls
+  `approve()` or `deny()` on its `SessionRequest`, which says what the
+  client calls itself, the transport, and on a local socket the process at
+  the other end (`SessionPeer`). One not answered within `approvalTimeout`
+  (2 minutes) is refused. `sessions()` lists the clients let in, and
+  `endSession()` disconnects one. Meant for release builds:
+  [release.md](release.md#step-2-make-it-an-explicit-opt-in) shows a dialog
+  that asks the user.
 - Object ids are checked against the live object tree before use, so a client
   cannot make Sonde dereference an arbitrary address.
 - `ServerLimits` caps sessions, connections, request size, request time and
@@ -271,8 +292,9 @@ forever.
 Take a `window_screenshot` to check the target is visible and not covered by a dialog.
 Events to a window that is blocked by a modal dialog are ignored, just as for
 a real user. Use `object_at` to see what is under the point you clicked.
-For `QCheckBox` and `QRadioButton`, only the box and label react, so click
-near the left edge rather than the centre of a wide widget.
+For `QCheckBox` and `QRadioButton`, only the box and label react: with
+`object` alone, `input_click` clicks there, but given `x` and `y`, click
+within the box or label rather than the centre of a wide widget.
 
 ### Keyboard input goes to the wrong place
 
@@ -339,6 +361,9 @@ seconds), then exits.
   ends the session. Sessions use `Mcp-Session-Id` and expire after 30 minutes
   idle without a stream.
 - The local socket carries newline-delimited JSON-RPC.
+- A request before `initialize` gets JSON-RPC error -32002, as MCP
+  requires, and so does one from a client still waiting for
+  [approval](#security). `ping` is always answered.
 - Supports tool `listChanged`, resource `subscribe`/`listChanged`,
   `logging/setLevel`, progress notifications and cancellation. Each event
   source's events also go out as MCP log notifications and as a resource,

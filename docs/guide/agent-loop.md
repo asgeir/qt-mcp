@@ -129,8 +129,12 @@ started pid 63104
 ready: local socket myapp-mcp-amber-falcon-tide, http://127.0.0.1:9318/mcp
 ```
 
-The other commands are `stop`, `status`, `log -n 100`, `endpoint` (this
-checkout's endpoints, with no application needed) and `bridge` (step 3). `sonde` only
+The other commands are `stop`, `sonde status` (whether it is running, its
+process id and endpoints), `log -n 100`, `endpoint` (this checkout's
+endpoints, with no application needed) and `bridge` (step 3). On Windows,
+`sonde start` sets `QT_FORCE_STDERR_LOGGING=1` for the application, unless
+the configuration sets it, so Qt's messages reach `sonde log` even though
+the application has no console window. `sonde` only
 ever stops the process it started itself. It records the process's start
 time next to its id, so an id that the system later gives to another process
 (after a crash or a reboot) is never mistaken for the application. Output is kept
@@ -346,7 +350,7 @@ once:
 - **The instance key** is three words, such as `amber-falcon-tide`, from a
   hash of the application's executable path. Each checkout builds its own
   executable, so each has its own key. The application computes it
-  (`Sonde::instanceKey()`), and so do `sonde` and its `bridge`, so they
+  (`Sonde::instanceKey()`, in `<sonde/instance.h>`), and so do `sonde` and its `bridge`, so they
   all arrive at the same endpoint without being told.
 - **`SONDE_LOCAL=myapp-mcp-{instance}`** becomes
   `myapp-mcp-amber-falcon-tide`.

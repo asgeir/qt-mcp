@@ -91,6 +91,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_WIDGETS` | ON | Build `Sonde::Widgets` if Qt Widgets is found |
 | `SONDE_BUILD_QUICK` | ON | Build `Sonde::Quick` if Qt Quick is found |
 | `SONDE_BUILD_BRIDGE` | ON | Build `sonde-bridge` |
+| `SONDE_BUILD_CLI` | ON | Build the `sonde` command, at the top of the build directory |
 | `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
 | `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
@@ -733,7 +734,10 @@ cmake --build build-cov --target coverage    # coverage still at or above the ba
 `python3 tools/check.py pre-push`. The individual commands are
 `cmake --build build`, `ctest --test-dir build`, `python3 tests/smoke_test.py build`,
 `cmake --build build --target clang-tidy`, `cmake --build build --target docs`
-and `python3 tests/check_links.py`.
+and `python3 tests/check_links.py`, `tests/check_coverage.py` (every
+header, `sonde` command, environment variable and CMake option is in a user
+guide, and every new changelog entry links to one) and `tests/check_site.py`
+(the website's `llms-full.txt` and design pages).
 
 If you touched parsing, number conversion or object lifetimes, also run the
 [sanitizers](#sanitizers). If you touched the HTTP parser, dispatch or JSON
@@ -765,9 +769,9 @@ hooks.
   next release every week ([Qt's next release, weekly](#qts-next-release-weekly)); and
   [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
   website, <https://asgeir.github.io/sonde/>, when a release is published: the
-  README, the guides, the walkthroughs and the changelog (laid out for Jekyll
-  by `tools/site.py`), and the API reference under `api/`. The design
-  documents stay on GitHub. A push that changes the docs builds the site
+  README, the guides, the walkthroughs, the design documents and the
+  changelog (laid out for Jekyll by `tools/site.py`), `llms.txt` and
+  `llms-full.txt` for agents, and the API reference under `api/`. A push that changes the docs builds the site
   without publishing it, as a check. Both can also
   be run by hand from the Actions tab.
 - **Caches:** the Linux and macOS jobs compile through ccache, and lint keeps

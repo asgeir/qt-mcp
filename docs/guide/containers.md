@@ -153,8 +153,7 @@ server as "Pending approval".
 
 Other forms of the first argument: a container name or id instead of
 `label=...`. Options: `--user USER` if the application doesn't run as the
-image's default user, and `--timeout SECONDS` to give up instead of waiting
-forever. Without `sonde`, a fixed container name works directly:
+image's default user, and `--timeout SECONDS`, as above. Without `sonde`, a fixed container name works directly:
 
 ```bash
 claude mcp add myapp -- docker exec -i myapp-container sonde-bridge --wait myapp-mcp
@@ -196,19 +195,17 @@ claude mcp add myapp -- docker exec -i myapp-container sonde-bridge --wait myapp
 
 The agent edits the code; you rebuild and relaunch from your IDE as usual.
 
-- When the application exits, the bridge ends. If the application is the
-  container's main process, the container stops too, and Docker may kill the
-  bridge before it notices (exit status 137 rather than 0). Either way, the
-  agent's connection is closed.
-- Reconnect the agent's MCP server once the new build is starting. In Claude
-  Code that's `/mcp`. `sonde bridge --docker` waits for the new container and
-  `--wait` for the application, so you can reconnect straight away.
-- `sonde-bridge --reconnect` (see [agent-loop.md](agent-loop.md#3-choose-how-the-agent-connects))
-  doesn't help when the *container* restarts: the bridge runs inside it, and
-  stops with it. It does help when the application restarts inside a
-  container that keeps running, for example one started with a shell as its
-  main process. In that case, run
-  `docker exec -i <container> sonde-bridge --reconnect myapp-mcp` directly.
+- **With `sonde bridge --docker`,** nothing needs reconnecting: the agent
+  keeps its connection while the application restarts, or the container
+  restarts or is rebuilt ([step 4](#4-commit-an-mcp-config-for-the-project)).
+  Calls in progress when it goes get an error; new ones are held until it is
+  back (15 seconds, `--hold`).
+- **With `docker exec ... sonde-bridge` directly,** the bridge runs inside
+  the container. With `--reconnect` it keeps the connection while the
+  application restarts in a container that keeps running (one started with
+  a shell as its main process, for example). When the container stops, the
+  bridge stops with it, and the agent's MCP server has to be reconnected
+  (in Claude Code, `/mcp`).
 - Ask the agent to repeat its reproduction steps against the new build to
   confirm the fix.
 

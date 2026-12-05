@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Put every feature in a guide, and the guides in one file for agents" (2026-12-05) |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the tool-list test), [0027](0027-tool-names-and-token-cost.md) (tool groups) |
@@ -277,6 +278,34 @@ All seven settled as recommended (2026-12-05).
    order of need, with a contents list first, in 1.7.
 7. **The design documents on the website:** at design/, in 1.7, and not
    in llms-full.txt.
+
+## Implementation notes
+
+Implemented in "Put every feature in a guide, and the guides in one file
+for agents" (2026-12-05).
+
+- **features.md doesn't count as coverage.** A name listed only there would
+  pass the check without being explained, so the check reads every user
+  guide except features.md. Found by taking `sonde status` out of
+  agent-loop.md: the check still passed, because features.md named it.
+- **Contributor options** (`SONDE_COVERAGE`, `SONDE_BUILD_TESTS`, ...) are
+  exempt, with the reason in the script: developing.md explains them, and
+  they mean nothing to someone using Sonde.
+- **Flags in `object_set`** are one string, `"AlignLeft|AlignTop"`, not a
+  list: found while writing the new "Driving the application" section,
+  against `jsonToVariant()`.
+- **using.md in llms-full.txt.** The order above left it out; it comes
+  first in the last group, after the reference, since for-agents.md
+  already covers adding Sonde.
+- **Links in llms-full.txt** to a page in the file become `#fragment` (or
+  `#page`): the file is read as text, where a heading named in a link is
+  enough to find. Links to other site pages become the site's URLs; to
+  source files, GitHub's.
+- **The site check** is `tests/check_site.py`, run with the coverage check
+  in the "every feature in a guide" step. `docs.yml` now also rebuilds the
+  site when `templates/` changes, since the agent instructions template is
+  in llms-full.txt.
+- **Size:** llms-full.txt is about 227 KB.
 
 ## Alternatives considered
 

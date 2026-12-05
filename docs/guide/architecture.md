@@ -135,6 +135,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `.githooks/`, `tools/check.py` | The pre-commit and pre-push hooks, and the checks they run |
 | `tools/tidy_cache.py` | The cache in front of clang-tidy: skips a file whose last check was clean and whose preprocessed input is unchanged |
 | `tests/check_links.py` | Checks the relative links in the Markdown documentation |
+| `tests/check_coverage.py` | Checks that every public header, `sonde` command, environment variable and CMake option is in a user guide, and that new changelog entries link to one (design 0054) |
+| `tests/check_site.py` | Lays the website out and checks `llms-full.txt` and the design pages (design 0054) |
 
 ## The life of a request
 

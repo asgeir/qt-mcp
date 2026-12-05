@@ -73,7 +73,9 @@ Things to know:
   `ToolResult::text("...").setStructuredContent(...)`, is deprecated: Sonde
   moves it into `$message`, so nothing is lost (design
   [0040](../design/0040-what-the-model-sees.md)). A declared `outputSchema`
-  gets `$message` added to its properties.
+  gets `$message` added to its properties. To test a tool, read a result
+  as it will be sent: `content()`, `structuredContent()` (with `$message`)
+  and `isError()`.
 - **Threads.** Handlers run on the thread that owns the `Server`, normally the
   GUI thread. That makes it safe to touch widgets, but a slow handler freezes
   your UI. Use an asynchronous tool for slow work.
@@ -221,3 +223,111 @@ Sonde::nameGraphicsItemType(FlightLabel::Type, "FlightLabel");
 
 [examples/graphics-scene](../../examples/graphics-scene/) does both.
 
+
+## Using Sonde's helpers, and toolkits of your own
+
+Your own tools can use what the built-in ones use: finding objects by spec,
+converting values, and locating and grabbing what is on screen. And a UI
+toolkit Sonde doesn't know, such as a canvas that draws its own items, can
+tell the built-in tools about itself.
+
+### Results that are a value or an error
+
+Functions that can fail return a `Sonde::Expected<T>` (`<sonde/expected.h>`),
+which holds either a value or a `Sonde::Error`, like C++23's
+`std::expected` (design [0031](../design/0031-public-api-for-1-0.md)).
+It needs neither exceptions nor RTTI. Check it, then use the value; its
+error's `message` is a sentence you can pass on to the agent:
+
+```cpp
+#include <sonde/objecttree.h>
+
+mcp.addTool(def, [](const QJsonObject &args) {
+    const Sonde::Expected<QObject *> target =
+            Sonde::ObjectTree::find(args.value(QStringLiteral("object")).toString());
+    if (!target)
+        return Sonde::ToolResult::error(target.error().message);
+    return Sonde::ToolResult::text(Sonde::ObjectTree::describe(*target));
+});
+```
+
+Return `Sonde::failure("...")` from a function of your own to give an error,
+and `value_or()` for a fallback. Asking `value()` of an error stops the
+program: it is a bug in the caller, not a condition to handle.
+
+### Helpers for your own tools
+
+- **`<sonde/objecttree.h>`:** `ObjectTree::find(spec)` takes the same specs
+  the agent uses (an id, a name, a class, `[prop=value]`, paths), and never
+  returns a stale pointer. `describe()` and `describeBrief()` give the
+  one-line descriptions the tools use, and `idFor()` an object's id.
+  `variantToJson()` and `jsonToVariant()` convert values as `object_inspect`
+  and `object_set` do.
+- **`<sonde/guiintegration.h>`** (Sonde::Gui): `Gui::findWindow(spec)`,
+  `Gui::visibleWindows()`, `Gui::grabWindow()` (the application renders
+  the window itself), `Gui::objectGeometry()` (which window shows an object,
+  and where), `Gui::objectAt()`, `Gui::modelFor()`, `Gui::cellGeometry()` and
+  `Gui::focusChain()`. They ask every registered toolkit integration, so they
+  work on widgets, Qt Quick items and stand-ins alike.
+- **`<sonde/types.h>`** has the value types the API shares: `ToolDefinition`,
+  `ToolResult`, `ToolCall`, `ResourceDefinition` and `Event`.
+
+Call them on the GUI thread, as Sonde calls your tool handlers. Called from
+another thread, a helper says so with `qCritical()`, naming the function,
+and asserts in a debug build: the caller would race with the GUI. The same
+goes for the server: add tools, resources and event sources on the thread
+it lives in.
+
+### Teaching the tools a toolkit of your own
+
+The built-in tools learn about Qt Widgets and Qt Quick through a
+`GuiIntegration` each, registered by `installWidgetsIntegration()` and
+`installQuickIntegration()`. A toolkit of your own registers one too. Every
+hook has a default that returns `notHandled()`, so you implement only what
+you know about:
+
+```cpp
+#include <sonde/guiintegration.h>
+
+class CanvasIntegration : public Sonde::GuiIntegration
+{
+public:
+    QString name() const override { return QStringLiteral("myapp.canvas"); }
+
+    // Where a canvas item is: its canvas's window, and its rectangle there.
+    Sonde::Expected<Sonde::ScreenRect> objectGeometry(QObject *object) override
+    {
+        auto *item = qobject_cast<CanvasItem *>(object);
+        if (!item)
+            return Sonde::notHandled();       // not ours: ask the next integration
+        if (!item->isShown())
+            return Sonde::failure(QStringLiteral("The item is not shown."));
+        return Sonde::ScreenRect{ item->canvas()->window(), item->rectInWindow() };
+    }
+};
+
+Sonde::Gui::registerIntegration(std::make_unique<CanvasIntegration>());
+```
+
+Integrations are asked in the order they were registered, until one
+answers. A hook returns `notHandled()` for an object that isn't its own, so
+the next one is asked, and `failure()` for one that is but can't be answered
+for, which ends the search with that message. The hooks:
+
+| Hook | What it tells the tools |
+|------|-------------------------|
+| `grabWindow`, `objectForWindow` | how to render a window; which object stands for it in the tree |
+| `children` | an object's visual children, where they differ from `QObject::children()` |
+| `objectGeometry`, `objectAt`, `objectsAt` | where an object is; what is at a point (`object_at`, the input tools) |
+| `model`, `cellGeometry`, `isExpanded`, `headerGeometry` | the item model a view shows, and where its cells and header sections are (`model_read`, `model_locate`) |
+| `layoutInfo`, `overflowFacts`, `openPopups` | `layout_explain` and `layout_overflow` |
+| `movingViews` | views still scrolling, which the input tools wait for |
+| `focusBelow`, `hoverAt` | where focus really is below an object; what reacts to hover at a point ([where is focus?](tools.md#where-is-focus)) |
+| `createHandoverPanel` | the panel for taking turns with the user ([app_handover](tools.md#taking-turns-with-the-user)) |
+| `appInfo` | fields of your own in `app_info`'s reply |
+
+New hooks are added in minor releases, with a default, so an integration
+written for an older 1.x builds with a newer one
+([Stability](reference.md#stability)). For things your toolkit draws that
+aren't QObjects at all, give them [stand-ins](#showing-things-that-arent-qobjects)
+as well.
