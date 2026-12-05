@@ -3,7 +3,23 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.6.0 (2026-12-05)
+
+What an agent's report from a Graphics View application asked for. Graphics View items,
+which aren't QObjects, appear under their view as stand-ins that every tool works on, and
+an application can give stand-ins to anything else it draws (design
+[0052](docs/design/0052-objects-that-arent-qobjects.md)). Focus is followed to where it
+really is, through scenes and proxied widgets, each change of focus is an event, and the
+pointer tools say what hover entered and left (design
+[0053](docs/design/0053-focus-and-hover.md)). Sonde makes fewer assumptions about the
+application: it builds and works without RTTI or exceptions. And `sonde bridge --docker`
+stays connected while the container or the application restarts (design
+[0051](docs/design/0051-a-docker-bridge-that-stays.md)).
+
+Nothing is removed or renamed. What behaves differently: `sonde bridge --docker` relays
+to `sonde-bridge` in the container (1.4 or newer) instead of handing over to
+`docker exec`, and its `--timeout` applies to the first wait only; the pointer tools'
+replies may end with a "Hover:" line; and the event tools have a `focus` source.
 
 ### Added
 
