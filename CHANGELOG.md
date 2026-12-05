@@ -16,6 +16,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   paints, with `ObjectTree::standIn()` (`<sonde/standin.h>`), and names its item classes
   with `nameGraphicsItemType()`, which works without RTTI. A new hook,
   `GuiIntegration::objectsAt()`. A new example, `examples/graphics-scene`.
+- **Focus followed to where it is, and hover** (design
+  [0053](docs/design/0053-focus-and-hover.md)): `app_info` adds `focus`, the chain from
+  the deepest object with focus up (a scene's focus item, a proxied widget's own focus
+  widget), and the keyboard tools' "Focus:" line names the deepest. A new `focus` event
+  source, always on, has an event for each change, with Qt's reason and both chains, so
+  a missing focus-out shows. The pointer tools add a "Hover:" line saying which items
+  that react to hover the pointer entered and left. New hooks,
+  `GuiIntegration::focusBelow()` and `GuiIntegration::hoverAt()`.
 
 ### Changed
 

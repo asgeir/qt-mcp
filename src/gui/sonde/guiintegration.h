@@ -33,6 +33,13 @@ struct ScreenRect
     QRectF rect; ///< Its rectangle, in the window's (logical) coordinates.
 };
 
+/// @brief One step of where focus is (design 0053): an object, and how it holds focus.
+struct FocusStep
+{
+    QObject *object = nullptr; ///< The object.
+    QString how; ///< How it holds focus: "the window's focus object", "the scene's focus item".
+};
+
 /// @brief Whether cellGeometry() may scroll the view to show the cell.
 enum class ScrollToCell {
     No, ///< Leave the view as it is; a cell scrolled out of sight isn't shown.
@@ -127,6 +134,26 @@ public:
     ///        notHandled().
     /// @since 1.6
     virtual Expected<QObjectList> objectsAt(QWindow *window, const QPointF &pos)
+    {
+        Q_UNUSED(window);
+        Q_UNUSED(pos);
+        return notHandled();
+    }
+
+    /// @brief Where focus goes below @p focus, one step: a Graphics View's scene focus item,
+    ///        a proxy item's widget's own focus widget (design 0053), or notHandled().
+    /// @since 1.6
+    virtual Expected<FocusStep> focusBelow(QObject *focus)
+    {
+        Q_UNUSED(focus);
+        return notHandled();
+    }
+
+    /// @brief What reacts to hover at @p pos (window coordinates), topmost first: Graphics
+    ///        View items that accept hover events, Qt Quick items that accept hover or have a
+    ///        hover handler (design 0053); or notHandled().
+    /// @since 1.6
+    virtual Expected<QObjectList> hoverAt(QWindow *window, const QPointF &pos)
     {
         Q_UNUSED(window);
         Q_UNUSED(pos);
@@ -256,6 +283,15 @@ SONDE_GUI_EXPORT Expected<QWindow *> findWindow(const QString &spec);
 
 /// @brief All visible top-level windows.
 SONDE_GUI_EXPORT QList<QWindow *> visibleWindows();
+
+/// @brief Where focus is, from the focus window's focus object down to where it really is,
+///        outermost first (see GuiIntegration::focusBelow()); empty if no window has focus.
+/// @since 1.6
+SONDE_GUI_EXPORT QList<FocusStep> focusChain();
+
+/// @brief What reacts to hover at @p pos, topmost first (see GuiIntegration::hoverAt()).
+/// @since 1.6
+SONDE_GUI_EXPORT QObjectList hoverAt(QWindow *window, const QPointF &pos);
 
 /// @brief Everything at @p pos that an integration lists, topmost first (see
 ///        GuiIntegration::objectsAt()); empty if none does.

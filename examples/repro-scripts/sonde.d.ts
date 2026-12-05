@@ -240,9 +240,9 @@ interface StateWaitArgs {
 declare function state_wait(args?: StateWaitArgs): SondeResult;
 
 interface EventReadArgs {
-    /** Substring of the message or category. */
+    /** Text in the message or category. */
     contains?: string;
-    /** Maximum events to return. */
+    /** Most events to return. */
     limit?: number;
     /** Lowest level. */
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
@@ -251,15 +251,15 @@ interface EventReadArgs {
     /** Only events after this sequence number, oldest first. */
     sinceSequence?: number;
     /** Only these sources. */
-    sources?: ("stalls" | "log" | "signals" | "handover")[];
+    sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
 }
 /** Read buffered events (newest last), each with its sequence, time, level, source, category and message. */
 declare function event_read(args?: EventReadArgs): SondeResult;
 
 interface EventWaitArgs {
-    /** Substring of the message or category. */
+    /** Text in the message or category. */
     contains?: string;
-    /** Maximum events to return. */
+    /** Most events to return. */
     limit?: number;
     /** Lowest level. */
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
@@ -268,7 +268,7 @@ interface EventWaitArgs {
     /** Only events after this sequence number. */
     sinceSequence?: number;
     /** Only these sources. */
-    sources?: ("stalls" | "log" | "signals" | "handover")[];
+    sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
     /** Longest wait. */
     timeoutMs?: number;
 }

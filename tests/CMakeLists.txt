@@ -124,6 +124,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_handover.cpp
         gui/test_statediff_popups.cpp
         gui/test_graphicsview.cpp
+        gui/test_focushover.cpp
         gui/test_recording.cpp
         gui/test_widgets.cpp
         gui/test_quick.cpp

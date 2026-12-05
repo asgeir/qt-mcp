@@ -54,4 +54,12 @@ std::optional<InViewport> viewportGeometry(QObject *object);
 ///        the topmost the deepest application stand-in under the point (design 0052).
 QObjectList objectsAt(QGraphicsView *view, const QPointF &viewportPos);
 
+/// @brief The objects of the items under @p viewportPos in @p view that accept hover events,
+///        topmost first (design 0053).
+QObjectList hoverAt(QGraphicsView *view, const QPointF &viewportPos);
+
+/// @brief Where focus goes below @p focus: a view's scene focus item, or the focus widget of
+///        a proxy item's widget (design 0053); nothing if neither.
+std::optional<FocusStep> focusBelow(QObject *focus);
+
 } // namespace Sonde::Graphics

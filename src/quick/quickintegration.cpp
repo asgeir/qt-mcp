@@ -415,6 +415,26 @@ public:
         return createHandoverPanelItem(qw, state);
     }
 
+    Expected<QObjectList> hoverAt(QWindow *window, const QPointF &pos) override
+    {
+        const auto *qw = qobject_cast<const QQuickWindow *>(window);
+        if (!qw)
+            return notHandled();
+        // The deepest item under the point and the items it is in: those that accept hover
+        // events, or have a HoverHandler (design 0053).
+        QObjectList out;
+        for (QQuickItem *item = deepestItemAt(qw->contentItem(), pos); item;
+             item = item->parentItem()) {
+            const QObjectList kids = item->children();
+            const bool handler = std::any_of(kids.cbegin(), kids.cend(), [](const QObject *k) {
+                return k->inherits("QQuickHoverHandler");
+            });
+            if (item->acceptHoverEvents() || handler)
+                out << item;
+        }
+        return out;
+    }
+
     Expected<QObject *> objectAt(QWindow *window, const QPointF &pos) override
     {
         auto *qw = qobject_cast<QQuickWindow *>(window);

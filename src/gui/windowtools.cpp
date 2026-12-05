@@ -2,6 +2,7 @@
 /// @brief The app_info, window_list, window_resize, screenshot, object_at and layout_explain
 ///        tools, and installStandardTools().
 
+#include "focuseventsource_p.h"
 #include "handover_p.h"
 #include "instance_p.h"
 #include "overflowtools_p.h"
@@ -147,6 +148,16 @@ ToolResult appInfo(const Server &server)
         info.insert(QStringLiteral("focusWindow"), Gui::describeWindow(w));
     if (const QObject *f = QGuiApplication::focusObject())
         info.insert(QStringLiteral("focusObject"), describe(f));
+    // Where focus really is, deepest first (design 0053): below a Graphics View, the scene's
+    // focus item, and a proxied widget's own focus widget.
+    QJsonArray focus;
+    const QList<FocusStep> chain = Gui::focusChain();
+    for (auto it = chain.crbegin(); it != chain.crend(); ++it) {
+        focus.append(QJsonObject{ { QStringLiteral("object"), describe(it->object) },
+                                  { QStringLiteral("how"), it->how } });
+    }
+    if (!focus.isEmpty())
+        info.insert(QStringLiteral("focus"), focus);
     const QJsonObject extra = Gui::appInfo();
     for (auto it = extra.begin(); it != extra.end(); ++it)
         info.insert(it.key(), it.value());
@@ -725,6 +736,12 @@ void installStandardTools(Server &server)
         stalls->setBackgroundCheck(
                 [] { return QGuiApplication::applicationState() != Qt::ApplicationActive; });
         server.addEventSource(stalls);
+    }
+    // Where keyboard focus goes, and why (design 0053).
+    if (std::none_of(sources.cbegin(), sources.cend(), [](const EventSource *s) {
+            return qobject_cast<const FocusEventSource *>(s) != nullptr;
+        })) {
+        server.addEventSource(new FocusEventSource(&server));
     }
     if (!hasLogSource(server)) {
         auto *log = new LogEventSource(&server);

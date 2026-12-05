@@ -133,6 +133,37 @@ QObject *objectAt(QWindow *window, const QPointF &pos)
     return o ? *o : nullptr;
 }
 
+QList<FocusStep> focusChain()
+{
+    SONDE_CHECK_GUI_THREAD();
+    // Deeper than any real application nests views in proxies; a guard against a cycle.
+    constexpr int kMaxFocusSteps = 8;
+    QList<FocusStep> chain;
+    QObject *focus = QGuiApplication::focusObject();
+    if (!focus)
+        return chain;
+    chain.append({ focus,
+                   QStringLiteral("the focus object of %1")
+                           .arg(QGuiApplication::focusWindow()
+                                        ? describeWindow(QGuiApplication::focusWindow())
+                                        : QStringLiteral("no window")) });
+    while (chain.size() < kMaxFocusSteps) {
+        const auto below = ask([focus](GuiIntegration &i) { return i.focusBelow(focus); });
+        if (!below || !below->object || below->object == focus)
+            break;
+        chain.append(*below);
+        focus = below->object;
+    }
+    return chain;
+}
+
+QObjectList hoverAt(QWindow *window, const QPointF &pos)
+{
+    SONDE_CHECK_GUI_THREAD();
+    const auto list = ask([window, pos](GuiIntegration &i) { return i.hoverAt(window, pos); });
+    return list ? *list : QObjectList();
+}
+
 QObjectList objectsAt(QWindow *window, const QPointF &pos)
 {
     SONDE_CHECK_GUI_THREAD();

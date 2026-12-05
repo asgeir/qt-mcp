@@ -14,6 +14,8 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     recorder.cpp
     handover_p.h
     handover.cpp
+    focuseventsource_p.h
+    focuseventsource.cpp
     keyboardtools.cpp
     actiontools.cpp
     modeltools.cpp

@@ -364,6 +364,25 @@ public:
         return child ? child : top;
     }
 
+    Expected<FocusStep> focusBelow(QObject *focus) override
+    {
+        if (const auto step = Graphics::focusBelow(focus))
+            return *step;
+        return notHandled();
+    }
+
+    Expected<QObjectList> hoverAt(QWindow *window, const QPointF &pos) override
+    {
+        const QWidget *top = widgetForWindow(window);
+        if (!top)
+            return notHandled();
+        const QWidget *child = top->childAt(pos.toPoint());
+        auto *view = child ? qobject_cast<QGraphicsView *>(child->parentWidget()) : nullptr;
+        if (!view || view->viewport() != child)
+            return notHandled();
+        return Graphics::hoverAt(view, QPointF(child->mapFrom(top, pos.toPoint())));
+    }
+
     Expected<QObjectList> objectsAt(QWindow *window, const QPointF &pos) override
     {
         const QWidget *top = widgetForWindow(window);

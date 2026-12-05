@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
 | **Related** | [0052](0052-objects-that-arent-qobjects.md) (stand-ins), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (inactive windows) |
@@ -154,6 +154,30 @@ All four settled as recommended (2026-12-05).
 3. **Hover:** a line in the pointer tools' replies, measured after the
    settle time.
 4. **Room in the tool list:** cut a few words in other descriptions.
+
+## Implementation notes
+
+Implemented in "Follow focus to where it is, and say what hover entered"
+(2026-12-05).
+
+- **The hooks** are `GuiIntegration::focusBelow()`, one step down from an
+  object with focus, and `GuiIntegration::hoverAt()`, rather than the one
+  `focusChain()` hook proposed: `Gui::focusChain()` starts at Qt's focus
+  object and asks the integrations for each step, at most eight, so a view
+  in a proxy in a view is followed without any toolkit knowing about the
+  others.
+- **The "Focus:" line** is in the keyboard tools' replies (`input_keys`,
+  `input_text`), the input replies that had one; the pointer tools' replies
+  say what was clicked and where the event went.
+- **A scene's focus item** changing is heard through
+  `QGraphicsScene::focusItemChanged`, connected once per scene by an event
+  filter that sees each scene's first event. Its reason is the one Qt gives.
+- **A proxied widget accepts hover**, so clicking or moving onto one says
+  the pointer entered its proxy. That is what the application sees, so it
+  stays.
+- **The tool list:** the `focus` source's name in `event_read` and
+  `event_wait` was paid for by two shorter filter descriptions ("Text in the
+  message or category.", "Most events to return.").
 
 ## Alternatives considered
 

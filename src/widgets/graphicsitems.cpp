@@ -4,12 +4,14 @@
 
 #include "graphicsitems_p.h"
 
+#include "focuseventsource_p.h"
 #include "standin_p.h"
 
 #include <sonde/objecttree.h>
 #include <sonde/standin.h>
 #include <sonde/widgetsintegration.h>
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -344,9 +346,44 @@ void nameGraphicsItemType(int type, const QString &className)
 
 namespace Graphics {
 
+namespace {
+
+/// @brief Connects to each Graphics View scene the first time it gets an event, so a change of
+///        its focus item, which Qt's focus signals don't show, reaches the `focus` source
+///        (design 0053).
+class SceneWatcher : public QObject
+{
+public:
+    /// @brief Notes scenes as they get events; lets every event through.
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        Q_UNUSED(event);
+        const auto *scene = qobject_cast<const QGraphicsScene *>(watched);
+        if (scene && !m_watched.contains(scene)) {
+            m_watched.insert(scene);
+            connect(scene, &QGraphicsScene::focusItemChanged, this,
+                    [](QGraphicsItem *, QGraphicsItem *, Qt::FocusReason reason) {
+                        Gui::focusMayHaveChanged(reason);
+                    });
+            connect(scene, &QObject::destroyed, this, [this, scene] { m_watched.remove(scene); });
+        }
+        return false;
+    }
+
+private:
+    QSet<const QGraphicsScene *> m_watched; ///< Scenes already connected.
+};
+
+} // namespace
+
 void install()
 {
     ObjectTree::addChildrenProvider(QStringLiteral("sonde.graphicsview"), graphicsChildren);
+    if (QCoreApplication *app = QCoreApplication::instance()) {
+        auto *watcher = new SceneWatcher;
+        watcher->setParent(app);
+        app->installEventFilter(watcher);
+    }
 }
 
 QObject *objectFor(QGraphicsView *view, QGraphicsItem *item)
@@ -432,6 +469,34 @@ QObjectList objectsAt(QGraphicsView *view, const QPointF &viewportPos)
     if (deepest != out.first())
         out.prepend(deepest);
     return out;
+}
+
+QObjectList hoverAt(QGraphicsView *view, const QPointF &viewportPos)
+{
+    QObjectList out;
+    for (QGraphicsItem *item : view->items(viewportPos.toPoint())) {
+        if (item->acceptHoverEvents())
+            out << objectFor(view, item);
+    }
+    return out;
+}
+
+std::optional<FocusStep> focusBelow(QObject *focus)
+{
+    if (auto *view = qobject_cast<QGraphicsView *>(focus)) {
+        const QGraphicsScene *scene = view->scene();
+        if (!scene || !scene->focusItem())
+            return std::nullopt;
+        return FocusStep{ objectFor(view, scene->focusItem()),
+                          QStringLiteral("the scene's focus item") };
+    }
+    if (const auto *proxy = qobject_cast<const QGraphicsProxyWidget *>(focus);
+        proxy && proxy->widget()) {
+        QWidget *inside = proxy->widget()->focusWidget();
+        return FocusStep{ inside ? inside : proxy->widget(),
+                          QStringLiteral("the focus widget of the proxy's widget") };
+    }
+    return std::nullopt;
 }
 
 } // namespace Graphics

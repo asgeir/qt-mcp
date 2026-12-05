@@ -68,6 +68,8 @@ struct PointerState
     Qt::MouseButtons buttons; ///< Buttons currently pressed by the tools.
     qint64 timestamp = 0; ///< Last synthetic event time (ms); 64-bit so it never overflows.
     QElapsedTimer clock; ///< Keeps synthetic timestamps at or after real time.
+    QPointer<QWindow> window; ///< Where the tools last put the pointer.
+    QPointF pos; ///< Its position there, in window coordinates.
 };
 
 /// @brief The process-wide pointer state.
@@ -309,6 +311,44 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
     qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), pointer().buttons,
                         type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
                         nextTimestamp(delta));
+    pointer().window = w;
+    pointer().pos = pos;
+}
+
+/// @brief What reacts to hover where the tools last put the pointer (design 0053).
+QList<QPointer<QObject>> hoverNow()
+{
+    QList<QPointer<QObject>> now;
+    if (pointer().window) {
+        for (QObject *o : Gui::hoverAt(pointer().window, pointer().pos))
+            now << o;
+    }
+    return now;
+}
+
+/// @brief "\nHover: entered ...; left ..." comparing @p before with what reacts to hover at
+///        @p pos in @p w now; empty if nothing changed (design 0053).
+QString hoverLine(const QList<QPointer<QObject>> &before, QWindow *w, const QPointF &pos)
+{
+    const QObjectList after = w ? Gui::hoverAt(w, pos) : QObjectList();
+    QStringList entered;
+    QStringList left;
+    for (const QObject *o : after) {
+        if (std::none_of(before.cbegin(), before.cend(),
+                         [o](const QPointer<QObject> &b) { return b.data() == o; }))
+            entered << describeBrief(o);
+    }
+    for (const QPointer<QObject> &b : before) {
+        if (b && !after.contains(b.data()))
+            left << describeBrief(b);
+    }
+    QStringList parts;
+    if (!entered.isEmpty())
+        parts << QStringLiteral("entered ") + entered.join(QStringLiteral(", "));
+    if (!left.isEmpty())
+        parts << QStringLiteral("left ") + left.join(QStringLiteral(", "));
+    return parts.isEmpty() ? QString()
+                           : QStringLiteral("\nHover: ") + parts.join(QStringLiteral("; "));
 }
 
 /// @brief Describes the object at @p pos (or the window).
@@ -414,6 +454,7 @@ void mouseClick(const ToolCall &call)
     const QString hit = hitDescription(target->window, target->pos);
 
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
+    const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods, dblInterval + 1);
     const QString scrolling = movingViewNote(*target);
     QString delivery;
@@ -433,8 +474,10 @@ void mouseClick(const ToolCall &call)
                                                QStringLiteral("Triple-clicked") };
     finishAfterSettle(
             call,
-            [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit, delivery] {
-                return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery;
+            [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit, delivery,
+             hoverBefore] {
+                return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery
+                        + hoverLine(hoverBefore, t.window, t.pos);
             },
             inactive);
 }
@@ -449,13 +492,15 @@ void mouseMove(const ToolCall &call)
         call.fail(error);
         return;
     }
+    const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton,
           parseModifiers(args.value(QStringLiteral("modifiers"))));
     finishAfterSettle(
             call,
-            [t = *target] {
+            [t = *target, hoverBefore] {
                 return QStringLiteral("Pointer at %1 over %2")
-                        .arg(pointText(t), hitDescription(t.window, t.pos));
+                               .arg(pointText(t), hitDescription(t.window, t.pos))
+                        + hoverLine(hoverBefore, t.window, t.pos);
             },
             inactiveNote(target->window));
 }
@@ -504,6 +549,7 @@ void mouseDrag(const ToolCall &call)
 
     const QPointer<QWindow> w = from.window;
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
+    const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, from.pos, Qt::NoButton, mods, dblInterval + 1);
     QString delivery;
     {
@@ -521,14 +567,14 @@ void mouseDrag(const ToolCall &call)
 
     finishAfterSettle(
             call,
-            [a = from, b = to, delivery] {
+            [a = from, b = to, delivery, hoverBefore] {
                 return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
                                .arg(a.pos.x())
                                .arg(a.pos.y())
                                .arg(b.pos.x())
                                .arg(b.pos.y())
                                .arg(windowText(b.window), hitDescription(b.window, b.pos))
-                        + delivery;
+                        + delivery + hoverLine(hoverBefore, b.window, b.pos);
             },
             inactive);
 }
@@ -566,6 +612,7 @@ void mouseScroll(const ToolCall &call)
     }
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     QWindow *w = target->window;
+    const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
     QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle, pointer().buttons,
                    mods, Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedByApplication);
@@ -580,12 +627,12 @@ void mouseScroll(const ToolCall &call)
     const QString inactive = inactiveNote(w);
     finishAfterSettle(
             call,
-            [t = *target, angle, delivery] {
+            [t = *target, angle, delivery, hoverBefore] {
                 return QStringLiteral("Scrolled (%1, %2) notches at %3 over %4")
                                .arg(-angle.x() / static_cast<double>(kAnglePerNotch))
                                .arg(-angle.y() / static_cast<double>(kAnglePerNotch))
                                .arg(pointText(t), hitDescription(t.window, t.pos))
-                        + delivery;
+                        + delivery + hoverLine(hoverBefore, t.window, t.pos);
             },
             inactive);
 }
@@ -708,8 +755,21 @@ QString Input::inactiveNote(QWindow *w)
 
 QString Input::focusSummary()
 {
-    const QObject *f = QGuiApplication::focusObject();
-    return f ? QStringLiteral("Focus: ") + describe(f) : QStringLiteral("Focus: none");
+    // Where focus really is, and, if that is below the focus object, how it got there
+    // (design 0053).
+    const QList<FocusStep> chain = Gui::focusChain();
+    if (chain.isEmpty())
+        return QStringLiteral("Focus: none");
+    QString s = QStringLiteral("Focus: ") + describe(chain.last().object);
+    if (chain.size() > 1) {
+        QStringList above;
+        for (qsizetype i = chain.size() - 1; i > 0; --i) {
+            above << QStringLiteral("%1, in %2")
+                             .arg(chain.at(i).how, describeBrief(chain.at(i - 1).object));
+        }
+        s += QStringLiteral(" (") + above.join(QStringLiteral("; ")) + u')';
+    }
+    return s;
 }
 
 void Input::addTool(Server &server, const char *name, const char *title, const QString &description,

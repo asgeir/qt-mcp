@@ -278,13 +278,12 @@ QJsonObject filterProperties(const QStringList &sourceNames)
         { QStringLiteral("minLevel"),
           Schema::enumProperty(logLevelNames(), QStringLiteral("Lowest level.")) },
         { QStringLiteral("contains"),
-          Schema::property(JsonType::String,
-                           QStringLiteral("Substring of the message or category.")) },
+          Schema::property(JsonType::String, QStringLiteral("Text in the message or category.")) },
         { QStringLiteral("regex"),
           Schema::property(JsonType::String,
                            QStringLiteral("Regular expression on the message or category.")) },
         { QStringLiteral("limit"),
-          Schema::property(JsonType::Integer, QStringLiteral("Maximum events to return.")) },
+          Schema::property(JsonType::Integer, QStringLiteral("Most events to return.")) },
     };
 }
 

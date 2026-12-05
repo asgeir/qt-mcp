@@ -132,6 +132,7 @@ property, and take the screenshot again.
 | How does it look at another window size? | `window_resize`, then `layout_overflow`, `window_screenshot` or `layout_explain` |
 | Did anything move or resize when I did that? | `state_snapshot` before, `state_diff` after: look for changed `x`, `y`, `width`, `height` |
 | Where did my click or key press go? | The reply of `input_click`, `input_keys`, ... (its "Delivered to" lines) |
+| Where is keyboard focus, and did it ever leave? | `app_info` (`focus`), `event_read {"sources": ["focus"]}` |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `event_wait` |
 | What fired when I did that? | `signal_trace_start` before acting, `signal_trace_stop` after |
 | Is the application frozen, or did it freeze, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `event_read {"sources": ["stalls"]}` afterwards |
@@ -150,7 +151,7 @@ Every tool, in one line each:
 
 | Tool | Purpose |
 |------|---------|
-| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object; which build it is (executable, working directory, instance key, endpoints) |
+| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object, and where focus really is (`focus`); which build it is (executable, working directory, instance key, endpoints) |
 | `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `window_screenshot` | An image of a window, or of one widget or Qt Quick item |
@@ -772,6 +773,46 @@ How to read it:
   and the note says when that didn't happen.
 - The report lists receivers, not event filters. If an object's own event
   filter swallowed an event, the chain just ends at that object.
+
+## Where is focus?
+
+Qt's focus object is often not where the keys go. In a Graphics View it is
+the view, while the keys go to the scene's focus item, and, if that is a
+proxied widget, to that widget's own focus widget. Sonde follows focus down
+to where it really is (design [0053](../design/0053-focus-and-hover.md)):
+
+- **`app_info`** keeps `focusObject` as Qt reports it, and adds `focus`: the
+  chain from the deepest object up, each with how it holds focus ("the
+  scene's focus item", "the focus widget of the proxy's widget").
+- **The keyboard tools' replies** name the deepest object, with the chain
+  in brackets when it is longer than one:
+
+  ```
+  Focus: @0x... QLineEdit#firstEditor (the focus widget of the proxy's widget, in @0x... QGraphicsProxyWidget; the scene's focus item, in @0x... QGraphicsView#focusView)
+  ```
+
+- **The `focus` event source,** always on, has an event for each change of
+  where focus is, with Qt's reason and the old and new chains in `data`:
+
+  ```
+  @0x... QLineEdit#secondEditor (MouseFocusReason), from @0x... QLineEdit#firstEditor (the focus widget of the proxy's widget)
+  ```
+
+  Focus leaving with the window's activation is an event too
+  (`ActiveWindowFocusReason`), so an editor that "never got a focus-out"
+  shows as an event that is missing.
+
+**Hover.** The pointer tools (`input_click`, `input_move`, `input_drag`,
+`input_scroll`) compare what reacts to hover under the pointer before and
+after, once the settle time is over, and add a line when it changed:
+
+```
+Hover: entered @0x... QGraphicsItem; left @0x... QGraphicsProxyWidget
+```
+
+What reacts to hover is a Graphics View item that accepts hover events, or a
+Qt Quick item that does or has a `HoverHandler`. Plain widgets all get enter
+and leave; `object_at` says what is under the pointer.
 
 ## Did the signal fire?
 
