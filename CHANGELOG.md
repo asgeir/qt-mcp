@@ -3,7 +3,19 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.8.0 (2026-12-05)
+
+Testers can record a bug in a QA build: the application offers "Record a bug", and what
+the tester did becomes a repro script, saved with their note, the build, a screenshot and
+the application's own context (design
+[0055](docs/design/0055-recording-a-bug-in-a-qa-build.md)). The documentation moves to a
+new website, with search, light and dark, every design document, and a player that
+replays a real session on the home page (design
+[0056](docs/design/0056-a-website-for-people-and-agents.md)). A new example shows how to
+stress-test a UI with a repro script.
+
+One change in what tools say: a window now has one id in every reply. The `QWindow`'s id
+still finds it.
 
 ### Added
 
