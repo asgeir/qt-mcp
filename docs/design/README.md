@@ -68,6 +68,7 @@ supersedes it.
 | [0053](0053-focus-and-hover.md) | Focus and hover | Implemented | 2026-12-05 |
 | [0054](0054-every-feature-in-a-guide.md) | Every feature in a guide | Implemented | 2026-12-05 |
 | [0055](0055-recording-a-bug-in-a-qa-build.md) | Recording a bug in a QA build | Implemented | 2026-12-05 |
+| [0056](0056-a-website-for-people-and-agents.md) | A website for people and agents | Accepted | 2026-12-05 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
