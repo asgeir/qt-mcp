@@ -2,3 +2,7 @@
 build*/
 .git/
 **/__pycache__/
+# The website's installed packages and build (design 0056).
+site/node_modules/
+site/dist/
+site/.astro/
