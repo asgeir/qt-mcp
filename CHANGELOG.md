@@ -3,7 +3,11 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.7.1 (2026-12-05)
+
+1.7.0 with a fix found while releasing it: walking a large Graphics View scene grew
+faster than the scene. 1.7.0 was tagged but not published; use 1.7.1, and see 1.7.0
+below for what is new since 1.6.
 
 ### Fixed
 
@@ -14,6 +18,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   from worse on a fast machine; it now compares 2,000 items with 16,000.
 
 ## 1.7.0 (2026-12-05)
+
+Tagged but not published: release CI found the bug fixed in 1.7.1.
 
 A documentation and maintenance release. Every feature is now explained in a guide, not
 only in the changelog, and listed on one page, with a short version in the README; the
