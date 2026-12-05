@@ -145,3 +145,36 @@ it.
   Place order is recorded on `#toast`, the invisible label in front of it:
   that is what happened, but name the button in the script, so it still
   runs once the bug is fixed.
+
+## Recordings from testers
+
+A tester can record a bug in a QA build without a terminal, with "Record a
+bug" and the hand-over panel ([Recording bugs in QA builds](release.md#recording-bugs-in-qa-builds)).
+What arrives is a folder: `repro.js`, `end.png` (how it ended),
+`recording.json`, and any files the application kept with it, such as the
+exercise that was loaded.
+
+`repro.js` is written as `sonde record` writes, with a header that says
+what went wrong, the build it was found in, the screen and window size,
+and what the application knew at the start and the end:
+
+```js
+// Recorded in Acme Orders 2.4.1 on 2026-12-05 14:05 with Sonde's bug recorder.
+// What went wrong: "The total stays at 0.00 after the coupon".
+// Qt 6.8.3, Sonde 1.8.0, macOS 15.2.
+// Screen 1512 x 982 at 2x; "Acme Orders" was 900 x 640.
+// At the start: exercise "Harbour approach 3", simulationTime "00:12:41.200".
+// At the end:   exercise "Harbour approach 3", simulationTime "00:14:02.950".
+// Kept with it: files/harbour-approach-3.exercise.
+// Started from where the tester was, not from a fresh start: start() is left out.
+input_click({ object: "#couponEdit" });
+input_text({ object: "#couponEdit", text: "SAVE10" });
+input_click({ object: "#applyCoupon" });
+```
+
+To replay it, run a debug build of the same version, bring it to where the
+tester started (load the exercise in `files/`, say), and `sonde run
+repro.js`. Or add the steps that get there, and `start()` at the top, so the
+script starts the application itself. Then add the check, as for any
+recorded script. An agent given the folder can do the same, and compare
+its screenshot with `end.png`.

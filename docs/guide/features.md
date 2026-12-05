@@ -137,6 +137,11 @@ says what changed; this page says what there is.
   [recording](repro-scripts.md#recording-a-script-sonde-record))
 - **Finding the commit that broke it** (`sonde run --bisect` with
   `git bisect run`; [walkthrough](../examples/commit-that-broke.md))
+- **Testers record bugs in a QA build,** with the hand-over panel, as a
+  script with what went wrong, the build, a screenshot and the
+  application's own context, with no server listening (`BugRecorder`;
+  [QA builds](release.md#recording-bugs-in-qa-builds),
+  [replaying](repro-scripts.md#recordings-from-testers))
 - **Declarations for an editor** (`sonde types`; [repro scripts](repro-scripts.md))
 - **An agent that triages bug tickets** ([ticket triage](ticket-triage.md))
 

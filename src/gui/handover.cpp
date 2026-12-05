@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace Sonde {
 
@@ -91,6 +92,8 @@ void HandoverState::setFolded(bool folded)
 
 void HandoverState::setByAgent(const QString &turn, const QString &message, bool question)
 {
+    m_bug = Bug::None; // a finished bug recording's panel is the agent's again
+    m_bugFolder.clear();
     m_turn = turn == QLatin1StringView("user") && question ? QStringLiteral("question") : turn;
     m_message = message;
     m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
@@ -154,6 +157,126 @@ void HandoverState::handTo(const QString &to, const QString &reply)
     Q_EMIT handedOver(m_turn, reply, recording);
 }
 
+QString HandoverState::heading() const
+{
+    switch (m_bug) {
+    case Bug::Recording:
+        return QStringLiteral("Recording a bug");
+    case Bug::Saved:
+        return QStringLiteral("Bug recording saved");
+    case Bug::Failed:
+        return QStringLiteral("The recording couldn't be saved");
+    case Bug::Discarded:
+        return QStringLiteral("Bug recording discarded");
+    case Bug::None:
+        break;
+    }
+    if (m_recording)
+        return QStringLiteral("Show me (recording)");
+    if (m_turn == QLatin1StringView("agent"))
+        return QStringLiteral("Agent working");
+    if (m_turn == QLatin1StringView("question"))
+        return QStringLiteral("Question for you");
+    return QStringLiteral("Your turn");
+}
+
+QString HandoverState::recordingNote() const
+{
+    if (m_bug == Bug::Recording) {
+        return QStringLiteral("Your clicks, keys and typing are recorded. Passwords aren't. "
+                              "Nothing is sent anywhere.");
+    }
+    if (m_recording) {
+        return QStringLiteral(
+                "Your clicks, keys and typing are recorded for the agent. Passwords aren't.");
+    }
+    return { };
+}
+
+QString HandoverState::replyPrompt() const
+{
+    if (m_bug == Bug::Recording)
+        return QStringLiteral("What went wrong?");
+    if (bugMode())
+        return { };
+    return userHasControl() ? QStringLiteral("Reply (optional)") : QString();
+}
+
+QString HandoverState::primaryText() const
+{
+    if (m_bug == Bug::Recording)
+        return QStringLiteral("Stop and save");
+    if (bugMode())
+        return QStringLiteral("Close");
+    return userHasControl() ? QStringLiteral("Hand to agent") : QStringLiteral("Take back");
+}
+
+QString HandoverState::secondaryText() const
+{
+    if (m_bug == Bug::Recording)
+        return QStringLiteral("Discard");
+    if (m_bug == Bug::Saved && !m_bugFolder.isEmpty())
+        return QStringLiteral("Show the folder");
+    if (bugMode())
+        return { };
+    return m_recording ? QStringLiteral("Hand back without it") : QString();
+}
+
+void HandoverState::primary(const QString &reply)
+{
+    if (m_bug == Bug::Recording) {
+        Q_EMIT bugAction(QStringLiteral("save"), reply);
+        return;
+    }
+    if (bugMode()) {
+        Q_EMIT bugAction(QStringLiteral("close"), reply);
+        return;
+    }
+    handTo(userHasControl() ? QStringLiteral("agent") : QStringLiteral("user"), reply);
+}
+
+void HandoverState::secondary(const QString &reply)
+{
+    if (m_bug == Bug::Recording) {
+        Q_EMIT bugAction(QStringLiteral("discard"), reply);
+        return;
+    }
+    if (m_bug == Bug::Saved) {
+        Q_EMIT bugAction(QStringLiteral("showFolder"), reply);
+        return;
+    }
+    if (!bugMode())
+        handToWithoutRecording(reply);
+}
+
+void HandoverState::startBug()
+{
+    m_bug = Bug::Recording;
+    m_bugFolder.clear();
+    m_turn = QStringLiteral("user");
+    m_message.clear();
+    m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
+    m_folded = false;
+    updateHeldTools();
+    Q_EMIT changed();
+}
+
+void HandoverState::endBug(bool saved, const QString &result, const QString &folder)
+{
+    if (saved) {
+        m_bug = Bug::Saved;
+    } else {
+        m_bug = result.isEmpty() ? Bug::Discarded : Bug::Failed;
+    }
+    m_bugFolder = folder;
+    m_turn = QStringLiteral("agent");
+    m_message = result;
+    m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
+    m_folded = false;
+    updateHeldTools();
+    Q_EMIT changed();
+}
+
 QWindow *HandoverState::window() const
 {
     return m_panel ? m_window.data() : nullptr;
@@ -183,6 +306,8 @@ QString HandoverState::showIn(QWindow *window)
         stopRecording();
         m_turn = QStringLiteral("agent");
         updateHeldTools();
+        if (std::exchange(m_bug, Bug::None) == Bug::Recording)
+            Q_EMIT bugAction(QStringLiteral("discard"), QString());
     });
     return { };
 }
@@ -190,6 +315,8 @@ QString HandoverState::showIn(QWindow *window)
 void HandoverState::close()
 {
     stopRecording();
+    m_bug = Bug::None;
+    m_bugFolder.clear();
     if (m_panel) {
         disconnect(m_panel, nullptr, this, nullptr);
         delete m_panel;
@@ -291,11 +418,25 @@ HandoverState *stateOf(Server *server)
     return state;
 }
 
+} // namespace
+
+HandoverState *HandoverState::of(Server *server)
+{
+    return stateOf(server);
+}
+
+namespace {
+
 /// @brief The app_handover tool.
 ToolResult handover(Server *server, const QJsonObject &args)
 {
     HandoverState *state = stateOf(server);
     const QString to = args.value(QStringLiteral("to")).toString();
+    if (state->bugMode() && state->recording()) {
+        return ToolResult::error(QStringLiteral(
+                "A bug is being recorded with the panel (\"Record a bug\"); wait until the user "
+                "saves or discards it."));
+    }
     if (to == QLatin1StringView("close")) {
         if (state->userHasControl() && state->panel()) {
             return ToolResult::error(QStringLiteral(

@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Let testers record bugs in QA builds" (2026-12-05) |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
 | **Related** | [0049](0049-show-me-recording-the-users-turn.md) (show me), [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel), [0035](0035-repro-scripts.md) (repro scripts and `sonde record`) |
@@ -239,6 +240,37 @@ has no tools, and a debug build's agent replays the script with
 - A recording refuses `sonde/recordStart` and `app_handover "show"`, and
   the other way round.
 - The same in a Qt Quick window.
+
+## Implementation notes
+
+- **"No tools" is two tools.** Every `Server` registers `event_read` and
+  `event_wait`, which read its own event buffer. A QA build has those and
+  nothing else, and nothing listens, so nothing can call them; the test
+  checks exactly that, and release.md says so.
+- **One panel, two modes.** `HandoverState` has a bug mode, and gives the
+  panel its heading, its note about recording, its field's prompt and its
+  two buttons' texts; the buttons call `primary()` and `secondary()`. The
+  Widgets and Quick panels draw those, so neither knows about modes. In the
+  bug mode, `app_handover` is refused while a bug is recorded, and the
+  acting tools are held as during the user's turn. "Discard" leaves the
+  panel saying "Bug recording discarded", with "Close".
+- **The recorder has an owner** (`sonde record`, `app_handover` "show", or
+  a bug recorder), and each refuses the others with the reason. A QA build
+  has no input tools, so `BugRecorder` installs the recorder on its own.
+- **Log lines after the last step were missing** when recording stopped
+  right after a step, before the event loop ran: `LogEventSource` queues
+  each message on the main thread rather than record inside Qt's message
+  handler. The recorder now delivers that source's queued calls when it
+  stops, which only record into the buffer. It fixes `sonde record` and
+  "show" too, where a stop sent at once could miss them.
+- **The header** begins "Recorded in Acme Orders 2.4.1 on ... with Sonde's
+  bug recorder.": Sonde can't tell a QA build from another, so it doesn't
+  say "QA build".
+- **The tester's note** is the panel's field, which in the bug mode asks
+  "What went wrong?"; the panel's own input stays out of the steps, as
+  since 0048.
+- **Tests** share `tests/gui/person.h`, the person at the mouse and
+  keyboard, with the recording tests.
 
 ## Decisions as proposed
 

@@ -32,6 +32,22 @@ void installRecording(Server &server);
 
 /// @brief The recorder, for the hand-over panel's "show me" turns (design 0049).
 namespace Recording {
+/// @brief Who started a recording: one at a time, whoever it is.
+enum class Owner {
+    Command, ///< `sonde record` (`sonde/recordStart`).
+    Handover, ///< app_handover "show" (design 0049).
+    Bug, ///< A BugRecorder (design 0055).
+};
+/// @brief Why another recording can't start while @p owner's runs.
+QString busyBecause(Owner owner);
+/// @brief Starts recording for @p owner, if it isn't already.
+/// @return An empty string, or why it can't.
+QString start(const Server &server, Owner owner);
+/// @brief Stops @p owner's recording.
+/// @return The recording, as `sonde/recordStop` gives it; empty if @p owner wasn't recording.
+QJsonObject stop(const Server &server, Owner owner);
+/// @brief Adds the recorder to @p server, without any tools, if it has none (design 0055).
+void ensureInstalled(Server &server);
 /// @brief Starts recording the user's turn, if it isn't already.
 /// @return An empty string, or why it can't (`sonde record` is recording, say).
 QString startForHandover(const Server &server);

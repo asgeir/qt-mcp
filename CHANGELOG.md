@@ -3,6 +3,33 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Testers record bugs in QA builds** (design
+  [0055](docs/design/0055-recording-a-bug-in-a-qa-build.md)): `BugRecorder`
+  (`<sonde/bugrecorder.h>`) lets an application offer "Record a bug". The hand-over panel
+  says it records; "Stop and save" writes a folder with the repro script, what the tester
+  said went wrong, the build, a screenshot of the end, and the application's own context
+  (values and files, from a provider called at the start and the stop), or gives it to the
+  application's own bug reporter. The server never listens and has no tools beyond the
+  event tools every server has ([release.md](docs/guide/release.md#recording-bugs-in-qa-builds),
+  [replaying](docs/guide/repro-scripts.md#recordings-from-testers)).
+- `Sonde::reproScript()` (`<sonde/reproscript.h>`, Sonde::Core): the script writer of
+  `sonde record`, now in the library, which both use
+  ([release.md](docs/guide/release.md#recording-bugs-in-qa-builds)).
+
+### Changed
+
+- The hand-over panel's texts come from its state, so the bug recorder's panel and the
+  agent's are drawn by the same code in Qt Widgets and Qt Quick.
+
+### Fixed
+
+- A recording stopped right after a step now has the application's log lines from that
+  step: the log source queues them, and they were gathered before they arrived.
+
 ## 1.7.1 (2026-12-05)
 
 1.7.0 with a fix found while releasing it: walking a large Graphics View scene grew

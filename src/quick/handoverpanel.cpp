@@ -86,9 +86,7 @@ Rectangle {
                 x: 24
                 anchors.verticalCenter: light.verticalCenter
                 font.bold: true
-                text: panel.handover.recording ? "Show me (recording)"
-                    : panel.handover.turn === "agent" ? "Agent working"
-                    : panel.handover.turn === "question" ? "Question for you" : "Your turn"
+                text: panel.handover.heading
             }
             Text {
                 visible: !panel.handover.folded
@@ -108,13 +106,13 @@ Rectangle {
         }
         Text {
             objectName: "sondeHandoverRecording"
-            visible: !panel.handover.folded && panel.handover.recording
+            visible: !panel.handover.folded && text.length > 0
             width: parent.width
             wrapMode: Text.Wrap
-            text: "Your clicks, keys and typing are recorded for the agent. Passwords aren't."
+            text: panel.handover.recordingNote
         }
         Rectangle {
-            visible: !panel.handover.folded && panel.usersTurn
+            visible: !panel.handover.folded && panel.handover.replyPrompt.length > 0
             width: parent.width
             height: 26
             color: "white"
@@ -130,7 +128,7 @@ Rectangle {
                 Text {
                     visible: !reply.text.length && !reply.activeFocus
                     color: "#999999"
-                    text: "Reply (optional)"
+                    text: panel.handover.replyPrompt
                 }
             }
         }
@@ -146,11 +144,11 @@ Rectangle {
             function press() {
                 const text = reply.text
                 reply.text = ""
-                panel.handover.handTo(panel.usersTurn ? "agent" : "user", text)
+                panel.handover.primary(text)
             }
             Text {
                 anchors.centerIn: parent
-                text: panel.usersTurn ? "Hand to agent" : "Take back"
+                text: panel.handover.primaryText
             }
             MouseArea {
                 id: buttonArea
@@ -161,7 +159,7 @@ Rectangle {
         Rectangle {
             id: withoutButton
             objectName: "sondeHandoverWithoutButton"
-            visible: !panel.handover.folded && panel.handover.recording
+            visible: !panel.handover.folded && panel.handover.secondaryText.length > 0
             width: parent.width
             height: 28
             radius: 4
@@ -169,7 +167,7 @@ Rectangle {
             border.color: "#9a9a9a"
             Text {
                 anchors.centerIn: parent
-                text: "Hand back without it"
+                text: panel.handover.secondaryText
             }
             MouseArea {
                 id: withoutArea
@@ -177,7 +175,7 @@ Rectangle {
                 onClicked: {
                     const text = reply.text
                     reply.text = ""
-                    panel.handover.handToWithoutRecording(text)
+                    panel.handover.secondary(text)
                 }
             }
         }

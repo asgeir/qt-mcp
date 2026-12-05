@@ -1,6 +1,8 @@
 qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     sonde/guiintegration.h
     sonde/guitools.h
+    sonde/bugrecorder.h
+    bugrecorder.cpp
     guiintegration.cpp
     windowtools.cpp
     overflowtools_p.h

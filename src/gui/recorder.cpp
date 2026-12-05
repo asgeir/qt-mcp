@@ -122,22 +122,19 @@ public:
     /// @brief Whether it records.
     bool on() const { return m_on; }
     /// @brief Whether it records the user's turn for the hand-over panel (design 0049).
-    bool forHandover() const { return m_forHandover; }
+    bool forHandover() const { return m_on && m_owner == Recording::Owner::Handover; }
+    /// @brief Who started the recording.
+    Recording::Owner owner() const { return m_owner; }
 
-    /// @brief `sonde/recordStart`, or, with @p forHandover, the user's turn of the hand-over
-    ///        panel.
-    Expected<QJsonObject> start(bool forHandover = false)
+    /// @brief Starts recording for @p owner: `sonde/recordStart`, the user's turn of the
+    ///        hand-over panel, or a bug recorder.
+    Expected<QJsonObject> start(Recording::Owner owner = Recording::Owner::Command)
     {
-        if (m_on) {
-            return failure(
-                    m_forHandover
-                            ? QStringLiteral("The user's turn is being recorded for the agent "
-                                             "(app_handover \"show\"); try again when it ends")
-                            : QStringLiteral("Already recording"));
-        }
+        if (m_on)
+            return failure(Recording::busyBecause(m_owner));
         reset();
         m_on = true;
-        m_forHandover = forHandover;
+        m_owner = owner;
         m_clock.start();
         m_lastStepAt = 0;
         snapshot();
@@ -157,7 +154,8 @@ public:
             disconnect(c);
         m_actionConnections.clear();
         m_on = false;
-        m_forHandover = false;
+        m_owner = Recording::Owner::Command;
+        deliverQueuedLogEvents();
         return recording();
     }
 
@@ -168,6 +166,18 @@ public:
         if (!m_on)
             return failure(QStringLiteral("Not recording: send sonde/recordStart first"));
         return recording();
+    }
+
+    /// @brief Delivers what the log source has queued on this thread, so the last step's log
+    ///        lines are in the buffer: it queues them rather than record inside Qt's message
+    ///        handler, and a stop that follows the step directly, before the event loop has
+    ///        run, would miss them. Only that source's own queued calls, which just record.
+    void deliverQueuedLogEvents() const
+    {
+        for (EventSource *source : m_server->eventSources()) {
+            if (source->name() == QLatin1StringView("log") && source->thread() == thread())
+                QCoreApplication::sendPostedEvents(source, QEvent::MetaCall);
+        }
     }
 
     /// @brief The steps, the password fields, and the application's own log lines after the
@@ -681,7 +691,7 @@ private:
     std::optional<Resize> m_pendingResize; ///< A resize not yet a step.
     qint64 m_menuUntil = 0; ///< Until then, an action triggered was chosen in a menu.
     bool m_doubleClick = false; ///< The press being released was a double-click's second.
-    bool m_forHandover = false; ///< Recording the user's turn for the hand-over panel.
+    Recording::Owner m_owner = Recording::Owner::Command; ///< Who started it.
     QList<QMetaObject::Connection> m_actionConnections; ///< To every action's triggered().
 };
 
@@ -698,28 +708,55 @@ Recorder *recorderOf(const Server &server)
 
 } // namespace
 
-QString Recording::startForHandover(const Server &server)
+QString Recording::busyBecause(Owner owner)
+{
+    switch (owner) {
+    case Owner::Handover:
+        return QStringLiteral("The user's turn is being recorded for the agent "
+                              "(app_handover \"show\"); try again when it ends");
+    case Owner::Bug:
+        return QStringLiteral("A bug is being recorded (\"Record a bug\"); try again when it "
+                              "is saved or discarded");
+    case Owner::Command:
+        break;
+    }
+    return QStringLiteral("sonde record is recording; try again when it has finished");
+}
+
+QString Recording::start(const Server &server, Owner owner)
 {
     Recorder *recorder = recorderOf(server);
     if (!recorder)
         return QStringLiteral("Recording isn't installed in this application");
-    if (recorder->on() && !recorder->forHandover()) {
-        return QStringLiteral(
-                "sonde record is recording; show the user's turn when it has finished");
-    }
     if (recorder->on())
-        return { }; // already recording this turn
-    const auto started = recorder->start(true);
+        return recorder->owner() == owner ? QString() : busyBecause(recorder->owner());
+    const auto started = recorder->start(owner);
     return started ? QString() : started.error().message;
+}
+
+QJsonObject Recording::stop(const Server &server, Owner owner)
+{
+    Recorder *recorder = recorderOf(server);
+    if (!recorder || !recorder->on() || recorder->owner() != owner)
+        return { };
+    const auto stopped = recorder->stop();
+    return stopped ? *stopped : QJsonObject();
+}
+
+QString Recording::startForHandover(const Server &server)
+{
+    return start(server, Owner::Handover);
 }
 
 QJsonObject Recording::stopForHandover(const Server &server)
 {
-    Recorder *recorder = recorderOf(server);
-    if (!recorder || !recorder->on() || !recorder->forHandover())
-        return { };
-    const auto stopped = recorder->stop();
-    return stopped ? *stopped : QJsonObject();
+    return stop(server, Owner::Handover);
+}
+
+void Recording::ensureInstalled(Server &server)
+{
+    if (!recorderOf(server))
+        installRecording(server);
 }
 
 void installRecording(Server &server)

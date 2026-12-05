@@ -36,16 +36,6 @@ QColor lightColor(const QString &turn)
     return { 0xd0, 0x42, 0x3a }; // red: the user's turn
 }
 
-/// @brief The panel's heading for @p turn.
-QString heading(const QString &turn)
-{
-    if (turn == QLatin1StringView("agent"))
-        return QStringLiteral("Agent working");
-    if (turn == QLatin1StringView("question"))
-        return QStringLiteral("Question for you");
-    return QStringLiteral("Your turn");
-}
-
 /// @brief The light: who has control. A click folds or unfolds the panel.
 class Light : public QWidget
 {
@@ -113,13 +103,9 @@ public:
         m_message->setTextFormat(Qt::PlainText);
         m_recordingNote->setObjectName(QStringLiteral("sondeHandoverRecording"));
         m_recordingNote->setWordWrap(true);
-        m_recordingNote->setText(QStringLiteral(
-                "Your clicks, keys and typing are recorded for the agent. Passwords aren't."));
         m_reply->setObjectName(QStringLiteral("sondeHandoverReply"));
-        m_reply->setPlaceholderText(QStringLiteral("Reply (optional)"));
         m_button->setObjectName(QStringLiteral("sondeHandoverButton"));
         m_withoutButton->setObjectName(QStringLiteral("sondeHandoverWithoutButton"));
-        m_withoutButton->setText(QStringLiteral("Hand back without it"));
 
         auto *grid = new QGridLayout(this);
         grid->setContentsMargins(8, 6, 8, 8);
@@ -136,14 +122,12 @@ public:
         QObject::connect(m_button, &QPushButton::clicked, this, [this] {
             const QString reply = m_reply->text();
             m_reply->clear();
-            m_state->handTo(m_state->userHasControl() ? QStringLiteral("agent")
-                                                      : QStringLiteral("user"),
-                            reply);
+            m_state->primary(reply);
         });
         QObject::connect(m_withoutButton, &QPushButton::clicked, this, [this] {
             const QString reply = m_reply->text();
             m_reply->clear();
-            m_state->handToWithoutRecording(reply);
+            m_state->secondary(reply);
         });
         QObject::connect(m_reply, &QLineEdit::returnPressed, m_button, &QPushButton::click);
         QObject::connect(state, &HandoverState::changed, this, [this] { refresh(); });
@@ -202,21 +186,21 @@ private:
     /// @brief Shows the state.
     void refresh()
     {
-        const QString turn = m_state->turn();
         const bool folded = m_state->folded();
-        m_heading->setText(m_state->recording() ? QStringLiteral("Show me (recording)")
-                                                : heading(turn));
-        m_recordingNote->setVisible(!folded && m_state->recording());
+        m_heading->setText(m_state->heading());
+        m_recordingNote->setText(m_state->recordingNote());
+        m_recordingNote->setVisible(!folded && !m_state->recordingNote().isEmpty());
         m_time->setText(m_state->time());
         m_message->setText(m_state->message());
-        m_button->setText(m_state->userHasControl() ? QStringLiteral("Hand to agent")
-                                                    : QStringLiteral("Take back"));
+        m_reply->setPlaceholderText(m_state->replyPrompt());
+        m_button->setText(m_state->primaryText());
+        m_withoutButton->setText(m_state->secondaryText());
         m_heading->setVisible(!folded);
         m_time->setVisible(!folded);
         m_message->setVisible(!folded && !m_state->message().isEmpty());
-        m_reply->setVisible(!folded && m_state->userHasControl());
+        m_reply->setVisible(!folded && !m_state->replyPrompt().isEmpty());
         m_button->setVisible(!folded);
-        m_withoutButton->setVisible(!folded && m_state->recording());
+        m_withoutButton->setVisible(!folded && !m_state->secondaryText().isEmpty());
         m_light->update();
         if (folded) {
             setFixedSize(kLight + 16, kLight + 14);

@@ -68,7 +68,8 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
 - **Taking turns with the user:** a panel in the window says who has
   control; the agent can ask, and the user can show it what they mean.
 - **Repro scripts:** a bug report as a script that checks itself, recorded
-  or written, for a regression test or `git bisect run`.
+  or written, for a regression test or `git bisect run`; testers can record
+  one in a QA build, with no server listening.
 - **Running and connecting:** `sonde` builds, starts and stops the
   application for the agent; a bridge that stays connected while it
   restarts, on the host or in a Docker container; several checkouts at

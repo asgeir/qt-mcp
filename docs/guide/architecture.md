@@ -91,6 +91,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/inputtools_p.h` | `Sonde::Input`: what the mouse and keyboard tools share, including `DeliveryRecorder`, which reports where their events went |
 | `src/gui/inputtools.cpp` | The mouse tools, the shared parts (targets, schemas, waiting for the application to settle), and `installInputTools()` |
 | `src/gui/keyboardtools.cpp` | `input_keys` and `input_text` |
+| `src/gui/bugrecorder.cpp`, `sonde/bugrecorder.h` | `BugRecorder`: a tester records a bug with the hand-over panel, saved with a screenshot of the end (design 0055) |
 | `src/gui/focuseventsource.cpp`, `focuseventsource_p.h` | The `focus` event source: each change of where focus really is, with its reason (design 0053) |
 | `src/widgets/widgetsintegration.cpp`, `src/quick/quickintegration.cpp` (and their public headers) | The Qt Widgets and Qt Quick integrations |
 | `src/quick/sonde/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
@@ -105,6 +106,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/cli/script.h`, `script.cpp` | `sonde run` (design 0035): runs a JavaScript repro script in QuickJS. A prelude in JavaScript makes the globals over a few native functions; a Proxy on the global object's prototype turns any name with an underscore into a tool call; a failed check or start ends the script with an uncatchable error |
 | `tools/cli/record.h`, `record.cpp` | `sonde record` (design 0035, phase 2): restarts the application, starts and stops the recording, and writes its steps as JavaScript |
 | `src/gui/handover.cpp`, `handover_p.h` | `app_handover`, the `handover` event source, and the hand-over panel's state, which holds the tools that act while the user has control (design 0048) |
+| `src/core/reproscript.cpp`, `sonde/reproscript.h` | The repro script writer, moved from `sonde record`, and `BugRecording`: saving a recorded bug with its context, in a folder or through a save handler (designs 0035, 0055) |
 | `src/core/standin.cpp`, `standin_p.h`, `sonde/standin.h` | Stand-ins: QObjects Sonde keeps for things that aren't QObjects, with their class, properties, writes and place; and the application tick that says when what was learnt may be stale (design 0052) |
 | `src/widgets/graphicsitems.cpp`, `graphicsitems_p.h` | Graphics View items under their view, as stand-ins for those that aren't QObjects: classes without RTTI, properties, geometry through the view, `object_at` (design 0052); the scene's focus item and the items that react to hover (design 0053) |
 | `src/widgets/handoverpanel.cpp`, `src/quick/handoverpanel.cpp` | The hand-over panel, drawn as a widget over a Qt Widgets window and as a plain Qt Quick item in a Qt Quick window |

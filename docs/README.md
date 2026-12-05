@@ -27,6 +27,7 @@ release; [guide/release.md](guide/release.md) explains how.
 | Use it with an application running in a Docker container   | [guide/containers.md](guide/containers.md) |
 | Have an agent reproduce, minimise and try to fix bug tickets on its own | [guide/ticket-triage.md](guide/ticket-triage.md), with the code in [examples/ticket-triage/](../examples/ticket-triage/) |
 | Offer an MCP interface in a release build, safely           | [guide/release.md](guide/release.md) |
+| Let testers record bugs as repro scripts in a QA build      | [guide/release.md, "Recording bugs in QA builds"](guide/release.md#recording-bugs-in-qa-builds) |
 | Understand how the library works inside                    | [guide/architecture.md](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [guide/developing.md](guide/developing.md) |
 | Review a change to the library                             | [guide/reviewing.md](guide/reviewing.md) |

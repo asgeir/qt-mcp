@@ -35,8 +35,19 @@ class SONDE_GUI_EXPORT HandoverState : public QObject
     Q_PROPERTY(QString corner READ corner WRITE setCorner NOTIFY changed)
     /// @brief Whether the panel is folded to its light.
     Q_PROPERTY(bool folded READ folded WRITE setFolded NOTIFY changed)
-    /// @brief Whether the user's turn is being recorded for the agent (design 0049).
+    /// @brief Whether the user's turn is being recorded, for the agent (design 0049) or as a
+    ///        bug (design 0055).
     Q_PROPERTY(bool recording READ recording NOTIFY changed)
+    /// @brief The panel's heading.
+    Q_PROPERTY(QString heading READ heading NOTIFY changed)
+    /// @brief What the panel says about recording; empty when it isn't.
+    Q_PROPERTY(QString recordingNote READ recordingNote NOTIFY changed)
+    /// @brief The reply field's prompt; empty when there is no field.
+    Q_PROPERTY(QString replyPrompt READ replyPrompt NOTIFY changed)
+    /// @brief The first button's text.
+    Q_PROPERTY(QString primaryText READ primaryText NOTIFY changed)
+    /// @brief The second button's text; empty when there is no second button.
+    Q_PROPERTY(QString secondaryText READ secondaryText NOTIFY changed)
 
 public:
     /// @brief The state for @p server, whose tools it holds and releases.
@@ -58,7 +69,32 @@ public:
     void setFolded(bool folded);
 
     /// @brief See the property.
-    bool recording() const { return m_recording; }
+    bool recording() const { return m_recording || m_bug == Bug::Recording; }
+    /// @brief See the property.
+    QString heading() const;
+    /// @brief See the property.
+    QString recordingNote() const;
+    /// @brief See the property.
+    QString replyPrompt() const;
+    /// @brief See the property.
+    QString primaryText() const;
+    /// @brief See the property.
+    QString secondaryText() const;
+
+    /// @brief Whether the panel is a bug recorder's (design 0055), recording or done.
+    bool bugMode() const { return m_bug != Bug::None; }
+    /// @brief A bug recorder starts recording in this panel.
+    void startBug();
+    /// @brief The bug recording ended, saved (@p saved) or not: the panel says @p result, and
+    ///        offers @p folder, if any, to show.
+    void endBug(bool saved, const QString &result, const QString &folder);
+    /// @brief The folder the panel offers to show, after a bug recording was saved.
+    QString bugFolder() const { return m_bugFolder; }
+
+    /// @brief The panel's first button, with @p reply, the text in its field.
+    Q_INVOKABLE void primary(const QString &reply);
+    /// @brief The panel's second button, with @p reply, the text in its field.
+    Q_INVOKABLE void secondary(const QString &reply);
 
     /// @brief Whether the user has control (turn "user" or "question").
     bool userHasControl() const { return m_turn != QLatin1StringView("agent"); }
@@ -87,6 +123,9 @@ public:
     /// @brief Removes the panel; the agent has control again.
     void close();
 
+    /// @brief @p server's state, created on first use.
+    static HandoverState *of(Server *server);
+
     /// @brief Whether a panel of any server's covers @p pos (window coordinates) in @p window.
     static bool covers(QWindow *window, const QPointF &pos);
 
@@ -97,6 +136,10 @@ Q_SIGNALS:
     ///        @p recording, what they showed (empty unless the turn was recorded and they
     ///        handed it to the agent).
     void handedOver(const QString &to, const QString &reply, const QJsonObject &recording);
+    /// @brief In bug mode, the tester pressed a button: @p action is "save", "discard",
+    ///        "close" or "showFolder", with @p note, the text in the field (design 0055).
+    ///        "discard" also comes when the panel goes with its window.
+    void bugAction(const QString &action, const QString &note);
 
 private:
     /// @brief Holds the acting tools while the user has control, or releases them.
@@ -110,6 +153,16 @@ private:
     bool m_folded = false; ///< See the property.
     bool m_recording = false; ///< See the property.
     bool m_discarded = false; ///< While handing over without the recording.
+    /// @brief A bug recorder's use of the panel (design 0055).
+    enum class Bug {
+        None, ///< The panel is the agent's.
+        Recording, ///< Recording a bug.
+        Saved, ///< The recording was saved.
+        Failed, ///< It couldn't be saved.
+        Discarded, ///< The tester threw it away.
+    };
+    Bug m_bug = Bug::None; ///< See Bug.
+    QString m_bugFolder; ///< Where the bug recording was saved.
     /// @brief Stops recording: @return the recording, or an empty object.
     QJsonObject stopRecording();
     QPointer<QWindow> m_window; ///< The panel's window.

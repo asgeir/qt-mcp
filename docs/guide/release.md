@@ -368,6 +368,106 @@ example, allow one export at a time.
   nothing is listening. On Linux, `ss -lx | grep myapp` lists local sockets,
   and `ss -lt` lists TCP ports.
 
+## Recording bugs in QA builds
+
+A QA build, for the testers who check a release before it ships, can let
+them record a bug as a repro script instead of describing it (design
+[0055](../design/0055-recording-a-bug-in-a-qa-build.md)). It needs neither
+the debug tools nor a listening server, so it adds no remote control.
+
+Use a third build switch, beside the two in [step 1](#step-1-keep-the-debug-parts-out-of-the-build):
+link `Sonde::Gui` and your toolkit's integration, which the recorder needs
+to name objects and draw its panel, and add a `BugRecorder`
+(`<sonde/bugrecorder.h>`):
+
+```cpp
+#ifdef MYAPP_QA_RECORDING
+#include <sonde/bugrecorder.h>
+#include <sonde/logeventsource.h>
+#include <sonde/widgetsintegration.h>     // or quickintegration.h
+#endif
+
+int main(int argc, char *argv[])
+{
+    QApplication app(argc, argv);
+    // ...
+#ifdef MYAPP_QA_RECORDING
+    Sonde::Server sonde;                   // never listens in a QA build
+    sonde.addEventSource(new Sonde::LogEventSource);   // log lines in the script
+    Sonde::installWidgetsIntegration();
+    Sonde::BugRecorder bugs(sonde);
+    QAction *record = window.helpMenu()->addAction(QObject::tr("Record a bug..."));
+    QObject::connect(record, &QAction::triggered,
+                     [&] { bugs.start(window.windowHandle()); });
+#endif
+    return app.exec();
+}
+```
+
+Don't call `listen...()`, `installStandardTools()` or any `install...Tools()`
+function in a QA build: the server then has only `event_read` and
+`event_wait`, which every server has and which read its own buffer, and
+nothing can reach them.
+
+**The tester's side.** "Record a bug" shows the
+[hand-over panel](tools.md#taking-turns-with-the-user), red with a white
+dot: "Recording a bug", and that clicks, keys and typing are recorded,
+passwords aren't, and nothing is sent anywhere. The tester does what goes
+wrong, writes what went wrong in the panel's field, and presses **Stop and
+save**, or **Discard**. The panel then says where the recording is, with
+**Show the folder**.
+
+**What is saved,** a folder per recording, in `bug-recordings` in the
+application's data location unless you call `setDirectory()`:
+
+- `repro.js`, the script `sonde record` would write, with a header: the
+  application and its version, what went wrong, Qt, Sonde and the system,
+  the screen and the window's size. It starts from where the tester was, so
+  it has no `start()`.
+- `end.png`, the window as the recording stopped, without the panel.
+- `recording.json`, the same as data, for a bug reporter.
+- `files/`, the files your context provider names (below).
+
+**What only your application knows,** such as the loaded exercise or the
+simulation's time, goes in with a context provider, called when recording
+starts and again when it stops:
+
+```cpp
+bugs.setContextProvider([&](Sonde::BugRecording::Moment when) {
+    Sonde::BugContext context;
+    context.values = { { "exercise", sim.exerciseName() },
+                       { "simulationTime", sim.time().toString(Qt::ISODateWithMs) } };
+    if (when == Sonde::BugRecording::Moment::Start)
+        context.files = { sim.exercisePath() };   // copied into files/
+    return context;
+});
+```
+
+Its values are written in the header, at the start and at the end, and kept
+in `recording.json`.
+
+**Your own bug reporter** gets each recording from `saved(folder, data)`, or
+takes it instead of the folder with `setSaveHandler()`, which receives the
+script, the data, `end.png` and the context's files, and returns what the
+panel tells the tester ("Attached to a new report"). `start()`, `stop()` and
+`discard()` let the application drive it without the panel's buttons, for a
+shortcut or a panel of its own. `Sonde::reproScript()`
+(`<sonde/reproscript.h>`, in `Sonde::Core`) writes a script from recorded
+steps, as the bug recorder and `sonde record` do.
+
+**What a recording holds.** Everything typed, except into password fields;
+window titles; the names and texts that identify objects; the log lines
+after the last step; a screenshot. Treat it like a bug report with a
+screenshot: it may hold customer data a tester typed. It is written only
+when the tester presses "Stop and save", and only to the folder or your
+handler; Sonde never sends it.
+
+**Not in builds for customers.** They didn't agree to be recorded, and the
+panel is the only notice. If an application does it anyway, ask each time,
+before `start()`, and say what is recorded and where it goes.
+
+Replaying a recording: [Recordings from testers](repro-scripts.md#recordings-from-testers).
+
 ## Checklist
 
 Before you ship:
@@ -375,6 +475,8 @@ Before you ship:
 - [ ] The release build links `Sonde::Core` only.
 - [ ] No call to `installStandardTools`, `installIntrospectionTools`,
       `install...Integration` or `listenFromEnvironment` in release code.
+- [ ] No `BugRecorder`, unless it is a QA build
+      ([Recording bugs in QA builds](#recording-bugs-in-qa-builds)).
 - [ ] No `LogEventSource`, unless reviewed and intended.
 - [ ] Off by default, and visible when on.
 - [ ] `setSessionApproval()` set before listening, asking the user (or applying

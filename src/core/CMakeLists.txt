@@ -46,6 +46,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     sonde/eventsource.h
     sonde/logeventsource.h
     sonde/objecttree.h
+    sonde/reproscript.h
     sonde/standin.h
     sonde/introspectiontools.h
     sonde/schema.h
@@ -68,6 +69,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     localtransport.cpp
     objecttree.cpp
     standin_p.h
+    reproscript.cpp
     standin.cpp
     objectspec_p.h
     jsvalues_p.h
