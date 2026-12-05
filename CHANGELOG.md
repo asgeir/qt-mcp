@@ -16,6 +16,10 @@ documents in [docs/design/](docs/design/README.md) say why.
   application's own bug reporter. The server never listens and has no tools beyond the
   event tools every server has ([release.md](docs/guide/release.md#recording-bugs-in-qa-builds),
   [replaying](docs/guide/repro-scripts.md#recordings-from-testers)).
+- **A stress test as a repro script:** `examples/repro-scripts/stress.js` places 300
+  orders in acme-orders, checking for freezes, warnings and rounds that get slower, or
+  takes random actions from a seed, checking the form's rules after each; a failure says
+  how to replay it ([repro-scripts.md](docs/guide/repro-scripts.md#stress-testing-the-ui)).
 - `Sonde::reproScript()` (`<sonde/reproscript.h>`, Sonde::Core): the script writer of
   `sonde record`, now in the library, which both use
   ([release.md](docs/guide/release.md#recording-bugs-in-qa-builds)).

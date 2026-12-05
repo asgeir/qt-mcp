@@ -11,6 +11,11 @@ does both, with real output. No AI in this one.
 ## What is in it
 
 - **[repro.js](repro.js):** the script, commented line by line.
+- **[stress.js](stress.js):** a stress test of the same form: 300 orders
+  checked for freezes, warnings and rounds that get slower, or random
+  actions from a seed, checked against the form's rules
+  ([Stress-testing the UI](../../docs/guide/repro-scripts.md#stress-testing-the-ui)).
+  `sonde run stress.js monkey 200 4` finds the bug at the ninth action.
 - **[sonde.d.ts](sonde.d.ts) and [jsconfig.json](jsconfig.json):** what an
   editor completes and checks the script from. `sonde types` wrote
   `sonde.d.ts` from acme-orders' tools.

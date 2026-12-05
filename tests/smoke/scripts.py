@@ -129,6 +129,17 @@ def run_repro_example():
         expect_sonde(work, env, "status", what="the script stopped the application it started",
                      out=lambda t: t.startswith("not running"))
 
+        # stress.js: the same flow many times holds; random actions from seed 4 run into
+        # acme-orders' bug at action 9, and say how to replay it.
+        shutil.copy(os.path.join(example, "stress.js"), work)
+        status, out, err = sonde(work, env, "run", "stress.js", "repeat", "30", timeout=120)
+        check(status == 0 and "median round:" in err,
+              f"stress.js repeat: 30 orders, no freeze, warning or slowdown (status {status}): {err.strip()}")
+        status, out, err = sonde(work, env, "run", "stress.js", "monkey", "40", "4", timeout=120)
+        check(status == 4 and "action 9 of seed 4: input_click on Place order places the order" in err
+              and "To replay: sonde run stress.js monkey 9 4" in err,
+              f"stress.js monkey from seed 4 finds the bug at action 9 (status {status}): {err.strip()}")
+
         # Closing the application ends a recording, and the script is still written: sonde
         # record fetches the steps as it goes (design 0035, phase 2).
         record = subprocess.Popen([program("sonde"), "record", "closed.js"], cwd=os.path.realpath(work), env=env,

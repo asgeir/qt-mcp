@@ -78,6 +78,81 @@ On the command line, `sonde TOOL` exits with 4 too when a result says a
 condition was not met, so a shell script can check with `state_wait` or
 `event_wait`.
 
+## Stress-testing the UI
+
+A script is a loop away from a stress test: the same flow hundreds of
+times, or random actions, checking after each that nothing went wrong. It
+finds what only shows after many tries, such as a freeze, a warning on the
+fortieth order, a list that keeps getting slower, or a state no one tried.
+[examples/repro-scripts/stress.js](../../examples/repro-scripts/stress.js)
+does both against acme-orders' order form.
+
+**The same flow, many times.** `repeat` places 300 orders with the form's
+shortcut, each with another quantity, and checks that each one is placed.
+At the end it checks that the main thread never froze (no `stalls` events),
+that the application logged no warnings of its own, and that the last
+rounds aren't slower than the first, comparing the median of the last
+fifth with the first, both timed on the same machine:
+
+```
+$ sonde run stress.js repeat 300
+built in 0.0 s
+started pid 49226
+ready: local socket repro-scripts-side-drastic-news, http://127.0.0.1:29329/mcp
+50 orders placed; this round took 2 ms
+100 orders placed; this round took 3 ms
+150 orders placed; this round took 3 ms
+200 orders placed; this round took 3 ms
+250 orders placed; this round took 3 ms
+300 orders placed; this round took 3 ms
+median round: 2 ms at the start, 3 ms at the end
+```
+
+The input tools reply after `settleMs` (100 ms by default); `settleMs: 0`
+makes a round take milliseconds, and the script waits where it matters,
+with `event_wait`. A round still goes through the server, so this finds
+what builds up over many actions, not races between threads.
+
+**Random actions, with a seed.** `monkey` picks actions a person might
+take on the form, from a small generator seeded from the arguments, and
+after each checks the form's rules: the total is the quantity at $12.50,
+at most 10% off, and placing the order places it. With seed 4 it finds
+acme-orders' planted bug at the ninth action:
+
+```
+$ sonde run stress.js monkey 200 4
+built in 0.0 s
+started pid 49540
+ready: local socket repro-scripts-side-drastic-news, http://127.0.0.1:29329/mcp
+monkey: 200 actions from seed 4
+To replay: sonde run stress.js monkey 9 4
+The last steps:
+  input_text({"object":"#couponEdit","text":"save10"});
+  input_click({"object":"#quantity"});
+  input_keys({"keys":"PgUp"});
+  input_click({"object":"#quantity"});
+  input_keys({"keys":"Ctrl+Return"});
+  input_click({"object":"#applyCoupon"});
+  input_click({"object":"#applyCoupon"});
+  input_click({"object":"#placeOrder"});
+sonde run: stress.js: check failed: action 9 of seed 4: input_click on Place order places the order: Timed out after 1000 ms; no matching events.
+    at rule (stress.js:126:59)
+```
+
+The same seed takes the same actions, so the line it prints runs it again,
+and stops at the same step. Cut the steps down to the ones that matter (a
+valid coupon, then Place order) and you have a repro script like
+[repro.js](../../examples/repro-scripts/repro.js). Seed 5 never applies a
+valid coupon, and every rule holds for its 200 actions.
+
+- **Rules, not expected values.** A random run has no script of what should
+  happen, so check what is always true: totals add up, an action that
+  should do something does it, no warnings, no freezes.
+- **Print the seed,** and take it from the arguments, so a failure in CI can
+  be replayed on your machine.
+- **Exit statuses** are a repro script's: 0 if every check held, 4 if one
+  failed, so a stress run works in CI and with `git bisect run`.
+
 ## Recording a script: `sonde record`
 
 (An agent working with you in the application can also ask you to show it,

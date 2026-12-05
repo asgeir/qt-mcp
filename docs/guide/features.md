@@ -142,6 +142,9 @@ says what changed; this page says what there is.
   application's own context, with no server listening (`BugRecorder`;
   [QA builds](release.md#recording-bugs-in-qa-builds),
   [replaying](repro-scripts.md#recordings-from-testers))
+- **Stress-testing the UI:** a flow repeated hundreds of times, or random
+  actions from a seed, checked for freezes, warnings, slowdowns and the
+  application's own rules ([stress-testing](repro-scripts.md#stress-testing-the-ui))
 - **Declarations for an editor** (`sonde types`; [repro scripts](repro-scripts.md))
 - **An agent that triages bug tickets** ([ticket triage](ticket-triage.md))
 
