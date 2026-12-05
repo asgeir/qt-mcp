@@ -3,7 +3,18 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.7.0 (2026-12-05)
+
+A documentation and maintenance release. Every feature is now explained in a guide, not
+only in the changelog, and listed on one page, with a short version in the README; the
+guide text that 1.4 to 1.6 had made wrong is corrected (design
+[0054](docs/design/0054-every-feature-in-a-guide.md)). For agents, the website has the
+user guides in one Markdown file, most needed first, for when only one page can be
+fetched; for people, the design documents are on the website. New checks keep it so: a
+public header, `sonde` command, environment variable or CMake option that no guide
+names, or a new feature whose changelog entry links to no guide, fails CI.
+
+Nothing in the libraries, the tools or the `sonde` command changed.
 
 ### Added
 
