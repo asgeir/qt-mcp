@@ -66,6 +66,7 @@ supersedes it.
 | [0051](0051-a-docker-bridge-that-stays.md) | A docker bridge that stays | Implemented | 2026-12-04 |
 | [0052](0052-objects-that-arent-qobjects.md) | Objects that aren't QObjects | Implemented | 2026-12-04 |
 | [0053](0053-focus-and-hover.md) | Focus and hover | Implemented | 2026-12-05 |
+| [0054](0054-every-feature-in-a-guide.md) | Every feature in a guide | Accepted | 2026-12-05 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
