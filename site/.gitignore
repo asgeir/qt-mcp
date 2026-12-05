@@ -1,0 +1,14 @@
+# Installed and built
+node_modules/
+dist/
+.astro/
+
+# Written by ../tools/site.py from ../docs and the changelog: edit those, not these.
+src/content/docs/docs/
+src/content/docs/changelog.md
+public/docs/
+public/notes/
+public/CHANGELOG.html
+public/llms.txt
+public/llms-full.txt
+.generated-by-site-py

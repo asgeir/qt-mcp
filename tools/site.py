@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Lays out the documentation website for Jekyll (GitHub Pages).
+"""Lays out the documentation website's pages for Astro Starlight (design 0056).
 
-    python3 tools/site.py <out-dir> [--ref <git-ref>] [--baseurl /sonde]
+    python3 tools/site.py [<site-dir>] [--ref <git-ref>] [--baseurl /sonde]
 
-The site has the README (as the home page), the documentation index, the guides,
-the walkthroughs, the design documents, the changelog, and for agents llms.txt and
-llms-full.txt (design 0054); .github/workflows/docs.yml puts the Doxygen reference under
-api/. Source files stay on GitHub: a link to anything not on the site goes to GitHub at --ref. Links between pages
-become links to their .html, with their #fragments, which Jekyll's GitHub-style
-heading ids keep working. Each page gets front matter, and its text is kept out
-of Liquid (QML and JSON have braces). Uses only the standard library.
+Writes the repository's Markdown into <site-dir>/src/content/docs/ (default: site/), with
+front matter and links rewritten to the site's paths, and into <site-dir>/public/:
+llms.txt and llms-full.txt for agents (design 0054), and a redirect for each page's old
+address on the Jekyll site (`docs/guide/tools.html`). The pages written for the site alone,
+the home page and the demos, are in site/ already and are left alone.
+.github/workflows/docs.yml then builds the site with `npm run build` and puts the Doxygen
+reference under api/. Source files stay on GitHub: a link to anything not on the site goes to
+GitHub at --ref. Uses only the standard library.
 """
 
 import argparse
@@ -20,30 +21,40 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "https://github.com/asgeir/sonde"
+SITE_HOST = "https://asgeir.github.io"
+SITE = SITE_HOST + "/sonde"
 
-# Source file -> its path on the site.
+# Source file -> its file in the site's content (src/content/docs/).
 PAGES = {
-    "README.md": "index.md",
     "docs/README.md": "docs/index.md",
-    "CHANGELOG.md": "CHANGELOG.md",
+    "CHANGELOG.md": "changelog.md",
     "docs/design/README.md": "docs/design/index.md",
     **{str(p.relative_to(ROOT)): str(p.relative_to(ROOT))
        for p in sorted((ROOT / "docs/design").glob("[0-9]*.md"))},
     **{str(p.relative_to(ROOT)): str(p.relative_to(ROOT))
-       for p in sorted([*(ROOT / "docs/guide").glob("*.md"), *(ROOT / "docs/examples").glob("*.md")])},
+       for p in sorted([*(ROOT / "docs/guide").glob("*.md"), *(ROOT / "docs/examples").glob("*.md"),
+                        *(ROOT / "docs/field-tests").glob("*.md")])},
 }
-# Directories copied as they are (the pages' images).
-ASSETS = ["docs/images", "docs/examples/images"]
+# Directories copied beside the pages (their images).
+ASSETS = ["docs/images", "docs/examples/images", "docs/field-tests/images"]
 # Links to these go to the Doxygen reference instead.
-API = {"docs/api-reference.md": "api/index.html"}
-
-# The site's menu: (title, path on the site).
-NAV = [("Documentation", "docs/index.md"), ("Using Sonde", "docs/guide/using.md"), ("Tools", "docs/guide/tools.md"),
-       ("Agent loop", "docs/guide/agent-loop.md"), ("Walkthrough", "docs/examples/invisible-overlay.md"),
-       ("Design", "docs/design/index.md"), ("Changelog", "CHANGELOG.md")]
+API = {"docs/api-reference.md": "api/"}
+# Each page's address on the Jekyll site, before 1.8, for its redirect: source -> old path.
+OLD = {"CHANGELOG.md": "CHANGELOG.html", "docs/README.md": "docs/index.html",
+       "docs/design/README.md": "docs/design/index.html"}
 
 LINK = re.compile(r"(\]\()([^)\s]+)(\))")
 FENCE = re.compile(r"^(```|~~~)")
+GENERATED = ".generated-by-site-py"
+
+
+def slug(content_file):
+    """A content file's address below the site's root: "docs/guide/tools/", "docs/"."""
+    path = pathlib.PurePosixPath(content_file).with_suffix("")
+    if path.name == "index":
+        path = path.parent
+    text = str(path).lower()
+    return "" if text == "." else text + "/"
 
 
 def title_of(text, fallback):
@@ -57,56 +68,61 @@ def title_of(text, fallback):
     return fallback
 
 
-def rewrite(target, source, ref):
+def repo_path_of(target, source):
+    """target, a link in source, as a path from the repository's root, or None outside it."""
+    path = target.partition("#")[0]
+    resolved = (ROOT / source).parent.joinpath(path).resolve()
+    try:
+        return str(resolved.relative_to(ROOT)), resolved
+    except ValueError:
+        return None, resolved
+
+
+def rewrite(target, source, ref, base):
     """Where a link in source (a path relative to the repository) to target points on the site."""
     if re.match(r"^[a-z]+:", target) or target.startswith("#"):
         return target  # a URL, or a heading on the same page
-    path, hash_, fragment = target.partition("#")
-    resolved = (ROOT / source).parent.joinpath(path).resolve()
-    try:
-        repo_path = str(resolved.relative_to(ROOT))
-    except ValueError:
+    _, hash_, fragment = target.partition("#")
+    repo_path, resolved = repo_path_of(target, source)
+    if repo_path is None:
         return target
-    here = pathlib.PurePosixPath(PAGES[source]).parent
     if repo_path in PAGES:
-        page = pathlib.PurePosixPath(PAGES[repo_path]).with_suffix(".html")
-        return relative(page, here) + hash_ + fragment
+        return f"{base}/{slug(PAGES[repo_path])}" + hash_ + fragment
     if repo_path in API:
-        return relative(pathlib.PurePosixPath(API[repo_path]), here)
+        return f"{base}/{API[repo_path]}"
     if any(repo_path == a or repo_path.startswith(a + "/") for a in ASSETS):
-        return target
+        return target  # copied beside the pages, so the relative path holds
     kind = "tree" if resolved.is_dir() else "blob"
     return f"{REPO}/{kind}/{ref}/{repo_path}" + hash_ + fragment
 
 
-def relative(page, here):
-    """page relative to the directory here, both site paths."""
-    up = len(here.parts)
-    return "/".join([".."] * up + [str(page)]) if up else str(page)
+def quote(text):
+    """text as a YAML double-quoted string."""
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def convert(source, ref):
-    """The site page for the Markdown file source."""
+def convert(source, ref, base):
+    """The content page for the Markdown file source: front matter with its title, the
+    first heading left out (Starlight shows the title), links rewritten."""
     text = (ROOT / source).read_text(encoding="utf-8")
-    out, fenced = [], False
+    title = title_of(text, pathlib.PurePosixPath(source).stem)
+    out, fenced, dropped = [], False, False
     for line in text.split("\n"):
         if FENCE.match(line):
             fenced = not fenced
+        if not fenced and not dropped and line.startswith("# "):
+            dropped = True
+            continue
         if not fenced:
-            line = LINK.sub(lambda m: m.group(1) + rewrite(m.group(2), source, ref) + m.group(3), line)
+            line = LINK.sub(lambda m: m.group(1) + rewrite(m.group(2), source, ref, base) + m.group(3), line)
         out.append(line)
-    body = "\n".join(out)
-    if "{% endraw %}" in body:
-        sys.exit(f"site.py: {source} contains {{% endraw %}}, which would end its raw block")
-    title = title_of(text, pathlib.PurePosixPath(source).stem)
-    front = f"---\nlayout: default\ntitle: {quote(title)}\n---\n"
-    return front + "{% raw %}\n" + body + "\n{% endraw %}\n"
+    body = "\n".join(out).lstrip("\n")
+    return f"---\ntitle: {quote(title)}\n---\n\n{body}"
 
 
-def redirect(page):
-    """A page that sends a browser on to page (a site path, relative to where the redirect
-    is), with the #fragment it was opened with."""
-    target = pathlib.PurePosixPath(page).with_suffix(".html")
+def redirect(target):
+    """A page that sends a browser on to target (an absolute path), with the #fragment it was
+    opened with."""
     return f"""<!DOCTYPE html>
 <meta charset="utf-8">
 <title>Moved</title>
@@ -115,6 +131,20 @@ def redirect(page):
 <meta http-equiv="refresh" content="0; url={target}">
 <p>This page has moved to <a href="{target}">{target}</a>.</p>
 """
+
+
+def redirects(base):
+    """Old address -> new address, for every page: the Jekyll site's .html pages, and the
+    notes/ pages from before 1.2."""
+    out = {}
+    for source, content in PAGES.items():
+        new = f"{base}/{slug(content)}"
+        old = OLD.get(source, str(pathlib.PurePosixPath(source).with_suffix(".html")))
+        if old != slug(content) + "index.html":  # docs/index.html is still docs/: no redirect
+            out[old] = new
+        if source.startswith("docs/") and not source.startswith(("docs/design/", "docs/field-tests/")):
+            out["notes/" + old[len("docs/"):]] = new
+    return out
 
 
 # llms.txt: the pages an agent should read, as plain Markdown, in order of need:
@@ -179,7 +209,6 @@ def llms(ref):
 # llms-full.txt (design 0054): the user guides in one file, in order of what an agent most
 # often needs, so a copy cut short still has what matters. (path, title); reference.md is
 # taken in two parts, troubleshooting and limitations first.
-SITE = "https://asgeir.github.io/sonde"
 FULL = [
     ("docs/guide/for-agents.md", "Adding Sonde to an application"),
     ("templates/agent-instructions.md", "Agent instructions"),
@@ -217,20 +246,18 @@ def full_link(target, source, ref):
     else an absolute URL."""
     if re.match(r"^[a-z]+:", target) or target.startswith("#"):
         return target
-    path, hash_, fragment = target.partition("#")
-    resolved = (ROOT / source).parent.joinpath(path).resolve()
-    try:
-        repo_path = str(resolved.relative_to(ROOT))
-    except ValueError:
+    _, hash_, fragment = target.partition("#")
+    repo_path, resolved = repo_path_of(target, source)
+    if repo_path is None:
         return target
     if any(p.partition("#")[0] == repo_path for p, _ in FULL):
         return "#" + (fragment or pathlib.PurePosixPath(repo_path).stem)
     if repo_path in PAGES:
-        return f"{SITE}/{pathlib.PurePosixPath(PAGES[repo_path]).with_suffix('.html')}" + hash_ + fragment
+        return f"{SITE}/{slug(PAGES[repo_path])}" + hash_ + fragment
     if repo_path in API:
         return f"{SITE}/{API[repo_path]}"
     if any(repo_path == a or repo_path.startswith(a + "/") for a in ASSETS):
-        return f"{SITE}/{repo_path}"
+        return f"{REPO}/raw/{ref}/{repo_path}"
     kind = "tree" if resolved.is_dir() else "blob"
     return f"{REPO}/{kind}/{ref}/{repo_path}" + hash_ + fragment
 
@@ -245,8 +272,8 @@ def llms_full(ref):
            "",
            "The user guides, most needed first. If your copy stops before the end, fetch what "
            "is missing from its own URL below. Not included: the walkthroughs "
-           f"({SITE}/docs/examples/invisible-overlay.html), the changelog ({SITE}/CHANGELOG.html) "
-           f"and the design documents ({SITE}/docs/design/index.html).",
+           f"({SITE}/docs/examples/invisible-overlay/), the changelog ({SITE}/changelog/) "
+           f"and the design documents ({SITE}/docs/design/).",
            "", "## Contents", ""]
     for n, (path, title) in enumerate(FULL, 1):
         page = path.partition("#")[0]
@@ -280,62 +307,56 @@ def llms_full(ref):
     return "\n".join(out).rstrip() + "\n"
 
 
-def quote(text):
-    """text as a YAML double-quoted string."""
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def config(baseurl):
-    """The Jekyll configuration."""
-    pages = "\n".join(f"  - {path}" for _, path in NAV)
-    return f"""title: Sonde
-description: An embeddable MCP server for Qt applications, for AI agents to look inside them
-baseurl: {quote(baseurl)}
-theme: minima
-markdown: kramdown
-kramdown:
-  input: GFM
-  hard_wrap: false
-header_pages:
-{pages}
-github_username: asgeir
-"""
+def clear(directory):
+    """Removes what an earlier run wrote into directory, as its list of written files says,
+    so the site's own pages beside them stay."""
+    listing = directory / GENERATED
+    if not listing.is_file():
+        return
+    for name in listing.read_text(encoding="utf-8").split("\n"):
+        target = directory / name
+        if name and target.is_file():
+            target.unlink()
+    listing.unlink()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("out", type=pathlib.Path)
+    parser.add_argument("site", nargs="?", type=pathlib.Path, default=ROOT / "site")
     parser.add_argument("--ref", default="master", help="the git ref links to GitHub point at")
     parser.add_argument("--baseurl", default="/sonde", help="the site's path on its host")
     args = parser.parse_args()
+    base = args.baseurl.rstrip("/")
 
-    out = args.out
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-    for source, dest in PAGES.items():
-        target = out / dest
+    content = args.site / "src" / "content" / "docs"
+    public = args.site / "public"
+    written = {content: [], public: []}
+    for directory in written:
+        directory.mkdir(parents=True, exist_ok=True)
+        clear(directory)
+
+    def write(directory, name, text):
+        target = directory / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(convert(source, args.ref), encoding="utf-8")
-    # The guides were under notes/ until 1.2 (they are under docs/ now): keep old links working.
-    for dest in PAGES.values():
-        if dest.startswith("docs/") and not dest.startswith("docs/design/"):
-            old = out / ("notes/" + dest[len("docs/"):])
-            old = old.with_suffix(".html")
-            old.parent.mkdir(parents=True, exist_ok=True)
-            depth = len(pathlib.PurePosixPath(dest).parent.parts)
-            old.write_text(redirect("/".join([".."] * depth + [dest])), encoding="utf-8")
+        target.write_text(text, encoding="utf-8")
+        written[directory].append(name)
+
+    for source, dest in PAGES.items():
+        write(content, dest, convert(source, args.ref, base))
     for asset in ASSETS:
-        shutil.copytree(ROOT / asset, out / asset)
-    # The menu titles: Jekyll takes them from each page's title, so set them to the short ones.
-    for title, path in NAV:
-        page = out / path
-        page.write_text(re.sub(r"^title: .*$", f"title: {quote(title)}", page.read_text(encoding="utf-8"),
-                               count=1, flags=re.M), encoding="utf-8")
-    (out / "_config.yml").write_text(config(args.baseurl), encoding="utf-8")
-    (out / "llms.txt").write_text(llms(args.ref), encoding="utf-8")
-    (out / "llms-full.txt").write_text(llms_full(args.ref), encoding="utf-8")
-    print(f"site.py: {len(PAGES)} pages in {out}")
+        for f in sorted((ROOT / asset).rglob("*")):
+            if f.is_file():
+                name = str(f.relative_to(ROOT))
+                (content / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(f, content / name)
+                written[content].append(name)
+    for old, new in redirects(base).items():
+        write(public, old, redirect(new))
+    write(public, "llms.txt", llms(args.ref))
+    write(public, "llms-full.txt", llms_full(args.ref))
+    for directory, names in written.items():
+        (directory / GENERATED).write_text("\n".join(sorted(names)) + "\n", encoding="utf-8")
+    print(f"site.py: {len(PAGES)} pages in {content}")
     return 0
 
 

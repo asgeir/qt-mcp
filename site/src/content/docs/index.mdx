@@ -1,0 +1,96 @@
+---
+title: Sonde
+description: An embeddable MCP server for Qt 6.8+ applications. An AI agent looks inside the running application, drives it, and checks what happened.
+template: splash
+hero:
+  tagline: "An MCP server you link into a Qt 6.8+ application, so an AI agent can work with the running program the way you would in a debugger: look at what is really there, poke at it, and check what happened."
+  image:
+    file: ./docs/images/sonde.svg
+    alt: A cartoon sailor on a small ship lowers a sounding line into the sea; far below, a grinning mass of glowing eyes and tentacles waits for the weight.
+  actions:
+    - text: Add it to an application
+      link: docs/guide/using/
+      icon: right-arrow
+    - text: I am an agent
+      link: docs/guide/for-agents/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import SessionPlayer from '../../components/SessionPlayer.astro';
+
+## Watch it work
+
+A real session against the order form in this repository: the walkthrough
+[The button that stopped working](docs/examples/invisible-overlay/), run with
+Sonde's own command. Each step is a tool call and its reply, as the
+application gave them; an agent makes the same calls. Step through it, or
+play it.
+
+<SessionPlayer session="invisible-overlay" />
+
+## Why
+
+<CardGrid>
+	<Card title="It sees objects, not pixels" icon="magnifier">
+		The QObject, widget and Qt Quick item trees, properties, bindings,
+		layouts and the data in item models, read from the live process. A
+		widget that is invisible but catches every click shows up as what it is.
+	</Card>
+	<Card title="It finds out what really happened" icon="approve-check">
+		Clicks and keys report which object received them. `state_diff` shows
+		what an action changed, and `event_wait` waits for the application's own
+		log line. The agent checks its work instead of assuming it.
+	</Card>
+	<Card title="It tries a fix before editing code" icon="pencil">
+		Setting properties and calling slots in the running application tests a
+		theory in seconds.
+	</Card>
+	<Card title="It builds its own tools inside the application" icon="puzzle">
+		`ui_open` opens a QML window bound to live objects (a plot, a probe, a
+		draft of a new screen), hot-reloaded as the agent edits it.
+	</Card>
+	<Card title="It works without an agent too" icon="document">
+		A bug report becomes a script that checks itself, recorded or written,
+		for a regression test or `git bisect run`. Testers can record one in a
+		QA build.
+	</Card>
+	<Card title="It stays out of the way" icon="setting">
+		Off unless a `SONDE_*` environment variable is set, debug builds only,
+		and the core needs only QtCore and QtNetwork. No RTTI or exceptions
+		needed.
+	</Card>
+</CardGrid>
+
+## Quick start
+
+```cmake
+add_subdirectory(sonde)            # or FetchContent, or find_package(Sonde 1.7 ...)
+target_link_libraries(myapp PRIVATE Sonde::Widgets)   # or Sonde::Quick / Sonde::Gui
+```
+
+```cpp
+#include <sonde/server.h>
+#include <sonde/guitools.h>
+#include <sonde/widgetsintegration.h>   // or quickintegration.h
+
+Sonde::Server mcp;
+Sonde::installWidgetsIntegration();     // or installQuickIntegration()
+Sonde::installStandardTools(mcp);
+mcp.listenFromEnvironment();            // does nothing unless SONDE_* variables are set
+```
+
+Then run the application with `SONDE_LOCAL=myapp-mcp` and connect an agent.
+[Using Sonde](docs/guide/using/) goes through it step by step, debug-only
+builds included.
+
+## Where next
+
+<CardGrid>
+	<LinkCard title="Add it to an application" href="docs/guide/using/" description="The build, the code, switching it on, connecting a client." />
+	<LinkCard title="I am an agent" href="docs/guide/for-agents/" description="The whole job, one page in order; or llms-full.txt, every guide in one file." />
+	<LinkCard title="What can it do?" href="docs/guide/features/" description="Every feature, grouped, with where it is explained." />
+	<LinkCard title="Is it safe?" href="docs/guide/reference/#security" description="Who Sonde keeps out, and who not; release builds." />
+	<LinkCard title="Does it work on a real application?" href="docs/field-tests/wireshark/" description="A field test on Wireshark, a large Qt application." />
+	<LinkCard title="Which tool answers my question?" href="docs/guide/tools/#which-tool-answers-my-question" description="The tools, by the question they answer." />
+</CardGrid>

@@ -1,0 +1,236 @@
+---
+// The session player (design 0056): replays a traced agent session, step by step. On the left,
+// the conversation: what the agent said, each tool call and its reply. On the right, the
+// application's window as the latest screenshot showed it. Steps can be linked (#step-3).
+//
+// A session is public/sessions/<name>/session.json, made by tools/session.py from a
+// SONDE_TRACE trace and its captions, with the screenshots beside it.
+interface Props {
+	/** The session's folder name under public/sessions/. */
+	session: string;
+}
+const { session } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const folder = `${base}/sessions/${session}/`;
+---
+
+<section class="sonde-player not-content" data-folder={folder} aria-label="Session player">
+	<div class="sonde-player-controls">
+		<button type="button" data-act="first" aria-label="First step">⏮</button>
+		<button type="button" data-act="prev" aria-label="Previous step">◀</button>
+		<button type="button" data-act="play" aria-label="Play">▶ Play</button>
+		<button type="button" data-act="next" aria-label="Next step">▶▶</button>
+		<span class="sonde-player-count" aria-live="polite"></span>
+		<a class="sonde-player-link" href="#">Link to this step</a>
+	</div>
+	<div class="sonde-player-body">
+		<ol class="sonde-player-log"></ol>
+		<figure class="sonde-player-screen">
+			<img alt="The application's window at this step" hidden />
+			<figcaption>The window, as the latest screenshot showed it</figcaption>
+		</figure>
+	</div>
+	<noscript>The session player needs JavaScript; the walkthrough has the same session as text.</noscript>
+</section>
+
+<script>
+	type Step = { say?: string; call?: string; args?: Record<string, unknown>; reply?: string; image?: string };
+
+	/** A reply as the sonde command shows it: a structured one as its $message, then the data
+	 *  indented. */
+	function readable(text: string): string {
+		if (!text.startsWith('{')) return text;
+		try {
+			const data = JSON.parse(text);
+			const message = data.$message;
+			delete data.$message;
+			return (message ? message + '\n' : '') + JSON.stringify(data, null, 4);
+		} catch {
+			return text;
+		}
+	}
+
+	/** Text shown for a reply: the first lines, with the rest behind "more". */
+	function replyElement(reply: string): HTMLElement {
+		const text = readable(reply);
+		const pre = document.createElement('pre');
+		const lines = text.split('\n');
+		if (lines.length <= 12) {
+			pre.textContent = text;
+			return pre;
+		}
+		const details = document.createElement('details');
+		const summary = document.createElement('summary');
+		summary.textContent = `${lines.length} lines`;
+		pre.textContent = lines.slice(0, 12).join('\n') + '\n…';
+		const all = document.createElement('pre');
+		all.textContent = text;
+		details.append(summary, all);
+		const box = document.createElement('div');
+		box.append(pre, details);
+		details.addEventListener('toggle', () => (pre.hidden = details.open));
+		return box;
+	}
+
+	function stepElement(step: Step, n: number): HTMLLIElement {
+		const li = document.createElement('li');
+		li.id = `step-${n}`;
+		if (step.say) {
+			const p = document.createElement('p');
+			p.className = 'sonde-player-say';
+			p.textContent = step.say;
+			li.append(p);
+		}
+		if (step.call) {
+			const code = document.createElement('code');
+			code.className = 'sonde-player-call';
+			code.textContent = `${step.call} ${JSON.stringify(step.args ?? {})}`;
+			li.append(code);
+		}
+		if (step.reply) li.append(replyElement(step.reply));
+		return li;
+	}
+
+	for (const player of document.querySelectorAll<HTMLElement>('.sonde-player')) {
+		const folder = player.dataset.folder!;
+		const log = player.querySelector('ol')!;
+		const img = player.querySelector('img')!;
+		const count = player.querySelector('.sonde-player-count')!;
+		const link = player.querySelector<HTMLAnchorElement>('.sonde-player-link')!;
+		const play = player.querySelector<HTMLButtonElement>('[data-act="play"]')!;
+		let steps: Step[] = [];
+		let at = 0;
+		let timer: number | undefined;
+
+		const show = (n: number) => {
+			at = Math.max(1, Math.min(n, steps.length));
+			log.replaceChildren(...steps.slice(0, at).map((s, i) => stepElement(s, i + 1)));
+			log.lastElementChild?.scrollIntoView({ block: 'nearest' });
+			const image = steps.slice(0, at).reverse().find((s) => s.image)?.image;
+			img.hidden = !image;
+			if (image) img.src = folder + image;
+			count.textContent = `Step ${at} of ${steps.length}`;
+			link.href = `#step-${at}`;
+		};
+		const stop = () => {
+			if (timer) window.clearInterval(timer);
+			timer = undefined;
+			play.textContent = '▶ Play';
+		};
+		player.addEventListener('click', (e) => {
+			const act = (e.target as HTMLElement).closest('button')?.dataset.act;
+			if (!act) return;
+			if (act === 'play') {
+				if (timer) return stop();
+				play.textContent = '⏸ Pause';
+				timer = window.setInterval(() => (at >= steps.length ? stop() : show(at + 1)), 2500);
+				return;
+			}
+			stop();
+			if (act === 'first') show(1);
+			if (act === 'prev') show(at - 1);
+			if (act === 'next') show(at + 1);
+		});
+		// A link to another step on this page changes only the fragment.
+		window.addEventListener('hashchange', () => {
+			const n = /^#step-(\d+)$/.exec(location.hash)?.[1];
+			if (n && steps.length) {
+				stop();
+				show(Number(n));
+			}
+		});
+		fetch(folder + 'session.json')
+			.then((r) => r.json())
+			.then((data: { steps: Step[] }) => {
+				steps = data.steps;
+				const wanted = Number(/^#step-(\d+)$/.exec(location.hash)?.[1] ?? 1);
+				show(wanted);
+			})
+			.catch(() => (count.textContent = 'The session could not be loaded.'));
+	}
+</script>
+
+<style is:global>
+	.sonde-player {
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.5rem;
+		padding: 0.75rem;
+		background: var(--sl-color-gray-7, var(--sl-color-black));
+	}
+	.sonde-player-controls {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		align-items: center;
+		margin-bottom: 0.75rem;
+	}
+	.sonde-player-controls button {
+		border: 1px solid var(--sl-color-gray-4);
+		border-radius: 0.25rem;
+		background: var(--sl-color-gray-6);
+		color: var(--sl-color-white);
+		padding: 0.2rem 0.6rem;
+		cursor: pointer;
+	}
+	.sonde-player-count {
+		color: var(--sl-color-gray-2);
+		font-size: var(--sl-text-sm);
+	}
+	.sonde-player-link {
+		margin-left: auto;
+		font-size: var(--sl-text-sm);
+	}
+	.sonde-player-body {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 0.75rem;
+	}
+	@media (max-width: 50rem) {
+		.sonde-player-body {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	.sonde-player-log {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		max-height: 28rem;
+		overflow-y: auto;
+	}
+	.sonde-player-log li {
+		margin: 0 0 0.75rem;
+	}
+	.sonde-player-say {
+		margin: 0 0 0.25rem;
+		color: var(--sl-color-white);
+	}
+	.sonde-player-call {
+		display: block;
+		color: var(--sl-color-accent-high);
+		font-size: var(--sl-text-sm);
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+	.sonde-player-log pre {
+		margin: 0.25rem 0 0;
+		padding: 0.5rem;
+		font-size: var(--sl-text-xs);
+		background: var(--sl-color-gray-6);
+		color: var(--sl-color-gray-1);
+		border-radius: 0.25rem;
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+	.sonde-player-screen {
+		margin: 0;
+	}
+	.sonde-player-screen img {
+		max-width: 100%;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.25rem;
+	}
+	.sonde-player-screen figcaption {
+		color: var(--sl-color-gray-3);
+		font-size: var(--sl-text-xs);
+	}
+</style>

@@ -83,6 +83,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/trust_p.h`, `trust.cpp` | `Sonde::Trust`: the configuration directory, where the project and user QML libraries are, and the trust store (design 0023). In Core, without QtQml, so that the `sonde` command shares them (design 0030) |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
 | `src/core/signaltrace.cpp` | `signal_trace_start`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
+| `src/core/trace.cpp`, `trace_p.h` | `SONDE_TRACE`: every request and reply, one JSON line each, with the images saved beside it (design 0056) |
 | `src/gui/sonde/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
 | `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`, `window_list`, `window_resize`, `window_screenshot`, `object_at`, `layout_explain`, `installStandardTools()` |
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
@@ -138,7 +139,10 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/tidy_cache.py` | The cache in front of clang-tidy: skips a file whose last check was clean and whose preprocessed input is unchanged |
 | `tests/check_links.py` | Checks the relative links in the Markdown documentation |
 | `tests/check_coverage.py` | Checks that every public header, `sonde` command, environment variable and CMake option is in a user guide, and that new changelog entries link to one (design 0054) |
-| `tests/check_site.py` | Lays the website out and checks `llms-full.txt` and the design pages (design 0054) |
+| `tests/check_site.py` | Lays the website out and checks its pages, redirects and `llms-full.txt`; with `--dist`, the built site (designs 0054, 0056) |
+| `site/` | The website: Astro Starlight's configuration, the home page, the session player and its sessions (design 0056) |
+| `tools/site.py` | Lays the guides out for the website, with `llms.txt`, `llms-full.txt` and the old addresses' redirects |
+| `tools/session.py` | Makes a session for the website's player from a `SONDE_TRACE` trace and its captions |
 
 ## The life of a request
 

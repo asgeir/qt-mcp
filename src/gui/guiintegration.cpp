@@ -198,8 +198,11 @@ Expected<QImage> grabWindow(QWindow *window)
 QString describeWindow(QWindow *w)
 {
     SONDE_CHECK_GUI_THREAD();
-    QString s = ObjectTree::idFor(w) + QLatin1Char(' ')
-            + QString::fromLatin1(objectForWindow(w)->metaObject()->className());
+    // The id of what the tree shows for the window, so a window has one id in a session
+    // (design 0056); the QWindow's own id still finds it.
+    const QObject *shown = objectForWindow(w);
+    QString s = ObjectTree::idFor(shown) + QLatin1Char(' ')
+            + QString::fromLatin1(shown->metaObject()->className());
     if (!w->title().isEmpty())
         s += QStringLiteral(" \"%1\"").arg(w->title());
     return s;
@@ -239,8 +242,9 @@ QWindow *firstWindow(const QList<QWindow *> &windows, Predicate matches)
 QWindow *windowByName(const QString &s, const QList<QWindow *> &visible)
 {
     if (s.startsWith(QLatin1Char('@'))) {
-        return firstWindow(QGuiApplication::allWindows(),
-                           [&s](const QWindow *w) { return ObjectTree::idFor(w) == s; });
+        return firstWindow(QGuiApplication::allWindows(), [&s](QWindow *w) {
+            return ObjectTree::idFor(w) == s || ObjectTree::idFor(objectForWindow(w)) == s;
+        });
     }
     if (QWindow *w = firstWindow(visible, [&s](const QWindow *c) {
             return c->title().compare(s, Qt::CaseInsensitive) == 0;

@@ -190,9 +190,20 @@ static QString validateArguments(const QJsonObject &schema, const QJsonObject &a
 // ---------------------------------------------------------------------------
 
 void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &message,
-                                  const ReplyFunction &reply)
+                                  const ReplyFunction &untracedReply)
 {
     session->lastActivity.restart();
+    // SONDE_TRACE: each request and its reply, whenever and from wherever it comes (0056).
+    ReplyFunction reply = untracedReply;
+    if (trace) {
+        trace->request(session->id, message);
+        if (untracedReply) {
+            reply = [t = trace, id = session->id, untracedReply](const QJsonObject &response) {
+                t->reply(id, response);
+                untracedReply(response);
+            };
+        }
+    }
     const QString method = message.value(QStringLiteral("method")).toString();
     const QJsonValue id = message.value(QStringLiteral("id"));
     const QJsonObject params = message.value(QStringLiteral("params")).toObject();

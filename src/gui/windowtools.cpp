@@ -77,7 +77,7 @@ QJsonObject windowJson(QWindow *w)
 {
     const QObject *o = Gui::objectForWindow(w);
     QJsonObject j{
-        { QStringLiteral("id"), idFor(w) },
+        { QStringLiteral("id"), idFor(o ? o : w) }, // what the tree shows (design 0056)
         { QStringLiteral("class"), QString::fromLatin1((o ? o : w)->metaObject()->className()) },
         { QStringLiteral("title"), w->title() },
         { QStringLiteral("type"), enumKey(w->type()) },

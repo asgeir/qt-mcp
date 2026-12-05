@@ -16,6 +16,7 @@ version, with what an agent most often gets wrong.
 | `src/core/`, `src/gui/`, `src/widgets/`, `src/quick/` | The libraries: `Sonde::Core` (server, protocol, events), `Gui` (windows, input), `Widgets`, `Quick`. Public headers in `src/*/sonde/`; `*_p.h` are private |
 | `tools/cli/` | The `sonde` command, built to `build/sonde` |
 | `tools/bridge/` | `sonde-bridge`, stdio to a local socket |
+| `site/`, `tools/site.py` | The website (Astro Starlight), built from `docs/`; see [developing.md](docs/guide/developing.md#the-website) |
 | `tests/` | GoogleTest suites (`core/`, `gui/`, `cli/`), the smoke test (`smoke_test.py`, `smoke/`), the package test, the chaos test |
 | `examples/` | Demo applications; some have bugs planted on purpose |
 | `docs/guide/` | The guides; [architecture.md](docs/guide/architecture.md) has a map of every file |

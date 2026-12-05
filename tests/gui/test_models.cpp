@@ -401,8 +401,7 @@ TEST_F(ModelTest, LocateScrollsAndClicks)
                                           { QStringLiteral("column"), 1 } });
     ASSERT_TRUE(cell.contains(QStringLiteral("centerX")))
             << QJsonDocument(cell).toJson().toStdString();
-    EXPECT_EQ(cell.value(QStringLiteral("window")).toString(),
-              ObjectTree::idFor(page->windowHandle()));
+    EXPECT_EQ(cell.value(QStringLiteral("window")).toString(), ObjectTree::idFor(page.get()));
 
     text(QStringLiteral("input_click"),
          { { QStringLiteral("window"), cell.value(QStringLiteral("window")) },

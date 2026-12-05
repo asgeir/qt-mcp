@@ -6,6 +6,7 @@
 
 #include "httpparser_p.h"
 #include "stacksampler_p.h"
+#include "trace_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/expected.h>
@@ -594,6 +595,8 @@ public:
     /// @brief The buffer; shared with the sources' connections, which may outlive us
     ///        briefly on other threads.
     std::shared_ptr<EventBuffer> eventBuffer = std::make_shared<EventBuffer>();
+    /// @brief The session trace `SONDE_TRACE` asks for, or nullptr (design 0056).
+    std::shared_ptr<Detail::Trace> trace{ Detail::Trace::fromEnvironment() };
     /// @brief events:// URIs with unsent updates (sessions' thread).
     QSet<QString> dirtyEventResources;
     bool eventResourcesScheduled = false; ///< Whether their throttle timer runs (sessions' thread).

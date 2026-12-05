@@ -1,0 +1,16 @@
+{
+  "name": "sonde-site",
+  "private": true,
+  "type": "module",
+  "description": "The Sonde website, built with Astro Starlight (design 0056). Pages come from ../docs through ../tools/site.py.",
+  "scripts": {
+    "pages": "python3 ../tools/site.py .",
+    "dev": "npm run pages && ASTRO_TELEMETRY_DISABLED=1 astro dev",
+    "build": "npm run pages && ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.2",
+    "astro": "^7.4.14"
+  }
+}

@@ -16,6 +16,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   application's own bug reporter. The server never listens and has no tools beyond the
   event tools every server has ([release.md](docs/guide/release.md#recording-bugs-in-qa-builds),
   [replaying](docs/guide/repro-scripts.md#recordings-from-testers)).
+- **A new website** (design [0056](docs/design/0056-a-website-for-people-and-agents.md)),
+  built with Astro Starlight: a home page that shows Sonde working, a sidebar that reaches
+  every guide, walkthrough, field test and design document, search, and light or dark as
+  the reader chooses. Its session player replays the invisible-overlay walkthrough, tool
+  call by tool call, with the screenshots. The guides stay Markdown in `docs/`; old
+  addresses redirect ([developing.md](docs/guide/developing.md#the-website)).
+- **`SONDE_TRACE`:** a server writes every request and reply to a file, one JSON line
+  each, with the images from replies saved beside it, for walkthroughs and demonstrations
+  ([reference.md](docs/guide/reference.md#environment-variables)).
 - **A stress test as a repro script:** `examples/repro-scripts/stress.js` places 300
   orders in acme-orders, checking for freezes, warnings and rounds that get slower, or
   takes random actions from a seed, checking the form's rules after each; a failure says
@@ -26,6 +35,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **One window, one id:** window lines (`Clicked at ... in @0x... QMainWindow "Acme
+  Orders"`), `window_list`'s `id` and `model_locate`'s `window` give the id of the object
+  the tree shows for the window, not the `QWindow`'s, so a window has the same id in every
+  reply. The `QWindow`'s id still finds it.
+- The invisible-overlay walkthrough was run again as one session, so its ids, times and
+  columns agree.
+- The documentation's landing page speaks to readers; its file tree and the rules for
+  changing the documentation moved to CONTRIBUTING.md.
+- The API reference has a light and dark switch.
 - The hand-over panel's texts come from its state, so the bug recorder's panel and the
   agent's are drawn by the same code in Qt Widgets and Qt Quick.
 

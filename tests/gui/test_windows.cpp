@@ -258,8 +258,16 @@ TEST_F(GuiTest, FindWindowVariants)
     const auto any = Gui::findWindow(QString());
     ASSERT_TRUE(any);
     EXPECT_NE(*any, nullptr);
+    // One id per window: the widget's, as the tree shows it, and the QWindow's still finds it
+    // (design 0056).
     EXPECT_EQ(Gui::describeWindow(formWindow),
-              ObjectTree::idFor(formWindow) + QStringLiteral(" QWidget \"Form Window\""));
+              ObjectTree::idFor(form.get()) + QStringLiteral(" QWidget \"Form Window\""));
+    const auto byWidget = Gui::findWindow(ObjectTree::idFor(form.get()));
+    ASSERT_TRUE(byWidget);
+    EXPECT_EQ(*byWidget, formWindow);
+    const auto byWindow = Gui::findWindow(ObjectTree::idFor(formWindow));
+    ASSERT_TRUE(byWindow);
+    EXPECT_EQ(*byWindow, formWindow);
 }
 
 TEST_F(GuiTest, PlainWindowUsesGenericPaths)

@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Rebuild the website with Starlight, search and a session player" (2026-12-05) |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
 | **Related** | [0054](0054-every-feature-in-a-guide.md) (the feature list, llms-full.txt, the design documents on the site) |
@@ -193,6 +194,40 @@ tool already takes.
   takes a window spec finds the window by it.
 - `tests/check_site.py`: the theme picker is on the pages, and the
   published API reference has Doxygen's light and dark switch.
+
+## Implementation notes
+
+- **The session is a person's, not an agent's.** The invisible-overlay
+  walkthrough is run by hand with the `sonde` command, and that is what was
+  traced and is replayed; the home page says so, and that an agent makes the
+  same calls. The captions are the walkthrough's own words, shortened, in
+  `site/sessions/invisible-overlay.captions.json`.
+- **Ids repeat in a trace.** The `sonde` command starts each call at
+  request id 1, so `tools/session.py` pairs each reply with the latest
+  request before it with the same session and id.
+- **Paths are scrubbed.** Log events carry the source file's absolute path,
+  so the converter replaces a given prefix with `...`; the published session
+  holds no home folder.
+- **Redirects can't sit on pages.** `docs/index.html` and
+  `docs/design/index.html`, the Jekyll site's indexes, are still the
+  addresses of the new indexes, so they get no redirect; a redirect there had
+  replaced the page in the first build.
+- **The player's styles are global** (with a `sonde-player` prefix): Astro
+  scopes a component's styles to its template, and the player builds its
+  steps in the browser.
+- **The screenshots are unchanged.** Run again offscreen, the three
+  walkthrough images came out byte for byte the same, so git shows only the
+  text.
+- **No test that nothing is traced without `SONDE_TRACE`.** With the
+  variable unset there is no trace object, and nothing outside the server
+  could tell; a test that looked for a file nothing would write proved
+  nothing, and was dropped.
+- **Telemetry is off.** Astro collects anonymous usage data unless told not
+  to; the site's scripts and the workflow set `ASTRO_TELEMETRY_DISABLED`.
+  The very first build, before that was set, may have sent one event.
+- **The packages:** astro 7.4 and @astrojs/starlight 0.43, with Pagefind
+  1.6; 266 packages, pinned in `site/package-lock.json`, updated monthly by
+  Dependabot.
 
 ## Decisions as proposed
 

@@ -1,0 +1,11 @@
+/* Sonde's colours over Starlight's (design 0056): a sea blue accent, in light and dark. */
+:root {
+	--sl-color-accent-low: #0d2a3a;
+	--sl-color-accent: #2f8fc4;
+	--sl-color-accent-high: #a9dcf5;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #cfeaf8;
+	--sl-color-accent: #1f6f9c;
+	--sl-color-accent-high: #0e3a54;
+}

@@ -635,7 +635,7 @@ for that reason.
 > name a file.
 
 Update the guides your change touches, in the same change
-([docs/README.md](../README.md#keeping-the-documentation-up-to-date)).
+([CONTRIBUTING.md, "Changing the documentation"](../../CONTRIBUTING.md#changing-the-documentation)).
 
 ## Worked example: adding a tool
 
@@ -737,7 +737,8 @@ cmake --build build-cov --target coverage    # coverage still at or above the ba
 and `python3 tests/check_links.py`, `tests/check_coverage.py` (every
 header, `sonde` command, environment variable and CMake option is in a user
 guide, and every new changelog entry links to one) and `tests/check_site.py`
-(the website's `llms-full.txt` and design pages).
+(the website's pages, redirects and `llms-full.txt`; with `--dist`, the built
+site).
 
 If you touched parsing, number conversion or object lifetimes, also run the
 [sanitizers](#sanitizers). If you touched the HTTP parser, dispatch or JSON
@@ -768,12 +769,12 @@ hooks.
   [qt-next.yml](../../.github/workflows/qt-next.yml) tests against Qt's
   next release every week ([Qt's next release, weekly](#qts-next-release-weekly)); and
   [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
-  website, <https://asgeir.github.io/sonde/>, when a release is published: the
-  README, the guides, the walkthroughs, the design documents and the
-  changelog (laid out for Jekyll by `tools/site.py`), `llms.txt` and
-  `llms-full.txt` for agents, and the API reference under `api/`. A push that changes the docs builds the site
-  without publishing it, as a check. Both can also
-  be run by hand from the Actions tab.
+  website, <https://asgeir.github.io/sonde/>, when a release is published
+  ([The website](#the-website)): the guides, the walkthroughs, the design
+  documents and the changelog, built with Astro Starlight, `llms.txt` and
+  `llms-full.txt` for agents, and the API reference under `api/`. A push that
+  changes the docs builds the site without publishing it, as a check. Both
+  can also be run by hand from the Actions tab.
 - **Caches:** the Linux and macOS jobs compile through ccache, and lint keeps
   clang-tidy's cache of clean files (`build/tidy-cache`) between runs, so a
   push that changes a few files checks only those. Both are keyed so a new
@@ -843,6 +844,49 @@ When it fails:
   changelog's "Unreleased" section, under "Known issues with Qt's next
   release", so it isn't forgotten before that release.
 
+## The website
+
+The website is built with [Astro Starlight](https://starlight.astro.build) from
+`site/` (design [0056](../design/0056-a-website-for-people-and-agents.md)). The
+guides stay plain Markdown in `docs/`: `tools/site.py` lays them out into
+`site/src/content/docs/` (front matter, links rewritten to the site's
+addresses, a redirect for each page's old `.html` address) and writes
+`llms.txt` and `llms-full.txt` into `site/public/`. What it writes is
+git-ignored; edit `docs/`, not that. Written for the site alone, in `site/`:
+the home page (`src/content/docs/index.mdx`), the session player
+(`src/components/SessionPlayer.astro`), the sidebar (`astro.config.mjs`) and
+the colours (`src/styles/sonde.css`).
+
+To build and look at it, with Node 26 (it downloads the packages in
+`package-lock.json` the first time):
+
+```bash
+cd site
+npm ci
+npm run dev        # lays out the pages, then serves them at http://localhost:4321/sonde/
+npm run build      # the site, in site/dist
+python3 ../tests/check_site.py --dist dist
+```
+
+The scripts switch Astro's telemetry off. A new guide needs a line in the
+sidebar; `tests/check_site.py` checks that every guide is a page, and the
+docs workflow runs it on the built site.
+
+**The session player** plays `site/public/sessions/<name>/session.json`.
+Make one from a real session: run the application with `SONDE_TRACE=trace.jsonl`
+([reference.md](reference.md#environment-variables)), take the steps, then
+
+```bash
+python3 tools/session.py trace.jsonl site/sessions/<name>.captions.json \
+        site/public/sessions/<name> --scrub "$PWD"
+```
+
+The captions file gives what is said before each tool call, by its number;
+`--scrub` replaces the checkout's path in the replies with `...`, so no home
+folder is published. The home page's session is the invisible-overlay
+walkthrough: when its output changes, run the walkthrough again with
+`SONDE_TRACE` set, and make the session from that run.
+
 ## Making a release
 
 Releases are made from `master`, once its CI is green:
@@ -867,7 +911,8 @@ Releases are made from `master`, once its CI is green:
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
    - the versions in the README's, [using.md](using.md)'s and
      [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and
-     `GIT_TAG vX.Y.Z` lines.
+     `GIT_TAG vX.Y.Z` lines, and the website home page's quick start
+     (`site/src/content/docs/index.mdx`).
 6. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
    tag together.
 7. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".

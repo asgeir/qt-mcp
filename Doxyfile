@@ -75,3 +75,6 @@ GENERATE_HTML          = YES
 GENERATE_LATEX         = NO
 HAVE_DOT               = NO
 SOURCE_BROWSER         = NO
+
+# The published reference has a light and dark switch, starting from the system setting (design 0056).
+HTML_COLORSTYLE = TOGGLE

@@ -12,3 +12,13 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "Update the workflows' actions:"
+  # The website's packages (site/package-lock.json, design 0056), monthly and grouped too.
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: monthly
+    groups:
+      site:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Update the website's packages:"

@@ -35,6 +35,66 @@ says how it fits together. A few rules matter most:
 [reviewing.md](docs/guide/reviewing.md) is what a reviewer checks; reading
 it first saves a round.
 
+## Changing the documentation
+
+The documentation is in [docs/](docs/README.md), and the website is built from it
+([design 0056](docs/design/0056-a-website-for-people-and-agents.md)).
+
+- When you change behaviour that a guide describes, update the guide in the
+  same change. Reviewers check for this (see [reviewing.md](docs/guide/reviewing.md)).
+- When you add a document under `docs/`, add it to the table in
+  [docs/README.md](docs/README.md), the tree below, and the website's sidebar
+  (`site/astro.config.mjs`).
+- **Design changes get a design document** in `design/`, numbered and never
+  deleted. Implementing one updates its status and its "Implementation
+  notes" (what changed along the way), not its design. See
+  [design/0001](docs/design/0001-design-documents.md).
+- Walkthroughs in `examples/` show real output. Re-run them when the tools'
+  output changes, and keep their example applications in `examples/` working.
+- Write for a junior developer. Explain project-specific terms the first time
+  you use them, and prefer concrete examples and exact commands over general
+  statements.
+- Document classes and functions in the source code with Doxygen comments; the
+  `docs` build target fails if anything is undocumented. The guides here
+  explain *how to use* and *why*, not every parameter.
+
+### What is where
+
+```
+docs/
+├── README.md              the index of the guides
+├── api-reference.md       map of the public API; front page of the Doxygen reference
+├── guide/
+│   ├── using.md           adding Sonde to an application and connecting a client
+│   ├── for-agents.md      the same, condensed for a coding agent
+│   ├── tools.md           the built-in tools: which answers which question, object specs, events
+│   ├── qml-windows.md     windows an agent writes in QML, templates, Sonde's instruments
+│   ├── repro-scripts.md   sonde run: bug reports as scripts that check themselves
+│   ├── extending.md       tools, resources and event sources of your own
+│   ├── reference.md       environment variables, stability, security, troubleshooting, limitations
+│   ├── architecture.md    how the library is put together
+│   ├── developing.md      building, testing, adding a tool, making a release
+│   ├── reviewing.md       how to review changes
+│   ├── agent-loop.md      letting an agent build, run and restart the application; IDE templates
+│   ├── containers.md      applications in Docker containers, launched from an IDE
+│   ├── ticket-triage.md   an agent that triages bug tickets, in a disposable container
+│   ├── release.md         an MCP interface in a release build: what to do and not do
+│   ├── feedback.md        questions an agent answers when its user asks for feedback on Sonde
+│   └── images/            screenshots used by the guides
+├── field-tests/
+│   └── wireshark.md       a field test: agents fixing bugs in Wireshark, with and without Sonde
+├── design/                numbered design documents (RFC style): why things are the way they are
+│   ├── README.md          the roster, with status
+│   ├── 0001-design-documents.md   how design documents work
+│   └── 0002-...md onwards         one per design
+└── examples/
+    ├── invisible-overlay.md   walkthrough: diagnosing a button that stopped working
+    ├── packet-lag.md          walkthrough: a network timing bug, found with an agent-made QML window
+    ├── widgets-to-qml.md      walkthrough: a widgets window ported to QML while it runs, and saved as a template
+    ├── commit-that-broke.md   walkthrough: a repro script, and git bisect run finding the commit that broke it
+    └── images/                screenshots used by the walkthroughs
+```
+
 ## Licence
 
 Sonde is under the [MIT licence](LICENSE). By contributing, you agree that

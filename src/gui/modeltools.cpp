@@ -526,7 +526,7 @@ ToolResult located(const QString &what, const ScreenRect &where)
 {
     const auto [window, rect] = where;
     const QPointF c = rect.center();
-    const QString windowId = idFor(window);
+    const QString windowId = idFor(Gui::objectForWindow(window)); // as the tree shows it
     return ToolResult::structured({ { QStringLiteral("window"), windowId },
                                     { QStringLiteral("x"), rect.x() },
                                     { QStringLiteral("y"), rect.y() },
