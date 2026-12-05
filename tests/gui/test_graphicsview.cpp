@@ -272,12 +272,17 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
         }
     };
     const auto timeTree = [this] {
+        // The walk is what is timed, so wait for its reply however long it takes: the client's
+        // usual 5 seconds would end a slow runner's walk early, and time the wait instead of
+        // the walk. ctest's limit on the whole test still catches a walk that never ends.
+        constexpr int noLimitMs = 10 * 60 * 1000;
         QElapsedTimer timer;
         timer.start();
-        const QJsonObject r =
-                call(QStringLiteral("object_tree"),
-                     { { QStringLiteral("root"), QStringLiteral("harbourView") },
-                       { QStringLiteral("className"), QStringLiteral("QGraphicsRectItem") } });
+        const QJsonObject r = client->callTool(
+                QStringLiteral("object_tree"),
+                { { QStringLiteral("root"), QStringLiteral("harbourView") },
+                  { QStringLiteral("className"), QStringLiteral("QGraphicsRectItem") } },
+                noLimitMs);
         EXPECT_TRUE(resultText(r).contains(QStringLiteral("QGraphicsRectItem")))
                 << resultText(r).toStdString();
         return std::max<qint64>(timer.elapsed(), 1);
